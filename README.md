@@ -5,6 +5,9 @@ from shared Kotlin Multiplatform code. It is a Kotlin reimplementation of
 [libtorrent](https://github.com/arvidn/libtorrent) 2.0.12, and it covers downloads,
 seeding, magnet links, a DHT node, µTP, encryption and proxies.
 
+<sub>AI tools wrote much of the code, tests and documentation in this project, under the
+direction and review of its author.</sub>
+
 [![Docs](https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb)](https://yuroyami.github.io/KiteTorrent/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20JVM%20|%20JS-success)](#targets)
