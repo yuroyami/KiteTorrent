@@ -1,0 +1,7 @@
+modules:
+  - build-plugins/dokka
+  - kitetorrent
+  - kitetorrent-session
+
+plugins:
+  - //build-plugins/dokka

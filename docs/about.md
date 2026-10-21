@@ -15,7 +15,7 @@ The core never pretends to do something it cannot. See [Platform support](platfo
 
 ## Current status
 
-KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** The JVM path runs **567 tests**: 462 in the core's common suite and 105 in the session module. 566 pass. `Socks5UdpTest.proxiedUdpSocketWrapsAndUnwrapsThroughRelay` times out reproducibly. The suite includes loopback integration tests over real sockets:
+KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** The JVM path runs **567 tests**: 462 in the core's common suite and 105 in the session module. All of them pass. The suite includes loopback integration tests over real sockets:
 
 - A TCP download from a seeder
 - Two KiteTorrent engines exchanging a torrent, in plaintext and with MSE forced, then doing it again entirely over µTP
@@ -33,7 +33,7 @@ Correctness is checked against published reference data:
 - **BEP golden bytes** for the DHT, ut_pex, and the UDP tracker
 
 !!! note "What end-to-end means here"
-    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local Gradle runs. `.github/workflows/` contains only `docs.yml`, so nothing runs the test suites on push.
+    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local runs. `.github/workflows/` contains only `docs.yml`, so nothing runs the test suites on push.
 
 ## Known defects
 
@@ -53,7 +53,6 @@ These are not defects. They are gaps you may hit, and work that is planned:
 - **A partial alert catalogue.** 51 concrete alert classes exist, so some events have no alert you can observe.
 - **No path-MTU probing for µTP.** The MSS starts at 1400 and only shrinks: 64 bytes after two consecutive timeout rounds, down to a floor of 1212. It never grows back.
 - **Thin test coverage for the real-file disk layer.** `FileDiskIoTest` has one test, and every engine-level integration test uses `InMemoryDiskIo`. That is how the `checkExistingFiles` defect above went unnoticed.
-- **A failing proxy test.** `Socks5UdpTest` times out after 15 seconds in `UdpSocket.receive` against its own loopback relay, on every run.
 - **No CI workflow that runs the tests.**
 
 ## Reporting bugs

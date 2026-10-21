@@ -104,7 +104,7 @@ if (session == null) {
 !!! warning "Without an `HttpTracker`, HTTP announces are skipped"
     `KiteTorrentEngine`'s `httpTracker` parameter defaults to `null`, and every announce path calls it null-safely. An engine built without one skips every `http://` and `https://` tracker announce: no exception, no alert, no log entry. `addMagnet` finds its peers through `announceForPeers`, so a magnet whose trackers are all HTTP discovers nothing and `addMagnet` returns `null` with no indication of why. UDP trackers and the DHT still work.
 
-    Pass `httpTracker = HttpTracker(HttpClient(CIO))` as shown above. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. Ktor version 3.5.1.
+    Pass `httpTracker = HttpTracker(HttpClient(CIO))` as shown above. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. Ktor version 3.6.0.
 
 !!! tip "Inside the factory"
     The `torrent` passed to your factory is the fully parsed `TorrentInfo` reconstructed from the fetched metadata. You can read `torrent.name`, `torrent.files`, and `torrent.totalSize` to decide the save path or set per-file priorities before returning the `DiskIo`.

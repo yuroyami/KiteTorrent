@@ -1,9 +1,6 @@
-.gradle/
 build/
 *.iml
 .idea/
 local.properties
-.kotlin/
 .DS_Store
-kotlin-js-store/
 libtorrent-ref/

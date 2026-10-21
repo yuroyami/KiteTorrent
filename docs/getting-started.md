@@ -17,21 +17,21 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
 
 === "Kotlin (KMP)"
 
-    ```gradle
+    ```kotlin
     kotlin {
         sourceSets {
             commonMain.dependencies {
                 implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
-                implementation("io.ktor:ktor-client-core:3.5.1")
+                implementation("io.ktor:ktor-client-core:3.6.0")
             }
             androidMain.dependencies {
-                implementation("io.ktor:ktor-client-cio:3.5.1")
+                implementation("io.ktor:ktor-client-cio:3.6.0")
             }
             jvmMain.dependencies {
-                implementation("io.ktor:ktor-client-cio:3.5.1")
+                implementation("io.ktor:ktor-client-cio:3.6.0")
             }
             iosMain.dependencies {
-                implementation("io.ktor:ktor-client-darwin:3.5.1")
+                implementation("io.ktor:ktor-client-darwin:3.6.0")
             }
         }
     }
@@ -39,11 +39,11 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
 
 === "Android / JVM"
 
-    ```gradle
+    ```kotlin
     dependencies {
         implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
-        implementation("io.ktor:ktor-client-core:3.5.1")
-        implementation("io.ktor:ktor-client-cio:3.5.1")
+        implementation("io.ktor:ktor-client-core:3.6.0")
+        implementation("io.ktor:ktor-client-cio:3.6.0")
     }
     ```
 
@@ -53,7 +53,7 @@ The ktor lines are there because HTTP and HTTPS tracker announces need an `HttpT
 
     KiteTorrent is pre-release. The artifacts are currently published only as `0.0.1-SNAPSHOT` to your local Maven repository, so consume them via `mavenLocal()`. Add it to your repositories block, and to the `pluginManagement` and `dependencyResolutionManagement` blocks in `settings.gradle.kts` as needed:
 
-    ```gradle
+    ```kotlin
     repositories {
         mavenLocal()
         mavenCentral()
@@ -64,7 +64,7 @@ The ktor lines are there because HTTP and HTTPS tracker announces need an `HttpT
 
     If you just want to read `.torrent` files or magnet links and never open a socket, depend on `io.github.yuroyami:kitetorrent` alone. It is stdlib-only and also runs on JS. See [The core toolkit](core-toolkit.md).
 
-To build, you need **JDK 21** and the **Android SDK** (point `local.properties` at it with `sdk.dir`). These are build-time requirements; the library itself runs wherever your Kotlin targets run.
+To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (`./kotlin`) downloads its own JDK. These are build-time requirements; the library itself runs wherever your Kotlin targets run.
 
 ## Step 2: Create the engine
 
@@ -171,14 +171,14 @@ Once it returns non-null, the same `TorrentSession` API applies: attach `onPiece
 
 The data goes wherever you pointed `FileDiskIo`. With `FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO)`, a single-file torrent named `ubuntu.iso` lands at `/downloads/ubuntu.iso`; a multi-file torrent lands under `/downloads/<torrent-name>/...`, following the layout in `torrent.storage`. Files are sparse by default, so an unfinished download does not reserve its full size in advance.
 
-To verify the library on your machine, run the test suites. The JVM path has 567 tests, including loopback integration tests that download between two real engines over real sockets. Expect one failure: `Socks5UdpTest.proxiedUdpSocketWrapsAndUnwrapsThroughRelay` times out reproducibly.
+To verify the library on your machine, run the test suites. The JVM path has 567 tests, including loopback integration tests that download between two real engines over real sockets.
 
 ```bash
-./gradlew :kitetorrent:jvmTest          # pure-core suite (parsing, hashing, picker, DHT data)
-./gradlew :kitetorrent-session:jvmTest  # engine suite incl. the loopback download + magnet fetch
+./kotlin test -m kitetorrent -p jvm          # pure-core suite (parsing, hashing, picker, DHT data)
+./kotlin test -m kitetorrent-session -p jvm  # engine suite incl. the loopback download + magnet fetch
 ```
 
-The `:kitetorrent-session:jvmTest` run covers the networked paths: a TCP download from a seeder, two engines exchanging a torrent (and again over µTP), a `ut_metadata` magnet fetch, and a full magnet download between two engines.
+The `kitetorrent-session` run covers the networked paths: a TCP download from a seeder, two engines exchanging a torrent (and again over µTP), a `ut_metadata` magnet fetch, and a full magnet download between two engines.
 
 ## Where to next?
 

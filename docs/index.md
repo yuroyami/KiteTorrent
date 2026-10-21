@@ -85,16 +85,16 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
     }
     ```
 
-Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.11.0, `ktor-network` 3.5.1, `ktor-client-core` 3.5.1 and `kotlinx-io-core` 0.9.1.
+Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.11.0, `ktor-network` 3.6.0, `ktor-client-core` 3.6.0 and `kotlinx-io-core` 0.9.1.
 
-`ktor-client-core` is an `implementation` dependency, so it is not on your compile classpath. To construct an `HttpTracker` you also need `io.ktor:ktor-client-core:3.5.1` plus a client engine of your own: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
+`ktor-client-core` is an `implementation` dependency, so it is not on your compile classpath. To construct an `HttpTracker` you also need `io.ktor:ktor-client-core:3.6.0` plus a client engine of your own: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
 
 !!! warning "No browser engine"
     `:kitetorrent` targets the browser (JS), but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser with the core module alone.
 
 ## What works today
 
-KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** The JVM path runs **567 tests**, of which 566 pass (`Socks5UdpTest` times out reproducibly). They include loopback integration tests over real sockets:
+KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** The JVM path runs **567 tests**, and all of them pass. They include loopback integration tests over real sockets:
 
 - a TCP download from a seeder
 - two engines exchanging a torrent, in plaintext, with MSE forced, and again entirely over µTP

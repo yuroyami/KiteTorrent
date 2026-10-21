@@ -114,29 +114,27 @@ Random-access file I/O is the one place the session reaches for a platform sysca
 
 ## Build requirements
 
-KiteTorrent builds with Gradle and the Kotlin Multiplatform plugin.
+KiteTorrent builds with the Kotlin Toolchain (`./kotlin`). The toolchain downloads its own JDK.
+Android steps need the **Android SDK** in `ANDROID_HOME`.
 
-- **JDK 21** or newer.
-- **Android SDK**, with its location in `local.properties` (`sdk.dir`).
-
-Common Gradle tasks:
+Common commands:
 
 === "Test the core"
 
     ```bash
-    ./gradlew :kitetorrent:jvmTest
+    ./kotlin test -m kitetorrent -p jvm
     ```
 
 === "Test the engine"
 
     ```bash
-    ./gradlew :kitetorrent-session:jvmTest
+    ./kotlin test -m kitetorrent-session -p jvm
     ```
 
 === "Build everything"
 
     ```bash
-    ./gradlew build
+    ./kotlin build
     ```
 
 The engine tests include loopback integration runs over real sockets: a TCP download from a seeder, two engines exchanging a torrent (and again entirely over µTP), a `ut_metadata` magnet fetch, and a full magnet download between two engines.
@@ -146,7 +144,7 @@ The engine tests include loopback integration runs over real sockets: a TCP down
 KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mavenLocal`. It is not on Maven Central yet. Publish the snapshot to your local repository, then depend on it:
 
 ```bash
-./gradlew publishToMavenLocal
+./kotlin publish mavenLocal -m kitetorrent-session --transitive
 ```
 
 === "Kotlin (KMP)"

@@ -1,0 +1,115 @@
+# The pure-Kotlin BitTorrent core: bencoding, hashing, .torrent parsing, the peer wire-protocol
+# codec and the piece picker. No sockets, no threads and no disk. It depends on kotlin-stdlib only.
+product:
+  type: kmp/lib
+  platforms:
+    - jvm
+    - android
+    - iosArm64
+    - iosSimulatorArm64
+    - iosX64
+    - js
+
+# `./kotlin publish mavenLocal -m kitetorrent` puts a build into ~/.m2 for tests in other projects.
+repositories:
+  - url: mavenLocal
+    publish: true
+    resolve: false
+
+settings:
+  kotlin:
+    version: 2.4.21
+    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]
+  jvm:
+    jdk:
+      version: 21
+  android:
+    namespace: io.github.yuroyami.kitetorrent
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 2
+    minSdk: 21
+  publishing:
+    enabled: true
+    group: io.github.yuroyami
+    version: 0.0.1-SNAPSHOT
+    pom:
+      name: KiteTorrent
+      description: >-
+        Pure-Kotlin BitTorrent core for Kotlin Multiplatform: bencoding, hashing, .torrent and magnet parsing with
+        v1/v2 info-hashes, the peer wire protocol, the piece picker and the DHT data structures. No sockets, no disk,
+        kotlin-stdlib only.
+      url: https://github.com/yuroyami/KiteTorrent
+      licenses:
+        - name: BSD 3-Clause License
+          url: https://opensource.org/licenses/BSD-3-Clause
+      developers:
+        - id: yuroyami
+          name: yuroyami
+          url: https://github.com/yuroyami
+      scm:
+        url: https://github.com/yuroyami/KiteTorrent
+        connection: scm:git:git://github.com/yuroyami/KiteTorrent.git
+        developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git
+    signArtifacts: true
+    publishSources: true
+    mavenCentral:
+      enabled: true
+      publishingMode: auto
+
+# -Xexport-kdoc keeps the KDoc in the native klibs. If the module already has a
+# settings@native block, add the flag to that block instead.
+settings@native:
+  kotlin:
+    freeCompilerArgs: [ -Xexport-kdoc ]
+
+# Gradle named the klib "io.github.yuroyami:kitetorrent". Keep that name, or libraries built against
+# earlier releases fail to link on Kotlin/Native. Set it per platform: on @native, it also
+# renames the klibs of shared native code, which must keep their own names.
+settings@iosArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent, -Xshort-module-name=kitetorrent ]
+
+settings@iosSimulatorArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent, -Xshort-module-name=kitetorrent ]
+
+settings@iosX64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent, -Xshort-module-name=kitetorrent ]
+
+settings@js:
+  kotlin:
+    freeCompilerArgs: [ -Xir-module-name=io.github.yuroyami:kitetorrent ]
+
+# Tests compile into their own klib, which needs a different name. The test blocks name the
+# same platforms as the blocks above, so the toolchain applies them last.
+test-settings@iosArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent_test, -Xshort-module-name=kitetorrent_test ]
+
+test-settings@iosSimulatorArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent_test, -Xshort-module-name=kitetorrent_test ]
+
+test-settings@iosX64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent_test, -Xshort-module-name=kitetorrent_test ]
+
+test-settings@js:
+  kotlin:
+    freeCompilerArgs: [ -Xir-module-name=kitetorrent_test ]
+
+plugins:
+  dokka:
+    enabled: true
+    moduleName: kitetorrent
+    includes: [ Module.md ]
+    customStyleSheets: [ ../docs/api-theme/kite.css ]
+    templatesDir: ../dokka-templates
+    footerMessage: BSD-3-Clause · KiteTorrent is part of the Kite family.
+    sourceLinkUrl: https://github.com/yuroyami/KiteTorrent/blob/main/kitetorrent/src
+    # `./kotlin do dokkaSite` merges the pages of these modules into build/dokka/html.
+    siteName: KiteTorrent
+    siteModules: [ kitetorrent, kitetorrent-session ]
+    siteIncludes: [ ../kitetorrent-session/Module.md ]

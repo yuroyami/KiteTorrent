@@ -1,0 +1,112 @@
+# The live BitTorrent engine: peer connections, trackers, the DHT node, disk I/O and rate limiting.
+# It uses coroutines, ktor-network and kotlinx-io.
+product:
+  type: kmp/lib
+  platforms:
+    - jvm
+    - android
+    - iosArm64
+    - iosSimulatorArm64
+    - iosX64
+
+dependencies:
+  - //kitetorrent: exported
+  - $libs.kotlinx.coroutines.core
+  - $libs.ktor.network
+  - $libs.ktor.client.core
+  - $libs.kotlinx.io.core
+
+dependencies@jvm:
+  - $libs.ktor.client.cio
+
+# `./kotlin publish mavenLocal -m kitetorrent-session` puts a build into ~/.m2 for tests in other projects.
+repositories:
+  - url: mavenLocal
+    publish: true
+    resolve: false
+
+settings:
+  kotlin:
+    version: 2.4.21
+    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi, kotlinx.coroutines.ExperimentalCoroutinesApi ]
+  jvm:
+    jdk:
+      version: 21
+  android:
+    namespace: io.github.yuroyami.kitetorrent.session
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 2
+    minSdk: 21
+  publishing:
+    enabled: true
+    group: io.github.yuroyami
+    version: 0.0.1-SNAPSHOT
+    pom:
+      name: KiteTorrent Session
+      description: >-
+        The live BitTorrent engine for KiteTorrent: peer connections over TCP and uTP, HTTP and UDP trackers, a DHT
+        node, web seeds, port mapping, proxies, MSE encryption, rate limiting and disk I/O. Built on coroutines, ktor-
+        network and kotlinx-io.
+      url: https://github.com/yuroyami/KiteTorrent
+      licenses:
+        - name: BSD 3-Clause License
+          url: https://opensource.org/licenses/BSD-3-Clause
+      developers:
+        - id: yuroyami
+          name: yuroyami
+          url: https://github.com/yuroyami
+      scm:
+        url: https://github.com/yuroyami/KiteTorrent
+        connection: scm:git:git://github.com/yuroyami/KiteTorrent.git
+        developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git
+    signArtifacts: true
+    publishSources: true
+    mavenCentral:
+      enabled: true
+      publishingMode: auto
+
+# -Xexport-kdoc keeps the KDoc in the native klibs. If the module already has a
+# settings@native block, add the flag to that block instead.
+settings@native:
+  kotlin:
+    freeCompilerArgs: [ -Xexport-kdoc ]
+
+# Gradle named the klib "io.github.yuroyami:kitetorrent-session". Keep that name, or libraries built against
+# earlier releases fail to link on Kotlin/Native. Set it per platform: on @native, it also
+# renames the klibs of shared native code, which must keep their own names.
+settings@iosArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent-session, -Xshort-module-name=kitetorrent-session ]
+
+settings@iosSimulatorArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent-session, -Xshort-module-name=kitetorrent-session ]
+
+settings@iosX64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent-session, -Xshort-module-name=kitetorrent-session ]
+
+# Tests compile into their own klib, which needs a different name. The test blocks name the
+# same platforms as the blocks above, so the toolchain applies them last.
+test-settings@iosArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent-session_test, -Xshort-module-name=kitetorrent-session_test ]
+
+test-settings@iosSimulatorArm64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent-session_test, -Xshort-module-name=kitetorrent-session_test ]
+
+test-settings@iosX64:
+  kotlin:
+    freeCompilerArgs: [ -module-name=kitetorrent-session_test, -Xshort-module-name=kitetorrent-session_test ]
+
+plugins:
+  dokka:
+    enabled: true
+    moduleName: kitetorrent-session
+    includes: [ Module.md ]
+    customStyleSheets: [ ../docs/api-theme/kite.css ]
+    templatesDir: ../dokka-templates
+    footerMessage: BSD-3-Clause · KiteTorrent is part of the Kite family.
+    sourceLinkUrl: https://github.com/yuroyami/KiteTorrent/blob/main/kitetorrent-session/src

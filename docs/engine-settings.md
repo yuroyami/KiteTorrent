@@ -229,7 +229,7 @@ val engine = KiteTorrentEngine(
 )
 ```
 
-`HttpTracker(client, maxResponseBytes, network)` takes the ktor `HttpClient` from you, so the platform engine is your choice: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build (Ktor 3.5.1). `maxResponseBytes` bounds a tracker reply body at 2 MiB by default and rejects anything larger with `PACKET_TOO_LARGE`. `network` is what lets a plain `http://` announce go through a proxy. See [Proxies](#proxies).
+`HttpTracker(client, maxResponseBytes, network)` takes the ktor `HttpClient` from you, so the platform engine is your choice: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build (Ktor 3.6.0). `maxResponseBytes` bounds a tracker reply body at 2 MiB by default and rejects anything larger with `PACKET_TOO_LARGE`. `network` is what lets a plain `http://` announce go through a proxy. See [Proxies](#proxies).
 
 For most flows you do not touch the tracker classes directly; you add a torrent and the engine announces to the trackers in its metadata. When you do want to drive discovery by hand, the engine exposes it:
 

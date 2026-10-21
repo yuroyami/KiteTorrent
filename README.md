@@ -9,7 +9,7 @@ seeding, magnet links, a DHT node, µTP, encryption and proxies.
 direction and review of its author.</sub>
 
 [![Docs](https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb)](https://yuroyami.github.io/KiteTorrent/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.10-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20JVM%20|%20JS-success)](#targets)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-lightgrey)](#license-and-credits)
 
@@ -82,7 +82,7 @@ KiteTorrent is not on Maven Central. It is versioned `0.0.1-SNAPSHOT` and consum
 through `mavenLocal()`, so publish it yourself first:
 
 ```bash
-./gradlew publishToMavenLocal
+./kotlin publish mavenLocal -m kitetorrent-session --transitive
 ```
 
 ```kotlin
@@ -97,17 +97,17 @@ kotlin {
 
             // Only needed to construct an HttpTracker: the session module depends on
             // ktor-client-core with `implementation`, so it is not on your classpath.
-            implementation("io.ktor:ktor-client-core:3.5.1")
+            implementation("io.ktor:ktor-client-core:3.6.0")
         }
-        jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.5.1") }
-        iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.5.1") }
+        jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.0") }
+        iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.6.0") }
     }
 }
 ```
 
-`mavenLocal()` has to be in your `repositories { }` block. Building KiteTorrent
-from source needs JDK 21 and the Android SDK, with `sdk.dir` set in
-`local.properties`.
+`mavenLocal()` has to be in your `repositories { }` block. KiteTorrent builds with
+the Kotlin Toolchain (`./kotlin`), which downloads its own JDK. Android steps need
+the Android SDK in `ANDROID_HOME`.
 
 ## What it does
 
@@ -253,9 +253,7 @@ argument, avoids the problem completely, because it takes a different branch.
 ## Testing
 
 The JVM path runs 567 tests: 462 in the core's common suite and 105 in the session
-module. 566 pass. `Socks5UdpTest.proxiedUdpSocketWrapsAndUnwrapsThroughRelay` times
-out after 15 seconds against its own loopback relay. That one failure repeats on every
-local run, and nothing else fails.
+module. All of them pass.
 
 The suites check their results against published reference data: FIPS vectors for
 SHA-1/256/512, RFC 8032 for ed25519, real `.torrent` files whose info-hashes are
@@ -263,8 +261,8 @@ cross-checked against an independent implementation, and BEP golden bytes for th
 ut_pex and the UDP tracker.
 
 ```bash
-./gradlew :kitetorrent:jvmTest              # pure-core suite
-./gradlew :kitetorrent-session:jvmTest      # engine suite incl. the loopback runs
+./kotlin test -m kitetorrent -p jvm            # pure-core suite
+./kotlin test -m kitetorrent-session -p jvm    # engine suite incl. the loopback runs
 ```
 
 The loopback tests run over real sockets:
