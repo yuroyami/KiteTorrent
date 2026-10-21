@@ -1,0 +1,104 @@
+# Contributing to KiteTorrent
+
+Open work lives in [GitHub Issues](https://github.com/yuroyami/KiteTorrent/issues).
+Every issue says how to reproduce the problem and how to prove it is fixed.
+
+## Ground rules
+
+- One change, one issue. Reference it in the commit as `Fixes #123`.
+- A defect fix ships with the regression test named in its issue. That test must
+  fail before the fix and pass after it.
+- Do not change generated output under `build/`. It is ignored and rebuilt.
+- Do not treat a passing suite as proof against hostile input. Most of the
+  current tests use valid fixtures.
+
+## Build requirements
+
+KiteTorrent builds with the Kotlin Toolchain (`./kotlin`). The toolchain downloads its own JDK.
+
+- Xcode, for the Apple targets
+- The Android SDK in `ANDROID_HOME`, for the Android targets
+
+## The gate
+
+Run at least the JVM suite before every commit. Run the rest when you touch the
+code they cover.
+
+Core and session on the JVM, the widest live coverage there is:
+
+```bash
+./kotlin test -p jvm
+```
+
+Shared logic on the Apple simulator. This runs the common tests only, not the
+live socket and disk tests, which exist for the JVM alone:
+
+```bash
+./kotlin test -p iosSimulatorArm64
+```
+
+Core on Node. `./kotlin test` cannot run the JS tests, so this script links them and runs them in
+Node. It has no per-test timeout, so the slow crypto tests of #62 pass here:
+
+```bash
+python3 .github/scripts/web-tests/run.py
+```
+
+Android artifacts:
+
+```bash
+./kotlin build -p android
+```
+
+Apple release frameworks, all six of them. The toolchain builds klibs only, so a script links the
+frameworks and the XCFrameworks from them:
+
+```bash
+./kotlin build -p iosArm64 -p iosSimulatorArm64 -p iosX64
+```
+
+```bash
+python3 .github/scripts/apple_frameworks.py --build-type release
+```
+
+Publication metadata. This command writes both modules, with their POM and Gradle module files, to
+`~/.m2`:
+
+```bash
+./kotlin publish mavenLocal -m kitetorrent-session --transitive
+```
+
+```bash
+./kotlin check
+```
+
+That last command is the whole verification lifecycle. It runs the tests in debug and release on
+every platform this machine can run, plus the plugin checks. It does not run the JS tests.
+
+## Documentation
+
+The guide site and the API reference both build locally:
+
+```bash
+./kotlin do dokka
+```
+
+```bash
+./kotlin do dokkaSite
+```
+
+```bash
+mkdocs build --strict
+```
+
+## Running the suites cleanly
+
+- The x64 simulator tests cannot run on an Apple silicon host. Only the x64
+  frameworks link there.
+
+## Reporting a defect
+
+Include the reproduction, not the symptom: the input, the exact commands, and
+what you expected against what happened. Never paste a personal file path or the
+name of a real torrent. Build a synthetic fixture instead, or describe the class
+of file.
