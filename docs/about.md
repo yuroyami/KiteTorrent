@@ -61,7 +61,7 @@ If a download stalls, a torrent fails to parse, or a peer interaction misbehaves
 
 ## Contributing
 
-Contributions are welcome. Check the [GitHub repository](https://github.com/yuroyami/KiteTorrent) for open issues. Test additions and protocol fixes are especially valuable. The component-by-component map for contributors is [PORTING_STATUS.md](https://github.com/yuroyami/KiteTorrent/blob/main/PORTING_STATUS.md). The [API reference](https://yuroyami.github.io/KiteTorrent/api/) is the place to confirm a signature before you build against it.
+Contributions are welcome. Check the [GitHub repository](https://github.com/yuroyami/KiteTorrent) for open issues. Test additions and protocol fixes are especially valuable. The [API reference](https://yuroyami.github.io/KiteTorrent/api/) is the place to confirm a signature before you build against it.
 
 ## License and credits
 
