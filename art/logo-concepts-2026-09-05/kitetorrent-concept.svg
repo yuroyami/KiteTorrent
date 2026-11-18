@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+<title id="title">KiteTorrent — Magnet swarm</title>
+<desc id="desc">Four equal peers surround a magnet and one data piece, connecting torrent discovery and piece exchange to the kite sail. A short-tailed geometric kite in Kotlin violet, magenta and orange.</desc>
+<defs>
+<linearGradient id="sail" gradientUnits="userSpaceOnUse" x1="352" y1="256" x2="672" y2="576">
+ <stop offset="0" stop-color="#7F52FF"/><stop offset="0.333333" stop-color="#7136F4"/>
+ <stop offset="0.333333" stop-color="#BC35E8"/><stop offset="0.666667" stop-color="#D63BDD"/>
+ <stop offset="0.666667" stop-color="#FF8C25"/><stop offset="1" stop-color="#FF6950"/>
+</linearGradient>
+<linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="500" y1="736" x2="570" y2="944">
+ <stop offset="0" stop-color="#7136F4"/><stop offset="0.333333" stop-color="#7F42FC"/>
+ <stop offset="0.333333" stop-color="#BC35E8"/><stop offset="0.666667" stop-color="#D63BDD"/>
+ <stop offset="0.666667" stop-color="#FF8C25"/><stop offset="1" stop-color="#FF7840"/>
+</linearGradient>
+<clipPath id="inner"><path d="M512 152L776 416L512 680L248 416Z"/></clipPath>
+</defs>
+<polygon fill="url(#tail)" transform="translate(512 736) scale(.7) translate(-512 -736)" points="512,716 472,786 546,838 494,898 574,956 574,920 536,892 586,832 512,780 532,728"/>
+<path fill="url(#sail)" d="M512 96L832 416L512 736L192 416Z"/>
+<g fill="#FFFFFF"><path d="M512 232L696 416L512 600L328 416Z" fill="none" stroke="#FFFFFF" stroke-width="18"/>
+    <circle cx="512" cy="232" r="27"/><circle cx="696" cy="416" r="27"/><circle cx="512" cy="600" r="27"/><circle cx="328" cy="416" r="27"/>
+    <path d="M424 356H470V437C470 493 554 493 554 437V356H600V437C600 550 424 550 424 437Z"/>
+    <path d="M424 316H470V342H424ZM554 316H600V342H554Z"/>
+    <path d="M512 383L537 408L512 433L487 408Z"/></g></svg>
