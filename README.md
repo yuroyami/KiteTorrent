@@ -9,7 +9,7 @@ seeding, magnet links, a DHT node, µTP, encryption and proxies.
 direction and review of its author.</sub>
 
 [![Docs](https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb)](https://yuroyami.github.io/KiteTorrent/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20JVM%20|%20JS-success)](#targets)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-lightgrey)](#license-and-credits)
 
