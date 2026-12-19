@@ -203,7 +203,7 @@ val torrentBytes = creator.generateBuffer()
 | iOS arm64 | yes | yes |
 | iOS simulator arm64 | yes | yes |
 | iOS x64 | yes | yes |
-| JVM (JDK 21 toolchain) | yes | yes |
+| JVM (Java 21 or later) | yes | yes |
 | JS (IR, browser and Node) | yes | no |
 
 The session module has no JS target. Browsers expose no raw TCP or UDP socket, so

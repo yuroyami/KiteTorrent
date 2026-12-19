@@ -31,7 +31,9 @@ settings:
     optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi, kotlinx.coroutines.ExperimentalCoroutinesApi ]
   jvm:
     jdk:
-      version: 21
+      version: 25
+    # The bytecode target it had on JDK 21.
+    release: 21
   android:
     namespace: io.github.yuroyami.kitetorrent.session
     compileSdk:
