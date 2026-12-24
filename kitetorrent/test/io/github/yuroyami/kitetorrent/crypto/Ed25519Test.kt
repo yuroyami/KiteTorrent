@@ -135,4 +135,44 @@ class Ed25519Test {
         assertFalse(Ed25519.verify(ByteArray(63), ByteArray(0), pub))
         assertFalse(Ed25519.verify(ByteArray(64), ByteArray(0), ByteArray(31)))
     }
+
+    @Test
+    fun matchesAnIndependentImplementation() {
+        // 40 key pairs and signatures, folded into one digest. The expected digest comes from
+        // the same loop over OpenSSL, through Python's cryptography package.
+        val all = Sha256()
+        for (i in 0 until 40) {
+            val seed = Sha256.hash(byteArrayOf(i.toByte()))
+            val message = ByteArray(i * 6) { seed[it % 32] }
+            val (pub, priv) = Ed25519.createKeypair(seed)
+            val signature = Ed25519.sign(message, pub, priv)
+            assertTrue(Ed25519.verify(signature, message, pub))
+            all.update(pub).update(signature)
+        }
+        assertEquals("f6b5491a014f0b87f924a775c140ff3e4aa8457026d21d1384fceddfa45dffa2", Hex.encode(all.digest()))
+    }
+
+    @Test
+    fun rejectsNonCanonicalInput() {
+        val message = byteArrayOf(1, 2, 3)
+        val (pub, priv) = Ed25519.createKeypair(ByteArray(32) { 5 })
+        val signature = Ed25519.sign(message, pub, priv)
+
+        // S + L verifies against the same equation, so it must be refused by its size.
+        val order = Hex.decode("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+        val malleated = signature.copyOf()
+        var carry = 0
+        for (i in 0 until 32) {
+            val sum = (malleated[32 + i].toInt() and 0xff) + (order[i].toInt() and 0xff) + carry
+            malleated[32 + i] = sum.toByte()
+            carry = sum shr 8
+        }
+        assertFalse(Ed25519.verify(malleated, message, pub))
+
+        // y = 2 is not on the curve, y = p + 1 is not canonical, and x = 0 has no negative.
+        val offCurve = ByteArray(32).also { it[0] = 2 }
+        val notReduced = ByteArray(32) { -1 }.also { it[0] = 0xee.toByte(); it[31] = 0x7f }
+        val minusZero = ByteArray(32).also { it[0] = 1; it[31] = 0x80.toByte() }
+        for (key in listOf(offCurve, notReduced, minusZero)) assertFalse(Ed25519.verify(signature, message, key))
+    }
 }

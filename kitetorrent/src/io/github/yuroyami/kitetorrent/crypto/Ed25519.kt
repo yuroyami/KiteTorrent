@@ -1,32 +1,23 @@
 package io.github.yuroyami.kitetorrent.crypto
 
-import io.github.yuroyami.kitetorrent.math.BigInt
+import kotlin.math.floor
 
 /**
- * Ed25519 signatures (RFC 8032), pure Kotlin. Used by libtorrent for BEP-44
- * mutable DHT items; the C++ lives under `src/ed25519/` (ref10: `ge.cpp`,
- * `fe.cpp`, `sc.cpp`, `sign.cpp`, `keypair.cpp`, `verify.cpp`).
+ * Ed25519 signatures (RFC 8032), used for BEP 44 mutable DHT items.
  *
- * Rather than transcribing ref10's hand-rolled radix-2^25.5 field arithmetic and
- * its giant precomputed base-point table (extremely error-prone), this is a
- * compact textbook implementation:
+ * Field elements are sixteen 16-bit limbs held in a [DoubleArray], the representation TweetNaCl.js
+ * uses. Every product and every sum of products stays far below 2^53, so the arithmetic is exact,
+ * and it runs at native speed on JavaScript, where a [Long] is emulated.
  *
- *  - field arithmetic mod p = 2^255 - 19 via [BigInt];
- *  - the twisted Edwards curve  -x^2 + y^2 = 1 + d*x^2*y^2  in extended
- *    coordinates (X,Y,Z,T) with the standard add/double formulas;
- *  - scalar multiplication by constant-position double-and-add;
- *  - SHA-512 from [Sha512] for the key/nonce/challenge hashes;
- *  - scalars reduced mod the group order
- *    L = 2^252 + 27742317777372353535851937790883648493.
+ * Every operation on a secret takes the same steps whatever the secret is: the scalar ladder does
+ * one swap, one addition and one doubling per bit, the swap is a mask and not a branch, and the
+ * loop counts are fixed. [verify] works on public values only and may return early.
+ * This is constant time by construction in the source. No compiler or JIT promises to keep it so.
  *
- * Slower than ref10 but correct and small. Validated against the RFC 8032 /
- * libgcrypt vectors that libtorrent itself uses (see `test/test_ed25519.cpp`).
- *
- * Key layout matches libtorrent exactly:
- *  - `createKeypair(seed32)` -> (publicKey 32, privateKey 64) where
- *    privateKey = SHA-512(seed); privateKey[0..32) is the clamped scalar `a`,
- *    privateKey[32..64) is the nonce prefix.
- *  - `sign` / `verify` operate on those 32/64-byte blobs.
+ * Key layout matches libtorrent:
+ *  - `createKeypair(seed32)` -> (publicKey 32, privateKey 64) where privateKey = SHA-512(seed),
+ *    privateKey[0..32) is the clamped scalar and privateKey[32..64) is the nonce prefix.
+ *  - `sign` and `verify` work on those 32 and 64 byte arrays.
  */
 object Ed25519 {
 
@@ -36,14 +27,10 @@ object Ed25519 {
      */
     fun createKeypair(seed: ByteArray): Pair<ByteArray, ByteArray> {
         require(seed.size == 32) { "seed must be 32 bytes, was ${seed.size}" }
-        val privateKey = Sha512.hash(seed) // 64 bytes
-        // clamp the lower half into a valid scalar
+        val privateKey = Sha512.hash(seed)
         privateKey[0] = (privateKey[0].toInt() and 248).toByte()
         privateKey[31] = ((privateKey[31].toInt() and 63) or 64).toByte()
-
-        val a = leToScalar(privateKey, 0)
-        val publicKey = encodePoint(scalarMultBase(a))
-        return publicKey to privateKey
+        return encodePoint(scalarMultBase(privateKey)) to privateKey
     }
 
     /**
@@ -56,253 +43,334 @@ object Ed25519 {
         require(privateKey.size == 64) { "private key must be 64 bytes" }
 
         // r = SHA-512(prefix || message) mod L
-        val r = Sha512().update(privateKey, 32, 32).update(message).digest()
-        val rScalar = reduceScalar(r)
-        val rPoint = scalarMultBase(rScalar)
-        val rEnc = encodePoint(rPoint) // first 32 bytes of signature
-
+        val r = reduceScalar(Sha512().update(privateKey, 32, 32).update(message).digest())
+        val rEnc = encodePoint(scalarMultBase(r))
         // k = SHA-512(R || A || message) mod L
-        val k = Sha512().update(rEnc).update(publicKey).update(message).digest()
-        val kScalar = reduceScalar(k)
+        val k = reduceScalar(Sha512().update(rEnc).update(publicKey).update(message).digest())
 
         // S = (r + k * a) mod L
-        val a = leToScalar(privateKey, 0)
-        val s = (rScalar + kScalar.modMul(a, L)).mod(L)
-
-        val sig = ByteArray(64)
-        rEnc.copyInto(sig, 0, 0, 32)
-        scalarToLe(s).copyInto(sig, 32, 0, 32)
-        return sig
+        val x = LongArray(64)
+        for (i in 0 until 32) x[i] = r[i].toLong() and 0xff
+        for (i in 0 until 32) {
+            for (j in 0 until 32) x[i + j] += (k[i].toLong() and 0xff) * (privateKey[j].toLong() and 0xff)
+        }
+        val s = modL(x)
+        r.fill(0)
+        x.fill(0)
+        return rEnc + s
     }
 
     /**
-     * Verify [signature] over [message] under [publicKey] (libtorrent's
-     * `ed25519_verify`). Returns true iff valid.
+     * Verify [signature] over [message] under [publicKey] (libtorrent's `ed25519_verify`).
+     * Returns true iff valid. An `S` at or above the group order, and a public key that is not the
+     * canonical encoding of a curve point, are both rejected.
      */
     fun verify(signature: ByteArray, message: ByteArray, publicKey: ByteArray): Boolean {
         if (signature.size != 64 || publicKey.size != 32) return false
-        // S must be in [0, L). Reject the high bit (matches `signature[63] & 224` and more).
-        if (signature[63].toInt() and 0xe0 != 0) return false
-
-        val a = decodePoint(publicKey) ?: return false
-        val s = leToScalar(signature, 32)
-        if (s >= L) return false
+        val s = signature.copyOfRange(32, 64)
+        if (!isBelow(s, ORDER)) return false
+        val minusA = decodeNegated(publicKey) ?: return false
 
         // k = SHA-512(R || A || message) mod L
-        val k = Sha512().update(signature, 0, 32).update(publicKey).update(message).digest()
-        val kScalar = reduceScalar(k)
+        val k = reduceScalar(Sha512().update(signature, 0, 32).update(publicKey).update(message).digest())
 
-        // Check [S]B == R + [k]A, i.e. [S]B - [k]A == R.
-        val sb = scalarMultBase(s)
-        val ka = scalarMult(kScalar, a)
-        val r = add(sb, negate(ka))
+        // [S]B - [k]A must encode to R.
+        val r = scalarMult(minusA, k)
+        add(r, scalarMultBase(s))
         val rEnc = encodePoint(r)
-
-        return rEnc.contentEquals(signature.copyOfRange(0, 32))
+        for (i in 0 until 32) if (rEnc[i] != signature[i]) return false
+        return true
     }
 
-    // ============================================================
-    // Field arithmetic mod p = 2^255 - 19
-    // ============================================================
+    // ---- field arithmetic mod 2^255 - 19 ----
 
-    // p = 2^255 - 19
-    private val P: BigInt = pow2(255) - BigInt.fromInt(19)
+    private fun fe(vararg limbs: Int): DoubleArray = DoubleArray(16) { if (it < limbs.size) limbs[it].toDouble() else 0.0 }
 
-    // group order L = 2^252 + 27742317777372353535851937790883648493
-    private val L: BigInt =
-        pow2(252) + BigInt.fromHex("14def9dea2f79cd65812631a5cf5d3ed")
+    private val D = fe(
+        0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070,
+        0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203,
+    )
+    private val D2 = fe(
+        0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0,
+        0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406,
+    )
+    private val SQRT_M1 = fe(
+        0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43,
+        0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83,
+    )
+    private val BASE_X = fe(
+        0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c,
+        0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169,
+    )
+    private val BASE_Y = fe(
+        0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666,
+        0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666,
+    )
 
-    // curve constant d = -121665 / 121666 mod p
-    private val D: BigInt = run {
-        val num = P - BigInt.fromInt(121665)          // -121665 mod p
-        val den = BigInt.fromInt(121666)
-        fieldMul(num, fieldInv(den))
+    /** The field prime, little-endian. */
+    private val PRIME = ByteArray(32) { if (it == 0) 0xed.toByte() else if (it == 31) 0x7f else -1 }
+
+    /** The group order L = 2^252 + 27742317777372353535851937790883648493, little-endian. */
+    private val ORDER = byteArrayOf(
+        0xed.toByte(), 0xd3.toByte(), 0xf5.toByte(), 0x5c, 0x1a, 0x63, 0x12, 0x58,
+        0xd6.toByte(), 0x9c.toByte(), 0xf7.toByte(), 0xa2.toByte(), 0xde.toByte(), 0xf9.toByte(), 0xde.toByte(), 0x14,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+    )
+
+    private fun feAdd(o: DoubleArray, a: DoubleArray, b: DoubleArray) {
+        for (i in 0 until 16) o[i] = a[i] + b[i]
     }
 
-    // sqrt(-1) mod p = 2^((p-1)/4)
-    private val SQRT_M1: BigInt = run {
-        val e = (P - BigInt.ONE).let { divByPow2(it, 2) } // (p-1)/4
-        BigInt.TWO.modPow(e, P)
+    private fun feSub(o: DoubleArray, a: DoubleArray, b: DoubleArray) {
+        for (i in 0 until 16) o[i] = a[i] - b[i]
     }
 
-    private fun fieldAdd(a: BigInt, b: BigInt): BigInt = (a + b).mod(P)
-    private fun fieldSub(a: BigInt, b: BigInt): BigInt = (a + P - b.mod(P)).mod(P)
-    private fun fieldMul(a: BigInt, b: BigInt): BigInt = a.modMul(b, P)
-    private fun fieldInv(a: BigInt): BigInt = a.modPow(P - BigInt.TWO, P) // Fermat
-
-    // ============================================================
-    // Twisted Edwards points in extended coords (X : Y : Z : T), T = XY/Z
-    // Curve: -x^2 + y^2 = 1 + d x^2 y^2
-    // ============================================================
-
-    private class Pt(val x: BigInt, val y: BigInt, val z: BigInt, val t: BigInt)
-
-    // Neutral element (0, 1).
-    private val IDENTITY = Pt(BigInt.ZERO, BigInt.ONE, BigInt.ONE, BigInt.ZERO)
-
-    // Base point B = (x, 4/5) with x even (the standard ed25519 generator).
-    private val BASE: Pt = run {
-        val y = fieldMul(BigInt.fromInt(4), fieldInv(BigInt.fromInt(5)))
-        val x = recoverX(y, 0) ?: error("base point x recovery failed")
-        Pt(x, y, BigInt.ONE, fieldMul(x, y))
-    }
-
-    /** Unified addition (independent of whether the points are equal). */
-    private fun add(p1: Pt, p2: Pt): Pt {
-        // RFC 8032 add-2008-hwcd-3 with a = -1
-        val a = fieldMul(fieldSub(p1.y, p1.x), fieldSub(p2.y, p2.x))
-        val b = fieldMul(fieldAdd(p1.y, p1.x), fieldAdd(p2.y, p2.x))
-        val c = fieldMul(fieldMul(p1.t, p2.t), fieldMul(BigInt.TWO, D))
-        val dd = fieldMul(fieldMul(p1.z, p2.z), BigInt.TWO)
-        val e = fieldSub(b, a)
-        val f = fieldSub(dd, c)
-        val g = fieldAdd(dd, c)
-        val h = fieldAdd(b, a)
-        val x3 = fieldMul(e, f)
-        val y3 = fieldMul(g, h)
-        val t3 = fieldMul(e, h)
-        val z3 = fieldMul(f, g)
-        return Pt(x3, y3, z3, t3)
-    }
-
-    private fun negate(p: Pt): Pt = Pt(fieldSub(BigInt.ZERO, p.x), p.y, p.z, fieldSub(BigInt.ZERO, p.t))
-
-    /** Constant-position double-and-add over the 253-bit scalar. */
-    private fun scalarMult(scalar: BigInt, p: Pt): Pt {
-        var result = IDENTITY
-        var addend = p
-        var i = 0
-        val bits = 256
-        while (i < bits) {
-            if (scalar.testBit(i)) result = add(result, addend)
-            addend = add(addend, addend)
-            i++
+    /** Bring every limb back near 16 bits, folding the top carry in as 38 because 2^256 = 38 mod p. */
+    private fun carry(o: DoubleArray) {
+        var c = 0.0
+        for (i in 0 until 16) {
+            val v = o[i] + c
+            c = floor(v / 65536.0)
+            o[i] = v - c * 65536.0
         }
-        return result
+        o[0] += 38.0 * c
     }
 
-    private fun scalarMultBase(scalar: BigInt): Pt = scalarMult(scalar, BASE)
+    private fun feMul(o: DoubleArray, a: DoubleArray, b: DoubleArray) {
+        val t = DoubleArray(31)
+        for (i in 0 until 16) {
+            val ai = a[i]
+            for (j in 0 until 16) t[i + j] += ai * b[j]
+        }
+        for (i in 0 until 15) t[i] += 38.0 * t[i + 16]
+        t.copyInto(o, 0, 0, 16)
+        carry(o)
+        carry(o)
+    }
 
-    // ============================================================
-    // Point encoding / decoding (RFC 8032 section 5.1.2 / 5.1.3)
-    // ============================================================
+    /** a^(p-2), the inverse of [a]. The exponent is public. */
+    private fun feInvert(a: DoubleArray): DoubleArray {
+        val c = a.copyOf()
+        for (i in 253 downTo 0) {
+            feMul(c, c, c)
+            if (i != 2 && i != 4) feMul(c, c, a)
+        }
+        return c
+    }
 
-    /** Encode point to 32 bytes: little-endian y, top bit = parity of x. */
-    private fun encodePoint(p: Pt): ByteArray {
-        val zInv = fieldInv(p.z)
-        val x = fieldMul(p.x, zInv)
-        val y = fieldMul(p.y, zInv)
-        val out = fieldToLe32(y)
-        // set high bit of last byte to LSB of x
-        if (x.testBit(0)) out[31] = (out[31].toInt() or 0x80).toByte()
+    /** a^((p-5)/8), the core of the square root. The exponent is public. */
+    private fun fePow2523(a: DoubleArray): DoubleArray {
+        val c = a.copyOf()
+        for (i in 250 downTo 0) {
+            feMul(c, c, c)
+            if (i != 1) feMul(c, c, a)
+        }
+        return c
+    }
+
+    /** The canonical 32-byte little-endian form of [n]. */
+    private fun fePack(n: DoubleArray): ByteArray {
+        val t = n.copyOf()
+        repeat(3) { carry(t) }
+        val m = IntArray(16)
+        val v = IntArray(16) { t[it].toInt() }
+        // Subtract p twice, keeping the difference only when it did not go negative.
+        repeat(2) {
+            m[0] = v[0] - 0xffed
+            for (i in 1 until 15) {
+                m[i] = v[i] - 0xffff - ((m[i - 1] shr 16) and 1)
+                m[i - 1] = m[i - 1] and 0xffff
+            }
+            m[15] = v[15] - 0x7fff - ((m[14] shr 16) and 1)
+            m[14] = m[14] and 0xffff
+            val keep = -((m[15] shr 16) and 1) // all ones when the subtraction went negative
+            for (i in 0 until 16) v[i] = (v[i] and keep) or (m[i] and keep.inv())
+        }
+        return ByteArray(32) { (v[it shr 1] shr ((it and 1) * 8)).toByte() }
+    }
+
+    private fun feUnpack(b: ByteArray): DoubleArray {
+        val o = DoubleArray(16) { ((b[2 * it].toInt() and 0xff) or ((b[2 * it + 1].toInt() and 0xff) shl 8)).toDouble() }
+        o[15] = (o[15].toInt() and 0x7fff).toDouble()
+        return o
+    }
+
+    private fun feEquals(a: DoubleArray, b: DoubleArray): Boolean = fePack(a).contentEquals(fePack(b))
+
+    // ---- points in extended coordinates (X, Y, Z, T), T = XY/Z ----
+
+    private class Point(val x: DoubleArray, val y: DoubleArray, val z: DoubleArray, val t: DoubleArray)
+
+    /** p += q. The formula is complete, so it also doubles when p and q are the same object. */
+    private fun add(p: Point, q: Point) {
+        val a = DoubleArray(16)
+        val b = DoubleArray(16)
+        val c = DoubleArray(16)
+        val d = DoubleArray(16)
+        val t = DoubleArray(16)
+        feSub(a, p.y, p.x)
+        feSub(t, q.y, q.x)
+        feMul(a, a, t)
+        feAdd(b, p.x, p.y)
+        feAdd(t, q.x, q.y)
+        feMul(b, b, t)
+        feMul(c, p.t, q.t)
+        feMul(c, c, D2)
+        feMul(d, p.z, q.z)
+        feAdd(d, d, d)
+        val e = DoubleArray(16)
+        val f = DoubleArray(16)
+        val g = DoubleArray(16)
+        val h = DoubleArray(16)
+        feSub(e, b, a)
+        feSub(f, d, c)
+        feAdd(g, d, c)
+        feAdd(h, b, a)
+        feMul(p.x, e, f)
+        feMul(p.y, h, g)
+        feMul(p.z, g, f)
+        feMul(p.t, e, h)
+    }
+
+    /** Exchange [p] and [q] when [bit] is 1, touching the same memory either way. */
+    private fun conditionalSwap(p: Point, q: Point, bit: Int) {
+        val mask = -bit
+        conditionalSwap(p.x, q.x, mask)
+        conditionalSwap(p.y, q.y, mask)
+        conditionalSwap(p.z, q.z, mask)
+        conditionalSwap(p.t, q.t, mask)
+    }
+
+    private fun conditionalSwap(a: DoubleArray, b: DoubleArray, mask: Int) {
+        for (i in 0 until 16) {
+            // Limbs come out of carry, so they are whole numbers that fit an Int.
+            val x = a[i].toInt()
+            val y = b[i].toInt()
+            val t = mask and (x xor y)
+            a[i] = (x xor t).toDouble()
+            b[i] = (y xor t).toDouble()
+        }
+    }
+
+    /** [scalar] times [point], over all 256 bits. [point] is overwritten. */
+    private fun scalarMult(point: Point, scalar: ByteArray): Point {
+        val r = Point(fe(), fe(1), fe(1), fe())
+        for (i in 255 downTo 0) {
+            val bit = (scalar[i shr 3].toInt() shr (i and 7)) and 1
+            conditionalSwap(r, point, bit)
+            add(point, r)
+            add(r, r)
+            conditionalSwap(r, point, bit)
+        }
+        return r
+    }
+
+    private fun scalarMultBase(scalar: ByteArray): Point {
+        val t = DoubleArray(16)
+        feMul(t, BASE_X, BASE_Y)
+        return scalarMult(Point(BASE_X.copyOf(), BASE_Y.copyOf(), fe(1), t), scalar)
+    }
+
+    /** Little-endian y, with the low bit of x in the top bit. */
+    private fun encodePoint(p: Point): ByteArray {
+        val zi = feInvert(p.z)
+        val x = DoubleArray(16)
+        val y = DoubleArray(16)
+        feMul(x, p.x, zi)
+        feMul(y, p.y, zi)
+        val out = fePack(y)
+        out[31] = (out[31].toInt() xor ((fePack(x)[0].toInt() and 1) shl 7)).toByte()
         return out
     }
 
-    /**
-     * Decode a 32-byte public key to a point, or null if it is not a valid
-     * curve point (mirrors `ge_frombytes` returning non-zero).
-     */
-    private fun decodePoint(enc: ByteArray): Pt? {
-        // y is the low 255 bits, little-endian; bit 255 is the sign of x.
-        val tmp = enc.copyOf(32)
-        val signBit = (tmp[31].toInt() ushr 7) and 1
-        tmp[31] = (tmp[31].toInt() and 0x7f).toByte()
-        val y = leToBig(tmp, 0, 32)
-        if (y >= P) return null
-        val x = recoverX(y, signBit) ?: return null
-        return Pt(x, y, BigInt.ONE, fieldMul(x, y))
-    }
+    /** The negation of the point [encoded] names, or null if it names none (RFC 8032, 5.1.3). */
+    private fun decodeNegated(encoded: ByteArray): Point? {
+        val sign = (encoded[31].toInt() ushr 7) and 1
+        val bytes = encoded.copyOf()
+        bytes[31] = (bytes[31].toInt() and 0x7f).toByte()
+        if (!isBelow(bytes, PRIME)) return null
 
-    /**
-     * Recover the x coordinate from y and the desired sign bit.
-     * x^2 = (y^2 - 1) / (d y^2 + 1).  p = 5 (mod 8), so use the standard
-     * sqrt-with-i candidate selection. Returns null if no square root exists.
-     */
-    private fun recoverX(y: BigInt, sign: Int): BigInt? {
-        val y2 = fieldMul(y, y)
-        val u = fieldSub(y2, BigInt.ONE)
-        val v = fieldAdd(fieldMul(D, y2), BigInt.ONE)
-        val vInv = fieldInv(v)
-        val xx = fieldMul(u, vInv) // candidate for x^2
+        val one = fe(1)
+        val y = feUnpack(bytes)
+        // x^2 = u/v with u = y^2 - 1 and v = d*y^2 + 1
+        val u = DoubleArray(16)
+        val v = DoubleArray(16)
+        feMul(u, y, y)
+        feMul(v, u, D)
+        feSub(u, u, one)
+        feAdd(v, v, one)
+        // Candidate root: u * v^3 * (u * v^7)^((p-5)/8)
+        val v3 = DoubleArray(16)
+        feMul(v3, v, v)
+        feMul(v3, v3, v)
+        val t = DoubleArray(16)
+        feMul(t, v3, v3)
+        feMul(t, t, v)
+        feMul(t, t, u)
+        var x = fePow2523(t)
+        feMul(x, x, v3)
+        feMul(x, x, u)
 
-        // x = xx^((p+3)/8)
-        val exp = divByPow2(P + BigInt.fromInt(3), 3) // (p+3)/8
-        var x = xx.modPow(exp, P)
-
-        // fix up: if x^2 != xx, multiply by sqrt(-1)
-        if (fieldMul(x, x) != xx) {
-            x = fieldMul(x, SQRT_M1)
+        fun squaresBack(): Boolean {
+            feMul(t, x, x)
+            feMul(t, t, v)
+            return feEquals(t, u)
         }
-        if (fieldMul(x, x) != xx) return null // not on curve
-
-        // adjust sign
-        if (x.testBit(0) != (sign == 1)) {
-            x = fieldSub(BigInt.ZERO, x)
+        if (!squaresBack()) {
+            feMul(x, x, SQRT_M1)
+            if (!squaresBack()) return null
         }
-        // RFC: if sign==1 and x==0, reject
-        if (sign == 1 && x.isZero) return null
-        return x
+
+        val packed = fePack(x)
+        // -0 is not a valid encoding.
+        if (sign == 1 && packed.all { it.toInt() == 0 }) return null
+        if ((packed[0].toInt() and 1) == sign) x = DoubleArray(16).also { feSub(it, fe(), x) }
+        val xy = DoubleArray(16)
+        feMul(xy, x, y)
+        return Point(x, y, one, xy)
     }
 
-    // ============================================================
-    // Scalar helpers (mod L), 32-byte little-endian encoding
-    // ============================================================
+    // ---- scalars mod L ----
 
-    /** Reduce a 64-byte little-endian hash output mod L (== sc_reduce). */
-    private fun reduceScalar(h64: ByteArray): BigInt = leToBig(h64, 0, 64).mod(L)
+    /** Reduce a 64-byte little-endian hash mod L. */
+    private fun reduceScalar(hash: ByteArray): ByteArray = modL(LongArray(64) { hash[it].toLong() and 0xff })
 
-    /** Interpret 32 little-endian bytes at [off] as an integer (not reduced). */
-    private fun leToScalar(b: ByteArray, off: Int): BigInt = leToBig(b, off, 32)
-
-    /** Encode a scalar (< 2^256) as 32 little-endian bytes. */
-    private fun scalarToLe(s: BigInt): ByteArray = bigToLe(s, 32)
-
-    // ============================================================
-    // little-endian <-> BigInt helpers
-    // ============================================================
-
-    private fun leToBig(b: ByteArray, off: Int, len: Int): BigInt {
-        // reverse the bytes into big-endian, then parse
-        val be = ByteArray(len)
-        for (i in 0 until len) be[i] = b[off + len - 1 - i]
-        return BigInt.fromBytes(be)
-    }
-
-    private fun bigToLe(v: BigInt, len: Int): ByteArray {
-        val be = v.toFixedBytes(len)
-        val le = ByteArray(len)
-        for (i in 0 until len) le[i] = be[len - 1 - i]
-        return le
-    }
-
-    private fun fieldToLe32(v: BigInt): ByteArray = bigToLe(v.mod(P), 32)
-
-    // ============================================================
-    // tiny constant helpers
-    // ============================================================
-
-    private fun pow2(n: Int): BigInt {
-        // 2^n as a BigInt
-        val bytes = ByteArray(n / 8 + 1)
-        bytes[bytes.size - 1 - (n / 8)] = (1 shl (n % 8)).toByte()
-        return BigInt.fromBytes(bytes)
-    }
-
-    /** Exact division of v by 2^k (v must be a multiple of 2^k). */
-    private fun divByPow2(v: BigInt, k: Int): BigInt {
-        // build (v >> k) by reconstructing from bits
-        val nbits = v.bitLength()
-        if (nbits <= k) return BigInt.ZERO
-        val outBytes = ByteArray((nbits - k + 7) / 8)
-        var i = k
-        while (i < nbits) {
-            if (v.testBit(i)) {
-                val pos = i - k
-                outBytes[outBytes.size - 1 - (pos ushr 3)] =
-                    (outBytes[outBytes.size - 1 - (pos ushr 3)].toInt() or (1 shl (pos and 7))).toByte()
+    /** Reduce the 64 little-endian base-256 digits in [x] mod L. The digits may exceed 255. */
+    private fun modL(x: LongArray): ByteArray {
+        fun order(i: Int): Long = ORDER[i].toLong() and 0xff
+        for (i in 63 downTo 32) {
+            var carry = 0L
+            for (j in i - 32 until i - 12) {
+                x[j] += carry - 16 * x[i] * order(j - (i - 32))
+                carry = (x[j] + 128) shr 8
+                x[j] -= carry shl 8
             }
-            i++
+            x[i - 12] += carry
+            x[i] = 0
         }
-        return BigInt.fromBytes(outBytes)
+        var carry = 0L
+        val top = x[31] shr 4
+        for (j in 0 until 32) {
+            x[j] += carry - top * order(j)
+            carry = x[j] shr 8
+            x[j] = x[j] and 255
+        }
+        for (j in 0 until 32) x[j] -= carry * order(j)
+        val out = ByteArray(32)
+        for (i in 0 until 32) {
+            x[i + 1] += x[i] shr 8
+            out[i] = x[i].toByte()
+        }
+        return out
+    }
+
+    /** Whether the little-endian [a] is below [limit]. For public values only. */
+    private fun isBelow(a: ByteArray, limit: ByteArray): Boolean {
+        for (i in 31 downTo 0) {
+            val x = a[i].toInt() and 0xff
+            val y = limit[i].toInt() and 0xff
+            if (x != y) return x < y
+        }
+        return false
     }
 }

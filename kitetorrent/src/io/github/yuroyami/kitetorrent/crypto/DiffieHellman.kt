@@ -1,70 +1,62 @@
 package io.github.yuroyami.kitetorrent.crypto
 
-import io.github.yuroyami.kitetorrent.math.BigInt
+import io.github.yuroyami.kitetorrent.Hex
 
 /**
- * Diffie-Hellman key exchange for BitTorrent Message Stream Encryption (MSE/PE).
- * Pure-Kotlin port of `dh_key_exchange` in libtorrent's `src/pe_crypto.cpp`.
+ * Diffie-Hellman key exchange for BitTorrent Message Stream Encryption (MSE/PE), the counterpart
+ * of `dh_key_exchange` in libtorrent's `src/pe_crypto.cpp`.
  *
- * MSE fixes the group: a 768-bit safe prime P (the same prime libtorrent embeds
- * as `dh_prime`) and generator g = 2. Each peer picks a random 96-byte (768-bit)
- * secret `x`, publishes `g^x mod P` (96 bytes, big-endian, left-zero-padded), and
- * derives the shared secret `remote^x mod P`. Both peers arrive at the same value
- * `g^(x_a * x_b) mod P`.
+ * MSE fixes the group: a 768-bit safe prime P and generator g = 2. Each peer picks a random secret
+ * `x`, publishes `g^x mod P` (96 bytes, big-endian, left-padded with zeros) and derives
+ * `remote^x mod P`. Both peers arrive at the same value.
  *
- * The shared-secret bytes are then fed (with the literal "req3" prefix) into SHA-1
- * to form the obfuscation XOR mask used later in the MSE handshake; [req3XorMask]
- * reproduces libtorrent's `hasher(req3).update(buffer).final()`.
+ * The exponentiation takes the same steps for every secret, see [ModExp768]. MSE is obfuscation: a
+ * 768-bit group and an unauthenticated exchange do not replace TLS.
  *
- * Bignum support (modular exponentiation) comes from [BigInt]. There is no
- * `BigInteger` in the Kotlin common stdlib, so libtorrent's `boost::multiprecision`
- * usage is reimplemented from scratch.
+ * Call [destroy] when the handshake is over, so the secret does not stay in memory.
  */
-class DhKeyExchange private constructor(
-    private val secret: BigInt,
-) {
+class DhKeyExchange private constructor(private val secret: ByteArray) {
+
     /** This peer's public key: `g^secret mod P`, exactly 96 bytes (big-endian). */
-    val publicKey: ByteArray = GENERATOR.modPow(secret, PRIME).toFixedBytes(KEY_LEN)
+    val publicKey: ByteArray = GROUP.pow(GENERATOR, secret)
+
+    private var destroyed = false
 
     /**
-     * Compute the shared secret from the remote peer's 96-byte public key.
-     * Returns `remote^secret mod P` as 96 big-endian bytes.
+     * Compute the shared secret `remote^secret mod P` as 96 big-endian bytes.
      *
-     * Faithful to libtorrent, degenerate remote keys are rejected: any value
-     * outside `[2, P-2]` collapses the shared secret into a tiny subgroup and
-     * would let a man-in-the-middle pin it, so this throws [IllegalArgumentException]
-     * (libtorrent's `compute_secret` returns false).
+     * @throws IllegalArgumentException if [remotePublicKey] is not 96 bytes or is outside `[2, P-2]`.
+     *   Such a key collapses the shared secret into a tiny subgroup and would let a man in the middle
+     *   pin it (libtorrent's `compute_secret` returns false).
      */
     fun computeSecret(remotePublicKey: ByteArray): ByteArray {
+        check(!destroyed) { "the key exchange was destroyed" }
         require(remotePublicKey.size == KEY_LEN) {
             "remote public key must be $KEY_LEN bytes, was ${remotePublicKey.size}"
         }
-        val remote = BigInt.fromBytes(remotePublicKey)
-        require(remote >= BigInt.TWO && remote < PRIME_MINUS_ONE) {
-            "degenerate remote public key rejected"
-        }
-        return remote.modPow(secret, PRIME).toFixedBytes(KEY_LEN)
+        require(inRange(remotePublicKey)) { "degenerate remote public key rejected" }
+        return GROUP.pow(remotePublicKey, secret)
+    }
+
+    /** Overwrite the secret. [computeSecret] fails afterwards; [publicKey] stays readable. */
+    fun destroy() {
+        destroyed = true
+        secret.fill(0)
     }
 
     companion object {
         /** Size of public keys and the shared secret, in bytes (768 bits). */
         const val KEY_LEN = 96
 
-        /**
-         * The MSE 768-bit prime P, identical to libtorrent's `dh_prime`
-         * (`src/pe_crypto.cpp`). This is the Diffie-Hellman prime from the
-         * BitTorrent MSE spec.
-         */
-        val PRIME: BigInt = BigInt.fromHex(
+        /** The MSE prime P, big-endian, identical to libtorrent's `dh_prime` (`src/pe_crypto.cpp`). */
+        private val PRIME: ByteArray = Hex.decode(
             "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74" +
                 "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437" +
                 "4FE1356D6D51C245E485B576625E7EC6F44C42E9A63A36210000000000090563"
         )
 
-        /** MSE generator g = 2. */
-        val GENERATOR: BigInt = BigInt.TWO
-
-        private val PRIME_MINUS_ONE: BigInt = PRIME - BigInt.ONE
+        private val GROUP = ModExp768(PRIME)
+        private val GENERATOR = ByteArray(KEY_LEN).also { it[KEY_LEN - 1] = 2 }
 
         /**
          * Create an exchange with a fresh secret, uniform over `[2, P-2]`. A candidate outside that
@@ -72,8 +64,8 @@ class DhKeyExchange private constructor(
          */
         fun random(rng: SecureRandom = SystemRandom): DhKeyExchange {
             while (true) {
-                val secret = BigInt.fromBytes(rng.nextBytes(KEY_LEN))
-                if (inPrivateRange(secret)) return DhKeyExchange(secret)
+                val secret = rng.nextBytes(KEY_LEN)
+                if (inRange(secret)) return DhKeyExchange(secret)
             }
         }
 
@@ -86,11 +78,25 @@ class DhKeyExchange private constructor(
          */
         fun fromSecret(secret: ByteArray): DhKeyExchange {
             require(secret.size in 1..KEY_LEN) { "secret must be 1 to $KEY_LEN bytes, was ${secret.size}" }
-            val value = BigInt.fromBytes(secret)
-            require(inPrivateRange(value)) { "secret is outside the private range" }
-            return DhKeyExchange(value)
+            val padded = ByteArray(KEY_LEN)
+            secret.copyInto(padded, KEY_LEN - secret.size)
+            require(inRange(padded)) { "secret is outside the private range" }
+            return DhKeyExchange(padded)
         }
 
-        private fun inPrivateRange(secret: BigInt): Boolean = secret >= BigInt.TWO && secret < PRIME_MINUS_ONE
+        /** Whether the 96-byte [value] is in `[2, P-2]`, without branching on its bytes. */
+        private fun inRange(value: ByteArray): Boolean {
+            // Both subtractions borrow exactly when value < P - 1 and value >= 2.
+            var upperBorrow = 0
+            var lowerBorrow = 0
+            for (i in KEY_LEN - 1 downTo 0) {
+                val v = value[i].toInt() and 0xff
+                val primeMinusOne = (PRIME[i].toInt() and 0xff) - if (i == KEY_LEN - 1) 1 else 0
+                val two = if (i == KEY_LEN - 1) 2 else 0
+                upperBorrow = ((v - primeMinusOne - upperBorrow) shr 8) and 1
+                lowerBorrow = ((v - two - lowerBorrow) shr 8) and 1
+            }
+            return upperBorrow == 1 && lowerBorrow == 0
+        }
     }
 }

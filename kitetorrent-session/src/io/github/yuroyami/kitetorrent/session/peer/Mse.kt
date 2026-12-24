@@ -119,6 +119,7 @@ object Mse {
         raw.write(dh.publicKey + randomPad(rng))                         // A->B: Ya, PadA
         val yb = raw.readExactly(DhKeyExchange.KEY_LEN)                  // B->A: Yb (PadB follows, skipped at the VC sync)
         val secret = dh.computeSecret(yb)
+        dh.destroy()
 
         // outgoing peer encrypts with keyA, decrypts with keyB
         val enc = MseCrypto.rc4(secret, infoHash, outgoing = true)
@@ -148,6 +149,7 @@ object Mse {
         val padD = u16be(enc.decrypt(raw.readExactly(2)))
         if (padD > 0) enc.decrypt(raw.readExactly(padD))                 // consume PadD (advance the stream)
 
+        secret.fill(0)
         return finish(raw, enc, select)
     }
 
@@ -181,6 +183,7 @@ object Mse {
         val dh = DhKeyExchange.random(rng)
         val ya = raw.readExactly(DhKeyExchange.KEY_LEN)                  // A->B: Ya (PadA follows, skipped at the req1 sync)
         val secret = dh.computeSecret(ya)
+        dh.destroy()
         raw.write(dh.publicKey + randomPad(rng))                        // B->A: Yb, PadB
 
         // sync to req1 hash (skipping PadA), then resolve the torrent from the obfuscated SKEY
@@ -217,6 +220,7 @@ object Mse {
         // B->A: ENCRYPT(VC, crypto_select, len(PadD)=0)
         raw.write(enc.encrypt(MseCrypto.VERIFICATION_CONSTANT + u32(select) + u16(0)))
 
+        secret.fill(0)
         return finish(raw, enc, select) to infoHash
     }
 
