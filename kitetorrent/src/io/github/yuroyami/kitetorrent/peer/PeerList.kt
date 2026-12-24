@@ -142,8 +142,8 @@ class PeerList {
     /** Number of current connect candidates (`peer_list::num_connect_candidates`). */
     fun numConnectCandidates(): Int = connectCandidateCount
 
-    /** Read-only snapshot of the peers, in stored (address-sorted) order. */
-    fun peers(): List<TorrentPeer> = peers
+    /** A copy of the peers, in stored (address-sorted) order. */
+    fun peers(): List<TorrentPeer> = peers.toList()
 
     /** True if [p] is in this list (`peer_list::has_peer`). */
     fun hasPeer(p: TorrentPeer): Boolean = peers.contains(p)
@@ -154,6 +154,7 @@ class PeerList {
         candidateCache.clear()
         connectCandidateCount = 0
         seedCount = 0
+        roundRobin = 0
     }
 
     // ---- connect-candidate predicate ---------------------------------------
@@ -175,10 +176,12 @@ class PeerList {
         return true
     }
 
-    private fun updateConnectCandidates(delta: Int) {
-        if (delta == 0) return
-        connectCandidateCount += delta
-        if (connectCandidateCount < 0) connectCandidateCount = 0
+    /** Run [change] on [p] and keep [connectCandidateCount] in step with what it did. */
+    private inline fun changing(p: TorrentPeer, change: () -> Unit) {
+        val before = isConnectCandidate(p)
+        change()
+        val after = isConnectCandidate(p)
+        if (before != after) connectCandidateCount += if (after) 1 else -1
     }
 
     // ---- finding / inserting peers -----------------------------------------
@@ -189,8 +192,8 @@ class PeerList {
      * (existing or freshly created), or `null` if the endpoint is rejected.
      *
      * Faithful behaviours:
-     *  - **invalid endpoints** are ignored: port 0 or 1, and IPv6 link-local
-     *    addresses (which need a scope to be usable);
+     *  - **invalid endpoints** are ignored: a port outside `2..65535`, and IPv6
+     *    link-local addresses (which need a scope to be usable);
      *  - **dedupe**: if we already know this endpoint we update the existing record
      *    ([updatePeer]) instead of inserting a duplicate, and set
      *    [TorrentState.firstTimeSeen] to false; a brand-new peer sets it true;
@@ -199,7 +202,7 @@ class PeerList {
      *
      * @param host literal IP or hostname. A literal IP enables address-keyed
      *   dedupe; a non-literal host is deduped by exact host:port.
-     * @param port the peer's port in `[0, 65535]`.
+     * @param port the peer's port.
      * @param source one of the [PeerSource] flags.
      * @param pexFlags optional [PexFlags] hints (seed/utp/holepunch/…).
      * @param state torrent context; [TorrentState.firstTimeSeen] is written.
@@ -211,8 +214,7 @@ class PeerList {
         pexFlags: Int = PexFlags.NONE,
         state: TorrentState = TorrentState(),
     ): TorrentPeer? {
-        // ignore obviously invalid entries (port 0/1)
-        if (port == 0 || port == 1) return null
+        if (port !in USABLE_PORTS) return null
 
         val addr = PeerAddress.parseOrNull(host)
         // reject the unspecified (any) address and IPv6 link-local addresses
@@ -295,7 +297,7 @@ class PeerList {
 
         applyPexFlags(p, pexFlags)
 
-        if (isConnectCandidate(p)) updateConnectCandidates(1)
+        if (isConnectCandidate(p)) connectCandidateCount++
         return true
     }
 
@@ -319,18 +321,15 @@ class PeerList {
      * keeps the candidate counter in sync.
      */
     private fun updatePeer(p: TorrentPeer, source: Int, pexFlags: Int, port: Int) {
-        val wasCand = isConnectCandidate(p)
-        p.connectable = true
-        p.port = port and 0xFFFF
-        p.source = p.source or source
+        changing(p) {
+            p.connectable = true
+            p.port = port
+            p.source = p.source or source
 
-        // if it failed before, give it another try when a *tracker* re-offers it
-        if (p.failcount > 0 && source == PeerSource.TRACKER) p.failcount--
+            // if it failed before, give it another try when a *tracker* re-offers it
+            if (p.failcount > 0 && source == PeerSource.TRACKER) p.failcount--
 
-        applyPexFlags(p, pexFlags, fromUpdate = true)
-
-        if (wasCand != isConnectCandidate(p)) {
-            updateConnectCandidates(if (wasCand) -1 else 1)
+            applyPexFlags(p, pexFlags, fromUpdate = true)
         }
     }
 
@@ -338,20 +337,21 @@ class PeerList {
      * Update a connected peer's advertised listen [port]. This is the simplified port of
      * `peer_list::update_peer_port` (the single-connection-per-IP path). Returns
      * false on a duplicate-endpoint collision (caller should drop the connection),
-     * true otherwise. Marks the peer connectable and folds in [src].
+     * true otherwise. Marks the peer connectable and folds in [src]. A [port] nobody
+     * can listen on is ignored.
      */
     fun updatePeerPort(p: TorrentPeer, port: Int, src: Int, state: TorrentState): Boolean {
-        if (p.port == port) return true
+        if (p.port == port || port !in USABLE_PORTS) return true
 
         if (state.allowMultipleConnectionsPerIp) {
             // if another entry already owns this exact endpoint, this is a dup
             val clash = findExact(p.host, port, p.address, matchPort = true)
             if (clash != null && clash !== p) {
                 if (clash.connected) {
-                    val wasCand = isConnectCandidate(clash)
-                    clash.connectable = true
-                    clash.source = clash.source or src
-                    if (!wasCand && isConnectCandidate(clash)) updateConnectCandidates(1)
+                    changing(clash) {
+                        clash.connectable = true
+                        clash.source = clash.source or src
+                    }
                     erasePeer(p, state)
                     return false
                 }
@@ -359,12 +359,10 @@ class PeerList {
             }
         }
 
-        val wasCand = isConnectCandidate(p)
-        p.port = port and 0xFFFF
-        p.source = p.source or src
-        p.connectable = true
-        if (wasCand != isConnectCandidate(p)) {
-            updateConnectCandidates(if (wasCand) -1 else 1)
+        changing(p) {
+            p.port = port
+            p.source = p.source or src
+            p.connectable = true
         }
         return true
     }
@@ -377,8 +375,7 @@ class PeerList {
      * true (upstream always reports the ban as applied).
      */
     fun banPeer(p: TorrentPeer): Boolean {
-        if (isConnectCandidate(p)) updateConnectCandidates(-1)
-        p.banned = true
+        changing(p) { p.banned = true }
         return true
     }
 
@@ -391,11 +388,10 @@ class PeerList {
      */
     fun setConnected(p: TorrentPeer, connected: Boolean) {
         if (p.connected == connected) return
-        val wasCand = isConnectCandidate(p)
-        p.connected = connected
-        if (connected) p.maybeUploadOnly = false
-        val nowCand = isConnectCandidate(p)
-        if (wasCand != nowCand) updateConnectCandidates(if (nowCand) 1 else -1)
+        changing(p) {
+            p.connected = connected
+            if (connected) p.maybeUploadOnly = false
+        }
     }
 
     /**
@@ -405,6 +401,7 @@ class PeerList {
      * failcount when [failed], and re-counts the peer as a candidate if it now is
      * one. If multiple-connections-per-IP is on and this was a non-connectable
      * incoming peer, the entry is erased (we can't reliably identify it again).
+     * A no-op for a peer that is not connected, so a repeated close counts once.
      *
      * @param fastReconnect if true, [lastConnected] is left untouched (mirrors
      *   `!c.fast_reconnect()`).
@@ -416,11 +413,13 @@ class PeerList {
         state: TorrentState,
         fastReconnect: Boolean = false,
     ) {
-        p.connected = false
-        p.optimisticallyUnchoked = false
-        if (!fastReconnect) p.lastConnected = sessionTime and 0xFFFF
-        if (failed && p.failcount < 31) p.failcount++
-        if (isConnectCandidate(p)) updateConnectCandidates(1)
+        if (!p.connected) return
+        changing(p) {
+            p.connected = false
+            p.optimisticallyUnchoked = false
+            if (!fastReconnect) p.lastConnected = sessionTime and 0xFFFF
+            if (failed && p.failcount < 31) p.failcount++
+        }
 
         if (state.allowMultipleConnectionsPerIp && !p.connectable) {
             erasePeer(p, state)
@@ -434,21 +433,16 @@ class PeerList {
      */
     fun incFailcount(p: TorrentPeer) {
         if (p.failcount == 31) return
-        val wasCand = isConnectCandidate(p)
-        p.failcount++
-        if (wasCand && !isConnectCandidate(p)) updateConnectCandidates(-1)
+        changing(p) { p.failcount++ }
     }
 
     /**
-     * Set [p]'s failcount to [f], the port of `peer_list::set_failcount`. It adjusts
+     * Set [p]'s failcount to [f] (0 to 31), the port of `peer_list::set_failcount`. It adjusts
      * the candidate count in whichever direction the change implies.
      */
     fun setFailcount(p: TorrentPeer, f: Int) {
-        val wasCand = isConnectCandidate(p)
-        p.failcount = f
-        if (wasCand != isConnectCandidate(p)) {
-            updateConnectCandidates(if (wasCand) -1 else 1)
-        }
+        require(f in 0..31) { "failcount must be in 0..31, was $f" }
+        changing(p) { p.failcount = f }
     }
 
     /**
@@ -458,9 +452,7 @@ class PeerList {
      */
     fun setSeed(p: TorrentPeer, s: Boolean) {
         if (p.seed == s) return
-        val wasCand = isConnectCandidate(p)
-        p.seed = s
-        if (wasCand && !isConnectCandidate(p)) updateConnectCandidates(-1)
+        changing(p) { p.seed = s }
 
         if (p.webSeed) return
         if (s) seedCount++ else seedCount--
@@ -488,8 +480,8 @@ class PeerList {
     private fun erasePeerAt(index: Int, state: TorrentState) {
         val p = peers[index]
         state.erased.add(p)
-        if (p.seed) seedCount--
-        if (isConnectCandidate(p)) updateConnectCandidates(-1)
+        if (p.seed && !p.webSeed) seedCount--
+        if (isConnectCandidate(p)) connectCandidateCount--
         if (roundRobin > index) roundRobin--
         candidateCache.remove(p)
         peers.removeAt(index)
@@ -523,7 +515,7 @@ class PeerList {
         var eraseCandidate = -1
         var forceEraseCandidate = -1
 
-        var rr = if (peers.size <= 1) 0 else random.nextInt(peers.size - 1)
+        var rr = random.nextInt(peers.size)
 
         var lowWatermark = maxSize * 95 / 100
         if (lowWatermark == maxSize) lowWatermark--
@@ -783,5 +775,10 @@ class PeerList {
         if (lhs.connectable != rhs.connectable) return !lhs.connectable // non-connectable dropped first
 
         return lhs.trustPoints < rhs.trustPoints
+    }
+
+    private companion object {
+        /** Port 0 is no port and 1 is never a peer, as in libtorrent. */
+        val USABLE_PORTS = 2..65535
     }
 }

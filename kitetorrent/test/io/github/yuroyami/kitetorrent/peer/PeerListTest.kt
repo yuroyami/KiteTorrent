@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.peer
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -251,6 +252,7 @@ class PeerListTest {
         list.setSeed(p, false)
         assertEquals(0, list.numSeeds())
         assertTrue(list.isConnectCandidate(p))
+        assertEquals(1, list.numConnectCandidates())
     }
 
     @Test
@@ -384,5 +386,68 @@ class PeerListTest {
 
         val hosts = list.peers().map { it.host }
         assertEquals(listOf("1.1.1.1", "5.5.5.5", "9.9.9.9"), hosts)
+    }
+
+    @Test
+    fun a_port_is_never_masked_into_another_one() {
+        val list = newList()
+        for (port in listOf(Int.MIN_VALUE, -1, 0, 1, 65536, 65537, 65538, Int.MAX_VALUE)) {
+            assertNull(list.addPeer("1.2.3.4", port, PeerSource.TRACKER), "port $port")
+        }
+        assertEquals(0, list.numPeers())
+        val p = list.addPeer("1.2.3.4", 2, PeerSource.TRACKER)!!
+        assertEquals(65535, list.addPeer("1.2.3.5", 65535, PeerSource.TRACKER)!!.port)
+        assertTrue(list.updatePeerPort(p, 65536 + 80, PeerSource.PEX, TorrentState()))
+        assertEquals(2, p.port)
+        assertFailsWith<IllegalArgumentException> { TorrentPeer("1.2.3.4", 65536, true, PeerSource.TRACKER) }
+    }
+
+    @Test
+    fun closing_twice_counts_once() {
+        val list = newList()
+        val state = TorrentState()
+        val p = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
+        list.setConnected(p, true)
+        repeat(3) { list.onConnectionClosed(p, sessionTime = 10, failed = true, state = state) }
+        assertEquals(1, p.failcount)
+        assertEquals(1, list.numConnectCandidates())
+    }
+
+    @Test
+    fun the_returned_peers_are_a_copy() {
+        val list = newList()
+        list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER)
+        val copy = list.peers()
+        (copy as? MutableList<TorrentPeer>)?.let { runCatching { it.clear() } }
+        assertEquals(1, list.numPeers())
+    }
+
+    @Test
+    fun the_candidate_count_matches_the_predicate_after_any_change() {
+        val random = Random(99)
+        val list = newList()
+        val state = TorrentState().apply { maxPeerlistSize = 40 }
+        repeat(4000) { step ->
+            val p = list.peers().randomOrNull(random)
+            when (random.nextInt(11)) {
+                0, 1, 2 -> list.addPeer(
+                    "10.0.0.${random.nextInt(1, 80)}", random.nextInt(2, 9),
+                    if (random.nextBoolean()) PeerSource.TRACKER else PeerSource.RESUME_DATA, state = state,
+                )
+                3 -> p?.let { list.setSeed(it, random.nextBoolean()) }
+                4 -> p?.let { list.setConnected(it, random.nextBoolean()) }
+                5 -> p?.let { list.onConnectionClosed(it, step, random.nextBoolean(), state) }
+                6 -> p?.let { list.incFailcount(it) }
+                7 -> p?.let { list.setFailcount(it, random.nextInt(0, 5)) }
+                8 -> p?.let { if (random.nextInt(5) == 0) list.banPeer(it) }
+                9 -> p?.let { if (random.nextInt(5) == 0) list.erasePeer(it, state) }
+                else -> {
+                    if (random.nextInt(20) == 0) state.isFinished = !state.isFinished
+                    list.connectOnePeer(step, state)
+                }
+            }
+            assertEquals(list.peers().count(list::isConnectCandidate), list.numConnectCandidates(), "step $step")
+            assertEquals(list.peers().count { it.seed }, list.numSeeds(), "step $step")
+        }
     }
 }

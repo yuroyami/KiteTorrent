@@ -47,8 +47,12 @@ class TorrentPeer(
      * created with the *source* port of its connection and later updated to its
      * advertised listen port. Held as a 16-bit unsigned value in `[0, 65535]`.
      */
-    var port: Int = port and 0xFFFF
+    var port: Int = port
         internal set
+
+    init {
+        require(port in 0..65535) { "port must be in 0..65535, was $port" }
+    }
 
     /**
      * Lazily-parsed numeric form of [host], or `null` if [host] is not a literal
