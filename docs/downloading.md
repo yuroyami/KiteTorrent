@@ -9,7 +9,6 @@ This page covers adding a torrent from a parsed `TorrentInfo`. For magnet links 
 You need three things: a running [`KiteTorrentEngine`](engine-settings.md), a parsed `TorrentInfo`, and a `DiskIo` to store the data.
 
 ```kotlin
-import kotlinx.coroutines.Dispatchers
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -25,18 +24,16 @@ val engine = KiteTorrentEngine(
 engine.start()
 
 val torrent = TorrentInfo.parse(bytes)
-val disk = FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO)
+val disk = FileDiskIo(torrent.storage, "/downloads")
 val session = engine.addTorrent(torrent, disk, resume = null)
 ```
 
 The `httpTracker` argument is there for `https://` trackers. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the ktor dependencies it needs.
 
-`FileDiskIo`'s `dispatcher` parameter defaults to `Dispatchers.Default`, which runs blocking file syscalls on the CPU dispatcher. On JVM and Android pass `Dispatchers.IO`, as above.
-
 `addTorrent` returns a `TorrentSession`: the live handle for one torrent. Pass `resume = null` for a fresh download, or an `AddTorrentParams` to resume an existing one (see [Resuming a download](#resuming-a-download) below).
 
 !!! note "Choosing a disk backend"
-    `FileDiskIo(storage, basePath, ...)` writes to real files under `basePath`. `InMemoryDiskIo(storage)` keeps everything in RAM and is meant for tests. Both implement the same `DiskIo` interface, so the session does not care which one it gets. They report existing on-disk data differently, which matters on restart. See [Resuming a download](#resuming-a-download), and [Disk backends](#disk-backends) for a comparison.
+    `FileDiskIo(storage, basePath, ...)` writes to real files under `basePath`. `InMemoryDiskIo(storage)` keeps everything in RAM and is meant for tests. Both implement the same `DiskIo` interface, so the session does not care which one it gets. See [Resuming a download](#resuming-a-download), and [Disk backends](#disk-backends) for a comparison.
 
 ### Finding peers
 
@@ -74,7 +71,7 @@ session.onStateChanged = { state ->
 
 | State | Meaning |
 |---|---|
-| `CHECKING` | Adopting resume data, or rehashing whatever the disk backend reports as present. With `FileDiskIo` that is nothing unless you call `recheck(full = true)`. |
+| `CHECKING` | Adopting resume data, or hashing the files that are there already. |
 | `DOWNLOADING` | Actively requesting blocks from peers. |
 | `SEEDING` | All wanted pieces verified; the session now only uploads. |
 | `PAUSED` | No peers, no announces, no disk access. Also a torrent that waits in the queue because of `activeLimit`. |
@@ -172,8 +169,9 @@ The priority integers correspond to `DownloadPriority`: `IGNORE` (0), `LOW`, `NO
 !!! warning "An ignored file keeps the torrent from ever reporting complete"
     `progress()` is `picker.numHave() / numPieces` and `isSeeding()` is `numHavePieces == numPieces`. Neither subtracts filtered pieces. If any file is set to `IGNORE`, `progress()` stops short of `1.0` and the session never transitions to `TorrentState.SEEDING`, even though every piece you asked for has arrived. The picker itself tracks the correct value in `PiecePicker.isFinished()`, which is `numPieces - numFiltered <= numHave`, but the session does not call it. To detect completion of a filtered download, count the verified pieces you expect and compare that count yourself.
 
-!!! note
-    You can also fix file priorities in advance, before the session exists, by passing `filePriorities` to the `FileDiskIo` constructor. That lets the disk layer skip allocating storage for files you never intend to fetch.
+The storage follows the priorities. An ignored file is not written: what has to be downloaded of it, because it shares a piece with a file you do want, is kept in a hidden `.parts` file in the save directory. When you want the file after all, that data moves into it. A file that exists already when you ignore it is left as it is.
+
+To have a file ignored from the start, so that it is never created, put `filePriorities` into the `AddTorrentParams` that you pass to `addTorrent` as `resume`.
 
 ### Piece priorities
 
@@ -202,18 +200,15 @@ Pass an `AddTorrentParams` as `resume` and `start()` takes the `applyResumeData`
 
 ### Rechecking files already on disk
 
-Without resume data, `start()` calls `recheck()`, which asks the disk backend which pieces look present via `checkExistingFiles()` and rehashes only those. `FileDiskIo.checkExistingFiles()` currently returns an all-false array, so it reports nothing present regardless of what is on disk. Point `FileDiskIo` at a directory holding a complete copy of the torrent and the session will report zero pieces and re-download everything over the top of the existing files.
+Without resume data, `start()` looks for files that are there already. Every piece whose bytes may be complete, going by the sizes of the files, is hashed, and only the ones that match are claimed. The torrent is in the state `CHECKING` meanwhile, and no peer is told anything before that is over. What is missing or wrong is downloaded.
 
-`KiteTorrentEngine.addTorrent` calls `session.start()` internally, so there is no point at which you can intervene beforehand. The workaround is to force a full recheck afterwards, which rehashes every piece:
+To check everything again later, for example because another program changed the files, call `recheck`:
 
 ```kotlin
-val session = engine.addTorrent(torrent, disk)
-session.recheck(full = true)   // FileDiskIo reports nothing present without this
+session.recheck(full = true)
 ```
 
-`recheck(full = true)` builds its own all-true candidate array instead of consulting the disk backend, so it hashes the whole torrent. On a large torrent that is a full read plus a full SHA-1 pass, which is why it is not the default.
-
-`InMemoryDiskIo.checkExistingFiles()` does return a real array, so the plain `recheck()` path works there. That is also why the engine's integration tests, which use the in-memory backend, do not catch this.
+With `full = true` it reads every piece, also the ones of which nothing seems to be there. The connections are closed while it runs.
 
 ### Saving and restoring resume data
 
@@ -283,14 +278,12 @@ The session talks to storage only through the `DiskIo` interface, so you choose 
     ```kotlin
     import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
     import io.github.yuroyami.kitetorrent.session.disk.StorageMode
-    import kotlinx.coroutines.Dispatchers
 
     val disk = FileDiskIo(
         storage = torrent.storage,
         basePath = "/downloads",
-        dispatcher = Dispatchers.IO,
-        filePriorities = null,            // or an IntArray to pre-skip files
         storageMode = StorageMode.SPARSE, // or ALLOCATE
+        maxOpenFiles = 40,                // the default
     )
     ```
 
@@ -304,7 +297,7 @@ The session talks to storage only through the `DiskIo` interface, so you choose 
 
     It allocates a `ByteArray` of the torrent's full size in advance, so keep it to small fixtures.
 
-`StorageMode.SPARSE` (the default) lets the filesystem allocate space lazily. `ALLOCATE` reserves the full size in advance. `FileDiskIo` does its random access through a tiny `expect`/`actual` (a `RandomAccessFile` on JVM and Android, POSIX on iOS), which is why this backend lives in `:kitetorrent-session` rather than the pure core.
+`StorageMode.SPARSE` (the default) lets the filesystem allocate space lazily. `ALLOCATE` reserves the full size of a file with the first write to it, so that a full disk shows at the start. Where the system has no call for that, as on a JVM, the file is filled with zeros, which takes a while. `FileDiskIo` does its random access through a tiny `expect`/`actual` (a `RandomAccessFile` on JVM and Android, POSIX on iOS), which is why this backend lives in `:kitetorrent-session` rather than the pure core.
 
 ## Closing
 

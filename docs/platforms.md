@@ -62,7 +62,6 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 
 val engine = KiteTorrentEngine(
     scope,
@@ -74,7 +73,7 @@ engine.start()
 val torrent = TorrentInfo.parse(bytes)
 val session = engine.addTorrent(
     torrent,
-    FileDiskIo(torrent.storage, "/downloads", dispatcher = Dispatchers.IO, filePriorities = null),
+    FileDiskIo(torrent.storage, "/downloads"),
     resume = null,
 )
 
@@ -94,7 +93,7 @@ The session reads and writes piece data through the `DiskIo` interface. It is a 
 : Keeps everything in memory. No files touched. Useful for tests and for transient transfers where you never want to persist data.
 
 `FileDiskIo`
-: The real backend, writing to actual files on disk. Construct it with the torrent's `FileStorage`, a base path, a dispatcher, and optional per-file priorities:
+: The real backend, writing to actual files on disk. Construct it with the torrent's `FileStorage` and a base path. It picks the platform's dispatcher for blocking calls itself:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
@@ -102,15 +101,13 @@ import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 val disk = FileDiskIo(
     storage = torrent.storage,
     basePath = "/downloads",
-    dispatcher = Dispatchers.IO,
-    filePriorities = null,
 )
 ```
 
 Random-access file I/O is the one place the session reaches for a platform syscall, and it does so through a tiny `expect`/`actual`: `RandomAccessFile` on JVM and Android, POSIX file calls on iOS. Everything above that line, including the hashing and the piece bookkeeping, stays in common code.
 
 !!! tip "Pick the disk per torrent for magnets"
-    `addMagnet` does not know the file layout until metadata arrives, so it takes a factory instead of a ready disk: `addMagnet(magnet) { info -> FileDiskIo(info.storage, "/downloads", Dispatchers.IO, null) }`. The engine calls your factory once the `TorrentInfo` is fetched.
+    `addMagnet` does not know the file layout until metadata arrives, so it takes a factory instead of a ready disk: `addMagnet(magnet) { info -> FileDiskIo(info.storage, "/downloads") }`. The engine calls your factory once the `TorrentInfo` is fetched.
 
 ## Build requirements
 

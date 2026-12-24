@@ -61,8 +61,7 @@ engine.start()
 val torrent = TorrentInfo.parse(bytes)
 val session = engine.addTorrent(
     torrent,
-    // The dispatcher argument defaults to Dispatchers.Default. Pass Dispatchers.IO.
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO),
+    FileDiskIo(torrent.storage, "/downloads"),
 )
 
 // onPieceVerified is a plain callback, so it cannot call the suspending progress().
@@ -120,7 +119,7 @@ peer will supply the metadata.
 ```kotlin
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
 val session = engine.addMagnet(magnet) { info ->
-    FileDiskIo(info.storage, "/downloads", Dispatchers.IO)
+    FileDiskIo(info.storage, "/downloads")
 }
 ```
 
@@ -129,12 +128,11 @@ discovery and fetches the metadata from the `List<PeerEndpoint>` you pass.
 
 ### Seed a torrent you already have
 
-Add the torrent with a disk pointed at the existing files, then rehash them.
-The `full = true` argument is required with `FileDiskIo`. See [Limits](#limits).
+Add the torrent with a disk pointed at the existing files. They are hashed, and what matches
+is seeded.
 
 ```kotlin
-val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/srv/data", Dispatchers.IO))
-session.recheck(full = true)   // hashes every piece; claims the ones that match
+val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/srv/data"))
 session.onStateChanged = { state -> println(state) }   // reaches TorrentState.SEEDING
 ```
 
@@ -211,24 +209,12 @@ hashing and torrent creation work in the browser.
 
 ## Limits
 
-**`FileDiskIo` cannot resume or seed from data already on disk.** Point it at a
-complete copy and the session reports zero pieces. It then downloads the whole torrent
-again, over the files that are already there. Its `checkExistingFiles()` returns an
-all-`false` array (`FileDiskIo.kt:216`), and `recheck()` defaults to `full = false`,
-which reads exactly that array. `addTorrent` calls `start()`, which calls `recheck()`,
-so there is no point where you can intervene. Call `session.recheck(full = true)` after
-`addTorrent` to hash every piece. Saved resume data, passed as the third `addTorrent`
-argument, avoids the problem completely, because it takes a different branch.
-`InMemoryDiskIo` returns a real array, so no integration test caught this.
-
 - `progress()` is `numHave / numPieces` over every piece in the torrent
   (`TorrentSession.kt:316`). It is not byte-weighted, and it does not subtract
   filtered pieces. Any file set to `IGNORE` priority means it can never reach
   `1.0`. `isSeeding()` has the same problem and never becomes true for such a
   torrent. The picker exposes the correct predicate, `isFinished()`, but the
   session does not call it.
-- `FileDiskIo`'s `dispatcher` parameter defaults to `Dispatchers.Default`, which
-  puts blocking file syscalls on the CPU dispatcher. Pass `Dispatchers.IO`.
 - There is no threaded disk cache. Writes go straight through to the file handle
   under a per-file mutex. There is no batching either.
 - The alert catalogue has 51 concrete classes, so some events have no alert you can
@@ -265,9 +251,7 @@ The loopback tests run over real sockets:
 | `RateLimiterTest` | rate limiting |
 | the proxy suite | SOCKS4, SOCKS5 and HTTP CONNECT |
 
-Two gaps are worth knowing. `FileDiskIoTest` contains a single test, and every
-engine-level integration test uses `InMemoryDiskIo`. That is how the
-`checkExistingFiles` defect above went unnoticed. `.github/workflows/` contains only
+`.github/workflows/` contains only
 `docs.yml`, so no workflow runs these tests on push.
 
 ## License and credits

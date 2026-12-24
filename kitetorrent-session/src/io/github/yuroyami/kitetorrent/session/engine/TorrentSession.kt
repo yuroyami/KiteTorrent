@@ -281,6 +281,9 @@ class TorrentSession(
     private val lock = Mutex()
     private val peers = LinkedHashMap<PeerConnection, PeerContext>()
 
+    /** One change of [filePriorities] at a time, because the disk has to follow. It comes before [lock]. */
+    private val priorityChanges = Mutex()
+
     /** Per-file download priorities (0 = don't download, 4 = normal, up to 7). */
     private val filePriorities = IntArray(torrent.numFiles) { DEFAULT_PRIORITY }
 
@@ -593,8 +596,14 @@ class TorrentSession(
         Unit
     }
 
-    /** Take over what [atp] says. This does not touch the disk, so a queued torrent can do it too. */
-    private suspend fun adoptResumeData(atp: AddTorrentParams) {
+    /** Take over what [atp] says. This does not read or write any files, so a queued torrent can do it too. */
+    private suspend fun adoptResumeData(atp: AddTorrentParams) = priorityChanges.withLock {
+        val priorities = filePriorities.copyOf()
+        for (i in 0 until minOf(priorities.size, atp.filePriorities.size)) {
+            // the file may have been damaged or edited
+            if (atp.filePriorities[i] in PRIORITIES) priorities[i] = atp.filePriorities[i]
+        }
+        if (!priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
         lock.withLock {
             val hp = atp.havePieces
             for (i in 0 until minOf(numPieces, hp.size())) {
@@ -611,14 +620,14 @@ class TorrentSession(
                 }
             }
             if (atp.filePriorities.isNotEmpty()) {
-                for (i in 0 until minOf(filePriorities.size, atp.filePriorities.size)) filePriorities[i] = atp.filePriorities[i]
+                priorities.copyInto(filePriorities)
                 applyFilePrioritiesLocked()
             }
             // after those of the files, because these are more exact
             for (p in 0 until minOf(numPieces, atp.piecePriorities.size)) {
-                picker.setPiecePriority(p, atp.piecePriorities[p])
+                if (atp.piecePriorities[p] in PRIORITIES) picker.setPiecePriority(p, atp.piecePriorities[p])
             }
-            // the file may have been damaged or edited, and a negative total means nothing
+            // a negative total means nothing
             downloadedBytes = atp.totalDownloaded.coerceAtLeast(0L)
             uploadedBytes = atp.totalUploaded.coerceAtLeast(0L)
             // It was saved between the last block and the check of the piece, which nobody else will do.
@@ -1016,9 +1025,32 @@ class TorrentSession(
      * Set a file's download priority. A piece shared by two files takes the *higher* of
      * the two files' priorities (libtorrent's rule), recomputed across all files.
      */
-    suspend fun setFilePriority(fileIndex: Int, priority: Int) = lock.withLock {
-        filePriorities[fileIndex] = priority
-        applyFilePrioritiesLocked()
+    suspend fun setFilePriority(fileIndex: Int, priority: Int) {
+        require(fileIndex in 0 until torrent.numFiles) { "file index $fileIndex out of range" }
+        changeFilePriorities { it[fileIndex] = priority }
+    }
+
+    /**
+     * Set the priorities of all files at once, which is much faster than one after the other. The
+     * storage follows before anything is requested, see [DiskIo.setFilePriorities]. If it cannot, or
+     * if anything about [priorities] is not valid, this throws and nothing has changed.
+     */
+    suspend fun setFilePriorities(priorities: IntArray) {
+        require(priorities.size == torrent.numFiles) { "${priorities.size} priorities for ${torrent.numFiles} files" }
+        changeFilePriorities { priorities.copyInto(it) }
+    }
+
+    private suspend fun changeFilePriorities(change: (IntArray) -> Unit) = priorityChanges.withLock {
+        check(!closed) { "the torrent is closed" }
+        val priorities = filePriorities.copyOf().also(change)
+        for (priority in priorities) require(priority in PRIORITIES) { "priority $priority is outside $PRIORITIES" }
+        withContext(NonCancellable) {
+            disk.setFilePriorities(priorities)
+            lock.withLock {
+                priorities.copyInto(filePriorities)
+                applyFilePrioritiesLocked()
+            }
+        }
     }
 
     private fun applyFilePrioritiesLocked() {
@@ -2718,6 +2750,7 @@ class TorrentSession(
         /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
         private val ZERO256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
         const val DEFAULT_PRIORITY = 4
+        private val PRIORITIES = 0..7
 
         /** `min_request_queue`: the dynamic queue never drops below this (except snub/end-game). */
         const val MIN_REQUEST_QUEUE = 2

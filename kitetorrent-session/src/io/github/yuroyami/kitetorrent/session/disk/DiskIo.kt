@@ -7,7 +7,10 @@ import io.github.yuroyami.kitetorrent.torrent.FileStorage
 /** A block within a piece: [piece] index, byte [offset] into the piece, and [length]. */
 data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
 
-/** Result of hashing a piece: its v1 SHA-1 and (for v2 torrents) per-16KiB-block SHA-256 leaves. */
+/**
+ * The hashes of a piece: its v1 SHA-1 and the SHA-256 of each 16 KiB block. There are none of the
+ * latter if no file of the torrent has a v2 root to compare them with.
+ */
 data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
 
 /**
@@ -28,8 +31,8 @@ interface DiskIo {
      *
      * The result is always exactly [length] bytes. A range outside the piece throws
      * [IllegalArgumentException]. Where the storage ends before the range does, this throws
-     * [MissingDataException] and does not make the bytes up. A hole inside a sparse file, or in
-     * [InMemoryDiskIo], still reads as zeros, so only read what a hash check has confirmed.
+     * [MissingDataException] and does not make the bytes up. A hole inside a sparse file still
+     * reads as zeros, so only read what a hash check has confirmed.
      */
     suspend fun read(piece: Int, offset: Int, length: Int): ByteArray
 
@@ -42,28 +45,42 @@ interface DiskIo {
      */
     suspend fun hashPiece(piece: Int): PieceHashes
 
-    /** Which pieces do we already have on disk? Drives the initial resume/recheck. */
+    /**
+     * The pieces that may be there completely, so that it is worth hashing them. This does not say
+     * that they are right.
+     */
     suspend fun checkExistingFiles(): BooleanArray
 
     /** Flush any buffered writes to durable storage. */
     suspend fun flush()
 
-    /** Release file handles and stop. */
+    /** Write everything out and release the files. Whatever still runs is waited for. Idempotent. */
     suspend fun close()
 
     /**
-     * Move all storage to [newSavePath], the counterpart of libtorrent's
-     * `async_move_storage` (storage_utils.cpp `move_storage`). Open handles are flushed
-     * and closed, the on-disk files (and any part-file) are relocated under the new save
-     * path, and subsequent reads/writes target the new location. A best-effort, no-op
-     * default is provided for backends without on-disk state (e.g. the in-memory double).
+     * Say which files the user wants: one priority for each, and 0 for the ones that are not to be
+     * downloaded. The session calls this whenever that changes, and before it reads or writes
+     * anything. If this throws, everything is as it was before.
+     *
+     * With [FileDiskIo] a file of priority 0 is no longer written. What still arrives of it goes to
+     * the part file. A file that is there already stays, and is still read. When the priority goes
+     * up again, the part file's bytes move to the real file, and the space they took is used again
+     * or given back.
+     */
+    suspend fun setFilePriorities(priorities: IntArray) {}
+
+    /**
+     * Move everything to the directory [newSavePath]. This waits for what is running, and whatever
+     * comes later uses the new place. Either all files are moved or, if this throws, none. A file
+     * that is already at the destination is never replaced: that is a [StorageCollisionException].
+     * Nothing happens in backends without files.
      */
     suspend fun move(newSavePath: String) {}
 
     /**
-     * Rename the file at [fileIndex] to [newName], the counterpart of libtorrent's
-     * `async_rename_file`. [newName] is a torrent-relative path ('/'-separated). The
-     * default is a no-op for backends without on-disk file names.
+     * Give the file at [fileIndex] the name [newName], a path below the save directory with '/'
+     * between its parts. Like [move], this replaces nothing. The storage does not remember it, so
+     * after a restart it has to be told again. Nothing happens in backends without files.
      */
     suspend fun rename(fileIndex: Int, newName: String) {}
 }
@@ -85,7 +102,11 @@ internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int)
  * (storage_defs.hpp).
  */
 enum class StorageMode {
-    /** Pre-allocate every file to its full size up front (minimizes fragmentation). */
+    /**
+     * Reserve the whole space of a file with the first write to it, so that a full disk shows then and
+     * not in the middle. Android and Apple systems have a call for that. On a JVM, and on filesystems
+     * without it, the space is filled with zeros, which takes as long as writing the file.
+     */
     ALLOCATE,
 
     /** Write pieces where they belong and rely on sparse files (the recommended default). */

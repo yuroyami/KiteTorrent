@@ -154,7 +154,6 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 
 val engine = KiteTorrentEngine(
     scope,
@@ -166,27 +165,16 @@ engine.start()
 val torrent = TorrentInfo.parse(torrentBytes)
 val session = engine.addTorrent(
     torrent,
-    FileDiskIo(torrent.storage, basePath = "/srv/downloads", dispatcher = Dispatchers.IO),
+    FileDiskIo(torrent.storage, basePath = "/srv/downloads"),
     resume = null,
 )
 
 session.onStateChanged = { state ->
     if (state == TorrentState.SEEDING) println("Now seeding ${torrent.name}")
 }
-
-// Required with FileDiskIo: rehash every piece so the session claims the data on disk.
-session.recheck(full = true)
 ```
 
-!!! warning "`FileDiskIo` reports no pieces present"
-    Adding a torrent whose files are already complete does **not** put the session into `SEEDING` on its own. `addTorrent` calls `session.start()` internally, and with `resume = null` that runs `recheck()` with its default `full = false`. That default only hashes the pieces the disk layer flags as present, and `FileDiskIo.checkExistingFiles()` returns an all-false array. Zero pieces get claimed, the session stays in `DOWNLOADING`, and it re-downloads the whole torrent over the files that were already there. There is no exception, no alert and no log entry, and `addTorrent` gives you no hook to intervene before `start()` runs.
-
-    ```kotlin
-    val session = engine.addTorrent(torrent, disk)
-    session.recheck(full = true)   // FileDiskIo reports nothing present without this
-    ```
-
-    With `full = true` the recheck hashes the bytes of every piece and claims only the ones whose hash matches the torrent. A truncated or corrupted file is therefore caught, and those pieces are downloaded again instead of being served. `InMemoryDiskIo` does return a real present-map, so the default `full = false` behaves as described there.
+The files are hashed first, and the session goes to `SEEDING` when all pieces match the torrent. If a file is cut short or damaged, those pieces are downloaded again and not served.
 
 To skip the rehash on a known-good copy, pass saved [resume data](downloading.md) instead of `null`. That path claims pieces from the stored bitfield without touching the disk.
 
@@ -289,7 +277,6 @@ import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 
 suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) {
     val pieceLength = 256 * 1024
@@ -320,13 +307,11 @@ suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) 
     val torrent = TorrentInfo.parse(torrentBytes)
     val session = engine.addTorrent(
         torrent,
-        FileDiskIo(torrent.storage, basePath = savePath, dispatcher = Dispatchers.IO),
+        FileDiskIo(torrent.storage, basePath = savePath),
         resume = null,
     )
     session.uploadSlots = 8
 
-    // 3. claim the data already on disk; without this the session re-downloads it.
-    session.recheck(full = true)
 }
 ```
 

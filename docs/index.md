@@ -9,7 +9,6 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 
 val engine = KiteTorrentEngine(
     scope,
@@ -22,7 +21,7 @@ engine.start()
 val torrent = TorrentInfo.parse(bytes)
 val session = engine.addTorrent(
     torrent,
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO),
+    FileDiskIo(torrent.storage, "/downloads"),
 )
 
 // onPieceVerified is a plain callback, so it cannot call the suspending progress().
@@ -34,9 +33,6 @@ scope.launch {
     }
 }
 ```
-
-!!! warning "One default fails silently"
-    `FileDiskIo` reports nothing already on disk, so it cannot resume or seed an existing copy without an explicit `session.recheck(full = true)`. See [Seeding](seeding.md).
 
 <div class="grid cards" markdown>
 

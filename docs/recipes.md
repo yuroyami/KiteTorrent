@@ -14,7 +14,6 @@ import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -26,7 +25,7 @@ val engine = KiteTorrentEngine(
 engine.start()
 
 val torrent = TorrentInfo.parse(torrentBytes)
-val disk = FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO, filePriorities = null)
+val disk = FileDiskIo(torrent.storage, "/downloads")
 
 val session = engine.addTorrent(torrent, disk, resume = null)
 
@@ -56,7 +55,7 @@ import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38…")
 
 val session = engine.addMagnet(magnet) { ti ->
-    FileDiskIo(ti.storage, "/downloads", Dispatchers.IO, filePriorities = null)
+    FileDiskIo(ti.storage, "/downloads")
 }
 
 session?.onPieceVerified = { piece -> println("piece $piece") }
@@ -82,18 +81,13 @@ val torrentBytes = creator.generateBuffer()   // generate() returns the bencode 
 
 // 2. Parse it back and seed
 val torrent = TorrentInfo.parse(torrentBytes)
-val disk = FileDiskIo(torrent.storage, "/path/to/source", Dispatchers.IO, filePriorities = null)
+val disk = FileDiskIo(torrent.storage, "/path/to/source")
 val session = engine.addTorrent(torrent, disk, resume = null)
-
-// 3. FileDiskIo reports nothing present, so ask for a full rehash of the
-//    source files. Without this the engine claims zero pieces and
-//    re-downloads the data it is sitting on.
-session.recheck(full = true)
 
 session.onStateChanged = { state -> println("state: $state") }
 ```
 
-`recheck(full = true)` hashes every piece against the torrent and claims the ones that match, after which the session moves to `TorrentState.SEEDING`. It is a full read plus a full SHA-1 pass over the source folder, so it costs real time on a large torrent. `addTorrent` calls `session.start()` internally, so the recheck has to come afterwards. See [Resuming a download](downloading.md#resuming-a-download) for why `FileDiskIo` needs this. Save `torrentBytes` to a file or hand them to peers.
+`addTorrent` finds the files, hashes every piece and claims the ones that match, after which the session moves to `TorrentState.SEEDING`. This is a full read of the source folder, so it takes a while for a large torrent. Save `torrentBytes` to a file or hand them to peers.
 
 ## Cap the download rate
 
@@ -153,7 +147,7 @@ Before you close the engine, ask the session for its resume data and persist the
     val resumeBytes = readFile("download.resume")
     val resume = ResumeData.read(torrent, resumeBytes)   // AddTorrentParams?
 
-    val disk = FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO, filePriorities = null)
+    val disk = FileDiskIo(torrent.storage, "/downloads")
     val session = engine.addTorrent(torrent, disk, resume = resume)
     ```
 

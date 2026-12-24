@@ -12,6 +12,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlin.test.Test
@@ -93,7 +94,7 @@ class FileDiskIoTest {
         val dir = Files.createTempDirectory("kitetorrent-disk").toFile()
         try {
             runBlocking {
-                val disk = FileDiskIo(storage, dir.absolutePath, Dispatchers.IO, priorities)
+                val disk = FileDiskIo(storage, dir.absolutePath).also { d -> priorities?.let { d.setFilePriorities(it) } }
                 try { body(dir, disk) } finally { disk.close() }
             }
         } finally {
@@ -134,4 +135,38 @@ class FileDiskIoTest {
             assertTrue(disk.read(0, 0, 16384).contentEquals(ByteArray(16384) { if (it < 10_000) 1 else 0 }))
             assertEquals(listOf("a"), File(dir, "d").list()!!.toList())
         }
+
+    @Test
+    fun aLinkDoesNotLeadOutOfTheDirectory() = withDisk(FileEntry("d/b", 10_000, 10_000)) { dir, disk ->
+        val outside = Files.createTempDirectory("kitetorrent-outside").toFile()
+        try {
+            File(outside, "secret").writeText("secret")
+            Files.createSymbolicLink(File(dir, "d").toPath(), outside.toPath()) // a directory
+            assertFailsWith<IOException> { disk.write(0, 0, ByteArray(100)) }
+            assertFailsWith<IOException> { disk.checkExistingFiles() }
+            File(dir, "d").delete()
+            File(dir, "d").mkdir()
+            Files.createSymbolicLink(File(dir, "d/a").toPath(), File(outside, "secret").toPath()) // a file
+            assertFailsWith<IOException> { disk.read(0, 0, 5) }
+            Files.createSymbolicLink(File(dir, "d/b").toPath(), File(outside, "new").toPath()) // one that does not exist yet
+            assertFailsWith<IOException> { disk.write(0, 10_000, ByteArray(100)) }
+            Files.createSymbolicLink(File(dir, "x").toPath(), outside.toPath())
+            assertFailsWith<IOException> { disk.rename(2, "x/c") }
+            assertEquals(listOf("secret"), outside.list()!!.toList())
+            assertEquals("secret", File(outside, "secret").readText())
+        } finally {
+            outside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun filesThatMayOnlyBeReadCanBeSeeded() = withDisk(FileEntry("d/b", 10_000, 10_000)) { dir, disk ->
+        disk.write(0, 0, ByteArray(16384) { 5 })
+        disk.close()
+        File(dir, "d/a").setWritable(false)
+        val storage = FileStorage.of("d", 16384, listOf(FileEntry("d/a", 10_000, 0)))
+        val again = FileDiskIo(storage, dir.absolutePath)
+        assertEquals(5, again.read(0, 0, 10_000)[9_999])
+        again.close()
+    }
 }

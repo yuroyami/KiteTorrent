@@ -106,7 +106,6 @@ The constructor has more knobs (`listenPort`, `enableUtp`, a `SettingsPack`, pro
 A download is three steps: parse the metadata, hand the engine a place to store the data, and observe the session as pieces land.
 
 ```kotlin
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -118,7 +117,7 @@ val torrent = TorrentInfo.parse(bytes)
 // 2. Add it, telling the engine where the files go.
 val session = engine.addTorrent(
     torrent,
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO),
+    FileDiskIo(torrent.storage, "/downloads"),
 )
 
 // 3. onPieceVerified is a plain callback, so it cannot call the suspending progress().
@@ -148,14 +147,13 @@ scope.launch {
 A magnet link carries no metadata, only an info-hash and some hints. The engine fetches the metadata from peers (via BEP-9 `ut_metadata`), then downloads normally. There is no `TorrentInfo` at the start, so you give `addMagnet` a factory. It builds the disk back-end once the metadata arrives.
 
 ```kotlin
-import kotlinx.coroutines.Dispatchers
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
 
 val session = engine.addMagnet(magnet) { torrent ->
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO)
+    FileDiskIo(torrent.storage, "/downloads")
 }
 ```
 
@@ -169,7 +167,7 @@ Once it returns non-null, the same `TorrentSession` API applies: attach `onPiece
 
 ## Step 5: Where files land, and running the tests
 
-The data goes wherever you pointed `FileDiskIo`. With `FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO)`, a single-file torrent named `ubuntu.iso` lands at `/downloads/ubuntu.iso`; a multi-file torrent lands under `/downloads/<torrent-name>/...`, following the layout in `torrent.storage`. Files are sparse by default, so an unfinished download does not reserve its full size in advance.
+The data goes wherever you pointed `FileDiskIo`. With `FileDiskIo(torrent.storage, "/downloads")`, a single-file torrent named `ubuntu.iso` lands at `/downloads/ubuntu.iso`; a multi-file torrent lands under `/downloads/<torrent-name>/...`, following the layout in `torrent.storage`. Files are sparse by default, so an unfinished download does not reserve its full size in advance.
 
 To verify the library on your machine, run the test suites. The JVM path has 567 tests, including loopback integration tests that download between two real engines over real sockets.
 

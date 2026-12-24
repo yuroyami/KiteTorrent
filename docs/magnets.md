@@ -65,7 +65,6 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,7 +78,7 @@ engine.start()
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
 
 val session = engine.addMagnet(magnet) { torrent ->
-    FileDiskIo(torrent.storage, basePath = "/downloads", dispatcher = Dispatchers.IO, filePriorities = null)
+    FileDiskIo(torrent.storage, basePath = "/downloads")
 }
 
 if (session == null) {
@@ -120,7 +119,7 @@ val peers = listOf(
 )
 
 val session = engine.addMagnet(magnet, peers) { torrent ->
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO, filePriorities = null)
+    FileDiskIo(torrent.storage, "/downloads")
 }
 ```
 
@@ -161,7 +160,7 @@ engine.bootstrapDht(
 )
 
 val session = engine.addMagnet(magnet) { torrent ->
-    FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO, filePriorities = null)
+    FileDiskIo(torrent.storage, "/downloads")
 }
 ```
 
@@ -198,7 +197,6 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -215,7 +213,7 @@ suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
 
     val session = engine.addMagnet(magnet) { torrent ->
         println("metadata in: ${torrent.name}, ${torrent.numFiles} files, ${torrent.totalSize} bytes")
-        FileDiskIo(torrent.storage, saveDir, Dispatchers.IO, filePriorities = null)
+        FileDiskIo(torrent.storage, saveDir)
     } ?: run {
         println("could not fetch metadata for ${magnet.infoHashHex()}")
         return

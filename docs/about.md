@@ -39,9 +39,7 @@ Correctness is checked against published reference data:
 
 These ship today and fail silently. If you are building against KiteTorrent, read this section first.
 
-- **`FileDiskIo` cannot resume or seed from data already on disk.** Its `checkExistingFiles()` returns an all-`false` array, and the recheck that `addTorrent` runs internally reads exactly that array. Point it at a complete copy and the session reports zero pieces and downloads the whole torrent again over the existing files. Call `session.recheck(full = true)` after `addTorrent`. See [Seeding](seeding.md).
 - **`progress()` counts pieces, not bytes, and does not exclude filtered pieces.** Any file set to `IGNORE` priority means `progress()` can never reach `1.0`, and `isSeeding()` never becomes true either.
-- **`FileDiskIo`'s `dispatcher` parameter defaults to `Dispatchers.Default`**, putting blocking file syscalls on the CPU dispatcher. Pass `Dispatchers.IO`.
 
 ## Current limits
 
@@ -49,7 +47,6 @@ These are not defects. They are gaps you may hit, and work that is planned:
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **A partial alert catalogue.** 51 concrete alert classes exist, so some events have no alert you can observe.
-- **Thin test coverage for the real-file disk layer.** `FileDiskIoTest` has one test, and every engine-level integration test uses `InMemoryDiskIo`. That is how the `checkExistingFiles` defect above went unnoticed.
 - **No CI workflow that runs the tests.**
 
 ## Reporting bugs

@@ -3,302 +3,425 @@ package io.github.yuroyami.kitetorrent.session.disk
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
+import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 
 /**
- * A [DiskIo] backed by real files under [basePath], via the platform
- * [RandomAccessStorage]. Ports the piece↔file mapping logic of libtorrent's
- * `default_storage`/`mmap_storage` (storage_utils.cpp): the torrent is a single
- * concatenated byte stream, and a piece read/write fans out across whichever files
- * its byte range overlaps.
+ * A [DiskIo] with real files below a directory. It does the piece to file mapping of libtorrent's
+ * `default_storage` (storage_utils.cpp): the torrent is one stream of bytes, and a read or write
+ * goes to whichever files its range overlaps.
  *
- * Blocking file syscalls run on [dispatcher] (defaults to [Dispatchers.Default]; callers on
- * JVM/Android should inject `Dispatchers.IO`, which is not available in `commonMain`).
+ * ## Which files are written
  *
- * Concurrency: a shared [RandomAccessStorage] does an internal `seek` then `read`/
- * `write`, so two concurrent peers hitting the same file handle would interleave a
- * seek from one with the read from the other and corrupt data. Every handle is
- * therefore guarded by its own [Mutex] making each seek+transfer atomic, and the
- * handle map itself is guarded so lazy-open is race-free.
+ * Files are created when the first of their bytes arrives. The bytes of a BEP 47 pad file are
+ * zeros by definition, so there is no file for them. Files of priority 0 are not touched either:
+ * what has to be downloaded of them, because it shares a piece with another file, goes to a part
+ * file named `.<id>.parts` in the save directory, and stays there over a restart. See
+ * [setFilePriorities] for what a change does. A file name that would lead out of the save
+ * directory, by itself or through a link, is refused.
  *
- * Padding: the bytes of a BEP-47 pad file are zeros by definition, so they are never
- * written and always read as zeros.
+ * ## Concurrency
  *
- * Part-file: blocks that belong to excluded (priority-0) files
- * are not written to the real files. They are routed into a side `<name>.parts`
- * file (libtorrent's `part_file`, part_file.cpp), keyed by piece index, so the data
- * is still readable for hashing/verification and is reclaimed when the file's
- * priority later rises. This mirrors libtorrent's behavior of never touching the
- * destination file of a priority-0 file.
+ * All methods can be called from anywhere. Reads and writes run side by side, at most [maxOpenFiles]
+ * of them, and no more files than that are open at once. [move], [rename], [setFilePriorities] and
+ * [close] wait until nothing else runs. After [close] everything else throws an
+ * [IllegalStateException].
  *
- * Allocation: [storageMode] chooses sparse files (the default) or full preallocation
- * (`ALLOCATE`), matching libtorrent's `storage_mode_t`.
- *
- * Resume note: [checkExistingFiles] always reports nothing as present, so every start
- * looks like a fresh download. Verified resume hashes the on-disk pieces against the
- * torrent hashes, and it runs in the engine's recheck path, where the expected hashes
- * live.
+ * The locks are taken in this order: [exclusive], [leases], [partLock], and in the end those of the
+ * [FilePool]. The pool is not used while holding [partLock], except by who has all [leases].
  */
-class FileDiskIo(
+class FileDiskIo internal constructor(
     private val storage: FileStorage,
     basePath: String,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    /** Per-file download priority; index 0 means the file is excluded (routed to the part-file). Null = all included. */
-    private val filePriorities: IntArray? = null,
-    /** Sparse (default) or full preallocation. */
-    private val storageMode: StorageMode = StorageMode.SPARSE,
+    private val dispatcher: CoroutineDispatcher,
+    private val storageMode: StorageMode,
+    private val maxOpenFiles: Int,
+    private val open: (path: String, readOnly: Boolean) -> FileAccess,
 ) : DiskIo {
 
-    private val pieceLength = storage.pieceLength
+    /**
+     * @param dispatcher where the blocking calls run. The default is the one for I/O of the platform.
+     * @param storageMode sparse files, or all of their space reserved with the first write.
+     * @param maxOpenFiles how many files may be open at once. Every torrent has its own.
+     */
+    constructor(
+        storage: FileStorage,
+        basePath: String,
+        dispatcher: CoroutineDispatcher = blockingCalls,
+        storageMode: StorageMode = StorageMode.SPARSE,
+        maxOpenFiles: Int = DEFAULT_MAX_OPEN_FILES,
+    ) : this(storage, basePath, dispatcher, storageMode, maxOpenFiles, ::openFile)
 
-    /** Current save path; mutated by [move]. */
-    private var basePath: String = basePath
+    init {
+        require(maxOpenFiles > 0) { "maxOpenFiles must be positive, was $maxOpenFiles" }
+    }
 
-    /** Per-file path overrides set by [rename] (torrent-relative). */
-    private val renamedPaths = HashMap<Int, String>()
+    /** Whoever holds one may read and write. Whoever holds all of them may change the fields below. */
+    private val leases = Semaphore(maxOpenFiles)
+    private val exclusive = Mutex()
 
-    /** Guards [handles] and [partFile] lifecycle (open/close/clear). */
-    private val mapLock = Mutex()
-    private val handles = HashMap<Int, RandomAccessStorage>()
+    private var root = StorageRoot(basePath)
+    private val paths = Array(storage.numFiles) { storage.files[it].path }
 
-    /** Per-file lock making seek+read / seek+write atomic on the shared handle. */
-    private val fileLocks = HashMap<Int, Mutex>()
+    /** Files of priority 0. Pad files are not among them. */
+    private var excluded = BooleanArray(storage.numFiles)
+    private var ready = false
+    private var closed = false
 
-    /** Files preallocated already (only relevant in [StorageMode.ALLOCATE]). */
-    private val allocated = HashSet<Int>()
+    private val pool = FilePool(maxOpenFiles, ::openPooled)
 
-    // ---- part-file state (excluded blocks) -------------------------------------
+    /** Files whose space is reserved. Only the holder of the file's lock looks at its entry. */
+    private val reserved = BooleanArray(storage.numFiles)
 
-    private var partHandle: RandomAccessStorage? = null
     private val partLock = Mutex()
-    /** Piece index → slot in the part-file. */
-    private val partSlots = HashMap<Int, Int>()
-    private var partNextSlot = 0
+    private val part = PartFile(storage, open)
 
-    private fun relPath(fileIndex: Int): String = renamedPaths[fileIndex] ?: storage.files[fileIndex].path
+    private val emptyFilesLock = Mutex()
+    private var emptyFilesMade = false
 
-    private fun isExcluded(fileIndex: Int): Boolean {
-        if (storage.files[fileIndex].isPadFile) return true // no file on disk to open or move
-        val p = filePriorities ?: return false
-        return fileIndex < p.size && p[fileIndex] == 0
+    // --- who may run -------------------------------------------------------------------------
+
+    /** Run [block] together with others like it. */
+    private suspend fun <T> shared(block: suspend () -> T): T = withContext(dispatcher) {
+        while (true) {
+            leases.withPermit {
+                if (closed) throw StorageClosedException()
+                if (ready) return@withContext block()
+            }
+            exclusively { prepare() }
+        }
+        error("the loop only ends by returning")
     }
 
-    private fun lockFor(fileIndex: Int): Mutex = fileLocks.getOrPut(fileIndex) { Mutex() }
-
-    /** Open (or fetch) the handle for [fileIndex]; caller must hold [mapLock]. */
-    private fun openHandleLocked(fileIndex: Int): RandomAccessStorage = handles.getOrPut(fileIndex) {
-        val full = joinPath(basePath, relPath(fileIndex))
-        ensureParentDirectories(full)
-        val h = RandomAccessStorage(full)
-        if (storageMode == StorageMode.ALLOCATE && allocated.add(fileIndex)) {
-            val size = storage.files[fileIndex].size
-            if (size > 0 && h.length() < size) {
-                // extend the file to its full size by writing a single byte at the tail
-                h.writeAt(size - 1, ONE_ZERO, 0, 1)
+    /** Run [block] while nothing else runs. Once begun it goes on to the end. */
+    private suspend fun <T> exclusively(block: suspend () -> T): T = withContext(dispatcher) {
+        exclusive.withLock {
+            var held = 0
+            try {
+                repeat(maxOpenFiles) {
+                    leases.acquire()
+                    held++
+                }
+                withContext(NonCancellable) { block() }
+            } finally {
+                repeat(held) { leases.release() }
             }
         }
-        h
     }
 
-    private suspend fun handleFor(fileIndex: Int): RandomAccessStorage =
-        mapLock.withLock { openHandleLocked(fileIndex) }
-
-    private fun partFileLocked(): RandomAccessStorage = partHandle ?: run {
-        val full = joinPath(basePath, "${storage.name}.parts")
-        ensureParentDirectories(full)
-        RandomAccessStorage(full).also { partHandle = it }
+    /** Look at what an earlier run left behind. This is not in the constructor, because that must not block. */
+    private suspend fun prepare() {
+        if (ready || closed) return
+        mover(root).recover()
+        part.load(root)
+        ready = true
+        try {
+            takeFromPartFile(excluded)
+        } catch (e: Exception) {
+            ready = false
+            throw e
+        }
     }
 
-    private fun slotOffset(slot: Int, offsetInPiece: Int): Long =
-        slot.toLong() * pieceLength + offsetInPiece
+    // --- files -------------------------------------------------------------------------------
 
-    /** One file's slice of a piece-range transfer. */
-    private data class Segment(val fileIndex: Int, val fileOffset: Long, val len: Int, val bufOffset: Int)
+    private fun openPooled(file: Int, forWriting: Boolean): FileAccess? {
+        val path = root.locate(paths[file])
+        if (forWriting) createParent(path) else if (!existsFile(path)) return null
+        return try {
+            open(path, false)
+        } catch (e: Exception) {
+            if (forWriting) throw e
+            open(path, true) // it can still be seeded
+        }
+    }
 
-    /** The file segments that [length] bytes starting at absolute [absStart] cover. */
-    private fun segments(absStart: Long, length: Int): List<Segment> {
-        val out = ArrayList<Segment>(2)
-        var pos = absStart
-        var remaining = length
-        var bufOff = 0
-        val files = storage.files
-        for (idx in files.indices) {
-            if (remaining <= 0) break
-            val f = files[idx]
-            val fEnd = f.offset + f.size
-            if (pos >= fEnd) continue
-            // files are contiguous in the concatenated stream, so once pos < fEnd we overlap here
-            val inFileOffset = pos - f.offset
-            val take = minOf(remaining.toLong(), fEnd - pos).toInt()
-            if (take > 0) {
-                out.add(Segment(idx, inFileOffset, take, bufOff))
-                pos += take
-                bufOff += take
-                remaining -= take
+    private suspend fun readFile(file: Int, offset: Long, into: ByteArray, intoOffset: Int, length: Int) {
+        pool.use(file, forWriting = false) { it.readFully(offset, into, intoOffset, length) { paths[file] } }
+            ?: throw MissingDataException("${paths[file]} is not there")
+    }
+
+    private suspend fun writeFile(file: Int, offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
+        pool.use(file, forWriting = true) {
+            if (storageMode == StorageMode.ALLOCATE && !reserved[file]) {
+                it.reserve(storage.files[file].size)
+                reserved[file] = true
+            }
+            it.writeAt(offset, from, fromOffset, length)
+        }
+    }
+
+    /** No byte ever arrives for a file without any, so somebody has to make it. */
+    private suspend fun makeEmptyFiles() = emptyFilesLock.withLock {
+        if (emptyFilesMade) return@withLock
+        for ((i, file) in storage.files.withIndex()) {
+            if (file.size == 0L && !file.isPadFile && file.symlinkTarget == null && !excluded[i]) {
+                pool.use(i, forWriting = true) {}
             }
         }
-        return out
+        emptyFilesMade = true
     }
 
-    override suspend fun read(piece: Int, offset: Int, length: Int): ByteArray = withContext(dispatcher) {
+    // --- pieces ------------------------------------------------------------------------------
+
+    /**
+     * Call [action] for each part of a range of the torrent that lies in one file, without the ones
+     * in pad files. [at] is where the part begins within the range.
+     */
+    private inline fun forEachSegment(
+        piece: Int, offset: Int, length: Int,
+        action: (file: Int, fileOffset: Long, at: Int, length: Int) -> Unit,
+    ) {
+        val start = piece.toLong() * storage.pieceLength + offset
+        var file = storage.fileAt(start)
+        var at = 0
+        while (at < length) {
+            check(file < storage.numFiles) { "$length bytes at $offset of piece $piece are outside all files" }
+            val entry = storage.files[file]
+            val fileOffset = start + at - entry.offset
+            val n = minOf(entry.size - fileOffset, (length - at).toLong()).toInt()
+            if (n > 0) {
+                if (!entry.isPadFile) action(file, fileOffset, at, n)
+                at += n
+            }
+            file++
+        }
+    }
+
+    private suspend fun readInto(piece: Int, offset: Int, into: ByteArray, intoOffset: Int, length: Int) {
+        // the buffer may have been used before, and nobody reads the pad files
+        into.fill(0, intoOffset, intoOffset + length)
+        forEachSegment(piece, offset, length) { file, fileOffset, at, n ->
+            if (excluded[file]) readExcluded(piece, offset + at, file, fileOffset, into, intoOffset + at, n)
+            else readFile(file, fileOffset, into, intoOffset + at, n)
+        }
+    }
+
+    /** The newest bytes of an excluded file are in the part file. Others may be from before it was excluded. */
+    private suspend fun readExcluded(
+        piece: Int, offset: Int, file: Int, fileOffset: Long, into: ByteArray, intoOffset: Int, length: Int,
+    ) {
+        var at = 0
+        while (at < length) {
+            val run = partLock.withLock {
+                part.runAt(piece, offset + at, length - at).also {
+                    if (it > 0) part.read(root, piece, offset + at, into, intoOffset + at, it)
+                }
+            }
+            if (run < 0) readFile(file, fileOffset + at, into, intoOffset + at, -run)
+            at += if (run < 0) -run else run
+        }
+    }
+
+    override suspend fun read(piece: Int, offset: Int, length: Int): ByteArray {
         storage.requireBlockRange(piece, offset, length)
-        val out = ByteArray(length)
-        val absStart = piece.toLong() * pieceLength + offset
-        for (seg in segments(absStart, length)) {
-            if (storage.files[seg.fileIndex].isPadFile) continue // zeros by definition (BEP 47)
-            if (isExcluded(seg.fileIndex)) {
-                // data for excluded files lives in the part-file at (piece, pieceOffset)
-                readPart(piece, offset + seg.bufOffset, out, seg.bufOffset, seg.len)
-            } else {
-                val h = handleFor(seg.fileIndex)
-                lockFor(seg.fileIndex).withLock {
-                    var done = 0
-                    while (done < seg.len) {
-                        val n = h.readAt(seg.fileOffset + done, out, seg.bufOffset + done, seg.len - done)
-                        if (n <= 0) throw MissingDataException("${relPath(seg.fileIndex)} ends inside piece $piece")
-                        done += n
+        return shared { ByteArray(length).also { readInto(piece, offset, it, 0, length) } }
+    }
+
+    override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+        storage.requireBlockRange(piece, offset, data.size)
+        shared {
+            if (!emptyFilesMade) makeEmptyFiles()
+            forEachSegment(piece, offset, data.size) { file, fileOffset, at, n ->
+                if (excluded[file]) partLock.withLock { part.write(root, piece, offset + at, data, at, n) }
+                else writeFile(file, fileOffset, data, at, n)
+            }
+        }
+    }
+
+    override suspend fun hashPiece(piece: Int): PieceHashes {
+        val size = storage.pieceSize(piece)
+        return shared {
+            val hasher = PieceHasher(storage)
+            val buffer = ByteArray(minOf(size, HASH_BUFFER_SIZE))
+            var at = 0
+            while (at < size) {
+                val n = minOf(size - at, buffer.size)
+                readInto(piece, at, buffer, 0, n)
+                hasher.add(buffer, n)
+                at += n
+            }
+            hasher.result()
+        }
+    }
+
+    /**
+     * The pieces whose bytes may all be there, going by the sizes of the files. Whether they are the
+     * right ones only [hashPiece] can tell.
+     */
+    override suspend fun checkExistingFiles(): BooleanArray = shared {
+        val sizes = LongArray(storage.numFiles) { file ->
+            if (storage.files[file].isPadFile) 0L
+            else SystemFileSystem.metadataOrNull(Path(root.locate(paths[file])))?.takeIf { it.isRegularFile }?.size ?: 0L
+        }
+        partLock.withLock {
+            BooleanArray(storage.numPieces) { piece ->
+                var all = true
+                forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, at, n ->
+                    if (sizes[file] < fileOffset + n && !(excluded[file] && part.runAt(piece, at, n) == n)) all = false
+                }
+                all
+            }
+        }
+    }
+
+    override suspend fun flush(): Unit = shared {
+        pool.flush()
+        partLock.withLock { part.flush(root) }
+    }
+
+    // --- changes that need everything to stand still ------------------------------------------
+
+    override suspend fun close(): Unit = exclusively {
+        if (closed) return@exclusively
+        closed = true
+        val files = runCatching { pool.closeAll() }
+        val rest = runCatching { if (ready) part.flush(root) }
+        part.close()
+        files.getOrThrow()
+        rest.getOrThrow()
+    }
+
+    override suspend fun setFilePriorities(priorities: IntArray) {
+        require(priorities.size == storage.numFiles) { "${priorities.size} priorities for ${storage.numFiles} files" }
+        val excludedNow = BooleanArray(storage.numFiles) { priorities[it] == 0 && !storage.files[it].isPadFile }
+        exclusively {
+            if (closed) throw StorageClosedException()
+            if (ready) takeFromPartFile(excludedNow)
+            excluded = excludedNow
+            if (emptyFilesMade) {
+                emptyFilesMade = false
+                makeEmptyFiles() // there may be no more writes that would do it
+            }
+        }
+    }
+
+    /**
+     * Copy what the part file has of the files that are not in [excludedNow] to where it belongs.
+     * If that fails, everything is still in the part file.
+     */
+    private suspend fun takeFromPartFile(excludedNow: BooleanArray) {
+        val taken = HashMap<Int, ArrayList<IntRange>>()
+        val buffer = ByteArray(HASH_BUFFER_SIZE)
+        for (piece in part.pieces) {
+            forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, start, length ->
+                if (!excludedNow[file]) {
+                    var at = 0
+                    while (at < length) {
+                        val run = part.runAt(piece, start + at, minOf(length - at, buffer.size))
+                        if (run > 0) {
+                            part.read(root, piece, start + at, buffer, 0, run)
+                            writeFile(file, fileOffset + at, buffer, 0, run)
+                            taken.getOrPut(piece) { ArrayList() } += start + at until start + at + run
+                        }
+                        at += if (run < 0) -run else run
                     }
                 }
             }
         }
-        out
+        if (taken.isEmpty()) return
+        pool.flush()
+        part.remove(root, taken)
     }
 
-    override suspend fun write(piece: Int, offset: Int, data: ByteArray): Unit = withContext(dispatcher) {
-        storage.requireBlockRange(piece, offset, data.size)
-        val absStart = piece.toLong() * pieceLength + offset
-        for (seg in segments(absStart, data.size)) {
-            if (storage.files[seg.fileIndex].isPadFile) continue // nothing to keep, reads are always zeros
-            if (isExcluded(seg.fileIndex)) {
-                writePart(piece, offset + seg.bufOffset, data, seg.bufOffset, seg.len)
-            } else {
-                val h = handleFor(seg.fileIndex)
-                lockFor(seg.fileIndex).withLock {
-                    h.writeAt(seg.fileOffset, data, seg.bufOffset, seg.len)
-                }
-            }
-        }
+    override suspend fun move(newSavePath: String): Unit = exclusively {
+        if (closed) throw StorageClosedException()
+        prepare()
+        if (newSavePath == root.path) return@exclusively
+        val target = StorageRoot(newSavePath)
+        closeFiles()
+        val names = storage.files.indices.filter { !storage.files[it].isPadFile }.map { paths[it] } + part.name + part.indexName
+        val moves = names.distinct().map { root.locate(it) to target.locate(it) }.filter { (from, _) -> existsFile(from) }
+        SystemFileSystem.createDirectories(Path(newSavePath), mustCreate = false)
+        if (moves.isNotEmpty()) mover(root).run(moves)
+        val old = root
+        root = target
+        removeEmptyDirectories(old, names)
     }
 
-    private suspend fun readPart(piece: Int, offsetInPiece: Int, into: ByteArray, intoOff: Int, len: Int) {
-        partLock.withLock {
-            val slot = partSlots[piece] ?: throw MissingDataException("piece $piece is not in the part file")
-            val h = partFileLocked()
-            var done = 0
-            while (done < len) {
-                val n = h.readAt(slotOffset(slot, offsetInPiece) + done, into, intoOff + done, len - done)
-                if (n <= 0) throw MissingDataException("the part file ends inside piece $piece")
-                done += n
-            }
-        }
-    }
-
-    private suspend fun writePart(piece: Int, offsetInPiece: Int, from: ByteArray, fromOff: Int, len: Int) {
-        partLock.withLock {
-            val slot = partSlots.getOrPut(piece) { partNextSlot++ }
-            partFileLocked().writeAt(slotOffset(slot, offsetInPiece), from, fromOff, len)
-        }
-    }
-
-    override suspend fun hashPiece(piece: Int): PieceHashes = withContext(dispatcher) {
-        val len = storage.pieceSize(piece)
-        val bytes = read(piece, 0, len)
-        val leaves = ArrayList<Sha256Hash>()
-        var o = 0
-        while (o < len) {
-            val blk = minOf(BLOCK_SIZE, len - o)
-            leaves.add(Hasher256.hash(bytes, o, blk))
-            o += blk
-        }
-        PieceHashes(Hasher.hash(bytes, 0, len), leaves)
-    }
-
-    override suspend fun checkExistingFiles(): BooleanArray = BooleanArray(storage.numPieces)
-
-    override suspend fun flush(): Unit = withContext(dispatcher) {
-        mapLock.withLock {
-            for ((idx, h) in handles) lockFor(idx).withLock { h.flush() }
-            partLock.withLock { partHandle?.flush() }
-        }
-    }
-
-    override suspend fun close(): Unit = withContext(dispatcher) {
-        mapLock.withLock {
-            for ((idx, h) in handles) {
-                lockFor(idx).withLock {
-                    h.flush()
-                    h.close()
-                }
-            }
-            handles.clear()
-            partLock.withLock {
-                partHandle?.let { it.flush(); it.close() }
-                partHandle = null
-            }
-        }
-    }
-
-    override suspend fun move(newSavePath: String): Unit = withContext(dispatcher) {
-        if (newSavePath == basePath) return@withContext
-        // flush + close every open handle first, libtorrent's move_storage operates on
-        // closed files (it relocates the path, then reopens lazily).
-        mapLock.withLock {
-            for ((idx, h) in handles) lockFor(idx).withLock { h.flush(); h.close() }
-            handles.clear()
-            allocated.clear()
-            partLock.withLock {
-                partHandle?.let { it.flush(); it.close() }
-                partHandle = null
-            }
-
-            SystemFileSystem.createDirectories(Path(newSavePath), mustCreate = false)
-            // move each real file that exists
-            for (idx in storage.files.indices) {
-                if (isExcluded(idx)) continue
-                relocate(joinPath(basePath, relPath(idx)), joinPath(newSavePath, relPath(idx)))
-            }
-            // move the part-file if present
-            relocate(joinPath(basePath, "${storage.name}.parts"), joinPath(newSavePath, "${storage.name}.parts"))
-
-            basePath = newSavePath
-        }
-    }
-
-    /** Move [src] to [dst] if [src] exists, creating destination parent directories. */
-    private fun relocate(src: String, dst: String) {
-        val from = Path(src)
-        if (!SystemFileSystem.exists(from)) return
-        ensureParentDirectories(dst)
-        val to = Path(dst)
-        if (SystemFileSystem.exists(to)) SystemFileSystem.delete(to, mustExist = false)
-        SystemFileSystem.atomicMove(from, to)
-    }
-
-    override suspend fun rename(fileIndex: Int, newName: String): Unit = withContext(dispatcher) {
+    override suspend fun rename(fileIndex: Int, newName: String): Unit = exclusively {
         require(fileIndex in storage.files.indices) { "file index $fileIndex out of range" }
-        mapLock.withLock {
-            // close the open handle (if any) before moving the underlying file
-            handles.remove(fileIndex)?.let { h -> lockFor(fileIndex).withLock { h.flush(); h.close() } }
-            allocated.remove(fileIndex)
+        if (closed) throw StorageClosedException()
+        prepare()
+        val old = paths[fileIndex]
+        if (old == newName) return@exclusively
+        val to = root.locate(newName)
+        if (newName in paths || newName == part.name || newName == part.indexName) throw StorageCollisionException(to)
+        pool.close(fileIndex)
+        val from = root.locate(old)
+        if (existsFile(from)) mover(root).run(listOf(from to to))
+        paths[fileIndex] = newName
+        removeEmptyDirectories(root, listOf(old))
+    }
 
-            val oldRel = relPath(fileIndex)
-            if (oldRel != newName) relocate(joinPath(basePath, oldRel), joinPath(basePath, newName))
-            renamedPaths[fileIndex] = newName
+    private suspend fun closeFiles() {
+        pool.closeAll()
+        part.flush(root)
+        part.close()
+        reserved.fill(false)
+    }
+
+    private fun mover(from: StorageRoot) = StorageMove(from.locate("${part.name}.move"), open)
+
+    /** Delete the directories of [names] below [from] that have nothing in them any more. */
+    private fun removeEmptyDirectories(from: StorageRoot, names: List<String>) {
+        val directories = HashSet<String>()
+        for (name in names) {
+            var above = name.substringBeforeLast('/', "")
+            while (above.isNotEmpty() && directories.add(above)) above = above.substringBeforeLast('/', "")
+        }
+        for (directory in directories.sortedByDescending { it.length }) runCatching {
+            val path = Path(from.locate(directory))
+            if (SystemFileSystem.list(path).isEmpty()) SystemFileSystem.delete(path)
         }
     }
 
-    private fun joinPath(base: String, rel: String): String =
-        if (base.endsWith("/")) base + rel else "$base/$rel"
+    /** How many files are open, for tests. */
+    internal suspend fun openFiles(): Int = pool.size()
 
     companion object {
+        /** The `file_pool_size` of libtorrent. */
+        const val DEFAULT_MAX_OPEN_FILES = 40
+
+        /** A multiple of the block size, so that no block is split. */
+        private const val HASH_BUFFER_SIZE = 256 * 1024
+    }
+}
+
+/** The index of the file that has the byte at [position] of the torrent. Files without any bytes have none. */
+internal fun FileStorage.fileAt(position: Long): Int {
+    var low = 0
+    var high = numFiles
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (files[middle].offset + files[middle].size > position) high = middle else low = middle + 1
+    }
+    return low
+}
+
+/** Hashes a piece that comes in chunks. Every chunk but the last is a multiple of 16 KiB long. */
+internal class PieceHasher(storage: FileStorage) {
+    private val v1 = Hasher()
+    private val leaves: ArrayList<Sha256Hash>? = if (storage.files.any { it.piecesRoot != null }) ArrayList() else null
+
+    fun add(bytes: ByteArray, length: Int, offset: Int = 0) {
+        v1.update(bytes, offset, length)
+        if (leaves == null) return
+        for (at in 0 until length step BLOCK_SIZE) leaves += Hasher256.hash(bytes, offset + at, minOf(BLOCK_SIZE, length - at))
+    }
+
+    fun result() = PieceHashes(v1.final(), leaves.orEmpty())
+
+    private companion object {
         const val BLOCK_SIZE = 16 * 1024
-        private val ONE_ZERO = ByteArray(1)
     }
 }
