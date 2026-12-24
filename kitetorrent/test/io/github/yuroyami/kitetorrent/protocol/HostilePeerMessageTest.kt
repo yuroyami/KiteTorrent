@@ -147,7 +147,8 @@ class HostilePeerMessageTest {
             Int.MAX_VALUE to 1, Int.MAX_VALUE to 8192, Int.MAX_VALUE - 8191 to 8192,
             1 to Int.MAX_VALUE, 16384 to 1, 8193 to 8192,
         )) assertNull(tree.getHashes(0, index, count, 0), "index=$index count=$count")
-        assertNotNull(tree.getHashes(0, 16383, 1, 0))
+        assertNotNull(tree.getHashes(0, 16382, 2, 0))
+        assertNull(tree.getHashes(0, 16383, 1, 0), "BEP 52 wants at least two")
     }
 
     @Test

@@ -493,4 +493,49 @@ class RoutingTableTest {
         // slot node unchanged
         assertEquals(hash("9fffffffffffffffffffffffffffffffffffffff"), b[4].id)
     }
+
+    // --- any order of events ------------------------------------------------------
+
+    @Test
+    fun theTableStaysInOrderWhateverHappens() {
+        val random = kotlin.random.Random(12)
+        fun id(near: Sha1Hash?): Sha1Hash {
+            val bytes = random.nextBytes(20)
+            // random ones alone would never fill the buckets near us
+            if (near != null) near.toByteArray().copyInto(bytes, 0, 0, random.nextInt(1, 6))
+            return Sha1Hash.of(bytes)
+        }
+        for (restricted in listOf(true, false)) {
+            var own = id(null)
+            val table = RoutingTable(own, 8, RoutingTableSettings(restrictRoutingIps = restricted, maxFailCount = 3))
+            val known = ArrayList<Pair<Sha1Hash, String>>()
+            repeat(1_200) { round ->
+                val (node, host) = if (known.isNotEmpty() && random.nextInt(3) == 0) known.random(random)
+                else (id(own.takeIf { random.nextBoolean() }) to "${random.nextInt(1, 30)}.${random.nextInt(4)}.0.1").also { known += it }
+                when (random.nextInt(12)) {
+                    in 0..5 -> table.nodeSeen(node, host, 1 + random.nextInt(2), random.nextInt(500))
+                    in 6..7 -> table.heardAbout(node, host, 1)
+                    in 8..10 -> table.nodeFailed(node, host, 1)
+                    else -> if (random.nextInt(40) == 0) {
+                        own = id(own)
+                        table.updateNodeId(own)
+                    }
+                }
+                val live = ArrayList<NodeEntry>()
+                table.forEachNode { live += it }
+                if (round % 10 == 0) {
+                    val all = ArrayList<NodeEntry>()
+                    table.forEachNode(includeReplacements = true) { all += it }
+                    assertEquals(all.size, all.map { it.id }.toSet().size, "an id is there twice")
+                    // without the restriction libtorrent lets others name several ids for one address
+                    if (restricted) assertEquals(all.size, all.map { it.host }.toSet().size, "an address is there twice")
+                    for (i in 0 until table.numActiveBuckets()) assertTrue(table.bucketSize(i) <= table.bucketLimit(i))
+                    val found = table.findNode(id(own), 8)
+                    assertEquals(minOf(8, live.count { it.confirmed() }), found.size)
+                    assertTrue(found.all { it.confirmed() && it in live })
+                    assertEquals(found.size, found.toSet().size)
+                }
+            }
+        }
+    }
 }
