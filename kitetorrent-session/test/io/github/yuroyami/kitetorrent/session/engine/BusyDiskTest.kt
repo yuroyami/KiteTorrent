@@ -139,8 +139,8 @@ class BusyDiskTest {
             until { disk.inside == 1 }
             delay(50)
             session.uploadSlots = 0
-            // the rotating slot is one more, so give it time to go to nobody
-            until { session.runChokeRound(); session.numUnchoked() == 0 }
+            session.runChokeRound()
+            assertEquals(0, session.numUnchoked())
             disk.gate.complete(Unit)
             until { ScriptedPeer.sent(peer).count { it is PeerMessage.RejectRequest } == 3 }
             assertTrue(ScriptedPeer.sent(peer).none { it is PeerMessage.Piece })

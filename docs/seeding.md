@@ -184,7 +184,7 @@ Seeding peers go through the same `PeerConnection` machinery as downloading. Whe
 
 Three pieces of state govern who gets served:
 
-- **`uploadSlots`** caps how many peers you upload to at once. Choked peers are not served. Its starting value comes from the `unchoke_slots_limit` setting.
+- **`uploadSlots`** caps how many peers you upload to at once, the optimistic one included. Choked peers are not served. Its starting value comes from the `unchoke_slots_limit` setting. A negative value means no limit.
 - **`maxPeers`** caps total connections for this torrent.
 - The **choker** runs a periodic round (`unchoke_interval`) and decides which interested peers fill the upload slots.
 
@@ -198,8 +198,8 @@ session.maxPeers = 80      // accept up to 80 connections for this torrent
 You cannot upload to everyone at once, so BitTorrent picks who to serve. The rule is reciprocity: you serve the peers that serve you. The session runs a choke round on a timer, and each round:
 
 1. Ranks interested peers by their recent transfer rate.
-2. Unchokes the fastest peers up to `uploadSlots`.
-3. Reserves one rotating **optimistic** slot for a peer chosen at random, so a new peer gets a chance to show its speed.
+2. Gives one slot, the **optimistic** one, to a peer chosen at random, so a new peer gets a chance to show its speed.
+3. Unchokes the fastest peers until `uploadSlots` of them are unchoked, the optimistic one included.
 
 Every other peer stays choked. When you are seeding you have nothing to download, so "fastest" means the peers that download from you fastest. Your bandwidth then goes to the peers that spread the data best. The optimistic slot rotates on its own interval (`optimistic_unchoke_interval`).
 
@@ -227,7 +227,7 @@ val engine = KiteTorrentEngine(
 The session exposes its state and peer count directly:
 
 ```kotlin
-println("state: ${session.state}")        // CHECKING / DOWNLOADING / SEEDING / PAUSED / CLOSED
+println("state: ${session.state}")        // CHECKING / DOWNLOADING / FINISHED / SEEDING / PAUSED / CLOSED
 println("peers: ${session.numPeers()}")
 println("complete: ${session.progress() * 100}%")
 ```

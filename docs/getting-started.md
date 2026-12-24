@@ -125,14 +125,14 @@ session.onPieceVerified = { piece -> println("piece $piece verified") }
 
 // 4. progress() suspends, so read it from a coroutine.
 scope.launch {
-    while (!session.isSeeding()) {
+    while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
         delay(1_000)
     }
 }
 ```
 
-`TorrentInfo.parse(ByteArray)` decodes the bencoded `.torrent` and computes its info-hash. The resulting `torrent.storage` is a `FileStorage` describing every file and piece, which is exactly what `FileDiskIo` needs to lay the data out on disk under `/downloads`. Its `dispatcher` parameter defaults to `Dispatchers.Default`, which puts blocking file syscalls on the CPU dispatcher; on JVM and Android pass `Dispatchers.IO` as shown.
+`TorrentInfo.parse(ByteArray)` decodes the bencoded `.torrent` and computes its info-hash. The resulting `torrent.storage` is a `FileStorage` describing every file and piece, which is exactly what `FileDiskIo` needs to lay the data out on disk under `/downloads`.
 
 `addTorrent` registers the torrent, starts announcing to its trackers (and the DHT, if enabled), and begins the rarest-first download pipeline. It returns a `TorrentSession` you use to observe and control that one torrent.
 

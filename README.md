@@ -68,7 +68,7 @@ val session = engine.addTorrent(
 session.onPieceVerified = { piece -> println("piece $piece verified") }
 
 scope.launch {
-    while (!session.isSeeding()) {
+    while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
         delay(1_000)
     }
@@ -137,7 +137,7 @@ session.onStateChanged = { state -> println(state) }   // reaches TorrentState.S
 ```
 
 Uploads run on periodic choke rounds. Each round ranks the interested peers by transfer
-rate and fills `uploadSlots` with the fastest ones. One extra slot rotates between the
+rate and fills `uploadSlots` with the fastest ones. One of the slots rotates between the
 remaining peers, so a new peer can show what speed it offers.
 
 ### Encrypt peer connections
@@ -209,12 +209,7 @@ hashing and torrent creation work in the browser.
 
 ## Limits
 
-- `progress()` is `numHave / numPieces` over every piece in the torrent
-  (`TorrentSession.kt:316`). It is not byte-weighted, and it does not subtract
-  filtered pieces. Any file set to `IGNORE` priority means it can never reach
-  `1.0`. `isSeeding()` has the same problem and never becomes true for such a
-  torrent. The picker exposes the correct predicate, `isFinished()`, but the
-  session does not call it.
+- `progress()` counts pieces and not bytes, over the files you want.
 - There is no threaded disk cache. Writes go straight through to the file handle
   under a per-file mutex. There is no batching either.
 - The alert catalogue has 51 concrete classes, so some events have no alert you can

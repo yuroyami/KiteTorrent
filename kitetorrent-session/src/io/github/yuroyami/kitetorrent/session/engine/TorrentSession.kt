@@ -129,6 +129,11 @@ internal class EngineLinks(
 enum class TorrentState {
     CHECKING,
     DOWNLOADING,
+
+    /** Everything that is wanted is here, but some files are not wanted. What is here is uploaded. */
+    FINISHED,
+
+    /** All of the torrent is here, and it is only uploaded. */
     SEEDING,
     PAUSED,
 
@@ -257,7 +262,12 @@ class TorrentSession(
     private val requestQueueTimeSecs = settings.getInt(IntSetting.REQUEST_QUEUE_TIME)
     private val initialPickerThreshold = settings.getInt(IntSetting.INITIAL_PICKER_THRESHOLD)
     private val strictEndgame = settings.getBool(BoolSetting.STRICT_END_GAME_MODE)
-    /** Upload (unchoke) slots for this torrent: `max_uploads`. Settable live, default from settings. */
+    /**
+     * The most peers of this torrent to upload to at the same time (`max_uploads`), with the one that
+     * is only given a try. It can be changed at any time and counts from the next choke round on. The
+     * default comes from the settings. Negative means no limit.
+     */
+    @Volatile
     var uploadSlots: Int = settings.getInt(IntSetting.UNCHOKE_SLOTS_LIMIT)
     private val requestTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.REQUEST_TIMEOUT))
     private val pieceTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.PIECE_TIMEOUT))
@@ -419,15 +429,15 @@ class TorrentSession(
     /** Hosts that sent too much corrupt data. No connection to or from them is made. */
     private val bannedHosts = HashSet<String>()
 
-    /** Share-ratio cap in per-mille (2000 = 2.0×); 0 = unlimited. Pauses seeding once met. */
+    /** Share-ratio cap in per-mille (2000 = 2.0×); 0 = unlimited. Pauses a finished torrent once met. */
     @Volatile
     var shareRatioLimit: Int = SeedingLimits.UNLIMITED
 
-    /** Seed-time cap in seconds; 0 = unlimited. Pauses seeding once met. */
+    /** Cap in seconds on the time as a finished torrent; 0 = unlimited. Pauses it once met. */
     @Volatile
     var seedTimeLimitSeconds: Int = SeedingLimits.UNLIMITED
 
-    /** Maintenance ticks spent in the SEEDING state (drives the seed-time limit). */
+    /** Maintenance ticks spent FINISHED or SEEDING (drives the seed-time limit). */
     private var seedingTicks = 0
 
     /** Current lifecycle state. */
@@ -515,8 +525,18 @@ class TorrentSession(
     val bytesDownloaded: Long get() = downloadedBytes
     val bytesUploaded: Long get() = uploadedBytes
     suspend fun numHave(): Int = lock.withLock { picker.numHave() }
+
+    /** Whether every piece is here, whether it is wanted or not. */
     suspend fun isSeeding(): Boolean = lock.withLock { picker.isSeeding() }
-    suspend fun progress(): Float = lock.withLock { picker.numHave().toFloat() / numPieces }
+
+    /** Whether every piece that is wanted is here. If all files are wanted, it is the same as [isSeeding]. */
+    suspend fun isFinished(): Boolean = lock.withLock { picker.isFinished() }
+
+    /** The share of the wanted pieces that is here, from 0 to 1. It is 1 exactly when [isFinished] is true. */
+    suspend fun progress(): Float = lock.withLock {
+        if (picker.isFinished()) 1f
+        else minOf(ALMOST_ONE, (picker.numWant() - picker.numWantLeft()).toFloat() / picker.numWant())
+    }
     suspend fun numPeers(): Int = lock.withLock { peers.size }
 
     /** For every piece, how many connected peers have it (`torrent::piece_availability`). */
@@ -525,7 +545,7 @@ class TorrentSession(
     /** Peers currently snubbed (no payload despite outstanding requests). */
     suspend fun numSnubbedPeers(): Int = lock.withLock { peers.values.count { it.snubbed } }
 
-    /** Peers we're currently uploading to (unchoked), bounded by [uploadSlots] (`max_uploads`). */
+    /** Peers we're currently uploading to (unchoked), never more than [uploadSlots] after a choke round. */
     suspend fun numUnchoked(): Int = lock.withLock { peers.values.count { !it.amChoking } }
 
     /** True while any peer is in end-game mode (double-requesting the last blocks). */
@@ -641,7 +661,7 @@ class TorrentSession(
         // An anonymous torrent gets a new key every time, because the old one would connect the runs.
         if (atp.trackerKey != 0 && !anonymous()) trackerKey = atp.trackerKey
         completeSent = atp.completeSent
-        completedOwed = !completeSent && downloadedBytes > 0 && isSeedingLocked()
+        completedOwed = !completeSent && downloadedBytes > 0 && lock.withLock { picker.isFinished() && picker.numWant() > 0 }
     }
 
     /**
@@ -759,7 +779,7 @@ class TorrentSession(
         checked = true
         unchecked = null
         checkAll = false
-        idleState = if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING
+        lock.withLock { idleState = idleStateLocked() }
         setState(if (paused) TorrentState.PAUSED else idleState)
         checkDone?.complete(Unit)
         return true
@@ -1018,8 +1038,11 @@ class TorrentSession(
     // --- priorities ---------------------------------------------------------------
 
     /** Set a single piece's priority (0 = don't download, 7 = highest). */
-    suspend fun setPiecePriority(piece: Int, priority: Int) =
-        lock.withLock { picker.setPiecePriority(piece, priority) }
+    suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
+        val changed = lock.withLock { picker.setPiecePriority(piece, priority) }
+        wantedChanged()
+        return changed
+    }
 
     /**
      * Set a file's download priority. A piece shared by two files takes the *higher* of
@@ -1050,7 +1073,38 @@ class TorrentSession(
                 priorities.copyInto(filePriorities)
                 applyFilePrioritiesLocked()
             }
+            wantedChanged()
         }
+    }
+
+    /** There may be more to download now, or nothing any more. */
+    private suspend fun wantedChanged() {
+        updateIdleState()
+        // Peers that had nothing left to be asked for do not have to wait for the next tick.
+        if (checked) for (ctx in snapshotPeers()) if (lock.withLock { ctx.inflight.isEmpty() }) maybeRequest(ctx)
+    }
+
+    private fun idleStateLocked(): TorrentState = when {
+        picker.isSeeding() -> TorrentState.SEEDING
+        picker.isFinished() -> TorrentState.FINISHED
+        else -> TorrentState.DOWNLOADING
+    }
+
+    /** Find out whether the torrent is finished, and tell everyone if that is new. */
+    private suspend fun updateIdleState() {
+        val finished = lock.withLock {
+            val before = idleState
+            idleState = idleStateLocked()
+            if (before == idleState) return
+            // Trackers count downloads, and there was none if nothing is wanted or all was here before.
+            // Those that have heard it are not told again when more is wanted later.
+            completedOwed = idleState != TorrentState.DOWNLOADING && !completeSent &&
+                (completedOwed || (downloadedBytes > 0 && picker.numWant() > 0))
+            before == TorrentState.DOWNLOADING
+        }
+        if (finished) alert(TorrentFinishedAlert(torrent.name))
+        // a check goes on with the other pieces, and says how it went at the end
+        if (!paused && checked) setState(idleState)
     }
 
     private fun applyFilePrioritiesLocked() {
@@ -1341,7 +1395,7 @@ class TorrentSession(
 
     /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold [lock]. */
     private fun pickRunLocked(source: Any): List<PieceBlock> {
-        if (storageError != null || picker.isSeeding()) return emptyList()
+        if (storageError != null || picker.isFinished()) return emptyList()
         val options = if (sequentialDownload) PiecePicker.OPTION_SEQUENTIAL else PiecePicker.OPTION_RAREST_FIRST
         val everything = Bitfield(numPieces).also { it.setAll() }.withoutSoloOfOthers(source)
         val run = ArrayList<PieceBlock>()
@@ -1428,13 +1482,13 @@ class TorrentSession(
             sendKeepAlives = tickCounter % KEEP_ALIVE_TICKS == 0
             runPex = tickCounter % pexIntervalTicks == 0
 
-            // share-ratio / seed-time limits: pause once a seed hits its cap
-            if (state == TorrentState.SEEDING) {
+            // share-ratio / seed-time limits: pause once a finished torrent hits its cap
+            if (state == TorrentState.SEEDING || state == TorrentState.FINISHED) {
                 seedingTicks++
                 stopSeeding = SeedingLimits.shouldStopSeeding(
                     uploaded = uploadedBytes,
                     downloaded = downloadedBytes,
-                    totalSize = torrent.totalSize,
+                    totalSize = if (shareRatioLimit == SeedingLimits.UNLIMITED) 0L else bytesHereLocked(),
                     seedingSeconds = seedingTicks.toLong() * tickIntervalMs / 1000,
                     ratioLimitPerMille = shareRatioLimit,
                     seedTimeLimitSeconds = seedTimeLimitSeconds,
@@ -1515,21 +1569,22 @@ class TorrentSession(
         cancels.add(Triple(ctx.pc, newest, blockLength(newest)))
     }
 
-    /** One tit-for-tat unchoke round, plus a rotating optimistic slot. */
+    /** One tit-for-tat unchoke round, in which one of the slots is the rotating optimistic one. */
     internal suspend fun runChokeRound() {
         val refused = ArrayList<Pair<PeerContext, PeerMessage.Request>>()
         lock.withLock {
             chokeRoundCounter++
-            val seeding = picker.isSeeding()
+            val finished = picker.isFinished()
             val interested = peers.values.filter { it.pc.theirInterested }
-            val rates = interested.associateWith { if (seeding) it.roundUploaded else it.roundDownloaded }
+            val rates = interested.associateWith { if (finished) it.roundUploaded else it.roundDownloaded }
 
             // rotate the optimistic pick every few rounds; otherwise keep the prior one
             val optimistic =
                 if (chokeRoundCounter % optimisticEveryRounds == 0) {
                     interested.filter { it.amChoking }.randomOrNull()
                 } else {
-                    currentOptimistic?.takeIf { peers.containsKey(it.pc) }
+                    // if there is only one slot, it is not for a guess all the time
+                    currentOptimistic?.takeIf { peers.containsKey(it.pc) && it.pc.theirInterested && uploadSlots != 1 }
                 }
             currentOptimistic = optimistic
 
@@ -2029,7 +2084,7 @@ class TorrentSession(
     /** Fast-path unchoke: if there's a free upload slot, unchoke an interested peer at once. */
     private suspend fun onInterested(ctx: PeerContext) {
         lock.withLock {
-            if (!ctx.amChoking || peers.values.count { !it.amChoking } >= uploadSlots) return
+            if (!ctx.amChoking || (uploadSlots >= 0 && peers.values.count { !it.amChoking } >= uploadSlots)) return
             ctx.amChoking = false
             runCatching { ctx.pc.sendUnchoke() }
         }
@@ -2265,7 +2320,7 @@ class TorrentSession(
         val choked = pc.theirChoking
         val toSend: List<PieceBlock>
         lock.withLock {
-            if (picker.isSeeding()) return
+            if (picker.isFinished()) return
             if (choked && ctx.allowedFast.none { !picker.havePiece(it) }) return
             // What waits for the disk or the download limit counts as well. So a peer sends no more
             // than we can take, and its other messages never have to wait behind blocks.
@@ -2429,24 +2484,18 @@ class TorrentSession(
             return
         }
         if (matches) {
-            val (notify, isComplete) = lock.withLock {
+            val notify = lock.withLock {
                 picker.piecePassed(piece)
                 have.setBit(piece)
                 pieceContributors.remove(piece) // good piece: clear blame bookkeeping
-                peers.keys.toList() to picker.isSeeding()
+                peers.keys.toList()
             }
             convictSuspects(piece)
             runCatching { disk.flush() } // persist the completed piece (piece_finished → flush)
             for (p in notify) runCatching { p.sendHave(piece) }
             alert(PieceFinishedAlert(torrent.name, piece))
-            if (isComplete) {
-                completedOwed = !completeSent
-                idleState = TorrentState.SEEDING
-                alert(TorrentFinishedAlert(torrent.name))
-            }
             call("onPieceVerified") { onPieceVerified?.invoke(piece) }
-            // a check goes on with the other pieces, and says how it went at the end
-            if (isComplete && !paused && checked) setState(TorrentState.SEEDING)
+            updateIdleState()
         } else {
             alert(HashFailedAlert(torrent.name, piece))
             val contributors = lock.withLock { pieceContributors.remove(piece).orEmpty() }
@@ -2621,7 +2670,9 @@ class TorrentSession(
         }
     }
 
-    private suspend fun isSeedingLocked(): Boolean = lock.withLock { picker.isSeeding() }
+    /** The size of the pieces that are here. */
+    private fun bytesHereLocked(): Long =
+        (0 until numPieces).sumOf { if (picker.havePiece(it)) torrent.storage.pieceSize(it).toLong() else 0L }
 
     private fun setState(s: TorrentState) {
         if (state != s) {
@@ -2629,7 +2680,7 @@ class TorrentSession(
             onStateChangedInternal?.invoke(s)
             call("onStateChanged") { onStateChanged?.invoke(s) }
             // finishing or pausing makes the on-disk resume data stale, so ask to re-save
-            if (s == TorrentState.SEEDING || s == TorrentState.PAUSED) call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
+            if (s == TorrentState.SEEDING || s == TorrentState.FINISHED || s == TorrentState.PAUSED) call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
         }
     }
 
@@ -2750,6 +2801,9 @@ class TorrentSession(
         /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
         private val ZERO256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
         const val DEFAULT_PRIORITY = 4
+
+        /** The number just below 1, so that rounding never makes a download look finished. */
+        private const val ALMOST_ONE = 0.99999994f
         private val PRIORITIES = 0..7
 
         /** `min_request_queue`: the dynamic queue never drops below this (except snub/end-game). */

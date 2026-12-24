@@ -228,7 +228,7 @@ object IntSetting {
     /** Average bytes/s the DHT may send. */
     const val DHT_UPLOAD_RATE_LIMIT = B + 82
 
-    /** Max unchoked peers in the session (-1 = unlimited). */
+    /** Max unchoked peers of a torrent (-1 = unlimited). */
     const val UNCHOKE_SLOTS_LIMIT = B + 83
 
     /** Global limit on open connections (min 2 per torrent regardless). */

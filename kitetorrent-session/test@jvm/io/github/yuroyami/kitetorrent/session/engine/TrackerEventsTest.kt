@@ -1,8 +1,10 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.IntSetting
+import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -49,6 +51,33 @@ class TrackerEventsTest {
                     assertTrue("completed" !in one.events().drop(before))
                     next.close()
                 }
+            }
+        }
+    }
+
+    @Test
+    fun aDownloadOfSomeFilesIsCompleteOnce() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.range(it, data.copyOfRange(if ("/b" in it.target) 65536 else 0, if ("/b" in it.target) data.size else 65536)) }.use { seed ->
+            HttpOrigin { HttpOrigin.announce() }.use { tracker ->
+                fun file(name: String, size: Int) = Entry.dict().apply {
+                    this["length"] = Entry.of(size.toLong())
+                    this["path"] = Entry.list().apply { items.add(Entry.of(name)) }
+                }
+                val torrent = testTorrent(
+                    data, listOf(listOf("http://127.0.0.1:${tracker.port}/announce")), listOf("http://127.0.0.1:${seed.port}/"),
+                    files = listOf(file("a", 65536), file("b", data.size - 65536)), name = "t",
+                )
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+                engine.start()
+                val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage), AddTorrentParams(filePriorities = mutableListOf(4, 0)))
+                until("completed") { "completed" in tracker.events() }
+                assertEquals("0", tracker.requests.last { it.query("event") == "completed" }.query("left"))
+                assertEquals(TorrentState.FINISHED, session.state)
+                session.setFilePriority(1, 4)
+                until("the rest") { session.isSeeding() }
+                delay(1_500) // a tick
+                assertEquals(1, tracker.events().count { it == "completed" })
+                engine.close()
             }
         }
     }

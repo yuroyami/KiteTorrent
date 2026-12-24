@@ -452,7 +452,7 @@ class PiecePicker(
     fun isFinished(): Boolean = numPieces - numFiltered <= numHavePieces
 
     /** Pieces we want and don't yet have. `num_want_left`. */
-    fun numWantLeft(): Int = numPieces - numHavePieces - numFiltered + numHaveFiltered
+    fun numWantLeft(): Int = numPieces - numHavePieces - numFiltered // the filtered ones that we have are in numHavePieces
 
     /** Number of pieces we *want* (not filtered). The `num_pieces` of `want()`. */
     fun numWant(): Int = numPieces - numFiltered - numHaveFiltered

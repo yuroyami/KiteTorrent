@@ -62,6 +62,7 @@ session.onStateChanged = { state ->
     when (state) {
         TorrentState.CHECKING    -> println("hashing on-disk pieces")
         TorrentState.DOWNLOADING -> println("downloading")
+        TorrentState.FINISHED    -> println("everything you wanted is here")
         TorrentState.SEEDING     -> println("complete, now seeding")
         TorrentState.PAUSED      -> println("paused")
         TorrentState.CLOSED      -> println("closed")
@@ -73,17 +74,18 @@ session.onStateChanged = { state ->
 |---|---|
 | `CHECKING` | Adopting resume data, or hashing the files that are there already. |
 | `DOWNLOADING` | Actively requesting blocks from peers. |
-| `SEEDING` | All wanted pieces verified; the session now only uploads. |
+| `FINISHED` | Every piece you wanted is here and verified, but some files are ignored. What is here is uploaded. |
+| `SEEDING` | The whole torrent is here and verified. It is only uploaded now. |
 | `PAUSED` | No peers, no announces, no disk access. Also a torrent that waits in the queue because of `activeLimit`. |
 | `CLOSED` | The torrent has ended for good, and its storage is closed. |
 
-A session that finishes its wanted pieces transitions to `SEEDING` on its own. See [Seeding](seeding.md) for what happens after that.
+A session goes to `FINISHED` or `SEEDING` on its own, and back to `DOWNLOADING` if you want more files later. `isFinished()` is true in both of them, and `isSeeding()` only when nothing is missing. See [Seeding](seeding.md) for what happens after that.
 
 ## Tracking progress
 
 ### Overall progress
 
-`progress()` is `suspend fun progress(): Float`. It returns verified pieces divided by the torrent's total piece count. That is a raw piece count, not a byte count. The denominator is every piece in the torrent, whether you asked for it or not. Pieces set to `IGNORE` priority stay in that denominator, so a torrent with any excluded file never reaches `1.0`.
+`progress()` is `suspend fun progress(): Float`. It is the share of the pieces you want that is here and verified, counted in pieces and not in bytes. Ignored files do not count, so it reaches `1.0` exactly when `isFinished()` becomes true.
 
 ```kotlin
 println("${(session.progress() * 100).toInt()}% complete")
@@ -105,7 +107,7 @@ session.onPieceVerified = { piece -> println("piece $piece verified") }
 
 // progress() suspends, so read it from a coroutine.
 scope.launch {
-    while (!session.isSeeding()) {
+    while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
         delay(1_000)
     }
@@ -164,10 +166,7 @@ For multi-file torrents, you can choose which files to download. Pass one intege
 session.setFilePriorities(intArrayOf(1, 0, 1))
 ```
 
-The priority integers correspond to `DownloadPriority`: `IGNORE` (0), `LOW`, `NORMAL`, `HIGH`. A file set to `IGNORE` is never requested, but its pieces are still counted by `progress()`.
-
-!!! warning "An ignored file keeps the torrent from ever reporting complete"
-    `progress()` is `picker.numHave() / numPieces` and `isSeeding()` is `numHavePieces == numPieces`. Neither subtracts filtered pieces. If any file is set to `IGNORE`, `progress()` stops short of `1.0` and the session never transitions to `TorrentState.SEEDING`, even though every piece you asked for has arrived. The picker itself tracks the correct value in `PiecePicker.isFinished()`, which is `numPieces - numFiltered <= numHave`, but the session does not call it. To detect completion of a filtered download, count the verified pieces you expect and compare that count yourself.
+The priority integers correspond to `DownloadPriority`: `IGNORE` (0), `LOW`, `NORMAL`, `HIGH`. A file set to `IGNORE` is not downloaded, apart from the pieces it shares with a file you want.
 
 The storage follows the priorities. An ignored file is not written: what has to be downloaded of it, because it shares a piece with a file you do want, is kept in a hidden `.parts` file in the save directory. When you want the file after all, that data moves into it. A file that exists already when you ignore it is left as it is.
 
@@ -244,7 +243,7 @@ The rate that feeds this formula comes from the `Stat` accounting. `request_queu
 
 ### Tit-for-tat choking
 
-Upload slots are a finite resource, so the session runs periodic **choke rounds**. It unchokes the peers that are giving you the best download rate (reciprocity: you serve the peers who serve you), plus one rotating **optimistic** slot to give a fresh peer a chance to prove itself. Choked peers are not served. The number of slots and the round interval come from `unchoke_slots_limit` and `unchoke_interval` in settings.
+Upload slots are a finite resource, so the session runs periodic **choke rounds**. It unchokes the peers that are giving you the best download rate (reciprocity: you serve the peers who serve you). One of the slots is **optimistic** and rotates, to give a fresh peer a chance to prove itself. Choked peers are not served. The number of slots and the round interval come from `unchoke_slots_limit` and `unchoke_interval` in settings.
 
 ### Snubbing
 

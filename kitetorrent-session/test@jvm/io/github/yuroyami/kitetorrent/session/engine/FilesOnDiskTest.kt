@@ -1,13 +1,15 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
-import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -129,7 +131,7 @@ class FilesOnDiskTest {
 
     @Test
     fun theChoiceSurvivesARestartWithItsData() {
-        var resume = io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams()
+        var resume = AddTorrentParams()
         session { session ->
             session.setFilePriorities(intArrayOf(4, 0, 4))
             session.start()
@@ -172,6 +174,95 @@ class FilesOnDiskTest {
             assertEquals(before.filePriorities, after.filePriorities)
             assertEquals(before.piecePriorities, after.piecePriorities)
             delay(1)
+        }
+    }
+
+    // ---- finished is not the same as complete (#108) ---------------------------------------------
+
+    @Test
+    fun aDownloadWithoutAllFilesIsFinishedButDoesNotSeedAll() {
+        val states = ArrayList<TorrentState>()
+        val alerts = ArrayList<Alert>()
+        session { session ->
+            session.onStateChanged = { states += it }
+            session.onAlert = { synchronized(alerts) { alerts += it } }
+            session.setFilePriorities(intArrayOf(4, 0, 0))
+            session.start()
+            assertEquals(0f, session.progress())
+            assertEquals(setOf(0, 1), session.download { session.isFinished() })
+            withTimeout(5_000) { while (session.state != TorrentState.FINISHED) delay(5) }
+            assertEquals(1f, session.progress())
+            assertEquals(false, session.isSeeding())
+            assertEquals(0L, session.bytesLeft())
+
+            // more is wanted
+            session.setFilePriority(1, 4)
+            assertEquals(TorrentState.DOWNLOADING, session.state)
+            assertEquals(2 / 7f, session.progress())
+            // and less again
+            session.setFilePriority(1, 0)
+            assertEquals(TorrentState.FINISHED, session.state)
+            // a piece that is not wanted, but here, changes nothing
+            session.setPiecePriority(0, 0)
+            assertEquals(1f, session.progress())
+            session.setFilePriorities(intArrayOf(4, 4, 4))
+            assertEquals(TorrentState.DOWNLOADING, session.state)
+            session.download { session.isSeeding() }
+            withTimeout(5_000) { while (session.state != TorrentState.SEEDING) delay(5) }
+        }
+        assertEquals(
+            listOf(
+                TorrentState.DOWNLOADING, TorrentState.FINISHED, TorrentState.DOWNLOADING, TorrentState.FINISHED,
+                TorrentState.DOWNLOADING, TorrentState.SEEDING, TorrentState.CLOSED,
+            ),
+            states.dropWhile { it == TorrentState.CHECKING },
+        )
+        assertEquals(3, alerts.count { it is TorrentFinishedAlert })
+    }
+
+    @Test
+    fun aFinishedTorrentIsFinishedAfterARestart() {
+        var resume = AddTorrentParams()
+        session { session ->
+            session.setFilePriorities(intArrayOf(0, 0, 4))
+            session.start()
+            session.download { session.isFinished() }
+            resume = session.saveResumeData()
+        }
+        session { session ->
+            session.applyResumeData(resume)
+            session.start()
+            assertEquals(TorrentState.FINISHED, session.state)
+            assertEquals(1f, session.progress())
+            session.setFilePriority(0, 4)
+            assertEquals(TorrentState.DOWNLOADING, session.state)
+        }
+    }
+
+    @Test
+    fun aPeerThatWaitsGetsRequestsAsSoonAsMoreIsWanted() {
+        session { session ->
+            session.setFilePriorities(intArrayOf(4, 0, 0))
+            session.start()
+            var more = false
+            session.download {
+                if (!more && session.isFinished()) {
+                    more = true
+                    session.setFilePriorities(intArrayOf(4, 4, 4))
+                }
+                session.isSeeding()
+            }
+        }
+    }
+
+    @Test
+    fun aFinishedTorrentStopsAtItsLimitToo() {
+        session { session ->
+            session.seedTimeLimitSeconds = 1
+            session.setFilePriorities(intArrayOf(0, 0, 0))
+            session.start()
+            assertEquals(TorrentState.FINISHED, session.state)
+            withTimeout(10_000) { while (session.state != TorrentState.PAUSED) delay(20) }
         }
     }
 }

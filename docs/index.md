@@ -27,7 +27,7 @@ val session = engine.addTorrent(
 // onPieceVerified is a plain callback, so it cannot call the suspending progress().
 session.onPieceVerified = { piece -> println("piece $piece verified") }
 scope.launch {
-    while (!session.isSeeding()) {
+    while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
         delay(1_000)
     }

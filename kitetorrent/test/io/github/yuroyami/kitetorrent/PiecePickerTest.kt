@@ -387,6 +387,11 @@ class PiecePickerTest {
         assertEquals(1, p.numHave())
         assertEquals(PIECES - 2 - 1, p.numWantLeft())
 
+        // one that came although it is not wanted makes no difference
+        p.pieceFlushed(0)
+        assertEquals(PIECES - 2, p.numWant())
+        assertEquals(PIECES - 2 - 1, p.numWantLeft())
+
         // finishing every wanted piece => is_finished
         for (i in 2 until PIECES) p.pieceFlushed(i)
         assertTrue(p.isFinished())

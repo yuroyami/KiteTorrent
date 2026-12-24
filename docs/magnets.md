@@ -90,7 +90,7 @@ if (session == null) {
 
     // progress() suspends, so read it from a coroutine.
     scope.launch {
-        while (!session.isSeeding()) {
+        while (!session.isFinished()) {
             println("${(session.progress() * 100).toInt()}%")
             delay(1_000)
         }
@@ -225,7 +225,7 @@ suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
 
     // progress() suspends, so read it from a coroutine.
     scope.launch {
-        while (!session.isSeeding()) {
+        while (!session.isFinished()) {
             println("${(session.progress() * 100).toInt()}%")
             delay(1_000)
         }

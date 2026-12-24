@@ -34,7 +34,7 @@ session.onPieceVerified = { piece -> println("piece $piece verified") }
 
 // progress() suspends, so read it from a coroutine.
 scope.launch {
-    while (!session.isSeeding()) {
+    while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
         delay(1_000)
     }

@@ -7,8 +7,8 @@ package io.github.yuroyami.kitetorrent.session.engine
  * peers, and you pick the ones that give you the most. While *downloading* that means
  * the peers sending to you the fastest. While *seeding*, it means the peers you can
  * send to the fastest. Everyone else stays "choked" (you refuse to upload to them). On top of that,
- * one rotating **optimistic** slot unchokes a random choked peer so you can discover
- * new fast partners you'd otherwise never try.
+ * one of the slots is **optimistic**: it goes to a random choked peer, and moves on after a
+ * while, so you can discover new fast partners you'd otherwise never try.
  *
  * This object is pure and deterministic given its inputs, so it's unit-tested in
  * isolation; [TorrentSession] supplies the live rates and the rotating optimistic pick.
@@ -17,18 +17,19 @@ internal object Choker {
     /**
      * @param rates       candidate peer → its rate this round (bytes received-from while
      *                    leeching, sent-to while seeding). Pass only *interested* peers.
-     * @param uploadSlots how many regular unchoke slots (libtorrent default 4).
-     * @param optimistic  an extra peer to unchoke regardless of rate (the caller rotates
-     *                    this every few rounds), or null.
+     * @param uploadSlots the most peers to unchoke, with the optimistic one. Negative means no limit.
+     * @param optimistic  a peer to unchoke regardless of rate (the caller rotates this every
+     *                    few rounds), or null. It takes one of the slots.
      * @return the set of peers that should be unchoked this round.
      */
     fun <T> chooseUnchoked(rates: Map<T, Long>, uploadSlots: Int, optimistic: T?): Set<T> {
+        if (uploadSlots == 0) return emptySet()
         val result = LinkedHashSet<T>()
-        rates.entries
-            .sortedByDescending { it.value }
-            .take(uploadSlots.coerceAtLeast(0))
-            .forEach { result.add(it.key) }
         if (optimistic != null) result.add(optimistic)
+        for ((peer, _) in rates.entries.sortedByDescending { it.value }) {
+            if (uploadSlots in 0..result.size) break
+            result.add(peer)
+        }
         return result
     }
 }

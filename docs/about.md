@@ -39,7 +39,7 @@ Correctness is checked against published reference data:
 
 These ship today and fail silently. If you are building against KiteTorrent, read this section first.
 
-- **`progress()` counts pieces, not bytes, and does not exclude filtered pieces.** Any file set to `IGNORE` priority means `progress()` can never reach `1.0`, and `isSeeding()` never becomes true either.
+- **`progress()` counts pieces, not bytes.** The last piece of a torrent is usually smaller than the others, and counts the same.
 
 ## Current limits
 

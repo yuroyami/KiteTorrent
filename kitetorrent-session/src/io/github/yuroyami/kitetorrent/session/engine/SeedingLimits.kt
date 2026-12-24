@@ -17,9 +17,9 @@ object SeedingLimits {
     /**
      * @param uploaded total bytes uploaded for this torrent.
      * @param downloaded total bytes downloaded (0 for a torrent added as a finished seed).
-     * @param totalSize the torrent's size. It is the floor for the ratio denominator, so a
+     * @param totalSize the size of what is here to be uploaded. It is the floor for the ratio denominator, so a
      *   never-downloaded seed still has a meaningful ratio ("upload N× the torrent size").
-     * @param seedingSeconds seconds spent in the seeding state.
+     * @param seedingSeconds seconds since the torrent finished, while it was running.
      * @param ratioLimitPerMille share-ratio cap in per-mille (2000 = 2.0×); [UNLIMITED] = off.
      * @param seedTimeLimitSeconds seed-time cap in seconds; [UNLIMITED] = off.
      * @return true once either active limit is met.

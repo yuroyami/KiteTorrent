@@ -7,10 +7,10 @@ import kotlin.test.assertTrue
 class ChokerTest {
 
     @Test
-    fun unchokesTopRatesPlusOptimistic() {
+    fun theOptimisticPeerTakesOneOfTheSlots() {
         val rates = mapOf("a" to 100L, "b" to 50L, "c" to 10L, "d" to 5L, "e" to 1L)
-        // top 2 by rate are a,b; e is the optimistic slot
-        assertEquals(setOf("a", "b", "e"), Choker.chooseUnchoked(rates, uploadSlots = 2, optimistic = "e"))
+        assertEquals(setOf("a", "b", "e"), Choker.chooseUnchoked(rates, uploadSlots = 3, optimistic = "e"))
+        assertEquals(setOf("e"), Choker.chooseUnchoked(rates, uploadSlots = 1, optimistic = "e"))
     }
 
     @Test
@@ -26,8 +26,10 @@ class ChokerTest {
     }
 
     @Test
-    fun zeroSlotsStillHonorsOptimistic() {
-        assertEquals(setOf("x"), Choker.chooseUnchoked(mapOf("x" to 5L, "y" to 9L), uploadSlots = 0, optimistic = "x"))
+    fun zeroSlotsMeanNobodyAndNegativeOnesEverybody() {
+        val rates = mapOf("x" to 5L, "y" to 9L)
+        assertEquals(emptySet(), Choker.chooseUnchoked(rates, uploadSlots = 0, optimistic = "x"))
+        assertEquals(setOf("x", "y"), Choker.chooseUnchoked(rates, uploadSlots = -1, optimistic = null))
     }
 
     @Test

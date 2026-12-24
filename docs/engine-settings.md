@@ -102,7 +102,7 @@ The scheduler and session loop consume these settings live. The defaults are lib
 | `initial_picker_threshold` | Below this many owned pieces, the picker uses random-walk selection instead of strict rarest-first. |
 | `strict_end_game_mode` | Gates end-game double-requests while untouched pieces remain. |
 | `unchoke_interval` | Seconds between choke rounds. |
-| `unchoke_slots_limit` | How many peers get unchoked per round. |
+| `unchoke_slots_limit` | The most peers of a torrent that are unchoked at the same time. -1 means no limit. |
 | `connections_limit` | Session-wide cap on simultaneous peer connections (default 200). |
 | `download_rate_limit` / `upload_rate_limit` | Session-wide byte-per-second caps (see [Rate limiting](#rate-limiting)). |
 
