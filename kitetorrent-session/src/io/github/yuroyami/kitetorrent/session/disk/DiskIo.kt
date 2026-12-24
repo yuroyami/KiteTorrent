@@ -80,7 +80,8 @@ interface DiskIo {
     /**
      * Give the file at [fileIndex] the name [newName], a path below the save directory with '/'
      * between its parts. Like [move], this replaces nothing. The storage does not remember it, so
-     * after a restart it has to be told again. Nothing happens in backends without files.
+     * after a restart it has to be told again, before anything is read or written. A file that is
+     * already at the new place then counts as the renamed one. Nothing happens in backends without files.
      */
     suspend fun rename(fileIndex: Int, newName: String) {}
 }

@@ -3,12 +3,26 @@ package io.github.yuroyami.kitetorrent.session.disk
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 
 internal actual fun isLink(path: String): Boolean = try {
     OsConstants.S_ISLNK(Os.lstat(path).st_mode)
 } catch (_: ErrnoException) {
     false // there is nothing
+}
+
+/** kotlinx-io and java.nio can do this from Android 8 on only. */
+internal actual fun replaceFile(from: String, to: String) = try {
+    Os.rename(from, to)
+} catch (e: ErrnoException) {
+    throw IOException("cannot rename $from to $to", e)
+}
+
+internal actual fun createDirectories(path: String) {
+    val directory = File(path)
+    if (!directory.mkdirs() && !directory.isDirectory) throw IOException("cannot create the directory $path")
 }
 
 internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = object : FileAccess {
@@ -29,10 +43,13 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
     override fun reserve(size: Long) {
         try {
             Os.posix_fallocate(file.fd, 0, size)
-        } catch (_: ErrnoException) {
-            fillWithZeros(size) // not every filesystem can do it, and a full one fails here too
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.ENOSPC) throw IOException("there is no space for $path", e)
+            fillWithZeros(size) // not every filesystem can do it
         }
     }
+
+    override fun truncate(size: Long) = file.setLength(size)
 
     override fun flush() = file.fd.sync()
 

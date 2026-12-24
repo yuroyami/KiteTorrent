@@ -74,6 +74,11 @@ class FileDiskIo internal constructor(
 
     /** Files of priority 0. Pad files are not among them. */
     private var excluded = BooleanArray(storage.numFiles)
+
+    /** What an earlier run has left behind is known. */
+    private var loaded = false
+
+    /** Also, what the part file has of files that are wanted is where it belongs. */
     private var ready = false
     private var closed = false
 
@@ -119,17 +124,19 @@ class FileDiskIo internal constructor(
     }
 
     /** Look at what an earlier run left behind. This is not in the constructor, because that must not block. */
-    private suspend fun prepare() {
-        if (ready || closed) return
+    private fun load() {
+        if (loaded) return
         mover(root).recover()
         part.load(root)
+        loaded = true
+    }
+
+    /** This is for when bytes are read or written, so by now we have been told what is wanted. */
+    private suspend fun prepare() {
+        if (ready || closed) return
+        load()
+        takeFromPartFile(excluded)
         ready = true
-        try {
-            takeFromPartFile(excluded)
-        } catch (e: Exception) {
-            ready = false
-            throw e
-        }
     }
 
     // --- files -------------------------------------------------------------------------------
@@ -153,7 +160,13 @@ class FileDiskIo internal constructor(
     private suspend fun writeFile(file: Int, offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
         pool.use(file, forWriting = true) {
             if (storageMode == StorageMode.ALLOCATE && !reserved[file]) {
-                it.reserve(storage.files[file].size)
+                val before = it.length()
+                try {
+                    it.reserve(storage.files[file].size)
+                } catch (e: Exception) {
+                    runCatching { it.truncate(before) } // or the device would stay full
+                    throw e
+                }
                 reserved[file] = true
             }
             it.writeAt(offset, from, fromOffset, length)
@@ -285,7 +298,7 @@ class FileDiskIo internal constructor(
         if (closed) return@exclusively
         closed = true
         val files = runCatching { pool.closeAll() }
-        val rest = runCatching { if (ready) part.flush(root) }
+        val rest = runCatching { if (loaded) part.flush(root) }
         part.close()
         files.getOrThrow()
         rest.getOrThrow()
@@ -297,8 +310,9 @@ class FileDiskIo internal constructor(
         exclusively {
             if (closed) throw StorageClosedException()
             if (ready) takeFromPartFile(excludedNow)
+            val hasNewEmptyOnes = storage.files.indices.any { storage.files[it].size == 0L && excluded[it] && !excludedNow[it] }
             excluded = excludedNow
-            if (emptyFilesMade) {
+            if (emptyFilesMade || hasNewEmptyOnes) {
                 emptyFilesMade = false
                 makeEmptyFiles() // there may be no more writes that would do it
             }
@@ -335,14 +349,20 @@ class FileDiskIo internal constructor(
 
     override suspend fun move(newSavePath: String): Unit = exclusively {
         if (closed) throw StorageClosedException()
-        prepare()
+        load()
         if (newSavePath == root.path) return@exclusively
         val target = StorageRoot(newSavePath)
         closeFiles()
+        if (isSameDirectory(newSavePath, root.path)) {
+            root = target
+            return@exclusively
+        }
         val names = storage.files.indices.filter { !storage.files[it].isPadFile }.map { paths[it] } + part.name + part.indexName
-        val moves = names.distinct().map { root.locate(it) to target.locate(it) }.filter { (from, _) -> existsFile(from) }
-        SystemFileSystem.createDirectories(Path(newSavePath), mustCreate = false)
-        if (moves.isNotEmpty()) mover(root).run(moves)
+        val all = names.distinct().map { root.locate(it) to target.locate(it) }
+        // Also where a file is still to be downloaded to there must be nothing of anybody else's.
+        for ((_, to) in all) mover(root).checkFree(to)
+        createDirectories(newSavePath)
+        mover(root).run(all.filter { (from, _) -> existsFile(from) })
         val old = root
         root = target
         removeEmptyDirectories(old, names)
@@ -351,7 +371,7 @@ class FileDiskIo internal constructor(
     override suspend fun rename(fileIndex: Int, newName: String): Unit = exclusively {
         require(fileIndex in storage.files.indices) { "file index $fileIndex out of range" }
         if (closed) throw StorageClosedException()
-        prepare()
+        load()
         val old = paths[fileIndex]
         if (old == newName) return@exclusively
         val to = root.locate(newName)
@@ -359,8 +379,15 @@ class FileDiskIo internal constructor(
         pool.close(fileIndex)
         val from = root.locate(old)
         if (existsFile(from)) mover(root).run(listOf(from to to))
+        // Before the first use this only tells us about a name from an earlier run, and that file is ours.
+        else if (ready) mover(root).checkFree(to)
         paths[fileIndex] = newName
         removeEmptyDirectories(root, listOf(old))
+    }
+
+    private fun isSameDirectory(one: String, other: String): Boolean {
+        val paths = listOf(Path(one), Path(other))
+        return paths.all(SystemFileSystem::exists) && SystemFileSystem.resolve(paths[0]) == SystemFileSystem.resolve(paths[1])
     }
 
     private suspend fun closeFiles() {

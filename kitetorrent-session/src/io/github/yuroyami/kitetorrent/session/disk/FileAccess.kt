@@ -22,6 +22,9 @@ internal interface FileAccess {
      */
     fun reserve(size: Long)
 
+    /** Cut the file to [size] bytes. */
+    fun truncate(size: Long)
+
     /** Return once everything written is on the device. */
     fun flush()
 
@@ -33,6 +36,15 @@ internal expect fun openFile(path: String, readOnly: Boolean): FileAccess
 
 /** Whether [path] itself is a symbolic link, wherever it leads, and also if it leads nowhere. */
 internal expect fun isLink(path: String): Boolean
+
+/**
+ * Give the file [from] the name [to] in one step, and replace what is there. Not every platform
+ * version has this in kotlinx-io. Fails between two devices.
+ */
+internal expect fun replaceFile(from: String, to: String)
+
+/** Make the directory [path] and those above it. It is no error if somebody else makes them just now. */
+internal expect fun createDirectories(path: String)
 
 /** The plain way to reserve space, for where the system has no better one. */
 internal fun FileAccess.fillWithZeros(size: Long) {

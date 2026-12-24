@@ -53,7 +53,7 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
 
     private fun makeRoomLocked() {
         while (entries.size >= maxOpen) {
-            // The owner lets no more than maxOpen operations in, so there is one unless it is flushing.
+            // The owner lets no more than maxOpen operations in, so there is one.
             val idle = entries.entries.filter { it.value.users == 0 }.minByOrNull { it.value.lastUse } ?: return
             val entry = idle.value
             entries.remove(idle.key)
@@ -71,9 +71,11 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
 
     /** Return once everything written to any of the files is on the device. */
     suspend fun flush() {
-        val open = lock.withLock { entries.values.toList().onEach { it.users++ } }
         var failure: Throwable? = null
-        for (entry in open) {
+        // One after the other, so that there is always one that can be closed to make room. That is
+        // flushed too then.
+        for (file in lock.withLock { entries.keys.toList() }) {
+            val entry = lock.withLock { entries[file]?.also { it.users++ } } ?: continue
             try {
                 with(entry) {
                     if (dirty) access.flush()

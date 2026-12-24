@@ -13,6 +13,9 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.io.IOException
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import platform.posix.ENOSPC
 import platform.posix.F_ALLOCATEALL
 import platform.posix.F_PEOFPOSMODE
 import platform.posix.F_PREALLOCATE
@@ -26,15 +29,31 @@ import platform.posix.fstore_t
 import platform.posix.fsync
 import platform.posix.ftruncate
 import platform.posix.lseek
+import platform.posix.mkdir
 import platform.posix.pread
 import platform.posix.pwrite
 import platform.posix.readlink
+import platform.posix.rename
 import platform.posix.strerror
 
 internal actual fun isLink(path: String): Boolean = memScoped {
     val target = allocArray<ByteVar>(1)
     readlink(path, target, 1.convert()) >= 0
 }
+
+internal actual fun replaceFile(from: String, to: String) {
+    if (rename(from, to) != 0) throw IOException("cannot rename $from to $to: ${strerror(errno)?.toKString()}")
+}
+
+internal actual fun createDirectories(path: String) {
+    if (isDirectory(path)) return
+    parentOf(path)?.let(::createDirectories)
+    if (mkdir(path, 0x1FF.convert() /* 0777, less the umask */) != 0 && !isDirectory(path)) {
+        throw IOException("cannot create the directory $path: ${strerror(errno)?.toKString()}")
+    }
+}
+
+private fun isDirectory(path: String) = SystemFileSystem.metadataOrNull(Path(path))?.isDirectory == true
 
 internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = object : FileAccess {
     private val fd = platform.posix.open(path, if (readOnly) O_RDONLY else O_RDWR or O_CREAT, 0x1A4 /* 0644 */)
@@ -75,9 +94,13 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
             request.fst_length = more
             fcntl(fd, F_PREALLOCATE, request.ptr) != -1
         }
-        // not every filesystem can do it, and a full one fails here too
-        if (!reserved) return fillWithZeros(size)
-        if (ftruncate(fd, size) != 0) fail("extend")
+        if (!reserved && errno == ENOSPC) fail("reserve space for")
+        if (!reserved) return fillWithZeros(size) // not every filesystem can do it
+        truncate(size)
+    }
+
+    override fun truncate(size: Long) {
+        if (ftruncate(fd, size) != 0) fail("resize")
     }
 
     override fun flush() {

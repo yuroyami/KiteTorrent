@@ -8,7 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.io.IOException
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -575,5 +578,157 @@ class FileDiskIoRulesTest {
         assertEquals(emptyList(), names(base.toString()))
         assertFailsWith<IllegalArgumentException> { disk(root = "") }
         Unit
+    }
+
+    @Test
+    fun aRenameThatIsToldAgainAfterARestartTouchesNothing() = runBlocking {
+        val priorities = intArrayOf(4, 0, 4)
+        disk().let {
+            it.rename(1, "t/new")
+            it.fill(pieces = 1..2)
+            it.setFilePriorities(priorities) // begun, and then not wanted any more
+            it.fill(pieces = 3..3)
+            it.close()
+        }
+        val before = names(here)
+        val again = disk()
+        again.rename(1, "t/new")
+        again.setFilePriorities(priorities)
+        again.assertHas(1..3)
+        assertEquals(before, names(here))
+        again.close()
+    }
+
+    @Test
+    fun aFileOfSomebodyElseIsNeverWrittenInto() = runBlocking {
+        val precious = "precious".encodeToByteArray()
+        val disk = disk()
+        disk.fill(pieces = 0..0) // nothing of the last file is here yet
+        put(there, "t/2", precious)
+        assertFailsWith<StorageCollisionException> { disk.move(there) }
+        put(here, "mine", precious)
+        assertFailsWith<StorageCollisionException> { disk.rename(2, "mine") }
+        disk.fill(pieces = 1..4)
+        disk.assertHas(0..4)
+        disk.close()
+        assertContentEquals(precious, content(there, "t/2"))
+        assertContentEquals(precious, content(here, "mine"))
+    }
+
+    @Test
+    fun theSameDirectoryCanHaveAnotherSpelling() = runBlocking {
+        val disk = disk()
+        disk.fill(pieces = 0..4)
+        for (same in listOf("$here/", "$base/./here")) disk.move(same)
+        disk.assertHas(0..4)
+        disk.close()
+    }
+
+    @Test
+    fun noTwoPiecesShareASlotAfterAFailedStart() = runBlocking {
+        disk().let {
+            it.setFilePriorities(intArrayOf(0, 0, 0))
+            it.fill(pieces = 0..2)
+            it.close()
+        }
+        disk().let {
+            it.setFilePriorities(intArrayOf(4, 0, 0)) // this frees a slot
+            it.read(1, 0, 10)
+            it.close()
+        }
+        val disk = FileDiskIo(three, here, Dispatchers.Default, StorageMode.SPARSE, 40) { path, readOnly ->
+            if (path.endsWith("t/1")) throw IOException("full")
+            openFile(path, readOnly)
+        }
+        disk.setFilePriorities(intArrayOf(4, 4, 0))
+        repeat(3) { assertFailsWith<IOException> { disk.read(1, 0, 100) } }
+        disk.setFilePriorities(intArrayOf(0, 0, 0))
+        disk.fill(pieces = 0..4)
+        disk.assertHas(0..4)
+        disk.close()
+    }
+
+    @Test
+    fun aDiskThatIsTooSmallIsNotLeftFull() = runBlocking {
+        val disk = FileDiskIo(three, here, Dispatchers.Default, StorageMode.ALLOCATE, 40) { path, readOnly ->
+            val file = openFile(path, readOnly)
+            object : FileAccess by file {
+                override fun reserve(size: Long) {
+                    file.writeAt(0, ByteArray(20_000), 0, 20_000)
+                    throw IOException("there is no space")
+                }
+            }
+        }
+        assertFailsWith<IOException> { disk.write(0, 0, ByteArray(100)) }
+        disk.close()
+        assertEquals(0, content(here, "t/0")?.size)
+    }
+
+    @Test
+    fun flushingNeedsNoMoreFilesThanAllowed() = runBlocking(Dispatchers.Default) {
+        val storage = files(*IntArray(400) { 1000 + it })
+        val lock = Mutex()
+        var open = 0
+        var most = 0
+        val disk = FileDiskIo(storage, here, Dispatchers.Default, StorageMode.SPARSE, 5) { path, readOnly ->
+            val file = openFile(path, readOnly)
+            runBlocking { lock.withLock { most = maxOf(most, ++open) } }
+            object : FileAccess by file {
+                override fun close() {
+                    file.close()
+                    runBlocking { lock.withLock { open-- } }
+                }
+            }
+        }
+        coroutineScope {
+            for (p in 0 until storage.numPieces) launch {
+                disk.write(p, 0, ByteArray(storage.pieceSize(p)))
+                disk.flush()
+            }
+        }
+        disk.close()
+        assertTrue(most <= 5, "$most files were open")
+        assertEquals(0, open)
+    }
+
+    @Test
+    fun anEmptyFileIsMadeWhenItIsWanted() = runBlocking {
+        val disk = disk(files(0, 50_000))
+        disk.setFilePriorities(intArrayOf(0, 4))
+        disk.setFilePriorities(intArrayOf(4, 4))
+        assertEquals(listOf("t/0"), names(here))
+        disk.close()
+    }
+
+    @Test
+    fun theDirectoryAboveIsFoundByName() {
+        val expected = mapOf("/a/b/c" to "/a/b", "/a/b/" to "/a", "/a" to "/", "/" to null, "a" to null, "a/b" to "a", "/a//b" to "/a")
+        for ((path, parent) in expected) assertEquals(parent, parentOf(path), path)
+    }
+
+    /** An iOS app has another directory after an update. The interrupted move is undone there. */
+    @Test
+    fun aMoveIsUndoneWhereTheDirectoryIsNow() = runBlocking {
+        val old = Path(base, "old").toString()
+        put(old, "here/t/0", part(0))
+        put(old, "here/t/1", part(1))
+        val move = StorageMove("$old/here/.journal") { path, readOnly ->
+            val file = openFile(path, readOnly)
+            object : FileAccess by file {
+                override fun close() {
+                    file.close()
+                    throw Error("killed")
+                }
+            }
+        }
+        createDirectories("$old/there/t")
+        assertFailsWith<Error> { move.run(listOf(0, 1).map { "$old/here/t/$it" to "$old/there/t/$it" }) }
+        replaceFile("$old/here/t/0", "$old/there/t/0") // so much was done before it died
+        replaceFile(old, Path(base, "new").toString())
+        val now = Path(base, "new").toString()
+        StorageMove("$now/here/.journal", ::openFile).recover()
+        assertContentEquals(part(0), content(now, "here/t/0"))
+        assertContentEquals(part(1), content(now, "here/t/1"))
+        assertEquals(null, content(now, "there/t/0"))
     }
 }

@@ -89,8 +89,7 @@ internal class PartFile(
     private fun save(root: StorageRoot, slots: Map<Int, Slot>) {
         if (slots.isEmpty()) {
             deleteFile(root.locate(indexName))
-            access?.close()
-            access = null
+            close()
             deleteFile(root.locate(name))
         } else {
             access?.flush()
@@ -105,14 +104,15 @@ internal class PartFile(
             } finally {
                 file.close()
             }
-            SystemFileSystem.atomicMove(Path(fresh), Path(target))
+            replaceFile(fresh, target)
         }
         changed = false
     }
 
     fun close() {
-        access?.close()
-        access = null
+        val open = access
+        access = null // also if this fails, because it is of no use after that
+        open?.close()
     }
 
     /** Read the index of an earlier run. One that is damaged, or not about this torrent, counts as none. */

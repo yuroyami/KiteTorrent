@@ -18,6 +18,7 @@ internal class StorageMove(
     /** Move each first path to the second one. They are files that exist, and no two are the same. */
     fun run(moves: List<Pair<String, String>>) {
         for ((_, to) in moves) checkFree(to)
+        if (moves.isEmpty()) return
         writeJournal(moves)
         val done = ArrayList<Pair<String, String>>()
         val copied = ArrayList<String>()
@@ -46,22 +47,23 @@ internal class StorageMove(
         deleteFile(journal)
     }
 
-    private fun checkFree(path: String) {
+    /** Throws a [StorageCollisionException] if there is anything at [path], or no way to put a file there. */
+    fun checkFree(path: String) {
         if (SystemFileSystem.exists(Path(path))) throw StorageCollisionException(path)
-        var above = Path(path).parent
+        var above = Path(path).above()
         while (above != null) {
             val there = SystemFileSystem.metadataOrNull(above)
             if (there != null) {
                 if (!there.isDirectory) throw StorageCollisionException(above.toString())
                 return
             }
-            above = above.parent
+            above = above.above()
         }
     }
 
     /** False if it is not possible, as between two devices. */
     private fun rename(from: String, to: String): Boolean = try {
-        SystemFileSystem.atomicMove(Path(from), Path(to))
+        replaceFile(from, to)
         true
     } catch (e: Exception) {
         if (!existsFile(from)) throw e
@@ -104,7 +106,7 @@ internal class StorageMove(
 
     /** The paths, each ended by a NUL, which no path contains, and an empty one to show that it is whole. */
     private fun writeJournal(moves: List<Pair<String, String>>) {
-        val text = moves.joinToString("") { (from, to) -> "$from\u0000$to\u0000" } + "\u0000"
+        val text = moves.joinToString("") { (from, to) -> "${relative(from)}\u0000${relative(to)}\u0000" } + "\u0000"
         createParent(journal)
         deleteFile(journal)
         val file = open(journal, false)
@@ -129,6 +131,32 @@ internal class StorageMove(
         }
         // cut short, so nothing had been moved yet
         if (!text.endsWith("\u0000\u0000")) return emptyList()
-        return text.dropLast(2).split('\u0000').chunked(2).filter { it.size == 2 }.map { (from, to) -> from to to }
+        return text.dropLast(2).split('\u0000').chunked(2).filter { it.size == 2 }.map { (from, to) -> absolute(from) to absolute(to) }
+    }
+
+    /**
+     * [path] as seen from the directory of the journal. The directory of an iOS app gets another name
+     * with an update, so a full path may lead nowhere when it is read.
+     */
+    private fun relative(path: String): String {
+        val here = parentOf(journal)?.split('/') ?: return path
+        val there = path.split('/')
+        val common = here.zip(there).takeWhile { (a, b) -> a == b }.size
+        // Nothing but the root in common, or something in it that means more than it says.
+        if (common < 2 || (here + there).any { it == ".." || it == "." }) return path
+        return MARK + "../".repeat(here.size - common) + there.drop(common).joinToString("/")
+    }
+
+    /** Undoes [relative], by the names alone, because a link on the way would change what `..` is. */
+    private fun absolute(path: String): String {
+        if (!path.startsWith(MARK)) return path
+        val parts = parentOf(journal).orEmpty().split('/').toMutableList()
+        for (part in path.removePrefix(MARK).split('/')) if (part == "..") parts.removeAt(parts.lastIndex) else parts += part
+        return parts.joinToString("/")
+    }
+
+    private companion object {
+        /** Before a path that is relative to the journal. No path begins like this. */
+        const val MARK = "\u0001"
     }
 }
