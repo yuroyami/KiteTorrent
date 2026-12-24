@@ -47,4 +47,15 @@ class SeedingLimitsTest {
         // time not met, but ratio is
         assertTrue(stop(up = 100 * size, down = size, secs = 0, ratio = 2000, timeLimit = 100_000))
     }
+
+    @Test
+    fun hugeTotalsDoNotWrap() {
+        val huge = Long.MAX_VALUE
+        assertTrue(stop(up = huge, down = size, secs = 0, ratio = 2000, timeLimit = 0))
+        assertFalse(stop(up = size, down = huge, secs = 0, ratio = 2000, timeLimit = 0))
+        assertTrue(stop(up = huge, down = huge, secs = 0, ratio = 1000, timeLimit = 0))
+        assertFalse(stop(up = huge - 1, down = huge, secs = 0, ratio = 1000, timeLimit = 0))
+        assertFalse(stop(up = huge, down = huge, secs = 0, ratio = Int.MAX_VALUE, timeLimit = 0))
+        assertFalse(stop(up = -1, down = 0, secs = 0, ratio = 1, timeLimit = 0))
+    }
 }

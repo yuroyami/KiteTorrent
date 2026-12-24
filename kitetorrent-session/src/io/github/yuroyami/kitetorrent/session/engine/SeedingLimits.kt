@@ -34,10 +34,18 @@ object SeedingLimits {
     ): Boolean {
         if (ratioLimitPerMille > UNLIMITED) {
             val denom = max(max(downloaded, totalSize), 1L)
-            // uploaded/denom >= ratio/1000  ⇔  uploaded*1000 >= denom*ratio (integer-safe)
-            if (uploaded * 1000L >= denom * ratioLimitPerMille.toLong()) return true
+            // uploaded/denom >= ratio/1000  ⇔  uploaded*1000 >= denom*ratio
+            if (compareProducts(max(uploaded, 0L), 1000, denom, ratioLimitPerMille) >= 0) return true
         }
         if (seedTimeLimitSeconds > UNLIMITED && seedingSeconds >= seedTimeLimitSeconds) return true
         return false
+    }
+
+    /** Compares `a * m` with `b * n` for non-negative numbers, whose products may need 94 bits. */
+    private fun compareProducts(a: Long, m: Int, b: Long, n: Int): Int {
+        fun low(x: Long, y: Int) = (x and 0xFFFFFFFFL) * y
+        fun high(x: Long, y: Int) = (x ushr 32) * y + (low(x, y) ushr 32)
+        val byHigh = high(a, m).compareTo(high(b, n))
+        return if (byHigh != 0) byHigh else (low(a, m) and 0xFFFFFFFFL).compareTo(low(b, n) and 0xFFFFFFFFL)
     }
 }
