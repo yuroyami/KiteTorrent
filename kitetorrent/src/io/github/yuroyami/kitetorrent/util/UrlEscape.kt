@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.util
 
+import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
+
 /**
  * URL percent-encoding / decoding, pure Kotlin so it runs in commonMain on every
  * target.
@@ -115,56 +117,40 @@ object UrlEscape {
     }
 
     /**
-     * Decode a percent-encoded string [s] (libtorrent `unescape_string`).
-     *
-     * `+` is decoded to a space and `%XX` to the corresponding byte; the resulting
-     * bytes are then interpreted as UTF-8. Mirroring the C++ error handling, a
-     * malformed escape (`%` at end of input, or a non-hex digit after `%`) causes
-     * decoding to **stop** and return whatever was accumulated so far rather than
-     * throwing. Use [unescapeBytes] if you need the raw decoded bytes (e.g. for a
-     * binary info-hash) without the UTF-8 step.
+     * What [unescape] made of a string: the [bytes] up to the first escape that is none, and where that is.
      */
-    fun unescape(s: String): String = unescapeBytes(s).decodeToString()
+    class Unescaped internal constructor(val bytes: ByteArray, val errorAt: Int?) {
+        /** All of the string as text, or null if something in it was wrong. What came before that means nothing. */
+        fun textOrNull(): String? = if (errorAt == null) bytes.decodeToString() else null
+    }
 
     /**
-     * Like [unescape] but returns the raw decoded bytes. libtorrent's
-     * `unescape_string` operates byte-wise on a `std::string`; this is the faithful
-     * byte-level form, which matters when the decoded payload is binary (an info-hash
-     * percent-encoded into a magnet/tracker URL is not valid UTF-8).
+     * Decode a percent-encoded string (libtorrent `unescape_string`): `+` is a space, `%XX` is the byte
+     * with that number, and everything else stands for its own UTF-8 bytes. A `%` without two hex digits
+     * after it ends the decoding, and [Unescaped.errorAt] is its index.
      */
-    fun unescapeBytes(s: String): ByteArray {
-        // s is treated as ASCII/byte-wise like the C++ string_view; characters above
-        // 0xff cannot appear in a well-formed percent-encoded URL, but if present we
-        // take their low byte to stay byte-faithful to std::string iteration.
-        val out = ByteArray(s.length) // upper bound; %XX shrinks it, '+'/literal keep 1:1
-        var w = 0
+    fun unescape(s: String): Unescaped {
+        val out = ByteArrayBuilder(s.length)
         var i = 0
-        val n = s.length
-        while (i < n) {
+        while (i < s.length) {
             val c = s[i]
-            when {
-                c == '+' -> {
-                    out[w++] = ' '.code.toByte()
-                    i++
-                }
-                c != '%' -> {
-                    out[w++] = (c.code and 0xff).toByte()
-                    i++
-                }
-                else -> {
-                    // c == '%'
-                    if (i + 1 >= n) break // invalid_escaped_string: stop, keep so far
-                    val high = hexDigit(s[i + 1])
-                    if (high < 0) break
-                    if (i + 2 >= n) break
-                    val low = hexDigit(s[i + 2])
-                    if (low < 0) break
-                    out[w++] = ((high shl 4) or low).toByte()
-                    i += 3
-                }
+            if (c == '%') {
+                val high = if (i + 1 < s.length) hexDigit(s[i + 1]) else -1
+                val low = if (i + 2 < s.length) hexDigit(s[i + 2]) else -1
+                if (high < 0 || low < 0) return Unescaped(out.toByteArray(), i)
+                out.append(((high shl 4) or low).toByte())
+                i += 3
+            } else if (c == '+') {
+                out.append(' '.code.toByte())
+                i++
+            } else {
+                // together, because one character can have two halves
+                val end = s.indexOfAny(charArrayOf('%', '+'), i).let { if (it < 0) s.length else it }
+                out.append(s.substring(i, end).encodeToByteArray())
+                i = end
             }
         }
-        return if (w == out.size) out else out.copyOf(w)
+        return Unescaped(out.toByteArray(), null)
     }
 
     /** Mirror of `strchr(unreserved_chars + offset, c)` for a single byte value. */

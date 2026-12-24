@@ -124,7 +124,8 @@ object MagnetUri {
     /**
      * Parse a `magnet:` [uri] into a [MagnetLink]. Throws [TorrentException] on any of
      * the fatal conditions libtorrent flags through `error_code` (bad scheme, malformed
-     * info-hash, or no info-hash at all). Mirrors the throwing overload
+     * info-hash, or no info-hash at all). A name, tracker or web seed that is not encoded properly is
+     * left out. Mirrors the throwing overload
      * `parse_magnet_uri(string_view)` in src/magnet_uri.cpp.
      */
     fun parseMagnetUri(uri: String): MagnetLink {
@@ -175,13 +176,13 @@ object MagnetUri {
             when {
                 StringUtil.stringEqualNoCase(name, "dn") -> {
                     // display name
-                    displayName = UrlEscape.unescape(value)
+                    UrlEscape.unescape(value).textOrNull()?.let { displayName = it }
                 }
 
                 StringUtil.stringEqualNoCase(name, "tr") -> {
                     // tracker: decode, validate, then record with an increasing tier
-                    val tracker = UrlEscape.unescape(value)
-                    if (isValidTrackerUrl(tracker)) {
+                    val tracker = UrlEscape.unescape(value).textOrNull()
+                    if (tracker != null && isValidTrackerUrl(tracker)) {
                         trackers.add(tracker)
                         trackerTiers.add(tier++)
                     }
@@ -189,7 +190,7 @@ object MagnetUri {
 
                 StringUtil.stringEqualNoCase(name, "ws") -> {
                     // web seed (BEP 19)
-                    webSeeds.add(UrlEscape.unescape(value))
+                    UrlEscape.unescape(value).textOrNull()?.let { webSeeds.add(it) }
                 }
 
                 StringUtil.stringEqualNoCase(name, "xt") -> {
@@ -221,8 +222,9 @@ object MagnetUri {
                     if (divider >= 0) {
                         val port = atoi(value.substring(divider + 1))
                         // port > 0 && port < 65535 (the C++ uses uint16 max == 65535)
-                        if (port in 1 until 65535) {
-                            dhtNodes.add(value.substring(0, divider) to port)
+                        val host = UrlEscape.unescape(value.substring(0, divider)).textOrNull()
+                        if (port in 1 until 65535 && host != null) {
+                            dhtNodes.add(host to port)
                         }
                     }
                 }
@@ -260,7 +262,8 @@ object MagnetUri {
         // only URL-decode if the value actually contains a '%'
         var value = rawValue
         if (value.indexOf('%') >= 0) {
-            value = UrlEscape.unescape(value)
+            // a broken end must not leave a hash that looks right
+            value = UrlEscape.unescape(value).textOrNull() ?: return LibtorrentError.INVALID_ESCAPED_STRING
         }
 
         if (value.startsWith(URN_BTIH)) {

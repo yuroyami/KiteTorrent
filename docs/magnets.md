@@ -34,7 +34,7 @@ The returned `MagnetLink` exposes everything the URI encoded:
 `infoHashHex()` returns the hex of the v2 hash if present, otherwise the v1 hash.
 
 !!! note "v1, v2, and hybrid magnets"
-    A `urn:btih:` magnet is BitTorrent v1 (SHA-1). A `urn:btmh:` magnet is v2 (SHA-256). A hybrid magnet carries both. KiteTorrent uses the 20-byte SHA-1 form on the wire and for DHT lookups; for a v2-only magnet it derives that wire hash from the SHA-256 info-hash per BEP-52. Both `xt` parameters and base32-encoded info-hashes are accepted.
+    A `urn:btih:` magnet is BitTorrent v1 (SHA-1). A `urn:btmh:` magnet is v2 (SHA-256). A hybrid magnet carries both. KiteTorrent uses the 20-byte SHA-1 form on the wire and for DHT lookups; for a v2-only magnet it derives that wire hash from the SHA-256 info-hash per BEP-52. Both `xt` parameters and base32-encoded info-hashes are accepted. A broken percent escape in `xt` is an error, and a name, tracker or web seed that has one is left out.
 
 ### Parsing without exceptions
 

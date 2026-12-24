@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -101,21 +102,25 @@ class StringEncodingTest {
 
     @Test
     fun url_unescape_roundtrip_and_plus() {
-        assertEquals("a b/c", UrlEscape.unescape("a%20b%2fc"))
-        assertEquals("a b/c", UrlEscape.unescape("a%20b%2Fc")) // uppercase hex too
+        assertEquals("a b/c", UrlEscape.unescape("a%20b%2fc").textOrNull())
+        assertEquals("a b/c", UrlEscape.unescape("a%20b%2Fc").textOrNull()) // uppercase hex too
         // '+' decodes to a space
-        assertEquals("a b c", UrlEscape.unescape("a+b+c"))
+        assertEquals("a b c", UrlEscape.unescape("a+b+c").textOrNull())
         // escape -> unescape round-trips arbitrary text
         val s = "héllo world/?&=:"
-        assertEquals(s, UrlEscape.unescape(UrlEscape.escape(s)))
+        assertEquals(s, UrlEscape.unescape(UrlEscape.escape(s)).textOrNull())
     }
 
     @Test
     fun url_unescape_stops_on_malformed() {
-        // a '%' at end of input: decoding stops, returns what was accumulated
-        assertEquals("ab", UrlEscape.unescape("ab%"))
-        // non-hex after '%': stops at the '%'
-        assertEquals("ab", UrlEscape.unescape("ab%zz"))
+        for ((text, at) in listOf("ab%" to 2, "ab%0" to 2, "ab%zz" to 2, "ab%GG" to 2, "%41%4" to 3, "%" to 0, "é%x" to 1)) {
+            val result = UrlEscape.unescape(text)
+            assertEquals(at, result.errorAt, text)
+            assertNull(result.textOrNull())
+        }
+        assertEquals("A", UrlEscape.unescape("%41%4").bytes.decodeToString())
+        // characters that should have been encoded still mean themselves
+        assertEquals("日本 \uD83D\uDE00%", UrlEscape.unescape("日本+\uD83D\uDE00%25").textOrNull())
     }
 
     @Test

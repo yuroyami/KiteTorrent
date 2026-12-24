@@ -228,4 +228,28 @@ class MagnetUriTest {
     fun make_magnet_uri_empty_when_no_info_hash() {
         assertEquals("", MagnetUri.makeMagnetUri())
     }
+
+    @Test
+    fun a_broken_escape_does_not_become_a_valid_link() {
+        val v1 = "urn:btih:0123456789abcdef0123456789abcdef01234567"
+        val v2 = "urn:btmh:1220" + "ab".repeat(32)
+        for (hash in listOf(v1, v2)) {
+            for (end in listOf("%", "%0", "%GG", "%4", "% 1")) {
+                assertEquals(LibtorrentError.INVALID_ESCAPED_STRING, MagnetUri.parseMagnetUriOrNull("magnet:?xt=$hash$end").error, hash + end)
+            }
+            assertNull(MagnetUri.parseMagnetUriOrNull("magnet:?xt=${hash.replace(":", "%3A")}").error)
+        }
+    }
+
+    @Test
+    fun parameters_with_a_broken_escape_are_left_out() {
+        val link = MagnetUri.parseMagnetUri(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=name%&tr=http%3a%2f%2fa.example%2fx%2&tr=http%3a%2f%2fb.example%2fx" +
+                "&ws=http%3a%2f%2fc.example%2f%zz&ws=http%3a%2f%2fd.example%2f&dht=%5B%3A%3A1%5D:80&dht=a%:80",
+        )
+        assertNull(link.displayName)
+        assertEquals(listOf("http://b.example/x"), link.trackers)
+        assertEquals(listOf("http://d.example/"), link.webSeeds)
+        assertEquals(listOf("[::1]" to 80), link.dhtNodes)
+    }
 }
