@@ -293,14 +293,16 @@ It does not require or force a proxy. With no proxy configured, the engine still
 
 ## Encryption (MSE)
 
-Message Stream Encryption runs on live connections in both directions. Outgoing dials go through `Mse.initiate`. Inbound connections are checked with `Mse.looksLikePlaintextHandshake` and, when they are not plaintext, handed to `Mse.accept`. Two settings decide the policy, using the `enc_policy` values `EncPolicy.PE_FORCED`, `PE_ENABLED` and `PE_DISABLED`:
+Message Stream Encryption runs on live connections in both directions. Outgoing dials go through `Mse.initiate`. Inbound connections are checked with `Mse.looksLikePlaintextHandshake` and, when they are not plaintext, handed to `Mse.accept`. Four settings decide what happens. The first two take the values `EncPolicy.PE_FORCED`, `PE_ENABLED` and `PE_DISABLED`:
 
 | Setting | Effect |
 |---|---|
 | `IntSetting.OUT_ENC_POLICY` | Whether outgoing connections are encrypted, attempt encryption with a plaintext fallback, or stay plaintext. |
 | `IntSetting.IN_ENC_POLICY` | `PE_FORCED` drops an inbound plaintext handshake; `PE_DISABLED` drops an inbound encrypted one. |
+| `IntSetting.ALLOWED_ENC_LEVEL` | What may follow the encrypted handshake: `EncLevel.PE_PLAINTEXT`, `PE_RC4` or `PE_BOTH`. We offer only this when dialing and accept only this from others. |
+| `BoolSetting.PREFER_RC4` | Which one an inbound connection gets when both sides allow both: RC4 when true, plaintext when false. |
 
-`IntSetting.ALLOWED_ENC_LEVEL` and `BoolSetting.PREFER_RC4` are declared in the settings pack but nothing in the session module reads them.
+An inbound encrypted connection is dropped when the handshake inside it names another torrent than the key it was encrypted with.
 
 ## Port mapping
 

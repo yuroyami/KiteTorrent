@@ -405,8 +405,13 @@ class KiteTorrentEngine(
             } else {
                 if (inPolicy == EncPolicy.PE_DISABLED) { close(); return } // encryption refused
                 val candidates = torrents.values.map { it.torrent.wireInfoHash() }
-                val (enc, _) = Mse.accept(PrefixedByteStream(first, stream), candidates)
-                val hs = Handshake.decode(enc.readExactly(Handshake.LENGTH))
+                val (enc, selected) = Mse.accept(
+                    PrefixedByteStream(first, stream), candidates,
+                    allowedEncLevel = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL),
+                    preferRc4 = settings.getBool(BoolSetting.PREFER_RC4),
+                )
+                // the key proves knowledge of one torrent, so the handshake may not name another
+                val hs = Handshake.decode(enc.readExactly(Handshake.LENGTH))?.takeIf { it.infoHash == selected }
                 val session = hs?.let { torrents[it.infoHash.toHex()] }
                 if (session == null) close() else session.acceptInbound(enc, close, hs)
             }

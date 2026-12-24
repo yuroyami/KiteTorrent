@@ -48,6 +48,9 @@ sealed class PeerMessage {
      */
     abstract val id: Int
 
+    /** True for the messages that BEP 6 adds. A peer may only send them once both sides set the fast bit. */
+    val isFastExtension: Boolean get() = id in MessageId.SUGGEST..MessageId.ALLOWED_FAST
+
     /** Keep-alive: four zero bytes, length 0, no id, no payload. */
     object KeepAlive : PeerMessage() {
         override val id: Int get() = -1

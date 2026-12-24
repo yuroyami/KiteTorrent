@@ -38,6 +38,7 @@ class MetadataExchange(
      * [timeoutMillis].
      */
     suspend fun fetch(timeoutMillis: Long = 30_000): ByteArray? = coroutineScope {
+        if (!pc.supportsExtended) return@coroutineScope null
         val result = CompletableDeferred<ByteArray?>()
         var transfer: MetadataTransfer? = null
 

@@ -13,7 +13,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  * `parse_extensions`.
  *
  * The `m` dict maps extension names → the message id the *sender* wants the peer to use
- * when sending it that extension. So when we receive a peer's handshake, `m["ut_metadata"]`
+ * when sending it that extension. So when we receive a peer's handshake, `m[UT_METADATA]`
  * is the id WE must put on `extended` messages we send them; the ids in [build] are the
  * ones we ask them to use toward us.
  */
@@ -28,6 +28,10 @@ object ExtensionHandshake {
     /** The ids a peer may assign to an extension. Id 0 is the handshake, and turns an extension off. */
     val MESSAGE_IDS: IntRange = 1..255
 
+    /** The names these extensions go by in the `m` dictionary. */
+    const val UT_METADATA = "ut_metadata"
+    const val UT_PEX = "ut_pex"
+
     /** Build our handshake payload. [metadataSize] is included only when we know the info size. */
     fun build(
         metadataSize: Long? = null,
@@ -39,7 +43,7 @@ object ExtensionHandshake {
         require(listenPort == null || listenPort in 0..0xffff) { "listenPort $listenPort does not fit in 16 bits" }
         val m = Entry.dict()
         m["ut_metadata"] = Entry.of(UT_METADATA_ID.toLong())
-        if (supportUtPex) m["ut_pex"] = Entry.of(UT_PEX_ID.toLong())
+        if (supportUtPex) m[UT_PEX] = Entry.of(UT_PEX_ID.toLong())
         val d = Entry.dict()
         d["m"] = m
         if (metadataSize != null) d["metadata_size"] = Entry.of(metadataSize)
@@ -54,6 +58,11 @@ object ExtensionHandshake {
         val utPexId: Int?,
         val metadataSize: Long?,
         val clientVersion: String?,
+        /**
+         * Every extension name in the peer's `m` dictionary, usable or not. A later handshake
+         * may leave names out, which changes nothing, or give one the id 0, which turns it off.
+         */
+        val named: Set<String> = emptySet(),
     ) {
         val supportsMetadata: Boolean get() = utMetadataId != null
     }
@@ -71,9 +80,10 @@ object ExtensionHandshake {
         if (node.type != BdecodeNode.Type.DICT) return null
         val m = node.dictFindDict("m")
         val ids = if (m.isValid) usableIds(m) else emptyMap()
+        val named = if (m.isValid) (0 until m.dictSize()).mapTo(HashSet()) { m.dictAt(it).first.decodeToString() } else emptySet()
         val size = node.dictFindIntValue("metadata_size", 0L).takeIf { it in 1..maxMetadataSize }
         val version = node.dictFindString("v").takeIf { it.isValid }?.stringValue()
-        return Parsed(ids["ut_metadata"], ids["ut_pex"], size, version)
+        return Parsed(ids[UT_METADATA], ids[UT_PEX], size, version, named)
     }
 
     private fun usableIds(m: BdecodeNode): Map<String, Int> {

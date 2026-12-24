@@ -47,8 +47,8 @@ class PeerState(
 
     /**
      * Whether we have received the peer's initial `bitfield` / `have_all` /
-     * `have_none` yet. libtorrent's `m_bitfield_received`; a second bitfield is a
-     * protocol error.
+     * `have_none` yet. libtorrent's `m_bitfield_received`. Only the first of
+     * them counts; the connection ignores the content of any later one.
      */
     var bitfieldReceived: Boolean = false
         internal set

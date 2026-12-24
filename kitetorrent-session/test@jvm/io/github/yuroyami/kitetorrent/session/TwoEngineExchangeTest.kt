@@ -8,7 +8,10 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.settings.BoolSetting
+import io.github.yuroyami.kitetorrent.settings.EncLevel
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
@@ -20,7 +23,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -138,5 +143,53 @@ class TwoEngineExchangeTest {
             leecherDisk.snapshot().copyOf(data.size).contentEquals(data),
             "leecher must download the whole torrent over a forced-encryption (MSE/PE) connection",
         )
+    }
+
+    /**
+     * True if a leecher with the [outgoing] settings downloads from a seeder with the
+     * [incoming] ones. A failure can only be seen by waiting, so it gets less time.
+     */
+    private suspend fun exchanges(scope: CoroutineScope, outgoing: SettingsPack, incoming: SettingsPack, expected: Boolean): Boolean {
+        val limitMs = if (expected) 25_000L else 1_500L
+        val data = ScriptedPeer.data(20_000)
+        val torrent = ScriptedPeer.v1(data)
+        val workers = CoroutineScope(scope.coroutineContext + SupervisorJob())
+        val seederDisk = InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) }
+        val seeder = KiteTorrentEngine(workers, listenPort = 0, settings = incoming)
+        val leecher = KiteTorrentEngine(workers, listenPort = 0, settings = outgoing)
+        try {
+            seeder.start()
+            seeder.addTorrent(torrent, seederDisk)
+            leecher.start()
+            val session = leecher.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+            return withTimeoutOrNull(limitMs) { while (!session.isSeeding()) delay(10); true } ?: false
+        } finally {
+            seeder.shutdown()
+            leecher.shutdown()
+            workers.cancel()
+        }
+    }
+
+    @Test
+    fun theEncryptionPoliciesDecideWhoCanConnect() = runBlocking {
+        fun pack(policy: Int, level: Int) = SettingsPack().apply {
+            setInt(IntSetting.OUT_ENC_POLICY, policy)
+            setInt(IntSetting.IN_ENC_POLICY, policy)
+            setInt(IntSetting.ALLOWED_ENC_LEVEL, level)
+            setBool(BoolSetting.ENABLE_OUTGOING_UTP, false) // one transport is enough here, and TCP connects at once
+        }
+        val forced = EncPolicy.PE_FORCED
+        val disabled = EncPolicy.PE_DISABLED
+        val policies = listOf(forced, EncPolicy.PE_ENABLED, disabled)
+        for (out in policies) for (inc in policies) {
+            val works = !(out == forced && inc == disabled) && !(out == disabled && inc == forced)
+            assertEquals(works, exchanges(this, pack(out, EncLevel.PE_BOTH), pack(inc, EncLevel.PE_BOTH), works), "out=$out in=$inc")
+        }
+        val levels = listOf(EncLevel.PE_PLAINTEXT, EncLevel.PE_RC4, EncLevel.PE_BOTH)
+        for (offer in levels) for (allow in levels) {
+            val works = offer and allow != 0
+            assertEquals(works, exchanges(this, pack(forced, offer), pack(forced, allow), works), "offer=$offer allow=$allow")
+        }
     }
 }

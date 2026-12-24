@@ -263,6 +263,10 @@ class PeerConnection(
      *  - [PeerMessage.HaveAll] / [PeerMessage.HaveNone] set/clear all bits
      *    (`incoming_have_all` / `incoming_have_none`).
      *
+     * A peer states its starting pieces once, with one of those last three. Any further one
+     * is still passed to [onMessage] but changes nothing here; `have` is how a peer reports
+     * new pieces after that.
+     *
      * Everything else (requests we receive, blocks we receive, cancels, fast-extension
      * hints, the extended protocol) is decoded and forwarded *without* side effects.
      * Those drive disk and picker policy, which lives in the orchestrator. [onMessage] is
@@ -347,11 +351,11 @@ class PeerConnection(
                 }
             }
             is PeerMessage.Bitfield -> applyBitfield(msg.bitfield)
-            is PeerMessage.HaveAll -> {                              // incoming_have_all (BEP-6)
+            is PeerMessage.HaveAll -> if (!state.bitfieldReceived) { // incoming_have_all (BEP-6)
                 state.bitfieldReceived = true
                 if (numPieces > 0) state.theirBitfield.setAll()
             }
-            is PeerMessage.HaveNone -> {                            // incoming_have_none (BEP-6)
+            is PeerMessage.HaveNone -> if (!state.bitfieldReceived) { // incoming_have_none (BEP-6)
                 state.bitfieldReceived = true
                 if (numPieces > 0) state.theirBitfield.clearAll()
             }
@@ -367,6 +371,7 @@ class PeerConnection(
      * then copy the first [numPieces] bits. Trailing pad bits are ignored.
      */
     private fun applyBitfield(bits: Bitfield) {
+        if (state.bitfieldReceived) return
         // During a metadata-only connection (magnet, before we know the piece count) the
         // PeerConnection is created with numPieces == 0; accept and ignore any bitfield.
         if (numPieces == 0) {
@@ -451,15 +456,32 @@ class PeerConnection(
         conn.write(PeerMessage.Bitfield(bitfield).encode())
     }
 
+    /**
+     * Tell the peer what we have, right after the handshake. With BEP 6 that message is
+     * required and has a short form for "everything" and "nothing"; without it, a peer
+     * that has nothing may stay silent.
+     */
+    suspend fun sendAvailability(have: Bitfield) = when {
+        have.noneSet() -> if (supportsFast) sendHaveNone() else Unit
+        have.allSet() && supportsFast -> sendHaveAll()
+        else -> sendBitfield(have)
+    }
+
+    /** Refuse to send a message that the peer never said it understands. */
+    private fun requireNegotiated(supported: Boolean, feature: String) =
+        check(supported) { "$remoteAddress did not negotiate the $feature" }
+
     /** Send `have_all` (BEP-6, `write_have_all`). It replaces a full bitfield when seeding. */
     suspend fun sendHaveAll() {
         ensureWritable()
+        requireNegotiated(supportsFast, "fast extension")
         conn.write(PeerMessage.HaveAll.encode())
     }
 
     /** Send `have_none` (BEP-6, `write_have_none`). It replaces an empty bitfield. */
     suspend fun sendHaveNone() {
         ensureWritable()
+        requireNegotiated(supportsFast, "fast extension")
         conn.write(PeerMessage.HaveNone.encode())
     }
 
@@ -488,12 +510,14 @@ class PeerConnection(
     /** Send `reject_request` (BEP-6, `write_reject_request`) to refuse a request we will not serve. */
     suspend fun sendRejectRequest(piece: Int, begin: Int, length: Int) {
         ensureWritable()
+        requireNegotiated(supportsFast, "fast extension")
         conn.write(PeerMessage.RejectRequest(piece, begin, length).encode())
     }
 
     /** Send `port` (BEP-5, `write_dht_port`) advertising our DHT UDP [port]. */
     suspend fun sendPort(port: Int) {
         ensureWritable()
+        requireNegotiated(supportsDht, "DHT port message")
         conn.write(PeerMessage.Port(port).encode())
     }
 
@@ -510,6 +534,7 @@ class PeerConnection(
      */
     suspend fun sendExtended(extId: Int, payload: ByteArray) {
         ensureWritable()
+        requireNegotiated(supportsExtended, "extension protocol")
         conn.write(PeerMessage.Extended(extId, payload).encode())
     }
 

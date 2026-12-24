@@ -76,7 +76,8 @@ class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream) : ByteS
  * `S` is the DH shared secret, `SKEY` the v1 info-hash. We send an empty IA (len 0) and
  * run the BitTorrent handshake over the established channel afterwards. That costs one
  * extra round-trip compared with sending it inside IA, but it is simpler and fully
- * interoperable.
+ * interoperable. Other clients do put their handshake in IA, so when accepting we hand
+ * those bytes on as the first ones of the returned stream.
  */
 object Mse {
 
@@ -156,6 +157,8 @@ object Mse {
         val padD = u16be(enc.decrypt(raw.readExactly(2)))
         if (padD > 0) enc.decrypt(raw.readExactly(padD))                 // consume PadD (advance the stream)
 
+        // one bit, and one that we offered (bt_peer_connection: errors::unsupported_encryption_mode_selected)
+        if (select and cryptoProvide != select) throw MseException("MSE: peer selected $select, we offered $cryptoProvide")
         return finish(raw, enc, select)
     }
 
@@ -176,7 +179,8 @@ object Mse {
      * Passive open (we accepted a connection that began with a DH key rather than the
      * plaintext BitTorrent handshake): run the MSE handshake as the receiver, resolving
      * which torrent the peer wants from the obfuscated SKEY against [infoHashes]. Returns
-     * the negotiated transport plus the matched info-hash. Throws [MseException] if no
+     * the negotiated transport plus the matched info-hash. The BitTorrent handshake that
+     * follows must name that same torrent; checking it is up to the caller. Throws [MseException] if no
      * candidate matches or verification fails.
      */
     suspend fun accept(
@@ -222,7 +226,7 @@ object Mse {
         val padC = u16be(enc.decrypt(raw.readExactly(2)))
         if (padC > 0) enc.decrypt(raw.readExactly(padC))
         val iaLen = u16be(enc.decrypt(raw.readExactly(2)))
-        if (iaLen > 0) enc.decrypt(raw.readExactly(iaLen))              // initial payload (we expect none)
+        val initialPayload = enc.decrypt(raw.readExactly(iaLen))
 
         // crypto_select: mask the peer's offer by what we allow, then pick a single bit.
         // Port of bt_peer_connection.cpp:3120-3148. When prefer_rc4 keep the most significant
@@ -240,7 +244,8 @@ object Mse {
         // B->A: ENCRYPT(VC, crypto_select, len(PadD)=0)
         raw.write(enc.encrypt(MseCrypto.VERIFICATION_CONSTANT + u32(select) + u16(0)))
 
-        return finish(raw, enc, select) to infoHash
+        val stream = finish(raw, enc, select)
+        return (if (iaLen > 0) PrefixedByteStream(initialPayload, stream) else stream) to infoHash
     }
 
     /**

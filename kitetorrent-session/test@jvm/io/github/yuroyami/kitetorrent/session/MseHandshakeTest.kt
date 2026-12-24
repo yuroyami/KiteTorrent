@@ -2,18 +2,36 @@ package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
+import io.github.yuroyami.kitetorrent.crypto.MseCrypto
+import io.github.yuroyami.kitetorrent.crypto.Rc4
+import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
+import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
+import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.Mse
 import io.github.yuroyami.kitetorrent.session.peer.MseByteStream
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.settings.EncLevel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -42,6 +60,7 @@ class MseHandshakeTest {
             val out = buf.copyOfRange(pos, pos + n); pos += n; return out
         }
         override val remoteAddress: String = "pipe"
+        fun hangUp() { outCh.close() }
     }
 
     private fun pair(): Pair<ByteStream, ByteStream> {
@@ -86,5 +105,106 @@ class MseHandshakeTest {
         assertTrue(msg is PeerMessage.Interested, "decrypted message must be the Interested we sent")
 
         loop.cancel()
+    }
+
+    // --- settings (#16) -------------------------------------------------------
+
+    /** What each side ends up on, or null where the handshake failed. */
+    private suspend fun negotiate(offer: Int, allow: Int, preferRc4: Boolean): Pair<ByteStream?, ByteStream?> = coroutineScope {
+        val (rawA, rawB) = pair()
+        val b = async {
+            // a refusal hangs up, which is what the initiator then sees
+            runCatching { Mse.accept(rawB, listOf(hash(7)), SeededRandom(2), allow, preferRc4).first }
+                .onFailure { (rawB as PipeStream).hangUp() }.getOrNull()
+        }
+        val a = async { runCatching { Mse.initiate(rawA, hash(7), SeededRandom(1), offer) }.getOrNull() }
+        withTimeout(10_000) { a.await() to b.await() }
+    }
+
+    @Test
+    fun theAllowedLevelsDecideTheOutcome() = runBlocking {
+        val plain = EncLevel.PE_PLAINTEXT
+        val rc4 = EncLevel.PE_RC4
+        val both = EncLevel.PE_BOTH
+        for (prefer in listOf(false, true)) for (offer in listOf(plain, rc4, both)) for (allow in listOf(plain, rc4, both)) {
+            val (a, b) = negotiate(offer, allow, prefer)
+            val common = offer and allow
+            val case = "offer=$offer allow=$allow prefer=$prefer"
+            if (common == 0) {
+                assertTrue(a == null && b == null, case)
+                continue
+            }
+            val encrypted = common == rc4 || (common == both && prefer)
+            assertEquals(encrypted, a is MseByteStream, case)
+            assertEquals(encrypted, b is MseByteStream, case)
+            assertTrue(a != null && b != null, case)
+        }
+    }
+
+    /** The initiator of [Mse], except that it sends [payload] inside the handshake as other clients do. */
+    private suspend fun initiateWithPayload(raw: ByteStream, key: Sha1Hash, payload: ByteArray): MseByteStream {
+        val dh = DhKeyExchange.random(SeededRandom(1))
+        raw.write(dh.publicKey)
+        val secret = dh.computeSecret(raw.readExactly(DhKeyExchange.KEY_LEN))
+        val enc = MseCrypto.rc4(secret, key, outgoing = true)
+        val header = MseCrypto.VERIFICATION_CONSTANT + byteArrayOf(0, 0, 0, MseCrypto.CRYPTO_RC4.toByte(), 0, 0, 0, payload.size.toByte())
+        raw.write(
+            MseCrypto.reqSyncHash(secret).toByteArray() + MseCrypto.obfuscatedStreamKeyHash(secret, key).toByteArray() +
+                enc.encrypt(header + payload),
+        )
+        // skip PadB: the reply starts where 8 bytes decrypt to zeros
+        val pattern = Rc4(MseCrypto.keyB(secret, key).toByteArray()).also { it.discard(MseCrypto.RC4_DISCARD) }.process(ByteArray(8))
+        var window = raw.readExactly(8)
+        while (!window.contentEquals(pattern)) window = window.copyOfRange(1, 8) + raw.readExactly(1)
+        enc.decrypt(window)
+        enc.decrypt(raw.readExactly(6)) // crypto_select, no PadD
+        return MseByteStream(raw, enc)
+    }
+
+    @Test
+    fun aHandshakeInsideTheInitialPayloadIsHandedOn() = runBlocking {
+        val (rawA, rawB) = pair()
+        val hello = Handshake.encode(hash(7), hash(100))
+        val a = async { initiateWithPayload(rawA, hash(7), hello) }
+        val (b, key) = withTimeout(10_000) { Mse.accept(rawB, listOf(hash(3), hash(7)), SeededRandom(2)) }
+        assertEquals(hash(7), key)
+        assertContentEquals(hello, b.readExactly(hello.size))
+        // and the stream goes on, aligned, in both directions
+        val stream = withTimeout(10_000) { a.await() }
+        stream.write(byteArrayOf(1, 2, 3))
+        assertContentEquals(byteArrayOf(1, 2, 3), b.readExactly(3))
+        b.write(byteArrayOf(4, 5))
+        assertContentEquals(byteArrayOf(4, 5), stream.readExactly(2))
+    }
+
+    @Test
+    fun theEngineTiesTheHandshakeToTheKey() = runBlocking {
+        val torrents = listOf(100_000, 200_000).map { ScriptedPeer.v1(ScriptedPeer.data(it)) }
+        val (keyed, other) = torrents.map { it.wireInfoHash() }
+        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+        val engine = KiteTorrentEngine(workers, listenPort = 0)
+        val network = NetworkRuntime(workers.coroutineContext)
+        try {
+            engine.start()
+            for (t in torrents) engine.addTorrent(t, InMemoryDiskIo(t.storage))
+            suspend fun answered(named: Sha1Hash): Boolean {
+                val conn = network.connectTcp("127.0.0.1", engine.boundListenPort)
+                try {
+                    val stream = initiateWithPayload(conn.asByteStream(), keyed, Handshake.encode(named, hash(100)))
+                    return withTimeout(10_000) {
+                        runCatching { Handshake.decode(stream.readExactly(Handshake.LENGTH))?.infoHash == named }
+                            .getOrDefault(false)
+                    }
+                } finally {
+                    conn.close()
+                }
+            }
+            assertTrue(answered(keyed))
+            assertFalse(answered(other), "the key selected another torrent")
+        } finally {
+            engine.shutdown()
+            network.close()
+            workers.cancel()
+        }
     }
 }
