@@ -13,6 +13,13 @@ internal actual fun isLink(path: String): Boolean = try {
     false // there is nothing
 }
 
+internal actual fun fingerprintOf(path: String): String? = try {
+    val stat = Os.stat(path)
+    if (OsConstants.S_ISREG(stat.st_mode)) "${stat.st_size} ${File(path).lastModified()} ${stat.st_ino}" else null
+} catch (_: ErrnoException) {
+    null
+}
+
 /** kotlinx-io and java.nio can do this from Android 8 on only. */
 internal actual fun replaceFile(from: String, to: String) = try {
     Os.rename(from, to)

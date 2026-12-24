@@ -186,7 +186,7 @@ session.onStateChanged = { state ->
 
 The files are hashed first, and the session goes to `SEEDING` when all pieces match the torrent. If a file is cut short or damaged, those pieces are downloaded again and not served.
 
-To skip the rehash on a known-good copy, pass saved [resume data](downloading.md) instead of `null`. That path claims pieces from the stored bitfield without touching the disk.
+To skip the rehash on a known-good copy, pass saved [resume data](downloading.md) instead of `null`. Only files that changed since then are hashed again.
 
 ### The upload path
 

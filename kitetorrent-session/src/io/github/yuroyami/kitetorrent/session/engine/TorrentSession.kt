@@ -228,10 +228,12 @@ class TorrentSession(
     /**
      * Fast-resume state from a previous run ([saveResumeData] / `ResumeData.read`). When
      * present, [start] adopts the saved piece bitfield and partial-block progress instead
-     * of running a full [recheck]. This is the libtorrent fast-resume path
+     * of running a full [recheck], for all files that did not change since then. This is the libtorrent fast-resume path
      * (`torrent::on_resume_data`).
      */
     private val resumeData: AddTorrentParams? = null,
+    /** How much of [resumeData] to believe. */
+    private val resumeCheck: ResumeCheck = ResumeCheck.CHANGED_FILES,
     /** Optional IP blocklist consulted before every outbound dial (`apply_ip_filter`). */
     private val ipFilter: IpFilter? = null,
 ) {
@@ -390,6 +392,12 @@ class TorrentSession(
 
     /** Set by resume data: only these pieces need a look, because the rest is known. */
     private var unchecked: List<Int>? = null
+
+    /** Pieces that resume data says we have, but in files that changed. They are hashed before anybody hears of them. */
+    private var claimed: List<Int> = emptyList()
+
+    /** The files that [claimed] is about. */
+    private var changedFiles = BooleanArray(torrent.numFiles)
 
     /** It is paused because of the engine's `active_limit`, and not because someone asked for it. */
     @Volatile
@@ -550,6 +558,7 @@ class TorrentSession(
     private var checkable: Bitfield? = null
 
     init {
+        resumeData?.let(::requireOurs)
         updateCheckable()
         for (piece in if (torrent.storage.piecesEndWithFiles) 0 until numPieces else numPieces - 1 until numPieces) {
             picker.setBlocksInPiece(piece, (torrent.storage.pieceSize(piece) + blockSize - 1) / blockSize)
@@ -606,9 +615,9 @@ class TorrentSession(
     // --- lifecycle ---------------------------------------------------------------
 
     /**
-     * Start, and return after the first round of announces. The pieces on disk are checked first,
-     * unless there is resume data: that is trusted, which is what makes a fast resume fast. Peers
-     * passed to [connect] before this are connected to now.
+     * Start, and return after the first round of announces. The pieces on disk are checked first.
+     * With resume data these are only the pieces in files that changed since it was saved, which is what
+     * makes a fast resume fast. Peers passed to [connect] before this are connected to now.
      *
      * If the disk fails during the check, the torrent is paused and [storageError] says why. Does
      * nothing if it has started already. A paused torrent starts when it is resumed.
@@ -619,7 +628,7 @@ class TorrentSession(
             // Half a start would be the end of it, because it is not begun a second time.
             withContext(NonCancellable) {
                 started = true
-                resumeData?.let { adoptResumeData(it) }
+                resumeData?.let { adoptResumeData(it, resumeCheck) }
                 if (paused) null else activateLocked()
             } ?: return
         }
@@ -662,32 +671,63 @@ class TorrentSession(
     private var idleState = TorrentState.DOWNLOADING
 
     /**
-     * Apply fast-resume [atp] without hashing: whole pieces in [AddTorrentParams.havePieces]
-     * are flushed into the picker as had (`piece_flushed`, which is documented safe to call
-     * straight from open for exactly this), and each block recorded in
-     * [AddTorrentParams.unfinishedPieces] is marked finished so the picker won't re-request
-     * the partial-piece progress already on disk. Saved stats, the sequential flag and
-     * piece/file priorities are restored too. The port of `torrent` adopting resume data.
+     * Adopt fast-resume [atp]: the pieces in [AddTorrentParams.havePieces], the blocks in
+     * [AddTorrentParams.unfinishedPieces], the priorities, the sequential flag and the totals. This is
+     * the port of `torrent` adopting resume data.
+     *
+     * A piece counts without being hashed only if all of its files are as they were when the data was
+     * saved. The others are hashed first, and with [ResumeCheck.EVERYTHING] that is all of them. Blocks of an
+     * unfinished piece need no such care, because the piece is hashed once it is complete.
+     *
+     * @throws IllegalArgumentException if [atp] belongs to another torrent.
      */
-    suspend fun applyResumeData(atp: AddTorrentParams) = transitions.withLock {
-        adoptResumeData(atp)
-        checkFiles()
-        Unit
+    suspend fun applyResumeData(atp: AddTorrentParams, check: ResumeCheck = ResumeCheck.CHANGED_FILES) {
+        requireOurs(atp)
+        transitions.withLock {
+            adoptResumeData(atp, check)
+            checkFiles()
+        }
     }
 
-    /** Take over what [atp] says. This does not read or write any files, so a queued torrent can do it too. */
-    private suspend fun adoptResumeData(atp: AddTorrentParams) = priorityChanges.withLock {
+    private fun requireOurs(atp: AddTorrentParams) {
+        val v1 = atp.infoHashV1 ?: atp.ti?.infoHashV1
+        val v2 = atp.infoHashV2 ?: atp.ti?.infoHashV2
+        // it may have been saved while only one of the two was known
+        require((v1 == null || torrent.infoHashV1 == null || v1 == torrent.infoHashV1) && (v2 == null || torrent.infoHashV2 == null || v2 == torrent.infoHashV2)) {
+            "the resume data belongs to another torrent"
+        }
+        require(atp.havePieces.isEmpty() || atp.havePieces.size() == numPieces) {
+            "the resume data knows ${atp.havePieces.size()} pieces, and the torrent has $numPieces"
+        }
+    }
+
+    /** For each file whether its pieces have to be hashed, or null if none has to. */
+    private suspend fun findChangedFiles(atp: AddTorrentParams, check: ResumeCheck): BooleanArray? {
+        val files = torrent.storage.files
+        if (check == ResumeCheck.EVERYTHING) return BooleanArray(files.size) { !files[it].isPadFile }
+        val now = disk.fingerprints() ?: return null
+        val then = atp.fileFingerprints
+        return BooleanArray(files.size) { !files[it].isPadFile && (now[it].isEmpty() || now[it] != then.getOrNull(it)) }
+    }
+
+    /** Take over what [atp] says. This looks at the files, but does not read them, so a queued torrent can do it too. */
+    private suspend fun adoptResumeData(atp: AddTorrentParams, check: ResumeCheck) = priorityChanges.withLock {
         val priorities = filePriorities.copyOf()
         for (i in 0 until minOf(priorities.size, atp.filePriorities.size)) {
             // the file may have been damaged or edited
             if (atp.filePriorities[i] in PRIORITIES) priorities[i] = atp.filePriorities[i]
         }
         if (!priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
+        val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
+        val doubted = Bitfield(numPieces)
+        if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
         lock.withLock {
             val hp = atp.havePieces
             val have = verified.copy()
-            for (i in 0 until minOf(numPieces, hp.size())) {
-                if (hp.getBit(i) && !picker.havePiece(i)) {
+            changedFiles = changed ?: BooleanArray(torrent.numFiles)
+            claimed = (0 until hp.size()).filter { hp.getBit(it) && doubted.getBit(it) && !picker.havePiece(it) }
+            for (i in 0 until hp.size()) {
+                if (hp.getBit(i) && !doubted.getBit(i) && !picker.havePiece(i)) {
                     picker.pieceFlushed(i)
                     have.setBit(i)
                 }
@@ -739,6 +779,14 @@ class TorrentSession(
      *   doesn't, so the caller supplies it).
      */
     suspend fun saveResumeData(savePath: String = ""): AddTorrentParams {
+        // Before the pieces: what is written in between then looks like a change, and not the other way round.
+        val fingerprints = try {
+            disk.fingerprints().orEmpty().toMutableList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            mutableListOf() // without them everything is hashed
+        }
         // Everything else waits for the lock, so what is copied here is small, and the rest comes after it.
         val haveBf: Bitfield
         val unfinished: Map<Int, Bitfield>
@@ -750,7 +798,9 @@ class TorrentSession(
         lock.withLock {
             // Without a look at the files we know nothing. To say that there is nothing would be wrong.
             val known = checked || unchecked != null
-            haveBf = if (known) have else Bitfield()
+            haveBf = if (known) have.copy().also { for (piece in claimed) it.setBit(piece) } else Bitfield()
+            // nobody has looked at these yet, so they must not be believed the next time either
+            if (claimed.isNotEmpty()) for (file in fingerprints.indices) if (changedFiles[file]) fingerprints[file] = ""
             unfinished = if (known) picker.finishedBlocks() else emptyMap()
             fileRanks = filePriorities.copyOf()
             pieceRanks = picker.piecePriorities()
@@ -768,8 +818,9 @@ class TorrentSession(
         val trackerTiers = announceEntries.map { it.tier }
         // currently-connected reachable peers, for warm reconnect on next run.
         val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
+        val layers = treeLock.withLock { roots?.layers().orEmpty() }
         return AddTorrentParams(
-            ti = torrent,
+            ti = if (torrent.hasPieceLayers || layers.isEmpty()) torrent else torrent.withPieceLayers(layers),
             infoSection = torrent.infoBytes,
             infoHashV1 = torrent.infoHashV1,
             infoHashV2 = torrent.infoHashV2,
@@ -781,6 +832,7 @@ class TorrentSession(
             havePieces = haveBf,
             verifiedPieces = haveBf,
             unfinishedPieces = unfinished,
+            fileFingerprints = fingerprints,
             filePriorities = fileRanks.toList(),
             piecePriorities = pieceRanks.toList(),
             maxConnections = maxPeers,
@@ -808,6 +860,7 @@ class TorrentSession(
                 checked = false
                 checkAll = full
                 unchecked = null
+                claimed = emptyList()
                 // whoever still waits for an earlier one gets this one
                 val done = checkDone?.takeIf { it.isActive } ?: CompletableDeferred<Unit>().also { checkDone = it }
                 if (started && !paused) activateLocked() else checkWhilePausedLocked()
@@ -834,7 +887,14 @@ class TorrentSession(
         publishState()
         try {
             val known = unchecked
-            if (known != null) for (piece in known) verifyPiece(piece) else checkPieces(checkAll)
+            if (known != null) {
+                for (piece in known) verifyPiece(piece)
+                checkPieces(claimed)
+            } else {
+                val candidates = if (checkAll) null else disk.checkExistingFiles()
+                treeLock.withLock { roots?.forgetComputed() }
+                checkPieces(0 until numPieces) { candidates == null || it < candidates.size && candidates[it] }
+            }
         } catch (e: CancellationException) {
             checking = false
             throw e
@@ -849,6 +909,7 @@ class TorrentSession(
         }
         checked = true
         unchecked = null
+        claimed = emptyList()
         checkAll = false
         lock.withLock { idleState = idleStateLocked() }
         checking = false
@@ -857,11 +918,10 @@ class TorrentSession(
         return true
     }
 
-    private suspend fun checkPieces(all: Boolean) {
-        val candidates = if (all) null else disk.checkExistingFiles()
-        treeLock.withLock { roots?.forgetComputed() }
-        for (i in 0 until numPieces) {
-            val matches = if (candidates != null && (i >= candidates.size || !candidates[i])) false else try {
+    /** Hash [pieces], except for those that are not even [there]. */
+    private suspend fun checkPieces(pieces: Iterable<Int>, there: (Int) -> Boolean = { true }) {
+        for (i in pieces) {
+            val matches = if (!there(i)) false else try {
                 pieceHashMatches(i)
             } catch (_: MissingDataException) {
                 false // not downloaded yet, which is what this is here to find out

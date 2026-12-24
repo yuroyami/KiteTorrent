@@ -23,6 +23,8 @@ import platform.posix.O_CREAT
 import platform.posix.O_RDONLY
 import platform.posix.O_RDWR
 import platform.posix.SEEK_END
+import platform.posix.S_IFMT
+import platform.posix.S_IFREG
 import platform.posix.errno
 import platform.posix.fcntl
 import platform.posix.fstore_t
@@ -34,11 +36,18 @@ import platform.posix.pread
 import platform.posix.pwrite
 import platform.posix.readlink
 import platform.posix.rename
+import platform.posix.stat
 import platform.posix.strerror
 
 internal actual fun isLink(path: String): Boolean = memScoped {
     val target = allocArray<ByteVar>(1)
     readlink(path, target, 1.convert()) >= 0
+}
+
+internal actual fun fingerprintOf(path: String): String? = memScoped {
+    val stat = alloc<stat>()
+    if (stat(path, stat.ptr) != 0 || stat.st_mode.toInt() and S_IFMT.toInt() != S_IFREG.toInt()) return null
+    "${stat.st_size} ${stat.st_mtimespec.tv_sec}.${stat.st_mtimespec.tv_nsec} ${stat.st_ino}"
 }
 
 internal actual fun replaceFile(from: String, to: String) {

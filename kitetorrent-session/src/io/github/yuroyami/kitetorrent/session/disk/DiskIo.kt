@@ -52,6 +52,13 @@ interface DiskIo {
      */
     suspend fun checkExistingFiles(): BooleanArray
 
+    /**
+     * What tells whether the data of each file is still the same after a restart: one text for each
+     * file, which is empty for a file that is not there. It has to change with every write, by whoever.
+     * Null means that nothing but this object can change the data, so that there is nothing to compare.
+     */
+    suspend fun fingerprints(): List<String>? = null
+
     /** Flush any buffered writes to durable storage. */
     suspend fun flush()
 

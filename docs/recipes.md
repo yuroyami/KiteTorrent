@@ -134,11 +134,7 @@ Before you close the engine, ask the session for its resume data and persist the
     ```kotlin
     import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 
-    val params = session.saveResumeData()           // AddTorrentParams?
-    if (params != null) {
-        val bytes = ResumeData.write(params)         // ByteArray
-        writeFile("download.resume", bytes)
-    }
+    writeFile("download.resume", ResumeData.write(session.saveResumeData()))
     ```
 
 === "Restore on next launch"
@@ -146,13 +142,13 @@ Before you close the engine, ask the session for its resume data and persist the
     ```kotlin
     val torrent = TorrentInfo.parse(torrentBytes)
     val resumeBytes = readFile("download.resume")
-    val resume = ResumeData.read(torrent, resumeBytes)   // AddTorrentParams?
+    val resume = ResumeData.read(resumeBytes)
 
     val disk = FileDiskIo(torrent.storage, "/downloads")
     val session = engine.addTorrent(torrent, disk, resume = resume)
     ```
 
-`saveResumeData()` captures verified pieces, the partial-block progress of unfinished pieces, byte counters, and file priorities. On restore the session takes the saved bitfield as given and skips the disk read, which is what makes fast resume fast. Those pieces were hash-checked when they were first written, but the resume file is trusted on its word: if the files changed underneath it, call `session.recheck(full = true)` after `addTorrent` to rehash everything.
+`saveResumeData()` captures verified pieces, the partial-block progress of unfinished pieces, byte counters, and file priorities. On restore the session believes it for every file that did not change since, and hashes the pieces of the others. See [Downloading](downloading.md#resuming-a-download).
 
 !!! note "Save the DHT table too"
     The DHT routing table is engine-wide, not per-torrent. Persist it with `engine.saveDhtState()` and feed it back via `engine.restoreDhtState(bytes)` so the next session bootstraps faster.

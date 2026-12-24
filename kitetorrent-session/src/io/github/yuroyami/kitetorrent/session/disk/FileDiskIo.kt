@@ -287,6 +287,19 @@ class FileDiskIo internal constructor(
         }
     }
 
+    override suspend fun fingerprints(): List<String> = shared {
+        // The part file's own index would be written later, and look like a change.
+        val ofPart = partLock.withLock {
+            if (excluded.any { it }) part.flush(root)
+            fingerprintOf(root.locate(part.name)).orEmpty()
+        }
+        storage.files.mapIndexed { i, file ->
+            val own = if (file.isPadFile) "" else fingerprintOf(root.locate(paths[i])).orEmpty()
+            // the bytes of such a file can be in either place
+            if (excluded[i] && ofPart.isNotEmpty()) "$own + $ofPart" else own
+        }
+    }
+
     override suspend fun flush(): Unit = shared {
         pool.flush()
         partLock.withLock { part.flush(root) }

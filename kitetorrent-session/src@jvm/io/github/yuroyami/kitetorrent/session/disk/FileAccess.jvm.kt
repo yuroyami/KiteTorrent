@@ -5,8 +5,26 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
+import java.util.concurrent.TimeUnit
 
 internal actual fun isLink(path: String): Boolean = Files.isSymbolicLink(File(path).toPath())
+
+internal actual fun fingerprintOf(path: String): String? {
+    val file = File(path).toPath()
+    return try {
+        if ("unix" in file.fileSystem.supportedFileAttributeViews()) {
+            val all = Files.readAttributes(file, "unix:size,ino,lastModifiedTime,isRegularFile")
+            if (all["isRegularFile"] != true) null else "${all["size"]} ${(all["lastModifiedTime"] as FileTime).to(TimeUnit.NANOSECONDS)} ${all["ino"]}"
+        } else {
+            val basic = Files.readAttributes(file, BasicFileAttributes::class.java)
+            if (!basic.isRegularFile) null else "${basic.size()} ${basic.lastModifiedTime().to(TimeUnit.NANOSECONDS)} ${file.toRealPath()}"
+        }
+    } catch (_: IOException) {
+        null
+    }
+}
 
 internal actual fun replaceFile(from: String, to: String) {
     Files.move(File(from).toPath(), File(to).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

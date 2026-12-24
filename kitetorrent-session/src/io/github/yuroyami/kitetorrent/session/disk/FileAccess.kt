@@ -38,6 +38,13 @@ internal expect fun openFile(path: String, readOnly: Boolean): FileAccess
 internal expect fun isLink(path: String): Boolean
 
 /**
+ * What changes when somebody replaces or edits the file at [path], without reading it: its size, the time
+ * of the last change, and the number the system knows it by, or its real path where there is none. Null
+ * if there is no file. A link leads to the file that it points to.
+ */
+internal expect fun fingerprintOf(path: String): String?
+
+/**
  * Give the file [from] the name [to] in one step, and replace what is there. Not every platform
  * version has this in kotlinx-io. Fails between two devices.
  */

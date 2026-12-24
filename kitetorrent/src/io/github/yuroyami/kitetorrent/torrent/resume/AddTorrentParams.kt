@@ -17,6 +17,10 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
  * @property port the TCP port, 0..65535.
  */
 data class Endpoint(val address: PeerAddress, val port: Int) {
+    init {
+        require(port in 0..65535) { "a port cannot be $port" }
+    }
+
     /** True if this is an IPv6 endpoint (18-byte wire form), per `is_v6(endpoint)`. */
     val isV6: Boolean get() = address.isV6
 }
@@ -42,11 +46,8 @@ data class Endpoint(val address: PeerAddress, val port: Int) {
  *    serialisation boundary, while [ti] is the convenient decoded view.
  *  - Session-runtime-only and extension fields from the C++ struct
  *    (`userdata`, `extensions`, the deprecated `url`/`resume_data`) are not modelled.
- *  - The v2 merkle-tree fields ([merkleTrees], [merkleTreeMask], [verifiedLeafHashes])
- *    are carried verbatim and round-trip through the `trees` resume key (each entry a
- *    `{ "hashes", "verified", "mask" }` dict, as in `write_resume_data`/`read_resume_data`).
- *    The `MerkleTree` machinery still owns the actual hash reconstruction; this struct
- *    only preserves the bytes losslessly across a save/load cycle.
+ *  - The merkle trees of libtorrent (the `trees` key) are not modelled. The one thing in them that takes
+ *    peers to get, the hashes of the pieces, is in [ti] and saved with it, as `piece layers`.
  *
  * Every list/map defaults to empty and every scalar to libtorrent's documented
  * default (e.g. the rate/connection limits to `-1` = unlimited, the scrape counts to
@@ -106,28 +107,12 @@ data class AddTorrentParams(
     /** File index → new filename to apply before adding (renamed/relocated files). */
     val renamedFiles: Map<Int, String> = emptyMap(),
 
-    // --- v2 merkle trees (BitTorrent v2 fast-resume) ---------------------------
     /**
-     * Per-file merkle-tree node hashes (SHA-256), the port of
-     * `add_torrent_params::merkle_trees` (`aux::vector<std::vector<sha256_hash>>`).
-     * Outer index = file index; inner list = the (sparse or full) tree nodes for that
-     * file. Empty for v1-only torrents. Round-trips through the `trees`/`hashes` key.
+     * What identifies the data of each file at the time of saving, or an empty string for a file whose
+     * pieces have to be hashed again. [havePieces] is only believed for files that still have the same
+     * one. The storage makes these up, and nobody else has to understand them.
      */
-    val merkleTrees: List<List<Sha256Hash>> = emptyList(),
-    /**
-     * Per-file bitmask marking which positions in the full merkle tree the
-     * corresponding entry of [merkleTrees] actually fills, the port of
-     * `merkle_tree_mask`. An empty inner list (for a present [merkleTrees] entry) means
-     * the tree is dense (all nodes present). Round-trips through the `trees`/`mask` key.
-     */
-    val merkleTreeMask: List<List<Boolean>> = emptyList(),
-    /**
-     * Per-file bitmask of which leaf hashes have been verified against the root, the
-     * port of `verified_leaf_hashes`. Empty inner list with a non-empty [merkleTrees]
-     * entry implies all hashes are verified. Round-trips through the `trees`/`verified`
-     * key.
-     */
-    val verifiedLeafHashes: List<List<Boolean>> = emptyList(),
+    val fileFingerprints: List<String> = emptyList(),
 
     // --- flags & storage -------------------------------------------------------
     /** `torrent_flags_t` mask; see [TorrentFlags]. Defaults to [TorrentFlags.DEFAULT_FLAGS]. */
@@ -212,8 +197,7 @@ data class AddTorrentParams(
             filePriorities == o.filePriorities && piecePriorities == o.piecePriorities &&
             havePieces == o.havePieces && verifiedPieces == o.verifiedPieces &&
             unfinishedPieces == o.unfinishedPieces && renamedFiles == o.renamedFiles &&
-            merkleTrees == o.merkleTrees && merkleTreeMask == o.merkleTreeMask &&
-            verifiedLeafHashes == o.verifiedLeafHashes && completeSent == o.completeSent &&
+            fileFingerprints == o.fileFingerprints && completeSent == o.completeSent &&
             trackerKey == o.trackerKey &&
             flags == o.flags && storageModeAllocate == o.storageModeAllocate &&
             maxUploads == o.maxUploads && maxConnections == o.maxConnections &&

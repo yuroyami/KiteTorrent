@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.BencodeKey
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
@@ -101,6 +102,32 @@ class TorrentInfo private constructor(
      * info dictionary for a magnet link, and it does not have them.
      */
     val hasPieceLayers: Boolean = files.indices.all { !needsLayer(storage, it) || files[it].piecesRoot in pieceLayers }
+
+    /**
+     * The same torrent with the piece hashes [layers], which has the index of a file as the key. They
+     * may come from anywhere: those that do not lead to the root of their file throw an
+     * [IllegalArgumentException].
+     */
+    fun withPieceLayers(layers: Map<Int, List<Sha256Hash>>): TorrentInfo {
+        val all = HashMap(pieceLayers)
+        for ((file, layer) in layers) {
+            require(file in files.indices && needsLayer(storage, file)) { "file $file has no piece layer" }
+            val root = files[file].piecesRoot!!
+            require(layer.size == storage.fileNumPieces(file) && rootOf(layer, storage) == root) { "these are not the hashes of file $file" }
+            all[root] = ByteArray(layer.size * Sha256Hash.SIZE).also { for ((i, hash) in layer.withIndex()) hash.toByteArray().copyInto(it, i * Sha256Hash.SIZE) }
+        }
+        return TorrentInfo(
+            storage, infoHashV1, infoHashV2, piecesBlob, metaVersion, isPrivate, trackers, webSeeds, dhtNodes, comment, createdBy, creationDate, infoBytes, all,
+        )
+    }
+
+    /** The `piece layers` of a torrent file, with as many as there are, or null if there are none. */
+    internal fun pieceLayersEntry(): Entry? {
+        if (pieceLayers.isEmpty()) return null
+        val entry = Entry.dict()
+        for ((root, layer) in pieceLayers) entry.dict()[BencodeKey.of(root.toByteArray())] = Entry.of(layer)
+        return entry
+    }
 
     /**
      * The 20-byte info-hash used on the wire (the BitTorrent handshake / peer routing): the
@@ -222,6 +249,8 @@ class TorrentInfo private constructor(
         private fun needsLayer(storage: FileStorage, file: Int): Boolean =
             storage.files[file].piecesRoot != null && storage.fileNumPieces(file) > 1
 
+        private fun rootOf(layer: List<Sha256Hash>, storage: FileStorage): Sha256Hash = Merkle.merkleRoot(layer, Merkle.pad(storage.blocksPerPiece, 1))
+
         /**
          * The `piece layers`: a dictionary with the root of a file as the key, and the hashes of all its
          * pieces as the value. They are not covered by the info-hash, so each one has to lead to its root.
@@ -241,7 +270,7 @@ class TorrentInfo private constructor(
                     fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it does not have one hash for each piece")
                 }
                 val hashes = List(layer.size / Sha256Hash.SIZE) { Sha256Hash.of(layer, it * Sha256Hash.SIZE) }
-                if (Merkle.merkleRoot(hashes, Merkle.pad(storage.blocksPerPiece, 1)) != file) {
+                if (rootOf(hashes, storage) != file) {
                     fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it does not lead to the root of the file")
                 }
                 if (out.put(file, layer) != null) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "there are two for one file")

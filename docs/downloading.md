@@ -195,7 +195,17 @@ There are two ways to pick a torrent back up, and they behave differently.
 
 ### Fast resume, from saved resume data
 
-Pass an `AddTorrentParams` as `resume` and `start()` takes the `applyResumeData` branch instead of rechecking: the saved piece bitfield is adopted directly, without re-reading the files. This is the normal restart path. The pieces it claims were hash-checked when they were first written.
+Pass an `AddTorrentParams` as `resume`, and the session takes over the pieces that were there when it was saved. It does not read them again, which is the point of a fast resume.
+
+The resume data remembers the size, the time of the last change and the identity of each file. Pieces of a file where one of these is different now are hashed before anybody hears of them. That also happens after a crash, for the files that were written since the last save.
+
+This finds what happens to files by accident. Resume data that somebody made up on purpose is another matter. If yours comes from a place that others can write to, have everything hashed:
+
+```kotlin
+val session = engine.addTorrent(torrent, disk, resume, ResumeCheck.EVERYTHING)
+```
+
+The totals and priorities in it are still taken as they are. If they matter, authenticate the bytes yourself before you parse them.
 
 ### Rechecking files already on disk
 
@@ -215,15 +225,17 @@ To persist and restore progress, save the session's resume data and feed it back
 
 ```kotlin
 // before closing: capture progress, priorities, and peer state
-val params: AddTorrentParams? = session.saveResumeData()
-val bytes = params?.let { ResumeData.write(it) }   // serialize to disk yourself
+val bytes = ResumeData.write(session.saveResumeData())   // store these yourself
 
 // next launch: rebuild the params and resume
-val restored = ResumeData.read(torrent, bytes!!)
-val session = engine.addTorrent(torrent, disk, resume = restored)
+val restored = ResumeData.read(bytes)
+val torrent = restored.ti!!   // the torrent is in there too
+val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/downloads"), resume = restored)
 ```
 
-`AddTorrentParams` carries the `havePieces` bitfield, the per-piece block progress in `unfinishedPieces`, file and piece priorities, byte counters, and known peers. `applyResumeData` adopts the `havePieces` bits without rehashing them; skipping the full-disk read is the point of fast resume. The pieces were hash-checked when they were originally written, but a resume file that has drifted from the files on disk will not be caught. If you need certainty after a crash or an out-of-band edit, call `session.recheck(full = true)` and pay for the rehash.
+`AddTorrentParams` carries the `havePieces` bitfield, the per-piece block progress in `unfinishedPieces`, file and piece priorities, byte counters, and known peers. For a v2 magnet link it also has the piece hashes that came from peers.
+
+`ResumeData.read` throws a `TorrentException` if the progress, priorities or names cannot belong to the torrent, and a `BdecodeException` or `TorrentException` if the bytes are damaged. Then add the torrent without resume data, and the files are checked.
 
 ## How the scheduler works
 

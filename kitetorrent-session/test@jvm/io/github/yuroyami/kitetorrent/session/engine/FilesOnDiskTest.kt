@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -11,13 +13,20 @@ import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -54,7 +63,7 @@ class FilesOnDiskTest {
     private fun put(file: Int, bytes: ByteArray = bytesOf(file)) = File(dir, "t/$file").also { it.parentFile.mkdirs() }.writeBytes(bytes)
     private fun got(file: Int) = File(dir, "t/$file").takeIf { it.exists() }?.readBytes()
 
-    private fun session(disk: DiskIo = FileDiskIo(torrent.storage, dir.path), body: suspend (TorrentSession) -> Unit) = runBlocking {
+    private fun session(disk: DiskIo = FileDiskIo(torrent.storage, dir.path), body: suspend CoroutineScope.(TorrentSession) -> Unit) = runBlocking {
         ScriptedPeer.withSession(torrent, disk) { session ->
             try {
                 withTimeout(20_000) { body(session) }
@@ -278,6 +287,132 @@ class FilesOnDiskTest {
             session.start()
             assertEquals(TorrentState.FINISHED, session.state)
             withTimeout(10_000) { while (session.state != TorrentState.PAUSED) delay(20) }
+        }
+    }
+
+    // ---- files that changed after the resume data was saved (#139) ------------------------------
+
+    /** The resume data of a complete torrent, after a trip through its bytes. */
+    private fun savedComplete(): AddTorrentParams {
+        for (i in sizes.indices) put(i)
+        var saved = AddTorrentParams()
+        session { session ->
+            session.start()
+            assertTrue(session.isSeeding())
+            saved = session.saveResumeData()
+        }
+        return ResumeData.read(ResumeData.write(saved))
+    }
+
+    /** Which pieces are hashed on the way to be restored from [saved], and which are had in the end. */
+    private fun restore(saved: AddTorrentParams, check: ResumeCheck = ResumeCheck.CHANGED_FILES): Pair<Set<Int>, Set<Int>> {
+        val hashed = HashSet<Int>()
+        val files = FileDiskIo(torrent.storage, dir.path)
+        val disk = object : DiskIo by files {
+            override suspend fun hashPiece(piece: Int) = files.hashPiece(piece.also { hashed += it })
+        }
+        var had = emptySet<Int>()
+        session(disk) { session ->
+            session.applyResumeData(saved, check)
+            session.start()
+            had = (0 until torrent.numPieces).filter { session.have[it] }.toSet()
+        }
+        return hashed to had
+    }
+
+    @Test
+    fun onlyPiecesOfChangedFilesAreHashedAgain() {
+        val all = (0 until torrent.numPieces).toSet()
+        val ofTheFirst = setOf(0, 1) // the second one is shared
+        val saved = savedComplete()
+        assertEquals(emptySet<Int>() to all, restore(saved))
+        assertEquals(all to all, restore(saved, ResumeCheck.EVERYTHING))
+        assertEquals(all to all, restore(saved.copy(fileFingerprints = emptyList())))
+        assertEquals(ofTheFirst to all, restore(saved.copy(fileFingerprints = listOf("") + saved.fileFingerprints.drop(1))))
+
+        val file = File(dir, "t/0")
+        val time = file.lastModified()
+        fun changed(what: String, right: Set<Int>, change: () -> Unit) {
+            change()
+            assertEquals(ofTheFirst to right, restore(saved), what)
+        }
+        changed("only the time", all) { file.setLastModified(time - 60_000) }
+        changed("extended", all) { file.appendBytes(ByteArray(5)) }
+        changed("the middle is something else", all - 0) { put(0, bytesOf(0).also { it[100]++ }) }
+        changed("replaced, with the same size and time", all - 0) {
+            File(dir, "other").writeBytes(bytesOf(0).also { it[100]++ })
+            File(dir, "other").setLastModified(time)
+            Files.move(File(dir, "other").toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        changed("cut in half", all - ofTheFirst) { put(0, bytesOf(0).copyOf(50_000)) }
+        changed("a link to something else in there", all - ofTheFirst) {
+            file.delete()
+            Files.createSymbolicLink(file.toPath(), File(dir, "t/2").toPath())
+        }
+        changed("gone", all - ofTheFirst) { file.delete() }
+        changed("back again", all) { put(0) }
+    }
+
+    @Test
+    fun whatWasSavedWhileWritingIsHashedAgain() {
+        for (i in 0..1) put(i)
+        var saved = AddTorrentParams()
+        session { session ->
+            session.start()
+            saved = session.saveResumeData()
+            session.download { session.isSeeding() } // and then the process dies
+        }
+        val (hashed, had) = restore(saved)
+        assertEquals((1..5).toSet(), hashed) // the missing piece also has the end of the second file
+        assertEquals(saved.havePieces.count(), had.size)
+    }
+
+    @Test
+    fun bytesOfUnwantedFilesAreWatchedToo() {
+        var saved = AddTorrentParams()
+        session { session ->
+            session.setFilePriorities(intArrayOf(4, 0, 0))
+            session.start()
+            session.download { session.isFinished() }
+            saved = session.saveResumeData()
+        }
+        assertEquals(emptySet<Int>() to setOf(0, 1), restore(saved))
+        val part = dir.listFiles()!!.single { it.name.endsWith(".parts") }
+        RandomAccessFile(part, "rw").use {
+            it.seek(part.length() - 10)
+            it.write(1)
+        }
+        assertEquals(setOf(1) to setOf(0), restore(saved))
+    }
+
+    @Test
+    fun aDoubtfulPieceIsNotSavedAsCertain() {
+        val saved = savedComplete()
+        put(0, bytesOf(0).also { it[5]++ })
+        var again = AddTorrentParams()
+        val disk = FileDiskIo(torrent.storage, dir.path)
+        val begun = CompletableDeferred<Unit>()
+        val blocked = object : DiskIo by disk {
+            override suspend fun hashPiece(piece: Int) = begun.complete(Unit).let { awaitCancellation() }
+        }
+        session(blocked) { session ->
+            val applying = launch { session.applyResumeData(saved) }
+            begun.await()
+            assertEquals(torrent.numPieces - 2, session.numHave())
+            again = session.saveResumeData()
+            applying.cancelAndJoin()
+        }
+        assertEquals(torrent.numPieces, again.havePieces.count())
+        assertEquals(setOf(0, 1) to (1 until torrent.numPieces).toSet(), restore(again))
+    }
+
+    @Test
+    fun resumeDataOfAnotherTorrentIsRefused() {
+        val saved = savedComplete()
+        session { session ->
+            assertFailsWith<IllegalArgumentException> { session.applyResumeData(saved.copy(infoHashV1 = Sha1Hash.ZERO)) }
+            assertFailsWith<IllegalArgumentException> { session.applyResumeData(saved.copy(havePieces = Bitfield(3, true))) }
+            assertEquals(0, session.numHave())
         }
     }
 }

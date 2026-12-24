@@ -880,7 +880,8 @@ class KiteTorrentEngine(
      * DHT is running it also starts a `get_peers` lookup and feeds those results in.
      *
      * Pass [resume] (from [TorrentSession.saveResumeData] / `ResumeData.read`) to restore a
-     * previous run's progress without re-hashing the data on disk. This is the fast-resume path.
+     * previous run's progress without re-hashing the data on disk. This is the fast-resume path. Files that
+     * changed since then are hashed even so, and [resumeCheck] can ask for all of them.
      *
      * The torrent owns [disk] from the moment it is added, and closes it in the end. If it is not
      * added, because this threw one of the exceptions below, [disk] is still yours. If the caller
@@ -888,11 +889,13 @@ class KiteTorrentEngine(
      *
      * @throws IllegalStateException if the engine is not running.
      * @throws TorrentException with [LibtorrentError.DUPLICATE_TORRENT] if it is there already.
+     * @throws IllegalArgumentException if [resume] belongs to another torrent.
      */
     suspend fun addTorrent(
         torrent: TorrentInfo,
         disk: DiskIo,
         resume: AddTorrentParams? = null,
+        resumeCheck: ResumeCheck = ResumeCheck.CHANGED_FILES,
     ): TorrentSession {
         val infoHash = torrent.wireInfoHash()
         val session = registryLock.withLock {
@@ -900,7 +903,7 @@ class KiteTorrentEngine(
             val others = registry.sessions
             if (infoHash in others) throw TorrentException(LibtorrentError.DUPLICATE_TORRENT)
             val limit = activeLimit
-            newSession(torrent, disk, resume).also {
+            newSession(torrent, disk, resume, resumeCheck).also {
                 // It is decided here whether it has to wait, before it has done anything.
                 if (limit >= 0 && others.values.count(TorrentSession::isActive) >= limit) it.startInQueue()
                 registry = Registry(others + (infoHash to it))
@@ -918,7 +921,7 @@ class KiteTorrentEngine(
         return session
     }
 
-    private fun newSession(torrent: TorrentInfo, disk: DiskIo, resume: AddTorrentParams?): TorrentSession {
+    private fun newSession(torrent: TorrentInfo, disk: DiskIo, resume: AddTorrentParams?, resumeCheck: ResumeCheck): TorrentSession {
         val session = TorrentSession(
             torrent = torrent,
             disk = disk,
@@ -934,6 +937,7 @@ class KiteTorrentEngine(
             torrentBandwidth = rateLimiter.newTorrentChannels(),
             connections = connections,
             resumeData = resume,
+            resumeCheck = resumeCheck,
         )
         session.links = EngineLinks(
             fetcher = fetcher,
