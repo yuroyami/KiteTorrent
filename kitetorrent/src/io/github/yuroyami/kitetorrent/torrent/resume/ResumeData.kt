@@ -264,7 +264,7 @@ object ResumeData {
      * or a mismatching embedded info dict).
      */
     fun read(buffer: ByteArray): AddTorrentParams {
-        val rd = Bdecode.decodePrefixOrNull(buffer, BdecodeLimits.METAINFO)?.node
+        val rd = Bdecode.decodePrefixOrNull(buffer, BdecodeLimits.RESUME)?.node
             ?: throw TorrentException(LibtorrentError.PARSE_FAILED)
         return readNode(rd)
     }

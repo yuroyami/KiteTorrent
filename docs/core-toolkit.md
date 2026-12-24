@@ -19,7 +19,7 @@ BitTorrent's serialization format is bencode. KiteTorrent gives you three layers
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 
-val dict = Entry.Dict(mutableMapOf())
+val dict = Entry.Dict()
 dict["announce"] = Entry.Str("http://tracker.example/announce".encodeToByteArray())
 dict["creation date"] = Entry.Int(1700000000L)
 
@@ -35,7 +35,7 @@ The `Entry` cases are:
 | `Entry.Int` | `val value: Long` | `integer()` |
 | `Entry.Str` | `val bytes: ByteArray` | `string()` / `stringBytes()` / `text` |
 | `Entry.ListEntry` | `val items: MutableList<Entry>` | `list()` |
-| `Entry.Dict` | `val map: MutableMap<String, Entry>` | `dict()` |
+| `Entry.Dict` | `val map: BencodeMap` | `dict()` |
 | `Entry.Preformatted` | `val bytes: ByteArray` (raw, emitted verbatim) | |
 | `Entry.Undefined` | nothing (absent value) | |
 
@@ -45,6 +45,8 @@ Convenience accessors read typed values without a manual cast, and `get` / `set`
 val name: String = dict["info"].dict()["name"]?.string() ?: "unknown"
 val announce = dict.findKey("announce")?.string()
 ```
+
+Dictionary keys are bytes, not text. `BencodeMap` takes a `String` for the usual case, and a `BencodeKey` when the key is binary, such as the 20-byte info-hash in a scrape reply: `map[BencodeKey.of(infoHashBytes)]`.
 
 !!! tip "Preformatted is for round-tripping"
     `Entry.Preformatted` holds bytes that are written through untouched. Use it when you need a sub-section (for example a raw `info` dictionary) to survive a re-encode bit-for-bit, instead of decoding and re-encoding it.
@@ -69,6 +71,16 @@ When you would rather branch than catch, use the nullable variant:
 
 ```kotlin
 val root = Bdecode.decodeOrNull(bytes) ?: return  // not valid bencode
+```
+
+Two more entry points tell you about the encoding itself. `decodeExact` is for a buffer that should hold one value and nothing else, `decodePrefix` for a value with raw bytes behind it. Both return a `BdecodeResult`, whose `isCanonical` says whether encoding the value again gives the same bytes, and both take a `BdecodeLimits`. There is a preset for each place input comes from: `METAINFO`, `RESUME`, `TRACKER`, `PEER_MESSAGE` and `DATAGRAM`.
+
+```kotlin
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
+
+val result = Bdecode.decodeExact(datagram, BdecodeLimits.DATAGRAM)
+if (!result.isCanonical) return  // result.softErrors says why
+val root = result.node
 ```
 
 ### dataSection() and info-hashing
@@ -138,7 +150,7 @@ val pieceHash = h.final()
 
 ### The wider crypto set
 
-Beyond the digests, the `crypto` package holds the primitives the Message Stream Encryption (MSE) and DHT layers need, each a pure-Kotlin implementation on a from-scratch big-integer:
+Beyond the digests, the `crypto` package holds the primitives the Message Stream Encryption (MSE) and DHT layers need, each implemented in pure Kotlin. They are not hardened against timing attacks, so do not reuse them for secrets outside BitTorrent:
 
 | Type | What it is |
 |---|---|
@@ -150,10 +162,12 @@ Beyond the digests, the `crypto` package holds the primitives the Message Stream
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.crypto.Ed25519
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
 
-val keypair = Ed25519.generateKeyPair()
-val sig = Ed25519.sign(message, keypair.privateKey)
-val ok = Ed25519.verify(sig, message, keypair.publicKey)
+val (publicKey, privateKey) = Ed25519.createKeypair(SystemRandom.nextBytes(32))
+val signature = Ed25519.sign(message, publicKey, privateKey)
+val ok = Ed25519.verify(signature, message, publicKey)
 ```
 
 !!! note "These primitives drive the live wire"

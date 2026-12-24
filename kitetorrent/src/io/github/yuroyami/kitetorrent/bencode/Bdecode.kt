@@ -21,8 +21,14 @@ data class BdecodeLimits(
     }
 
     companion object {
-        /** A `.torrent` file, an info dictionary or resume data: up to 72 MB of tokens. */
-        val METAINFO = BdecodeLimits(maxBytes = 64 * 1024 * 1024)
+        /** A `.torrent` file or an info dictionary: up to 108 MB of tokens. */
+        val METAINFO = BdecodeLimits(maxBytes = 100 * 1024 * 1024, maxTokens = 3_000_000)
+
+        /**
+         * Resume data. It holds a whole info dictionary and then some values for each piece and
+         * file, so whatever loads under [METAINFO] has to fit here with room to spare.
+         */
+        val RESUME = BdecodeLimits(maxBytes = 200 * 1024 * 1024, maxTokens = 6_000_000)
 
         /** A tracker reply: up to 9 MB of tokens. */
         val TRACKER = BdecodeLimits(maxBytes = 4 * 1024 * 1024, maxTokens = 250_000, maxDepth = 10)
@@ -43,7 +49,10 @@ enum class BdecodeSoftError {
     /** The integer `i-0e`. */
     NEGATIVE_ZERO,
 
-    /** A dictionary holds the same key twice. Lookups return the first. */
+    /**
+     * A dictionary holds the same key twice in a row. Lookups return the first. Two equal keys
+     * with others in between are out of order, and are reported as [UNSORTED_KEYS].
+     */
     DUPLICATE_KEY,
 
     /** The keys of a dictionary are not in ascending byte order. */
@@ -134,7 +143,7 @@ object Bdecode {
         private var lastKeys = IntArray(16)
         private var depth = 0
 
-        // The token table indexes with 29 bits, so an unlimited caller is still capped here.
+        // The token table indexes with 28 bits, so an unlimited caller is still capped here.
         private val maxTokens = minOf(limits.maxTokens, TokenTable.MAX_EXTRA)
 
         private fun fail(e: BdecodeError, at: Int): Nothing = throw BdecodeException(e, at)
