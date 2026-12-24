@@ -212,6 +212,28 @@ class PeerListTest {
         assertEquals(2, list.numPeers())
     }
 
+    @Test
+    fun aPeerThatLeftTheListIsNotCountedAnymore() {
+        val list = newList()
+        val state = TorrentState().apply { allowMultipleConnectionsPerIp = true }
+        val known = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
+        list.setConnected(known, true)
+        // it connects a second time from another port, and then says it listens on the first one
+        val twin = list.addPeer("1.2.3.4", 50000, PeerSource.INCOMING, state = state)!!
+        list.setConnected(twin, true)
+        assertFalse(list.updatePeerPort(twin, 6881, PeerSource.INCOMING, state))
+        assertEquals(1, list.numPeers())
+
+        list.setSeed(twin, true)
+        list.onConnectionClosed(twin, sessionTime = 1, failed = false, state = state)
+        assertEquals(0, list.numConnectCandidates())
+        assertEquals(0, list.numSeeds())
+        assertFalse(list.isConnectCandidate(twin))
+
+        list.onConnectionClosed(known, sessionTime = 1, failed = false, state = state)
+        assertEquals(1, list.numConnectCandidates())
+    }
+
     // -- ban / seed bookkeeping ----------------------------------------------
 
     @Test

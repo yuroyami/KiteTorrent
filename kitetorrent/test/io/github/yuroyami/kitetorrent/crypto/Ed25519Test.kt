@@ -137,11 +137,18 @@ class Ed25519Test {
     }
 
     @Test
-    fun matchesAnIndependentImplementation() {
-        // 12 key pairs and signatures, folded into one digest. The expected digest comes from
-        // the same loop over OpenSSL, through Python's cryptography package.
+    fun matchesAnIndependentImplementation() = matchesOpenSsl(0 until 6, "db6e36070fe8959a95696013b1199227cb5b949071eaaabcd19fbc42f8e82a64")
+
+    @Test
+    fun matchesAnIndependentImplementationWithLongerMessages() = matchesOpenSsl(6 until 12, "2fb8eb0ce555705665a2e1aa0215ef8c27f588fdbe2af9429bdedd34e6ac6eca")
+
+    /**
+     * Key pairs and signatures, folded into one digest. The expected digest comes from the same
+     * loop over OpenSSL, through Python's cryptography package.
+     */
+    private fun matchesOpenSsl(rounds: IntRange, expected: String) {
         val all = Sha256()
-        for (i in 0 until 12) {
+        for (i in rounds) {
             val seed = Sha256.hash(byteArrayOf(i.toByte()))
             val message = ByteArray(i * 20) { seed[it % 32] }
             val (pub, priv) = Ed25519.createKeypair(seed)
@@ -149,7 +156,7 @@ class Ed25519Test {
             assertTrue(Ed25519.verify(signature, message, pub))
             all.update(pub).update(signature)
         }
-        assertEquals("cad8a533f84ab7a1b03c2f252902ff0f7d1f652a6c7351c4d22645f7e95a9200", Hex.encode(all.digest()))
+        assertEquals(expected, Hex.encode(all.digest()))
     }
 
     @Test

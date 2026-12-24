@@ -61,6 +61,9 @@ class TorrentPeer(
      */
     val address: PeerAddress? by lazy { PeerAddress.parseOrNull(host) }
 
+    /** Whether a [PeerList] holds this peer. One that was erased no longer counts for anything. */
+    internal var listed: Boolean = false
+
     // ---- accumulated transfer (kiB; shift left 10 to compare to byte counters) ----
 
     /** Bytes uploaded to this peer during the last closed connection, in kiB. */

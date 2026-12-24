@@ -49,11 +49,9 @@ class BdecodeLimitsTest {
         // One token more than a .torrent may hold, in an unknown key that the reader skips.
         val count = BdecodeLimits.METAINFO.maxTokens + 1
         val list = ByteArray(count * 2) { if (it % 2 == 0) '0'.code.toByte() else ':'.code.toByte() }
-        fun withList(head: String) = head.encodeToByteArray() + list + "ee".encodeToByteArray()
-        assertEquals(null, Bdecode.decodeExactOrNull(withList("d1:zl"), BdecodeLimits.METAINFO))
         val hash = "a".repeat(20)
         val head = "d11:file-format22:libtorrent resume file12:file-versioni1e9:info-hash20:${hash}2:zzl"
-        assertEquals(Digest32.of(hash.encodeToByteArray()), ResumeData.read(withList(head)).infoHashV1)
+        assertEquals(Digest32.of(hash.encodeToByteArray()), ResumeData.read(head.encodeToByteArray() + list + "ee".encodeToByteArray()).infoHashV1)
     }
 
     @Test

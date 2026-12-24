@@ -150,6 +150,7 @@ class PeerList {
 
     /** Drop all peers and reset all counters (`peer_list::clear`). */
     fun clear() {
+        for (p in peers) p.listed = false
         peers.clear()
         candidateCache.clear()
         connectCandidateCount = 0
@@ -163,10 +164,11 @@ class PeerList {
      * Whether [p] is a connect candidate. This is the port of
      * `peer_list::is_connect_candidate`. A peer is *not* a candidate if it is
      * already connected, banned, a web seed, not connectable, a seed while we are
-     * finished, or has failed too many times. Everything else is a candidate.
+     * finished, has failed too many times, or is no longer in the list. Everything else is a candidate.
      */
     fun isConnectCandidate(p: TorrentPeer): Boolean {
-        if (p.connected ||
+        if (!p.listed ||
+            p.connected ||
             p.banned ||
             p.webSeed ||
             !p.connectable ||
@@ -293,6 +295,7 @@ class PeerList {
 
         val insertAt = p.address?.let { lowerBound(it) } ?: peers.size
         peers.add(insertAt, p)
+        p.listed = true
         if (roundRobin >= insertAt) roundRobin++
 
         applyPexFlags(p, pexFlags)
@@ -454,7 +457,7 @@ class PeerList {
         if (p.seed == s) return
         changing(p) { p.seed = s }
 
-        if (p.webSeed) return
+        if (p.webSeed || !p.listed) return
         if (s) seedCount++ else seedCount--
     }
 
@@ -485,6 +488,7 @@ class PeerList {
         if (roundRobin > index) roundRobin--
         candidateCache.remove(p)
         peers.removeAt(index)
+        p.listed = false
         if (roundRobin >= peers.size) roundRobin = 0
     }
 
