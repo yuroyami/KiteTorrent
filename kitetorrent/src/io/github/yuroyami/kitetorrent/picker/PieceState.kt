@@ -40,6 +40,7 @@ class BlockInfo {
      * opaque, so the picker stores whatever token the caller passed in.
      */
     var peer: Any? = null
+        internal set
 
     /**
      * How many peers currently have this block in their request queue. A block in
@@ -47,16 +48,11 @@ class BlockInfo {
      * (End-game mode is the reason this can exceed 1.)
      */
     var numPeers: Int = 0
+        internal set
 
     /** The state of this block. */
     var state: BlockState = BlockState.NONE
-
-    /** Reset to the pristine "never touched" state, reused when a piece is recycled. */
-    fun reset() {
-        peer = null
-        numPeers = 0
-        state = BlockState.NONE
-    }
+        internal set
 }
 
 /**
@@ -80,18 +76,22 @@ class DownloadingPiece(
 ) {
     /** Number of blocks in [BlockState.FINISHED]. */
     var finished: Int = 0
+        internal set
 
     /** Number of blocks in [BlockState.WRITING]. */
     var writing: Int = 0
+        internal set
 
     /** Number of blocks in [BlockState.REQUESTED]. */
     var requested: Int = 0
+        internal set
 
     /**
      * Set once the piece's hash has been verified. The piece may not be "had" yet
      * because the last block might still be flushing to disk.
      */
     var passedHashCheck: Boolean = false
+        internal set
 
     /**
      * When set, no blocks from this piece may be picked. Used while synchronizing
@@ -99,9 +99,11 @@ class DownloadingPiece(
      * [PiecePicker.restorePiece] clears it.
      */
     var locked: Boolean = false
+        internal set
 
     /** Set while there is an outstanding hash job for this piece (v2 torrents). */
     var hashing: Boolean = false
+        internal set
 }
 
 /**

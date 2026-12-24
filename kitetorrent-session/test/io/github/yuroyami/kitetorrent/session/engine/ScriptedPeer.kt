@@ -18,6 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /** Helpers to run a real [TorrentSession] against a peer whose whole script is known up front. */
 object ScriptedPeer {
@@ -85,6 +88,37 @@ object ScriptedPeer {
         val hello = Handshake.of(session.torrent.wireInfoHash(), peerId(id), reserved)
         session.acceptInbound(duplex, {}, hello)
         return sent(duplex)
+    }
+
+    /**
+     * Connect an inbound seed at [address] and stay until [done]. [answer] gives the bytes for
+     * a request, or null to leave it unanswered.
+     */
+    suspend fun seed(
+        session: TorrentSession,
+        address: String = "fake:0",
+        done: suspend () -> Boolean,
+        answer: (PeerMessage.Request) -> ByteArray?,
+    ) = coroutineScope {
+        val duplex = FakeDuplex(waitForMore = true, remoteAddress = address)
+        val id = Digest32.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
+        val hello = Handshake.of(session.torrent.wireInfoHash(), id, Handshake.defaultReserved())
+        val peer = launch { session.acceptInbound(duplex, { duplex.end() }, hello) }
+        duplex.feed(PeerMessage.HaveAll.encode())
+        duplex.feed(PeerMessage.Unchoke.encode())
+        var answered = 0
+        withTimeout(10_000) {
+            while (!done()) {
+                val requests = sent(duplex).filterIsInstance<PeerMessage.Request>()
+                for (r in requests.drop(answered)) {
+                    answer(r)?.let { duplex.feed(PeerMessage.Piece(r.piece, r.begin, it).encode()) }
+                }
+                answered = requests.size
+                delay(5)
+            }
+        }
+        duplex.end()
+        peer.join()
     }
 
     /** The messages written to [duplex], without the leading handshake. */

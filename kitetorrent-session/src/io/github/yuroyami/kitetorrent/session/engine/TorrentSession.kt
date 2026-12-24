@@ -31,6 +31,8 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.MissingDataException
+import io.github.yuroyami.kitetorrent.session.net.hostOf
+import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
@@ -239,8 +241,17 @@ class TorrentSession(
     /** Pieces currently handed out to some peer under super-seeding (not yet propagated). */
     private val superSeedAssigned = HashSet<Int>()
 
-    /** Per-piece set of peers that supplied a block to it, used for hash-failure blame. */
-    private val pieceContributors = HashMap<Int, MutableSet<PeerContext>>()
+    /**
+     * Which host each block of an unverified piece came from: piece, then block, then host.
+     * The host and not the connection, because hanging up must not wash off the blame.
+     */
+    private val pieceContributors = HashMap<Int, HashMap<Int, String>>()
+
+    /** Failed pieces each host sent a block of. It lasts as long as the session. */
+    private val hashFails = HashMap<String, Int>()
+
+    /** Hosts that sent too much corrupt data. No connection to or from them is made. */
+    private val bannedHosts = HashSet<String>()
 
     /** Share-ratio cap in per-mille (2000 = 2.0×); 0 = unlimited. Pauses seeding once met. */
     @Volatile
@@ -391,8 +402,9 @@ class TorrentSession(
                 picker.setPiecePriority(p, atp.piecePriorities[p])
             }
         }
-        downloadedBytes = atp.totalDownloaded
-        uploadedBytes = atp.totalUploaded
+        // the file may have been damaged or edited, and a negative total means nothing
+        downloadedBytes = atp.totalDownloaded.coerceAtLeast(0L)
+        uploadedBytes = atp.totalUploaded.coerceAtLeast(0L)
         if (atp.maxConnections > 0) maxPeers = atp.maxConnections // per-torrent max_connections
         if (atp.maxUploads > 0) uploadSlots = atp.maxUploads // per-torrent max_uploads
         if (atp.hasFlag(TorrentFlags.SEQUENTIAL_DOWNLOAD)) sequentialDownload = true
@@ -941,7 +953,8 @@ class TorrentSession(
         if (filter != null && runCatching { filter.access(peer.host) }.getOrDefault(0) == IpFilter.BLOCKED) {
             return // blocklisted peer
         }
-        lock.withLock { attemptedEndpoints.add(peer) } // dedup repeat tracker/DHT/PEX offers
+        // dedup repeat tracker/DHT/PEX offers
+        if (lock.withLock { attemptedEndpoints.add(peer); identityOf(peer.host) in bannedHosts }) return
         if (connections != null && !connections.tryAcquire()) return // connections_limit
         var acquired = true
         try {
@@ -1037,7 +1050,9 @@ class TorrentSession(
                 return // finally closes the transport + releases the budget
             }
             // per-torrent connection cap (max_connections): reject once we're full
-            val added = lock.withLock { if (peers.size >= maxPeers) false else { peers[pc] = ctx; true } }
+            val added = lock.withLock {
+                if (peers.size >= maxPeers || ctx.host in bannedHosts) false else { peers[pc] = ctx; true }
+            }
             if (!added) return // finally closes the transport + releases the budget
             alert(
                 PeerConnectAlert(
@@ -1080,13 +1095,9 @@ class TorrentSession(
                 val present = peers.remove(pc) != null
                 if (currentOptimistic === ctx) currentOptimistic = null
                 if (ctx.superSeedPiece >= 0) superSeedAssigned.remove(ctx.superSeedPiece)
-                // drop this peer from any piece-blame sets
-                val it = pieceContributors.entries.iterator()
-                while (it.hasNext()) {
-                    val e = it.next()
-                    e.value.remove(ctx)
-                    if (e.value.isEmpty()) it.remove()
-                }
+                // what it still owed us is free for the others
+                for (block in ctx.inflight.keys) picker.abortDownload(block, pc)
+                ctx.inflight.clear()
                 picker.clearPeer(pc)
                 picker.decRefcount(ctx.countedPieces, pc)
                 present
@@ -1417,12 +1428,12 @@ class TorrentSession(
         }
 
         // disk-write safety: only mark the block FINISHED *after* the write succeeds. On a
-        // write failure free it (abortDownload), so the picker can hand it out again after a
+        // write failure free it (markAsCanceled), so the picker can hand it out again after a
         // resume, and stop the torrent. Never advance the piece on un-persisted data.
         try {
             disk.write(msg.piece, msg.begin, msg.block)
         } catch (e: Exception) {
-            lock.withLock { picker.abortDownload(block, ctx.pc) }
+            lock.withLock { picker.markAsCanceled(block) }
             if (e is CancellationException) throw e
             storageFailed("disk write failed: ${e.message}")
             return
@@ -1430,9 +1441,8 @@ class TorrentSession(
         val complete: Boolean
         lock.withLock {
             picker.markAsFinished(block, ctx.pc)
-            // remember this peer contributed to the piece, for hash-failure blame.
-            pieceContributors.getOrPut(msg.piece) { HashSet() }.add(ctx)
-            complete = picker.isPieceFinished(msg.piece) && !picker.havePiece(msg.piece)
+            pieceContributors.getOrPut(msg.piece) { HashMap() }[block.blockIndex] = ctx.host
+            complete = picker.isPieceWritten(msg.piece) && !picker.havePiece(msg.piece)
         }
         if (complete) verifyPiece(msg.piece)
         maybeRequest(ctx)
@@ -1473,6 +1483,7 @@ class TorrentSession(
         allowedFastOnly: Boolean = false,
     ): List<PieceBlock> {
         val pc = ctx.pc
+        if (peers[pc] !== ctx) return emptyList() // gone, and nobody would free what it is given now
         val want = queueCap - ctx.inflight.size
         if (want <= 0) return emptyList()
 
@@ -1586,25 +1597,23 @@ class TorrentSession(
                 alert(TorrentFinishedAlert(torrent.name))
             }
         } else {
-            // bad data: blame contributing peers, ban repeat offenders, re-download from others.
+            // bad data: blame every host that sent a block, ban repeat offenders, download again.
             alert(HashFailedAlert(torrent.name, piece))
             val toBan = lock.withLock {
                 picker.weDontHave(piece)
-                val contribs = pieceContributors.remove(piece) ?: emptySet()
-                val banList = ArrayList<PeerContext>()
-                for (c in contribs) {
-                    c.hashFailCount++
-                    if (c.hashFailCount >= MAX_HASH_FAILS_BEFORE_BAN && !c.banned) {
-                        c.banned = true
-                        banList.add(c)
-                    }
+                val newlyBanned = pieceContributors.remove(piece)?.values.orEmpty().toSet().filter { host ->
+                    val fails = (hashFails[host] ?: 0) + 1
+                    hashFails[host] = fails
+                    fails >= MAX_HASH_FAILS_BEFORE_BAN && bannedHosts.add(host)
                 }
-                banList
+                newlyBanned.associateWith { host -> peers.values.filter { it.host == host } }
             }
-            for (c in toBan) {
-                c.pc.disconnect()
-                runCatching { c.close() }
-                alert(PeerBanAlert(torrent.name, endpointLabel(c)))
+            for ((host, connected) in toBan) {
+                for (c in connected) {
+                    c.pc.disconnect()
+                    runCatching { c.close() }
+                }
+                alert(PeerBanAlert(torrent.name, connected.firstOrNull()?.let(::endpointLabel) ?: host))
             }
         }
     }
@@ -1769,11 +1778,8 @@ class TorrentSession(
         /** Outstanding inbound `request`s this peer has pending against us (flood guard). */
         var inboundRequests: Int = 0
 
-        /** Failing-hash trust: bumped on every piece this peer contributed to that failed its hash. */
-        var hashFailCount: Int = 0
-
-        /** True once this peer has been banned for repeated corrupt data. */
-        var banned: Boolean = false
+        /** Who this is for the purpose of blame: the address, whatever port it uses this time. */
+        val host: String = identityOf(reachable?.host ?: hostOf(pc.remoteAddress) ?: pc.remoteAddress)
     }
 
     companion object {
@@ -1812,6 +1818,9 @@ class TorrentSession(
          * is treated as flooding and disconnected (libtorrent's in-request-queue cap).
          */
         const val MAX_INBOUND_REQUESTS = 2000
+
+        /** One spelling per address, so a peer is recognized however it connects. */
+        private fun identityOf(host: String): String = canonicalAddress(host) ?: host.lowercase()
 
         /** Pieces a peer may contribute to that fail their hash before it is banned. */
         const val MAX_HASH_FAILS_BEFORE_BAN = 3

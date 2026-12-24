@@ -4,9 +4,11 @@ import io.github.yuroyami.kitetorrent.picker.BlockState
 import io.github.yuroyami.kitetorrent.picker.DownloadPriority
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
 import io.github.yuroyami.kitetorrent.picker.PiecePicker
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -451,5 +453,108 @@ class PiecePickerTest {
         p.isDownloaded(b) -> BlockState.WRITING
         p.isRequested(b) -> BlockState.REQUESTED
         else -> BlockState.NONE
+    }
+
+    // -------------------------------------------------------------------------
+    // illegal and reordered transitions
+
+    @Test
+    fun writeFailedOnlyActsOnABlockBeingWritten() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        val b = PieceBlock(3, 0)
+        p.writeFailed(b) // never touched
+        assertFalse(p.isDownloading(3))
+
+        p.markAsDownloading(b, "A")
+        p.writeFailed(b)
+        assertTrue(p.isRequested(b))
+        assertEquals(1, p.numPeers(b))
+        assertEquals("A", p.getDownloader(b))
+        assertEquals(BLOCKS - 1, p.numFreeBlocksIn(3))
+
+        p.markAsFinished(b, "A")
+        p.writeFailed(b)
+        assertTrue(p.isFinished(b))
+        assertEquals(BLOCKS - 1, p.numFreeBlocksIn(3))
+    }
+
+    @Test
+    fun aCancelledWriteFreesTheBlock() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        p.incRefcount(allBits(), "A")
+        p.markAsDownloading(PieceBlock(3, 0), "A")
+        p.markAsWriting(PieceBlock(3, 1), "A")
+        p.markAsCanceled(PieceBlock(3, 1))
+        p.markAsCanceled(PieceBlock(3, 0)) // only requested: not ours to cancel
+        assertEquals(BLOCKS - 1, p.numFreeBlocksIn(3))
+        assertTrue(PieceBlock(3, 1) in p.pickPieces(bits(3), BLOCKS))
+    }
+
+    @Test
+    fun aPieceIsWrittenOnlyWhenItsLastWriteIsDone() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        for (b in 0 until BLOCKS) p.markAsWriting(PieceBlock(3, b), "A")
+        for (b in 1 until BLOCKS) p.markAsFinished(PieceBlock(3, b), "A")
+        assertTrue(p.isPieceFinished(3))
+        assertFalse(p.isPieceWritten(3))
+        p.markAsFinished(PieceBlock(3, 0), "A")
+        assertTrue(p.isPieceWritten(3))
+    }
+
+    @Test
+    fun restorePieceRejectsABadIndexAndChangesNothing() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        p.markAsFinished(PieceBlock(3, 0), "A")
+        assertFailsWith<IllegalArgumentException> { p.restorePiece(3, intArrayOf(0, BLOCKS)) }
+        assertFailsWith<IllegalArgumentException> { p.restorePiece(3, intArrayOf(-1)) }
+        assertTrue(p.isFinished(PieceBlock(3, 0)))
+    }
+
+    @Test
+    fun theLastPieceKeepsItsSizeOnceAPieceIsDownloading() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        p.setBlocksInLastPiece(2)
+        p.markAsDownloading(PieceBlock(0, 0), "A")
+        assertFailsWith<IllegalStateException> { p.setBlocksInLastPiece(1) }
+        assertEquals(2, p.blocksInLastPiece())
+    }
+
+    @Test
+    fun askingForEverythingReturnsEveryBlock() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        p.incRefcount(allBits(), "A")
+        assertEquals(PIECES * BLOCKS, p.pickPieces(allBits(), Int.MAX_VALUE).toSet().size)
+    }
+
+    @Test
+    fun anyOrderOfEventsKeepsTheCountersTrue() {
+        val random = Random(7)
+        repeat(200) { round ->
+            val p = PiecePicker(2, 3)
+            repeat(60) { step ->
+                val piece = random.nextInt(2)
+                val block = PieceBlock(piece, random.nextInt(3))
+                val peer = if (random.nextBoolean()) "A" else "B"
+                when (random.nextInt(10)) {
+                    0, 1 -> if (!p.havePiece(piece)) p.markAsDownloading(block, peer)
+                    2 -> p.markAsWriting(block, peer)
+                    3, 4 -> p.markAsFinished(block, peer)
+                    5 -> p.markAsCanceled(block)
+                    6 -> p.writeFailed(block)
+                    7 -> p.abortDownload(block, peer)
+                    8 -> if (random.nextBoolean()) p.restorePiece(piece) else p.restorePiece(piece, intArrayOf(block.blockIndex))
+                    else -> when {
+                        p.isPieceWritten(piece) -> p.piecePassed(piece)
+                        random.nextInt(4) == 0 -> p.weDontHave(piece)
+                    }
+                }
+                for (q in 0 until 2) {
+                    val taken = (0 until 3).count { p.isRequested(PieceBlock(q, it)) || p.isDownloaded(PieceBlock(q, it)) }
+                    assertEquals(3 - taken, p.numFreeBlocksIn(q), "round $round step $step piece $q")
+                    for (i in 0 until 3) assertEquals(p.isRequested(PieceBlock(q, i)), p.numPeers(PieceBlock(q, i)) > 0)
+                }
+                assertEquals((0 until 2).count { p.havePiece(it) }, p.numHave(), "round $round step $step")
+            }
+        }
     }
 }

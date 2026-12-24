@@ -148,11 +148,13 @@ class PiecePicker(
 
     /**
      * Override the block count of the final piece (for a short last piece). Must
-     * be called before any blocks are picked. This core does not derive it from a
-     * total byte size; the higher-level torrent layer supplies it.
+     * be called before any piece is downloading, whose blocks are laid out by then;
+     * it throws otherwise. This core does not derive it from a total byte size; the
+     * higher-level torrent layer supplies it.
      */
     fun setBlocksInLastPiece(blocks: Int) {
         require(blocks in 1..blocksPerPiece) { "blocksInLastPiece out of range: $blocks" }
+        check(numDownloadEntries == 0) { "the last piece cannot change size once a piece is downloading" }
         blocksInLastPiece = blocks
     }
 
@@ -419,7 +421,8 @@ class PiecePicker(
     /**
      * True if every block of [piece] is finished or writing (or we already have
      * it). Mirrors `is_piece_finished`. Note this is about *blocks received*, not
-     * the hash check. A piece can be "finished" before it has "passed".
+     * the hash check. A piece can be "finished" before it has "passed", and before
+     * it can be read back: see [isPieceWritten].
      */
     fun isPieceFinished(piece: Int): Boolean {
         requirePiece(piece)
@@ -427,6 +430,13 @@ class PiecePicker(
         val dp = downloads[piece] ?: return false
         val max = blocksInPiece(piece)
         return dp.finished + dp.writing >= max
+    }
+
+    /** True if every block of [piece] is on disk, so its hash can be checked. */
+    fun isPieceWritten(piece: Int): Boolean {
+        requirePiece(piece)
+        if (havePiece[piece]) return true
+        return (downloads[piece] ?: return false).finished == blocksInPiece(piece)
     }
 
     /** Number of pieces whose hash has passed. `num_have`. */
@@ -595,7 +605,31 @@ class PiecePicker(
 
     // =========================================================================
     // block-level state transitions
+    //
+    // A block goes NONE -> REQUESTED -> WRITING -> FINISHED. It may skip steps forwards
+    // (resume data finishes blocks nobody requested), and it returns to NONE when a
+    // request is dropped, a write fails or a piece is restored. An event that does not
+    // fit the state the block is in, such as a repeated or late one, changes nothing.
     // =========================================================================
+
+    /** The only place that changes a block's state, so the counters of [dp] always match. */
+    private fun moveBlock(dp: DownloadingPiece, info: BlockInfo, to: BlockState) {
+        when (info.state) {
+            BlockState.NONE -> {}
+            BlockState.REQUESTED -> dp.requested -= 1
+            BlockState.WRITING -> dp.writing -= 1
+            BlockState.FINISHED -> dp.finished -= 1
+        }
+        when (to) {
+            BlockState.NONE -> info.peer = null
+            BlockState.REQUESTED -> dp.requested += 1
+            BlockState.WRITING -> dp.writing += 1
+            BlockState.FINISHED -> dp.finished += 1
+        }
+        info.state = to
+        info.numPeers = if (to == BlockState.REQUESTED) 1 else 0
+        check(dp.requested >= 0 && dp.writing >= 0 && dp.finished >= 0) { "piece ${dp.index} lost count of its blocks" }
+    }
 
     /**
      * Mark [block] as requested from [peerId]. Mirrors `mark_as_downloading`.
@@ -617,10 +651,8 @@ class PiecePicker(
                 info.numPeers += 1
             }
             BlockState.NONE -> {
-                info.state = BlockState.REQUESTED
+                moveBlock(dp, info, BlockState.REQUESTED)
                 info.peer = peerId
-                info.numPeers = 1
-                dp.requested += 1
             }
         }
         updatePieceState(block.pieceIndex)
@@ -642,11 +674,8 @@ class PiecePicker(
             info.peer = peerId
             return false
         }
-        if (info.state == BlockState.REQUESTED) dp.requested -= 1
+        moveBlock(dp, info, BlockState.WRITING)
         info.peer = peerId
-        info.state = BlockState.WRITING
-        info.numPeers = 0
-        dp.writing += 1
         updatePieceState(block.pieceIndex)
         return true
     }
@@ -667,14 +696,7 @@ class PiecePicker(
         // have disconnected between writing and finishing)
         if (info.state != BlockState.WRITING || peerId != null) info.peer = peerId
 
-        dp.finished += 1
-        if (info.state == BlockState.WRITING) {
-            dp.writing -= 1
-        } else if (info.state == BlockState.REQUESTED) {
-            dp.requested -= 1
-        }
-        info.state = BlockState.FINISHED
-        info.numPeers = 0
+        moveBlock(dp, info, BlockState.FINISHED)
         updatePieceState(block.pieceIndex)
 
         val dpNow = downloads[block.pieceIndex] ?: return
@@ -687,42 +709,36 @@ class PiecePicker(
      * `mark_as_canceled`. Only acts on a writing block; a no-op otherwise. If the
      * piece becomes empty it is removed from the download list.
      */
-    fun markAsCanceled(block: PieceBlock, peerId: Any? = null) {
+    fun markAsCanceled(block: PieceBlock) {
         requirePiece(block.pieceIndex)
         val dp = downloads[block.pieceIndex] ?: return
         val info = dp.blocks[requireBlock(dp, block)]
-        if (info.state == BlockState.FINISHED) return
-        info.peer = peerId
-        if (info.state == BlockState.WRITING) {
-            dp.writing -= 1
-            info.state = BlockState.NONE
-            updatePieceState(block.pieceIndex)
-            maybeEraseEmpty(block.pieceIndex)
-        }
+        if (info.state != BlockState.WRITING) return
+        moveBlock(dp, info, BlockState.NONE)
+        updatePieceState(block.pieceIndex)
+        maybeEraseEmpty(block.pieceIndex)
     }
 
     /**
      * Mark a *writing* block as failed-to-write: it returns to free and the piece
      * is locked (no more picks) until [restorePiece] is called. If the piece had
      * already passed its hash check, that is undone and the have count restored.
-     * Mirrors `write_failed`.
+     * Mirrors `write_failed`. A no-op for a block that is not being written.
      */
     fun writeFailed(block: PieceBlock) {
         requirePiece(block.pieceIndex)
         val dp = downloads[block.pieceIndex] ?: return
         val info = dp.blocks[requireBlock(dp, block)]
-        if (info.state == BlockState.FINISHED) return
-        if (info.state == BlockState.WRITING) dp.writing -= 1
+        if (info.state != BlockState.WRITING) return
 
-        info.peer = null
-        info.state = BlockState.NONE
+        moveBlock(dp, info, BlockState.NONE)
         if (dp.passedHashCheck) {
             dp.passedHashCheck = false
             accountLost(block.pieceIndex)
         }
         dp.locked = true
         updatePieceState(block.pieceIndex)
-        if (dp.finished + dp.writing + dp.requested == 0) eraseDownloadPiece(block.pieceIndex)
+        maybeEraseEmpty(block.pieceIndex)
     }
 
     /**
@@ -743,9 +759,7 @@ class PiecePicker(
         // other peers still want it: leave it requested
         if (info.numPeers > 0) return
 
-        info.peer = null
-        info.state = BlockState.NONE
-        dp.requested -= 1
+        moveBlock(dp, info, BlockState.NONE)
 
         if (dp.requested + dp.finished + dp.writing == 0) {
             eraseDownloadPiece(block.pieceIndex)
@@ -759,24 +773,23 @@ class PiecePicker(
      * Mirrors `restore_piece`. With no [blocks] given the whole piece is reset
      * (its download entry is dropped). With specific [blocks], only those
      * writing/finished blocks are freed; the piece is dropped only once it is
-     * empty.
+     * empty. An index outside the piece throws before anything changes.
      */
     fun restorePiece(piece: Int, blocks: IntArray = IntArray(0)) {
         requirePiece(piece)
         val dp = downloads[piece] ?: return
+        for (b in blocks) require(b in dp.blocks.indices) { "block index $b out of range for piece $piece" }
         dp.locked = false
+        if (dp.passedHashCheck) {
+            dp.passedHashCheck = false
+            accountLost(piece)
+        }
 
         if (blocks.isNotEmpty()) {
             for (b in blocks) {
                 val info = dp.blocks[b]
-                when (info.state) {
-                    BlockState.WRITING -> dp.writing -= 1
-                    BlockState.FINISHED -> dp.finished -= 1
-                    BlockState.REQUESTED -> continue // leave intact
-                    BlockState.NONE -> {}
-                }
-                info.peer = null
-                info.state = BlockState.NONE
+                if (info.state == BlockState.REQUESTED) continue // leave intact
+                moveBlock(dp, info, BlockState.NONE)
             }
             updatePieceState(piece)
         }
@@ -867,7 +880,9 @@ class PiecePicker(
             opts = opts or OPTION_PRIORITIZE_PARTIALS
         }
 
-        val result = ArrayList<PieceBlock>(numBlocksWanted)
+        // numBlocksWanted may be Int.MAX_VALUE, meaning everything
+        val addressable = numPieces.toLong() * blocksPerPiece
+        val result = ArrayList<PieceBlock>(minOf(numBlocksWanted.toLong(), addressable, MAX_PARTIAL_BLOCKS.toLong()).toInt())
         val visited = HashSet<Int>()
         var remaining = numBlocksWanted
 

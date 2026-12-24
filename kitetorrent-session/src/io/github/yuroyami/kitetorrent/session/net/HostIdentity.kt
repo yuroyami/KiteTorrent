@@ -21,3 +21,11 @@ internal fun addressLiteral(bytes: ByteArray): String {
         bytes[10].toInt() == -1 && bytes[11].toInt() == -1
     return DhtEndpoint(if (mapped) bytes.copyOfRange(12, 16) else bytes, 0).addressLiteral()
 }
+
+/** The host in a `host:port` or `[v6]:port` remote address, or null when it has none. */
+internal fun hostOf(remoteAddress: String): String? {
+    // ktor/Java socket addresses stringify as "/127.0.0.1:54321", so drop the leading slash
+    val s = remoteAddress.removePrefix("/")
+    if (s.startsWith("[")) return s.substringAfter('[').substringBefore(']')
+    return s.substringBeforeLast(':', s).ifEmpty { null }
+}

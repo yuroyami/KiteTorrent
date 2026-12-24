@@ -21,7 +21,11 @@ import kotlin.coroutines.startCoroutine
  * With [waitForMore] a read past the end parks until more is [feed] or [end] is called, for a
  * peer whose next message depends on what it was sent.
  */
-class FakeDuplex(inbound: ByteArray = ByteArray(0), private val waitForMore: Boolean = false) : ByteStream {
+class FakeDuplex(
+    inbound: ByteArray = ByteArray(0),
+    private val waitForMore: Boolean = false,
+    override val remoteAddress: String = "fake:0",
+) : ByteStream {
     private var ended = false
 
     private var inbound: ByteArray = inbound
@@ -29,8 +33,6 @@ class FakeDuplex(inbound: ByteArray = ByteArray(0), private val waitForMore: Boo
 
     /** Everything the connection-under-test has written, concatenated. */
     val written: ByteArrayOut = ByteArrayOut()
-
-    override val remoteAddress: String = "fake:0"
 
     /** Append more bytes for the connection to read (e.g. a message after the handshake). */
     fun feed(bytes: ByteArray) {

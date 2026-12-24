@@ -12,6 +12,7 @@ import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.session.dht.DhtNode
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
+import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.HttpProxyConfig
 import io.github.yuroyami.kitetorrent.session.net.IgdControl
 import io.github.yuroyami.kitetorrent.session.net.NatPmp
@@ -678,15 +679,6 @@ class KiteTorrentEngine(
         val assoc = runCatching { socks5UdpAssociate(control, raw, cfg) }.getOrNull()
             ?: run { control.close(); return raw }
         return raw.proxiedThrough(assoc)
-    }
-
-    /** Extract the host from a `host:port` / `[v6]:port` remote-address string. */
-    private fun hostOf(remoteAddress: String): String? {
-        // ktor/Java socket addresses stringify as "/127.0.0.1:54321", so drop the leading slash
-        val s = remoteAddress.removePrefix("/")
-        if (s.startsWith("[")) return s.substringAfter('[').substringBefore(']')
-        val host = s.substringBeforeLast(':', s)
-        return host.ifEmpty { null }
     }
 
     /** Pull host + port out of a `udp://host:port/...` tracker URL. */
