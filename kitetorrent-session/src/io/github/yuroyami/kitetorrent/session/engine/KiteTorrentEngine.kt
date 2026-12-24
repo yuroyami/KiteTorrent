@@ -90,8 +90,12 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -260,7 +264,20 @@ class KiteTorrentEngine(
     // --- DHT maintenance, the shared UDP socket and its way out ---------------------
     @Volatile
     private var sharedUdp: UdpSocket? = null
+    @Volatile
     private var routeJob: Job? = null
+
+    /** [close] was called, so nobody waits for a proxy any more. */
+    @Volatile
+    private var closing = false
+
+    /**
+     * Connections that belong to no torrent: peers that call us and have not said for which one, and
+     * those that are asked for the metadata of a magnet link. All of it ends when the engine becomes
+     * anonymous, or stops being so, see [onThisRoute].
+     */
+    @Volatile
+    private var strangers = CoroutineScope(work.coroutineContext + SupervisorJob(job))
 
     @Volatile
     private var server: TcpServer? = null
@@ -344,6 +361,7 @@ class KiteTorrentEngine(
         try {
             bringUp()
             check(job.isActive) { "the scope of the engine has ended" }
+            rateLimiter.start()
         } catch (e: Throwable) {
             withContext(NonCancellable) { takeDown() }
             throw e
@@ -360,7 +378,6 @@ class KiteTorrentEngine(
         val services = CoroutineScope(work.coroutineContext + SupervisorJob(job)).also { services = it }
         services.launch { for (signal in queueSignal) reconcileQueue() }
         bindListenSockets(services)
-        rateLimiter.start()
         // UDP (µTP + DHT) uses the same port number TCP resolved to, so peers reach
         // both transports on the one advertised port. This is libtorrent's listen model.
         // Its socket stays the same for good. Only its route changes, see [rerouteUdp].
@@ -414,8 +431,31 @@ class KiteTorrentEngine(
         utpManager = null
         sharedUdp?.close()
         sharedUdp = null
+        routeJob?.cancelAndJoin()
+        strangers.coroutineContext.job.cancelAndJoin()
+        strangers = CoroutineScope(work.coroutineContext + SupervisorJob(job))
         services?.coroutineContext?.job?.cancelAndJoin()
         services = null
+    }
+
+    /**
+     * Run [block], which talks to peers or trackers for no torrent in particular. If the engine
+     * becomes anonymous meanwhile, or stops being so, it is cut short and starts over after that.
+     */
+    private suspend fun <T> onThisRoute(block: suspend () -> T): T {
+        while (true) {
+            val scope = strangers
+            val attempt = scope.async { block() }
+            try {
+                return attempt.await()
+            } catch (e: CancellationException) {
+                attempt.cancel()
+                currentCoroutineContext().ensureActive()
+                if (scope.isActive) throw e // a time limit of its own
+                check(phase != Phase.CLOSED && job.isActive) { "the engine is closed" }
+                lifecycle.withLock { } // until the change is through
+            }
+        }
     }
 
     /**
@@ -431,6 +471,7 @@ class KiteTorrentEngine(
         routeJob = work.launch {
             routeUdp(socket) { settled.complete(Unit) }
         }.also { job -> job.invokeOnCompletion { settled.complete(Unit) } }
+        if (closing) routeJob?.cancel()
         settled.await()
     }
 
@@ -568,12 +609,7 @@ class KiteTorrentEngine(
         val anonymous = next.getBool(BoolSetting.ANONYMOUS_MODE)
         val running = phase == Phase.RUNNING
         val switches = anonymous != isAnonymous
-        withContext(NonCancellable) {
-            if (anonymous && switches) {
-                // The router can only be told while we may still talk to it directly.
-                if (running) stopNatTraversal()
-                stopListening()
-            }
+        suspend fun switch() {
             val before = listOf(network.requireProxy, network.proxyPeers, network.proxy)
             if (anonymous) network.requireProxy = true
             settings.copyFrom(change)
@@ -584,16 +620,50 @@ class KiteTorrentEngine(
             network.requireProxy = anonymous
             isAnonymous = anonymous
             if (before != listOf(network.requireProxy, network.proxyPeers, network.proxy)) rerouteUdp()
-            if (!running || !switches) return@withContext
-            // Those connected so far know us by our address or by our id, so that ends here.
-            coroutineScope {
-                for (session in torrents()) launch { session.startOver(if (anonymous) generateRandomId() else peerId) }
-            }
+        }
+        withContext(NonCancellable) {
+            if (switches && running) startOverWith(anonymous, ::switch) else switch()
         }
         if (running && switches && !anonymous) {
             // on the port that the DHT and µTP have kept, if they are in use
             startListening(services ?: return, if (sharedUdp != null) boundListenPort else listenPort)
             startNatTraversal()
+        }
+    }
+
+    /**
+     * End every connection, call [switch], and begin again with other peer ids. Those that were
+     * connected know us by our address or by our id, and must not see the other one. A torrent that
+     * is added meanwhile waits, so that it cannot begin with what was true before. Hold [lifecycle].
+     */
+    private suspend fun startOverWith(anonymous: Boolean, switch: suspend () -> Unit) = registryLock.withLock {
+        if (anonymous) stopListening()
+        val known = strangers // those that come from now on do not even begin
+        known.coroutineContext.job.cancelAndJoin()
+        val switched = CompletableDeferred<Unit>()
+        try {
+            coroutineScope {
+                val ended = torrents().map { session ->
+                    val end = CompletableDeferred<Unit>()
+                    launch {
+                        session.startOver(if (anonymous) generateRandomId() else peerId) {
+                            end.complete(Unit)
+                            switched.await()
+                        }
+                    }.invokeOnCompletion { end.complete(Unit) }
+                    end
+                }
+                ended.awaitAll()
+                // The router can only be told while we may still talk to it directly.
+                try {
+                    if (anonymous) stopNatTraversal()
+                    switch()
+                } finally {
+                    switched.complete(Unit)
+                }
+            }
+        } finally {
+            strangers = CoroutineScope(work.coroutineContext + SupervisorJob(job))
         }
     }
 
@@ -700,7 +770,10 @@ class KiteTorrentEngine(
                     conn.close()
                     continue
                 }
-                services.launch { routeInbound(conn.asByteStream(), ticket) }.invokeOnCompletion { conn.close() }
+                strangers.launch { routeInbound(conn.asByteStream(), { conn.close() }) { ticket.leave() } }.invokeOnCompletion {
+                    ticket.leave() // it may not even have begun
+                    conn.close()
+                }
             }
         }
     }
@@ -715,7 +788,14 @@ class KiteTorrentEngine(
     private suspend fun acceptUtpPeer(mgr: UtpSocketManager, stream: UtpStream) {
         try {
             if (anonymousMode()) return // it does not accept anyone over TCP either
-            routeInbound(stream, inboundGate.enter(hostOf(stream.remoteAddress).orEmpty()) ?: return)
+            val ticket = inboundGate.enter(hostOf(stream.remoteAddress).orEmpty()) ?: return
+            val routing = strangers.launch { routeInbound(stream, { mgr.disconnect(stream) }, ticket::leave) }
+            routing.invokeOnCompletion { ticket.leave() }
+            try {
+                routing.join()
+            } finally {
+                routing.cancel()
+            }
         } finally {
             withContext(NonCancellable) { mgr.disconnect(stream) }
         }
@@ -723,9 +803,10 @@ class KiteTorrentEngine(
 
     /**
      * Route one inbound connection (over any transport): find out which torrent it is for, and hand
-     * it to that one. Returns when the connection is over. The caller closes it.
+     * it to that one. Returns when the connection is over. The caller closes it then, and [close] is
+     * for the torrent, if it wants to end it before. [onSettled] is called once the handshakes are over.
      */
-    private suspend fun routeInbound(stream: ByteStream, ticket: InboundGate.Ticket) {
+    private suspend fun routeInbound(stream: ByteStream, close: suspend () -> Unit, onSettled: () -> Unit) {
         try {
             // IpFilter.access throws on a non-literal host; treat unfilterable hosts as allowed
             val host = hostOf(stream.remoteAddress)
@@ -733,13 +814,11 @@ class KiteTorrentEngine(
             val timeoutMs = settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L
             val (secured, hello) = withTimeoutOrNull(timeoutMs) { readHello(stream) } ?: return
             // It stays in the gate until the torrent has admitted it or turned it away.
-            registry.sessions[hello.infoHash]?.acceptInbound(secured, {}, hello, onSettled = ticket::leave)
+            registry.sessions[hello.infoHash]?.acceptInbound(secured, close, hello, onSettled)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // it hung up, or does not speak our language
-        } finally {
-            ticket.leave()
         }
     }
 
@@ -902,7 +981,8 @@ class KiteTorrentEngine(
      * trackers or the DHT, since discovery is the caller's or the engine's job), fetches the
      * metadata from the first cooperative peer via BEP-9 `ut_metadata`, builds a
      * [TorrentInfo], then begins a normal download with the disk [diskFactory] produces.
-     * Returns null if no peer could supply the metadata.
+     * Returns null if no peer could supply the metadata. Several are asked at a time, and it gives up
+     * after five minutes.
      */
     suspend fun addMagnet(
         magnet: MagnetLink,
@@ -922,31 +1002,41 @@ class KiteTorrentEngine(
         val verifyHash: Digest32 = magnet.infoHashV1 ?: magnet.infoHashV2 ?: return null
         // the hash we present to the wire/peer-connection is always the 20-byte form.
         val wireHash: Sha1Hash = magnet.infoHashV1 ?: truncateToWire(magnet.infoHashV2!!)
-        for (peer in peers) {
-            val infoBytes = fetchMetadataFrom(peer, wireHash, verifyHash) ?: continue
-            // Splice the verified info bytes in verbatim (Preformatted) so the info-hash
-            // is preserved exactly; attach the magnet's trackers.
-            val root = Entry.dict()
-            root.map["info"] = Entry.Preformatted(infoBytes)
-            if (magnet.trackers.isNotEmpty()) {
-                root.map["announce-list"] = Entry.ListEntry(
-                    magnet.trackers.mapTo(ArrayList()) { Entry.ListEntry(mutableListOf(Entry.of(it))) },
-                )
-            }
-            val torrent = TorrentInfo.parse(Bencode.encode(root))
-            val disk = diskFactory(torrent)
-            val session = try {
-                addTorrent(torrent, disk)
-            } catch (e: Exception) {
-                // Nobody else knows of the disk. If it was closed already, this does nothing.
-                withContext(NonCancellable) { runCatching { disk.close() } }
-                throw e
-            }
-            session.connect(if (torrent.isPrivate) peersIfPrivate else peers) // now download the data from the same peers
-            return session
+        val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash) } ?: return null
+        // Splice the verified info bytes in verbatim (Preformatted) so the info-hash
+        // is preserved exactly; attach the magnet's trackers.
+        val root = Entry.dict()
+        root.map["info"] = Entry.Preformatted(infoBytes)
+        if (magnet.trackers.isNotEmpty()) {
+            root.map["announce-list"] = Entry.ListEntry(
+                magnet.trackers.mapTo(ArrayList()) { Entry.ListEntry(mutableListOf(Entry.of(it))) },
+            )
         }
-        return null
+        val torrent = TorrentInfo.parse(Bencode.encode(root))
+        val disk = diskFactory(torrent)
+        val session = try {
+            addTorrent(torrent, disk)
+        } catch (e: Exception) {
+            // Nobody else knows of the disk. If it was closed already, this does nothing.
+            withContext(NonCancellable) { runCatching { disk.close() } }
+            throw e
+        }
+        session.connect(if (torrent.isPrivate) peersIfPrivate else peers) // now download the data from the same peers
+        return session
     }
+
+    /** Ask [peers] for the metadata, a few at a time, until one has it. */
+    private suspend fun fetchMetadata(peers: List<PeerEndpoint>, wireHash: Sha1Hash, verifyHash: Digest32): ByteArray? =
+        withTimeoutOrNull(MAGNET_TIMEOUT_MS) {
+            channelFlow {
+                val rest = Channel<PeerEndpoint>(Channel.UNLIMITED)
+                for (peer in peers) rest.trySend(peer)
+                rest.close()
+                repeat(minOf(peers.size, MAX_METADATA_PEERS)) {
+                    launch { for (peer in rest) fetchMetadataFrom(peer, wireHash, verifyHash)?.let { send(it) } }
+                }
+            }.firstOrNull()
+        }
 
     /**
      * Convenience magnet add with built-in peer discovery. Pools peers for the magnet's
@@ -962,7 +1052,7 @@ class KiteTorrentEngine(
         // accept a btmh-only (v2) magnet: discover against the 20-byte wire hash (v1, or truncated v2).
         if (magnet.infoHashV1 == null && magnet.infoHashV2 == null) return null
         val wireHash: Sha1Hash = magnet.infoHashV1 ?: truncateToWire(magnet.infoHashV2!!)
-        val found = discover(wireHash, magnet.trackers)
+        val found = onThisRoute { discover(wireHash, magnet.trackers) }
         if (found.all.isEmpty()) return null
         return addMagnet(magnet, found.all, peersIfPrivate = found.fromTrackers, diskFactory)
     }
@@ -980,7 +1070,7 @@ class KiteTorrentEngine(
     suspend fun discoverPeers(
         infoHash: Sha1Hash,
         trackers: List<String> = emptyList(),
-    ): List<PeerEndpoint> = discover(infoHash, trackers).all
+    ): List<PeerEndpoint> = onThisRoute { discover(infoHash, trackers) }.all
 
     private class Discovered(val fromTrackers: List<PeerEndpoint>, val fromDht: List<PeerEndpoint>) {
         val all: List<PeerEndpoint> get() = (fromDht + fromTrackers).distinct()
@@ -1054,16 +1144,22 @@ class KiteTorrentEngine(
      * injected client (BEP-48). Returns null if no tracker answered. The counterpart of
      * libtorrent's `tracker_manager` scrape path.
      */
-    suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? {
+    suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? = onThisRoute { scrapeAny(infoHash, trackers) }
+
+    private suspend fun scrapeAny(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? {
         val req = requestFor(infoHash, left = 0L)
         for (url in trackers) {
-            val resp = runCatching {
+            val resp = try {
                 if (url.startsWith("udp://", ignoreCase = true)) {
                     withUdpTracker(url) { tracker, host, port -> tracker.scrape(host, port, req) }
                 } else {
                     httpTracker.scrape(url, listOf(infoHash))[infoHash]
                 }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // the next one may answer
+            }
             if (resp != null) return resp
         }
         return null
@@ -1357,6 +1453,9 @@ class KiteTorrentEngine(
      * again returns the same. Do not call it from a coroutine of the engine itself.
      */
     suspend fun close(): ByteArray? {
+        // Whoever holds the lock may be waiting for a proxy that does not answer.
+        closing = true
+        routeJob?.cancel()
         withContext(NonCancellable) {
             lifecycle.withLock { if (phase != Phase.CLOSED) endLocked(goodbye = true) }
         }
@@ -1407,6 +1506,10 @@ class KiteTorrentEngine(
 
         /** What one peer gets to send the metadata of a magnet link, from the first packet on. */
         private const val METADATA_TIMEOUT_MS = 30_000L
+
+        /** What all of them get together. */
+        private const val MAGNET_TIMEOUT_MS = 300_000L
+        private const val MAX_METADATA_PEERS = 8
         private const val ACCEPT_RETRY_MS = 1_000L
 
         /** How often another port is tried when the system chooses one that is not free for UDP. */

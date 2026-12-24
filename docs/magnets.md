@@ -98,7 +98,7 @@ if (session == null) {
 }
 ```
 
-`addMagnet` returns `TorrentSession?`. It is `null` when no peer was reachable or no peer would serve the metadata. Once you have a non-null session, it behaves exactly like one created from a `.torrent`: see [Downloading](downloading.md) for progress, piece verification, and resume data.
+`addMagnet` returns `TorrentSession?`. It is `null` when no peer was reachable or no peer would serve the metadata. Up to eight peers are asked at the same time, and it gives up after five minutes. Once you have a non-null session, it behaves exactly like one created from a `.torrent`: see [Downloading](downloading.md) for progress, piece verification, and resume data.
 
 !!! note "HTTPS trackers need a client"
     `udp://` and `http://` trackers and the DHT work without one. For `https://` trackers, pass `httpTracker = HttpTracker(HttpClient(CIO))` as shown above, or just `httpClient = HttpClient(CIO)`. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. Ktor version 3.6.3.

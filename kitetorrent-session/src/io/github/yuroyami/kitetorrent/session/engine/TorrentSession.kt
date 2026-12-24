@@ -261,6 +261,8 @@ class TorrentSession(
     private val maxInRequestQueue = settings.getInt(IntSetting.MAX_ALLOWED_IN_REQUEST_QUEUE)
     private val requestQueueTimeSecs = settings.getInt(IntSetting.REQUEST_QUEUE_TIME)
     private val initialPickerThreshold = settings.getInt(IntSetting.INITIAL_PICKER_THRESHOLD)
+    private val minReconnectSecs = settings.getInt(IntSetting.MIN_RECONNECT_TIME).coerceAtLeast(1)
+    private val maxFailCount = settings.getInt(IntSetting.MAX_FAILCOUNT)
     private val strictEndgame = settings.getBool(BoolSetting.STRICT_END_GAME_MODE)
     /**
      * The most peers of this torrent to upload to at the same time (`max_uploads`), with the one that
@@ -306,13 +308,19 @@ class TorrentSession(
      */
     private val attemptedEndpoints = LinkedHashSet<PeerEndpoint>()
 
-    private class Dial(val peer: PeerEndpoint, val discovered: Boolean)
+    private class Dial(val peer: PeerEndpoint, val discovered: Boolean) {
+        /** The application asks for it again, so it does not wait any longer. */
+        val now = Channel<Unit>(Channel.CONFLATED)
+    }
 
     /** Peers to connect to as soon as there is room. When there are too many, the oldest are dropped. */
     private val dialQueue = Channel<Dial>(MAX_QUEUED_DIALS, BufferOverflow.DROP_OLDEST)
 
     /** The ones that a connection is being made to right now. */
     private val dialing = HashSet<PeerEndpoint>()
+
+    /** The ones that we called, from then on until they are gone. After a pause they are called again. */
+    private val called = LinkedHashMap<PeerEndpoint, Dial>()
 
     /** Tells the dispatcher of [dialQueue] that there may be room again. */
     private val roomSignal = Channel<Unit>(Channel.CONFLATED)
@@ -569,7 +577,7 @@ class TorrentSession(
             if (paused) return
             activateLocked()
         }
-        joinOrCancel(round)
+        round.join() // it goes on if whoever waits for it is cancelled
     }
 
     /**
@@ -595,7 +603,11 @@ class TorrentSession(
         val scope = activity ?: return
         activity = null
         scope.coroutineContext.job.cancelAndJoin()
-        lock.withLock { dialing.clear() }
+        lock.withLock {
+            dialing.clear()
+            for (dial in called.values) dialQueue.trySend(dial)
+            called.clear()
+        }
     }
 
     /** What [state] is when nothing special is going on. */
@@ -891,16 +903,58 @@ class TorrentSession(
     /** Take peers from [dialQueue] whenever there is room for one more. */
     private suspend fun dispatchDials(scope: CoroutineScope) {
         for (dial in dialQueue) {
-            while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
-            val fresh = lock.withLock { peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer) }
+            try {
+                while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
+            } catch (e: CancellationException) {
+                dialQueue.trySend(dial) // for the next time
+                throw e
+            }
+            val fresh = lock.withLock {
+                val known = called[dial.peer]
+                if (known != null && !dial.discovered) known.now.trySend(Unit)
+                (known == null && peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer))
+                    .also { if (it) called[dial.peer] = dial }
+            }
             if (!fresh) continue
             scope.launch {
                 try {
-                    runPeer(dial)
+                    callPeer(dial)
                 } finally {
-                    withContext(NonCancellable) { lock.withLock { dialing.remove(dial.peer) } }
+                    val ended = coroutineContext.job.isActive // and not because the torrent is paused
+                    withContext(NonCancellable) {
+                        lock.withLock {
+                            dialing.remove(dial.peer)
+                            if (ended) called.remove(dial.peer)
+                        }
+                    }
                     roomSignal.trySend(Unit)
                 }
+            }
+        }
+    }
+
+    /**
+     * Stay with a peer, and call it again when the connection ends or does not come about, as long
+     * as there is something to download. `max_failcount` says how often, and `min_reconnect_time`
+     * how long to wait. Only the first time it does not take as long: a peer that we have just left
+     * may not have noticed it yet, and refuses us because it thinks that we are still there.
+     */
+    private suspend fun callPeer(dial: Dial) {
+        var fails = 0
+        while (true) {
+            val begin = nowSecs()
+            runPeer(dial)
+            lock.withLock { dialing.remove(dial.peer) }
+            roomSignal.trySend(Unit)
+            if (nowSecs() - begin >= minReconnectSecs) fails = 0 // that was a real connection
+            if (++fails > maxFailCount) return
+            val wait = if (fails == 1) minOf(FIRST_RECONNECT_MS, minReconnectSecs * 1000L) else minReconnectSecs * 1000L * (fails - 1)
+            withTimeoutOrNull(wait) { dial.now.receive() }
+            while (!hasRoom()) delay(tickIntervalMs)
+            lock.withLock {
+                // It may have called us meanwhile.
+                val useless = picker.isFinished() || peers.values.any { it.reachable == dial.peer } || !dialing.add(dial.peer)
+                if (useless) return
             }
         }
     }
@@ -962,12 +1016,13 @@ class TorrentSession(
     }
 
     /**
-     * Resume after a [pause], and return after the first round of announces.
+     * Resume after a [pause], and return after the first round of announces. Peers that we had
+     * called before are called again. If the caller is cancelled, the torrent goes on all the same.
      *
      * @throws IllegalStateException if the torrent is closed.
      */
     suspend fun resume() {
-        joinOrCancel(transitions.withLock { resumeLocked() } ?: return)
+        (transitions.withLock { resumeLocked() } ?: return).join()
     }
 
     /** Resume it if the queue still holds it. This does not wait for the trackers. */
@@ -993,12 +1048,14 @@ class TorrentSession(
     /**
      * Drop all connections and start over as [newPeerId]. This is for when the way out has changed
      * so much that nothing of the old one may stay, such as when the engine becomes anonymous.
+     * [change] is called in between, when nothing of this torrent is connected any more.
      */
-    internal suspend fun startOver(newPeerId: Sha1Hash) = transitions.withLock {
-        if (closed) return@withLock
+    internal suspend fun startOver(newPeerId: Sha1Hash, change: suspend () -> Unit) = transitions.withLock {
         withContext(NonCancellable) {
             val active = activity != null
             deactivateLocked()
+            change()
+            if (closed) return@withContext
             peerId = newPeerId
             trackerKey = 0
             for (entry in tiers.flatten()) {
@@ -1125,7 +1182,7 @@ class TorrentSession(
     // --- trackers ----------------------------------------------------------------
 
     /** It counts against the engine's `active_limit`. */
-    internal val isActive: Boolean get() = state != TorrentState.PAUSED && state != TorrentState.CLOSED
+    internal val isActive: Boolean get() = !paused && !closed
 
     private fun anonymous(): Boolean = settings.getBool(BoolSetting.ANONYMOUS_MODE)
 
@@ -2807,6 +2864,7 @@ class TorrentSession(
 
         /** The number just below 1, so that rounding never makes a download look finished. */
         private const val ALMOST_ONE = 0.99999994f
+        private const val FIRST_RECONNECT_MS = 2_000L
         private val PRIORITIES = 0..7
 
         /** `min_request_queue`: the dynamic queue never drops below this (except snub/end-game). */

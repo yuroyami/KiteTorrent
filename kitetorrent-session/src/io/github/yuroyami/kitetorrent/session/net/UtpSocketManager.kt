@@ -290,10 +290,10 @@ class UtpSocketManager(
             val synSeq = (header.seqNr - behind) and 0xFFFF
             if (cookie(packet.host, packet.port, synId, synSeq, period) != first) continue
             val stream = lock.withLock {
-                if (!hasRoomLocked(groupOf(packet.host))) return null
+                if (!hasRoomLocked(hostGroup(packet.host))) return null
                 UtpStream(socket, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first).also {
                     streams[route] = it
-                    accepted[route] = Accepted(groupOf(packet.host), it, now)
+                    accepted[route] = Accepted(hostGroup(packet.host), it, now)
                     // It is confirmed as soon as it has this packet. That takes it out of here again.
                     halfOpen[route] = accepted.getValue(route)
                 }
@@ -313,7 +313,7 @@ class UtpSocketManager(
         val route = Route(packet.host, packet.port, (header.connectionId + 1) and 0xFFFF)
         val stream = lock.withLock {
             streams[route]?.let { return@withLock it } // the same SYN once more: our answer got lost
-            val group = groupOf(packet.host)
+            val group = hostGroup(packet.host)
             if (!hasRoomLocked(group)) return
             if (halfOpen.size >= limits.halfOpen || halfOpen.values.count { it.group == group } >= limits.halfOpenPerHost) return@withLock null
             UtpStream(socket, packet.host, packet.port, work, nowMicros = clock).also {
@@ -364,12 +364,6 @@ class UtpSocketManager(
         private const val COOKIE_PERIOD_MICROS = 10_000_000L
         private const val MAX_COOKIE_LAG = 4
 
-        /** What counts as one host: an IPv4 address, or the /64 that one IPv6 customer gets. */
-        private fun groupOf(host: String): String {
-            val address = PeerAddress.parseOrNull(host) ?: return host
-            return if (address.isV6) address.bytes.take(8).toString() else host
-        }
-
         /**
          * True if [data] looks like a uTP packet: 20-byte header, version nibble 1,
          * known type nibble. A DHT/bencode datagram starts with `'d'` (0x64 →
@@ -381,4 +375,10 @@ class UtpSocketManager(
             return (b0 and 0x0F) == UTP_VERSION && (b0 ushr 4) <= 4
         }
     }
+}
+
+/** What counts as one host: an IPv4 address, or the /64 that one IPv6 customer gets. */
+internal fun hostGroup(host: String): String {
+    val address = PeerAddress.parseOrNull(host) ?: return host
+    return if (address.isV6) address.bytes.take(8).toString() else host
 }

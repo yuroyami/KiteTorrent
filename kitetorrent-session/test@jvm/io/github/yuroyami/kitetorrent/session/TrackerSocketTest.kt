@@ -106,9 +106,11 @@ class TrackerSocketTest {
     fun a_cancelled_round_closes_its_socket() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Tracker(answers = false).use { tracker ->
-            val start = scope.launch { session(tracker, scope).start() }
+            val session = session(tracker, scope)
+            val start = scope.launch { session.start() }
             while (tracker.clientPorts.isEmpty()) delay(10)
-            start.cancelAndJoin()
+            session.cancel()
+            start.join()
             assertAllClosed(tracker, atLeast = 1)
         }
         scope.coroutineContext.job.cancelAndJoin()

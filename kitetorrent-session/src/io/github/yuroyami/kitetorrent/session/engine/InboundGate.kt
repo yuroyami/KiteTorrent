@@ -1,11 +1,12 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.session.net.hostGroup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
  * Limits how many inbound connections may be in their handshakes at a time, over all and for one
- * host. It comes before anything is read or computed for them, because until then they have cost
+ * host, which with IPv6 is a /64. It comes before anything is read or computed for them, because until then they have cost
  * their senders nothing. Whoever finds it full is turned away and does not wait.
  */
 internal class InboundGate(private val limit: Int = 64, private val limitPerHost: Int = 8) {
@@ -14,8 +15,9 @@ internal class InboundGate(private val limit: Int = 64, private val limitPerHost
     /** How many are in their handshakes now. */
     val size: Int get() = inside.value.values.sum()
 
-    /** Let a connection from [host] in, or return null if there are too many. */
-    fun enter(host: String): Ticket? {
+    /** Let a connection from [address] in, or return null if there are too many. */
+    fun enter(address: String): Ticket? {
+        val host = hostGroup(address)
         while (true) {
             val now = inside.value
             val fromHost = now[host] ?: 0
