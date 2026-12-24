@@ -221,6 +221,20 @@ class FilesOnDiskTest {
     }
 
     @Test
+    fun paramsThatDoNotKnowThePiecesLetTheFilesBeChecked() {
+        for (i in 0..1) put(i)
+        var saved = AddTorrentParams()
+        // it never started, for example because it waited in the queue
+        session { session -> saved = session.saveResumeData() }
+        assertEquals(0, saved.havePieces.size())
+        for (params in listOf(saved, saved.copy(filePriorities = listOf(4, 4, 0)))) session { session ->
+            session.applyResumeData(params)
+            session.start()
+            assertEquals(6, session.numHave())
+        }
+    }
+
+    @Test
     fun aFinishedTorrentIsFinishedAfterARestart() {
         var resume = AddTorrentParams()
         session { session ->

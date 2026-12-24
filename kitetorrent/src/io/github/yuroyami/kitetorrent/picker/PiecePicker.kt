@@ -1038,6 +1038,26 @@ class PiecePicker(
      */
     fun downloadQueueSize(): Int = numDownloadEntries
 
+    /** The finished blocks of every piece that has some and is not complete. The result is a copy. */
+    fun finishedBlocks(): Map<Int, Bitfield> {
+        val out = LinkedHashMap<Int, Bitfield>()
+        var left = numDownloadEntries
+        var piece = 0
+        while (left > 0 && piece < numPieces) {
+            val dp = downloads[piece]
+            if (dp != null) {
+                left--
+                if (dp.finished > 0 && !havePiece[piece]) {
+                    val blocks = Bitfield(blocksInPiece(piece))
+                    for (b in 0 until blocksInPiece(piece)) if (isFinished(PieceBlock(piece, b))) blocks.setBit(b)
+                    out[piece] = blocks
+                }
+            }
+            piece++
+        }
+        return out
+    }
+
     /**
      * Blocks of [piece] still free to request (not requested/writing/finished),
      * derived from the `piece_info` counters. `snub_peer` uses this to decide

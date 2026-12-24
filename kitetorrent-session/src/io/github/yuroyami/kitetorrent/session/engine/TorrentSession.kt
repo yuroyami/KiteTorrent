@@ -651,7 +651,8 @@ class TorrentSession(
             downloadedBytes = atp.totalDownloaded.coerceAtLeast(0L)
             uploadedBytes = atp.totalUploaded.coerceAtLeast(0L)
             // It was saved between the last block and the check of the piece, which nobody else will do.
-            unchecked = atp.unfinishedPieces.keys.filter { it in 0 until numPieces && !picker.havePiece(it) && picker.isPieceWritten(it) }
+            // Params that say nothing about pieces come from someone who has not looked at the files.
+            unchecked = if (hp.isEmpty() && atp.unfinishedPieces.isEmpty()) null else atp.unfinishedPieces.keys.filter { it in 0 until numPieces && !picker.havePiece(it) && picker.isPieceWritten(it) }
         }
         checked = false
         if (atp.maxConnections > 0) maxPeers = atp.maxConnections // per-torrent max_connections
@@ -676,20 +677,25 @@ class TorrentSession(
      * @param savePath the storage path to record (the disk layer owns it; the session
      *   doesn't, so the caller supplies it).
      */
-    suspend fun saveResumeData(savePath: String = ""): AddTorrentParams = lock.withLock {
-        val haveBf = Bitfield.fromBytes(have.data(), numPieces)
-        val unfinished = LinkedHashMap<Int, Bitfield>()
-        for (piece in 0 until numPieces) {
-            if (picker.havePiece(piece) || !picker.isDownloading(piece)) continue
-            val nBlocks = picker.blocksInPiece(piece)
-            var bf: Bitfield? = null
-            for (b in 0 until nBlocks) {
-                if (picker.isFinished(PieceBlock(piece, b))) {
-                    val target = bf ?: Bitfield(nBlocks).also { bf = it }
-                    target.setBit(b)
-                }
-            }
-            bf?.let { unfinished[piece] = it }
+    suspend fun saveResumeData(savePath: String = ""): AddTorrentParams {
+        // Everything else waits for the lock, so what is copied here is small, and the rest comes after it.
+        val haveBf: Bitfield
+        val unfinished: Map<Int, Bitfield>
+        val fileRanks: IntArray
+        val pieceRanks: IntArray
+        val reachable: List<PeerEndpoint>
+        val uploaded: Long
+        val downloaded: Long
+        lock.withLock {
+            // Without a look at the files we know nothing. To say that there is nothing would be wrong.
+            val known = checked || unchecked != null
+            haveBf = if (known) Bitfield.fromBytes(have.data(), numPieces) else Bitfield()
+            unfinished = if (known) picker.finishedBlocks() else emptyMap()
+            fileRanks = filePriorities.copyOf()
+            pieceRanks = picker.piecePriorities()
+            reachable = peers.values.mapNotNull { it.reachable }
+            uploaded = uploadedBytes
+            downloaded = downloadedBytes
         }
         var flags = TorrentFlags.DEFAULT_FLAGS
         if (sequentialDownload) flags = flags or TorrentFlags.SEQUENTIAL_DOWNLOAD
@@ -700,11 +706,8 @@ class TorrentSession(
         val trackerUrls = announceEntries.map { it.url }
         val trackerTiers = announceEntries.map { it.tier }
         // currently-connected reachable peers, for warm reconnect on next run.
-        val peerEndpoints = peers.values.mapNotNull { ctx ->
-            val r = ctx.reachable ?: return@mapNotNull null
-            PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) }
-        }
-        AddTorrentParams(
+        val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
+        return AddTorrentParams(
             ti = torrent,
             infoSection = torrent.infoBytes,
             infoHashV1 = torrent.infoHashV1,
@@ -717,12 +720,12 @@ class TorrentSession(
             havePieces = haveBf,
             verifiedPieces = haveBf,
             unfinishedPieces = unfinished,
-            filePriorities = filePriorities.toList(),
-            piecePriorities = (0 until numPieces).map { picker.piecePriority(it) },
+            filePriorities = fileRanks.toList(),
+            piecePriorities = pieceRanks.toList(),
             maxConnections = maxPeers,
             maxUploads = uploadSlots,
-            totalUploaded = uploadedBytes,
-            totalDownloaded = downloadedBytes,
+            totalUploaded = uploaded,
+            totalDownloaded = downloaded,
             completeSent = completeSent,
             trackerKey = if (anonymous()) 0 else announceKey(),
             flags = flags,

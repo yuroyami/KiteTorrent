@@ -145,6 +145,28 @@ class EngineLifecycleTest {
     }
 
     @Test
+    fun aMappingThatWasAskedForIsTakenBackAlthoughNobodyAnswered() = engineTest { scope ->
+        fun isDelete(it: ByteArray) = it.size == 12 && it.copyOfRange(6, 12).all { b -> b == 0.toByte() }
+        // The gateway tells us our address, and is slow to say that it has mapped the port.
+        UdpSink(port = 5351) { ask ->
+            if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4) else null
+        }.use { gateway ->
+            repeat(3) {
+                val before = gateway.received.size
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings(), gateway = "127.0.0.1")
+                engine.start()
+                until("the request for a mapping") { gateway.received.drop(before).any { it.data.size == 12 } }
+                val port = engine.boundListenPort
+                closesCompletely(engine, scope)
+                delay(100)
+                val asks = gateway.received.drop(before).map { it.data }.filter { it.size == 12 }
+                assertTrue(isDelete(asks.last()), "the last word is to forget it")
+                assertTrue(asks.all { ((it[4].toInt() and 255) shl 8 or (it[5].toInt() and 255)) == port })
+            }
+        }
+    }
+
+    @Test
     fun closingDuringAWriteLetsItFinish() = engineTest { scope ->
         val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         seeder.start()

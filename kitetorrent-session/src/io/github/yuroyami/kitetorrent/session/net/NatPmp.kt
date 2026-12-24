@@ -289,6 +289,10 @@ class NatPmp(
         return MapGrant(reply.tcp, reply.internalPort, reply.externalPort, reply.lifetimeSeconds)
     }
 
+    /** Ask once for the end of a mapping, without waiting for an answer. */
+    internal suspend fun unmap(internalPort: Int, tcp: Boolean) =
+        udp.send(NatPmpCodec.buildMapRequest(internalPort, 0, tcp, 0), gateway, natPort)
+
     /**
      * Send [request] to the gateway and return the first datagram (from the gateway)
      * that [accept] parses into a non-null result, retransmitting with linear

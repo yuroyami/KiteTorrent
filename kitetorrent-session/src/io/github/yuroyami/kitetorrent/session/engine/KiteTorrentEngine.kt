@@ -240,8 +240,13 @@ class KiteTorrentEngine(
 
     /** Tests lower this too. */
     internal var dhtMaintainIntervalMs = DHT_MAINTAIN_INTERVAL_MS
+
+    /** What the UPnP gateway has mapped for us, or may have, as long as it has not answered. */
     private var upnpMapping: UpnpMapping? = null
     private var natpmpSocket: UdpSocket? = null
+
+    /** Whether each protocol (TCP or not) was asked for over NAT-PMP, answered or not. */
+    private val natpmpAsked = HashSet<Boolean>()
 
     /** A port the gateway has given us, for as long as it said. */
     private class Lease(val grant: NatPmp.MapGrant, val end: TimeMark)
@@ -1239,6 +1244,8 @@ class KiteTorrentEngine(
         val socket = network.openUdp(Traffic.GATEWAY)
         try {
             val igd = Upnp.discoverIgd(gatewayFetcher, socket) ?: return lease.toLong()
+            // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
+            upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpMapped = true, udpMapped = true)
             upnpMapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease)
         } finally {
             socket.close()
@@ -1253,7 +1260,9 @@ class KiteTorrentEngine(
         natpmp.externalAddress()?.let { voteExternalIp(it) }
         val before = advertisedPort()
         // Ask for the port we were given last time, so that it stays the same if it can.
+        natpmpAsked += true
         val tcp = natpmp.map(boundListenPort, natpmpTcp?.grant?.externalPort ?: boundListenPort, tcp = true)
+        natpmpAsked += false
         val udp = natpmp.map(boundListenPort, natpmpUdp?.grant?.externalPort ?: boundListenPort, tcp = false)
         natpmpTcp = renewed(natpmpTcp, tcp)
         natpmpUdp = renewed(natpmpUdp, udp)
@@ -1280,6 +1289,7 @@ class KiteTorrentEngine(
         upnpMapping = null
         natpmpTcp = null
         natpmpUdp = null
+        natpmpAsked.clear()
         natpmpSocket?.close()
         natpmpSocket = null
     }
@@ -1293,9 +1303,12 @@ class KiteTorrentEngine(
         val mapping = upnpMapping
         val socket = natpmpSocket
         val granted = listOfNotNull(natpmpTcp?.grant, natpmpUdp?.grant)
+        // Those that were not answered may be granted all the same. Nobody waits to hear about them.
+        val open = natpmpAsked - granted.map { it.tcp }.toSet()
         withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
             if (mapping != null) bestEffort { Upnp.removeMapping(gatewayFetcher, mapping) }
             if (socket != null && gateway != null) {
+                for (tcp in open) bestEffort { NatPmp(socket, gateway).unmap(boundListenPort, tcp) }
                 // A mapping is removed by asking for it with no lifetime, and port 0 as RFC 6886 wants.
                 for (grant in granted) bestEffort {
                     NatPmp(socket, gateway).map(grant.internalPort, 0, grant.tcp, lifetimeSeconds = 0)

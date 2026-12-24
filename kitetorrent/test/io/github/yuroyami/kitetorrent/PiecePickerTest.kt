@@ -562,4 +562,20 @@ class PiecePickerTest {
             }
         }
     }
+
+    @Test
+    fun theUnfinishedPiecesAreListedWithTheirBlocks() {
+        val p = PiecePicker(PIECES, BLOCKS)
+        assertTrue(p.finishedBlocks().isEmpty())
+        p.markAsFinished(PieceBlock(PIECES - 1, 1))
+        p.markAsFinished(PieceBlock(2, 0))
+        p.markAsDownloading(PieceBlock(3, 0), "peer")
+        p.pieceFlushed(4)
+        val found = p.finishedBlocks()
+        assertEquals(setOf(2, PIECES - 1), found.keys)
+        assertEquals(listOf(0), (0 until BLOCKS).filter { found.getValue(2).getBit(it) })
+        assertEquals(listOf(1), (0 until BLOCKS).filter { found.getValue(PIECES - 1).getBit(it) })
+        p.piecePriorities()[0] = 7
+        assertEquals(p.piecePriority(1), p.piecePriorities()[0])
+    }
 }
