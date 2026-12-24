@@ -67,14 +67,14 @@ class DhtNode(
      * never serve it). Off by default.
      */
     private var readOnly: Boolean = false,
-    /** RNG for secure-id construction and bucket-refresh target generation. */
+    /** Source of transaction ids, secure ids and bucket-refresh targets. */
     private val random: SecureRandom = SystemRandom,
 ) {
     /** Our own node id (`m_id`). Mutable so [enableSecureId] can re-derive it from our IP. */
     var nodeId: Sha1Hash = nodeId
         private set
 
-    private val rpc = DhtRpc(socket)
+    private val rpc = DhtRpc(socket, random)
 
     /**
      * Per-source datagram counters for a simple denial-of-service guard. This is a

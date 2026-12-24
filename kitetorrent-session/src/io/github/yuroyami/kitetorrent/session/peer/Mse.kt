@@ -115,11 +115,18 @@ object Mse {
         rng: SecureRandom = SystemRandom,
         allowedEncLevel: Int = ALLOW_BOTH,
     ): ByteStream {
-        val dh = DhKeyExchange.random(rng)
-        raw.write(dh.publicKey + randomPad(rng))                         // A->B: Ya, PadA
-        val yb = raw.readExactly(DhKeyExchange.KEY_LEN)                  // B->A: Yb (PadB follows, skipped at the VC sync)
-        val secret = dh.computeSecret(yb)
-        dh.destroy()
+        val secret = withKeyExchange(rng) { dh ->
+            raw.write(dh.publicKey + randomPad(rng))                     // A->B: Ya, PadA
+            dh.computeSecret(raw.readExactly(DhKeyExchange.KEY_LEN))     // B->A: Yb (PadB follows, skipped at the VC sync)
+        }
+        return try {
+            initiate(raw, infoHash, secret, allowedEncLevel)
+        } finally {
+            secret.fill(0)
+        }
+    }
+
+    private suspend fun initiate(raw: ByteStream, infoHash: Sha1Hash, secret: ByteArray, allowedEncLevel: Int): ByteStream {
 
         // outgoing peer encrypts with keyA, decrypts with keyB
         val enc = MseCrypto.rc4(secret, infoHash, outgoing = true)
@@ -149,7 +156,6 @@ object Mse {
         val padD = u16be(enc.decrypt(raw.readExactly(2)))
         if (padD > 0) enc.decrypt(raw.readExactly(padD))                 // consume PadD (advance the stream)
 
-        secret.fill(0)
         return finish(raw, enc, select)
     }
 
@@ -180,12 +186,25 @@ object Mse {
         allowedEncLevel: Int = ALLOW_BOTH,
         preferRc4: Boolean = false,
     ): Pair<ByteStream, Sha1Hash> {
-        val dh = DhKeyExchange.random(rng)
-        val ya = raw.readExactly(DhKeyExchange.KEY_LEN)                  // A->B: Ya (PadA follows, skipped at the req1 sync)
-        val secret = dh.computeSecret(ya)
-        dh.destroy()
-        raw.write(dh.publicKey + randomPad(rng))                        // B->A: Yb, PadB
+        // A->B: Ya (PadA follows, skipped at the req1 sync)
+        val ya = raw.readExactly(DhKeyExchange.KEY_LEN)
+        val secret = withKeyExchange(rng) { dh ->
+            dh.computeSecret(ya).also { raw.write(dh.publicKey + randomPad(rng)) }  // B->A: Yb, PadB
+        }
+        return try {
+            accept(raw, infoHashes, secret, allowedEncLevel, preferRc4)
+        } finally {
+            secret.fill(0)
+        }
+    }
 
+    private suspend fun accept(
+        raw: ByteStream,
+        infoHashes: List<Sha1Hash>,
+        secret: ByteArray,
+        allowedEncLevel: Int,
+        preferRc4: Boolean,
+    ): Pair<ByteStream, Sha1Hash> {
         // sync to req1 hash (skipping PadA), then resolve the torrent from the obfuscated SKEY
         syncToPattern(raw, MseCrypto.reqSyncHash(secret).toByteArray(), MAX_PAD + SYNC_MARGIN)
         val obf = raw.readExactly(Digest32.SHA1_SIZE)
@@ -220,7 +239,6 @@ object Mse {
         // B->A: ENCRYPT(VC, crypto_select, len(PadD)=0)
         raw.write(enc.encrypt(MseCrypto.VERIFICATION_CONSTANT + u32(select) + u16(0)))
 
-        secret.fill(0)
         return finish(raw, enc, select) to infoHash
     }
 
@@ -264,6 +282,16 @@ object Mse {
             }
             if (filled == window.size && window.contentEquals(pattern)) return
             if (skipped > maxSkip) throw MseException("MSE: sync pattern not found within $maxSkip bytes")
+        }
+    }
+
+    /** Run [block] with a fresh key exchange and wipe its secret, also when the handshake fails. */
+    private inline fun <T> withKeyExchange(rng: SecureRandom, block: (DhKeyExchange) -> T): T {
+        val dh = DhKeyExchange.random(rng)
+        try {
+            return block(dh)
+        } finally {
+            dh.destroy()
         }
     }
 

@@ -36,7 +36,7 @@ The two artifacts draw the line there:
 
 ### `kitetorrent`: the pure core
 
-No external runtime dependencies beyond `kotlin-stdlib`. No JNI, no cinterop, no platform-specific code in `commonMain`. Use it when you need to read or produce torrent metadata without connecting to anything:
+No external runtime dependencies beyond `kotlin-stdlib`. The only platform code is the call to the system's random generator. On JavaScript that is `globalThis.crypto`, which every current browser and Node 20 or later provide; without it the core throws instead of falling back to a weak source. Use it when you need to read or produce torrent metadata without connecting to anything:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo

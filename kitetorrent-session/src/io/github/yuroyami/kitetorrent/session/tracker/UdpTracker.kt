@@ -2,8 +2,8 @@ package io.github.yuroyami.kitetorrent.session.tracker
 
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
-import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
@@ -13,7 +13,7 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
 /**
  * A BEP-15 UDP tracker client: the live half of libtorrent's
  * `udp_tracker_connection` (`src/udp_tracker_connection.cpp`), driven over the
- * proven [UdpSocket]. The fixed-layout packet build/parse lives in
+ * [DatagramTransport]. The fixed-layout packet build/parse lives in
  * [UdpTrackerCodec]; this class owns the *transaction*: the mandatory two-step
  * connect→announce handshake, the random transaction ids, connection-id caching,
  * and the "ignore datagrams that aren't ours" filtering.
@@ -37,7 +37,7 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
  *   anti-spoofing guarantee). A test can pass a deterministic one.
  */
 class UdpTracker(
-    private val udp: UdpSocket,
+    private val udp: DatagramTransport,
     private val random: SecureRandom = SystemRandom,
     private val maxAttempts: Int = 4,
     private val baseTimeoutMs: Long = 15_000L,
@@ -118,7 +118,7 @@ class UdpTracker(
      * [maxAttempts] times with a growing per-attempt timeout.
      *
      * This method drives the UDP transaction loop. Within one attempt we keep
-     * draining [UdpSocket.receive], discarding datagrams whose transaction id does
+     * draining [DatagramTransport.receive], discarding datagrams whose transaction id does
      * not match (the spoofing/late-reply guard from `on_receive`). We stop when the
      * matching response arrives, when a tracker error packet arrives (surfaced as a
      * [TorrentException]), or when the attempt's timeout elapses and we retransmit.
