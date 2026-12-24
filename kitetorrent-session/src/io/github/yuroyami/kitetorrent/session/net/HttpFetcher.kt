@@ -2,7 +2,6 @@ package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
-import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
@@ -154,7 +153,7 @@ internal class HttpFetcher(
         val declared = answered["content-length"]?.toLongOrNull()
         val sink = BoundedSink(maxBytes)
         if (status !in REDIRECTS) {
-            if (declared != null) sink.requireRoom(declared)
+            if (declared != null) sink.expect(declared)
             val channel = response.bodyAsChannel()
             val buffer = ByteArray(BUFFER)
             while (true) {
@@ -211,24 +210,42 @@ internal class HttpFetcher(
 
 /** Collects bytes and refuses to hold more than [limit]. */
 private class BoundedSink(private val limit: Int) {
-    private val bytes = ByteArrayBuilder()
+    private var bytes = ByteArray(0)
+    private var size = 0
 
     /** Throw unless [more] bytes still fit. */
     fun requireRoom(more: Long) {
-        if (more < 0 || more > limit - bytes.size) throw TorrentException(LibtorrentError.PACKET_TOO_LARGE)
+        if (more < 0 || more > limit - size) throw TorrentException(LibtorrentError.PACKET_TOO_LARGE)
+    }
+
+    /**
+     * [more] bytes are said to follow. If that is true they are copied only once. If it is not, it
+     * costs no more than [MAX_ADVANCE].
+     */
+    fun expect(more: Long) {
+        requireRoom(more)
+        if (size + more > bytes.size) bytes = bytes.copyOf(size + minOf(more, MAX_ADVANCE.toLong()).toInt())
     }
 
     fun append(from: ByteArray, offset: Int, length: Int) {
         requireRoom(length.toLong())
-        bytes.append(from, offset, length)
+        val needed = size + length
+        if (needed > bytes.size) bytes = bytes.copyOf(minOf(maxOf(needed.toLong(), bytes.size * 2L, 1024L), limit.toLong()).toInt())
+        from.copyInto(bytes, size, offset, offset + length)
+        size = needed
     }
 
-    fun toByteArray(): ByteArray = bytes.toByteArray()
+    /** Everything so far. Nothing may be added after that. */
+    fun toByteArray(): ByteArray = if (size == bytes.size) bytes else bytes.copyOf(size)
+
+    private companion object {
+        const val MAX_ADVANCE = 1024 * 1024
+    }
 }
 
 /**
  * Reads one HTTP/1.1 answer from [readSome], which fills an array and returns how much it got, or
- * -1 at the end. Every part has a limit, and nothing is allocated from a size the sender claims.
+ * -1 at the end. Every part has a limit, and what the sender claims about a size is not trusted.
  */
 internal class HttpReader(private val maxBytes: Int, private val readSome: suspend (ByteArray) -> Int) {
     private val buffer = ByteArray(HttpFetcher.BUFFER)
@@ -283,7 +300,7 @@ internal class HttpReader(private val maxBytes: Int, private val readSome: suspe
                 if (declared.isEmpty() || declared.any { it !in '0'..'9' }) throw malformed()
                 // Too many digits for a Long is too large as well.
                 val length = declared.toLongOrNull() ?: Long.MAX_VALUE
-                sink.requireRoom(length)
+                sink.expect(length)
                 copy(length.toInt(), sink)
             }
             else -> while (fill()) {

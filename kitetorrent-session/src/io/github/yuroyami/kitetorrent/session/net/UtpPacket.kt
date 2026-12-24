@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session.net
 
-import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 
 /**
  * uTP packet types (BEP-29). Mirrors libtorrent's `utp_socket_state_t`
@@ -117,8 +116,9 @@ data class UtpHeader(
      * `type_ver` byte packs `(type.code << 4) | version`, exactly like
      * `h->type_ver = (ST_SYN << 4) | 1` in `send_syn()`.
      */
-    fun encode(): ByteArray {
-        val out = ByteArray(UTP_HEADER_SIZE)
+    fun encode(): ByteArray = ByteArray(UTP_HEADER_SIZE).also { encodeInto(it, extension) }
+
+    internal fun encodeInto(out: ByteArray, extension: Int) {
         out[0] = (((type.code and 0xF) shl 4) or (version and 0xF)).toByte()
         out[1] = (extension and 0xFF).toByte()
         putU16(out, 2, connectionId)
@@ -127,7 +127,6 @@ data class UtpHeader(
         putU32(out, 12, wndSize)
         putU16(out, 16, seqNr)
         putU16(out, 18, ackNr)
-        return out
     }
 
     companion object {
@@ -193,25 +192,23 @@ fun buildUtpPacket(
     padding: Int = 0,
 ): ByteArray {
     require(padding == 0 || (sack == null && padding in 2..257)) { "there is no room for the padding" }
-    val b = ByteArrayBuilder(UTP_HEADER_SIZE + (sack?.let { it.size + 2 } ?: 0) + padding + payload.size)
-    val effective = when {
-        sack != null -> header.copy(extension = UtpExtension.SACK)
-        padding > 0 -> header.copy(extension = UtpExtension.PADDING)
-        else -> header
+    val extension = if (sack != null) sack.size + 2 else padding
+    val out = ByteArray(UTP_HEADER_SIZE + extension + payload.size)
+    header.encodeInto(
+        out,
+        when {
+            sack != null -> UtpExtension.SACK
+            padding > 0 -> UtpExtension.PADDING
+            else -> header.extension
+        },
+    )
+    if (extension > 0) {
+        // the next extension id stays 0, which ends the chain, and so does all of a padding
+        out[UTP_HEADER_SIZE + 1] = (extension - 2).toByte()
+        sack?.copyInto(out, UTP_HEADER_SIZE + 2)
     }
-    b.append(effective.encode())
-    if (sack != null) {
-        b.append(0.toByte())             // next extension id: end of chain
-        b.append(sack.size.toByte())     // length of the SACK bitmask
-        b.append(sack)
-    }
-    if (padding > 0) {
-        b.append(0.toByte())
-        b.append((padding - 2).toByte())
-        b.append(ByteArray(padding - 2))
-    }
-    if (payload.isNotEmpty()) b.append(payload)
-    return b.toByteArray()
+    payload.copyInto(out, out.size - payload.size)
+    return out
 }
 
 /**

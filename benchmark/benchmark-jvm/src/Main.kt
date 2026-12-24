@@ -15,9 +15,11 @@ import kotlin.system.exitProcess
  *  - `KITE_OUT`: the file for the results as JSON.
  */
 fun main() {
+    // Otherwise every switch between coroutines writes out a name for the thread, which is a good part of all work.
+    System.setProperty("kotlinx.coroutines.debug", "off")
     val filters = System.getenv("KITE_FILTER")?.split(',')?.filter { it.isNotBlank() }.orEmpty().ifEmpty { listOf("") }
     val threads = ManagementFactory.getThreadMXBean() as ThreadMXBean
-    val harness = Harness(System.getenv("KITE_MS")?.toInt() ?: 1000) { threads.currentThreadAllocatedBytes }
+    val harness = Harness(System.getenv("KITE_MS")?.toInt() ?: 1000) { threads.totalThreadAllocatedBytes }
     fun wanted(name: String) = filters.any { it in name }
 
     val results = ArrayList<Measurement>()

@@ -71,6 +71,14 @@ class HttpReaderTest {
         assertEquals(LibtorrentError.PACKET_TOO_LARGE, errorOf(chunked("258\r\n${"x".repeat(600)}\r\n258\r\n")))
     }
 
+    /** Room is made for no more than a part of what is announced, and then the body still fits. */
+    @Test
+    fun aBodyLargerThanTheRoomMadeForItIsComplete() = runBlocking {
+        val body = "0123456789".repeat(250_000)
+        val answer = HttpReader(3_000_000, Source("HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body", 8192)::read).read()
+        assertTrue(answer.body.contentEquals(body.encodeToByteArray()))
+    }
+
     @Test
     fun anEndlessBodyStopsAtTheLimit() {
         var served = 0

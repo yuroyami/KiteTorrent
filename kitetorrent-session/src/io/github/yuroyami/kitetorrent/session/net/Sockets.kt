@@ -305,10 +305,17 @@ class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
     private suspend fun receiveRaw(): UdpPacket {
         val dg = socket.receive()
         val from = dg.address as InetSocketAddress
-        // The raw address, not the hostname: on the JVM that asks reverse DNS who the sender is.
-        val host = from.resolveAddress()?.let { addressLiteral(it) } ?: canonicalAddress(from.hostname) ?: from.hostname
-        return UdpPacket(dg.packet.readByteArray(), host, from.port)
+        val sender = lastSender?.takeIf { it.first == from } ?: Pair(from, hostOf(from)).also { lastSender = it }
+        return UdpPacket(dg.packet.readByteArray(), sender.second, from.port)
     }
+
+    /** Many datagrams in a row come from the same sender, and writing out its address takes a while. */
+    @Volatile
+    private var lastSender: Pair<InetSocketAddress, String>? = null
+
+    /** The raw address, not the hostname: on the JVM that asks reverse DNS who the sender is. */
+    private fun hostOf(from: InetSocketAddress): String =
+        from.resolveAddress()?.let { addressLiteral(it) } ?: canonicalAddress(from.hostname) ?: from.hostname
 
     /** Close the socket, and the relay it goes through. */
     override fun close() {

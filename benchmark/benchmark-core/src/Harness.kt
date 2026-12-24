@@ -59,7 +59,7 @@ class Measurement(
 /**
  * @param measureMs how long to measure each benchmark. A third of that goes before it, unmeasured, to
  *   let the runtime compile the code.
- * @param allocatedBytes the bytes that this thread has allocated since it began, if the platform tells.
+ * @param allocatedBytes the bytes that all threads have allocated so far, if the platform tells. Much of the work is not done by the one that asks for it.
  */
 class Harness(private val measureMs: Int = 1000, private val allocatedBytes: (() -> Long)? = null) {
 

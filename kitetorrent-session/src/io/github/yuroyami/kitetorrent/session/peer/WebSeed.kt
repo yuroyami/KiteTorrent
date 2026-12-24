@@ -145,9 +145,11 @@ class WebSeed internal constructor(
      * @throws TorrentException if the server answers with anything other than the requested range.
      */
     suspend fun fetchBlock(piece: Int, offset: Int, length: Int): ByteArray {
+        val ranges = rangesFor(piece, offset, length)
+        ranges.singleOrNull()?.takeIf { !it.isPadding }?.let { return fetchRange(it) }
         val out = ByteArray(length)
         var at = 0
-        for (range in rangesFor(piece, offset, length)) {
+        for (range in ranges) {
             if (!range.isPadding) fetchRange(range).copyInto(out, at)
             at += range.length.toInt()
         }
