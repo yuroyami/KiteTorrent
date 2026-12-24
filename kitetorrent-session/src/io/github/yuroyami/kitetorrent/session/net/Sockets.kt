@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.BoundDatagramSocket
 import io.ktor.network.sockets.Datagram
@@ -24,9 +25,12 @@ import kotlin.coroutines.CoroutineContext
  * The socket runtime. One [SelectorManager] drives all non-blocking I/O, the way a
  * single Boost.Asio `io_context` does in libtorrent. ktor-network's selector is
  * coroutine-native, so there are no callbacks: a read simply suspends.
+ *
+ * Waiting for sockets blocks a thread for up to half a second at a time, so that happens on the
+ * dispatcher for blocking calls. The one in [context] may well be the main thread of an app.
  */
 class NetworkRuntime(context: CoroutineContext) {
-    val selector = SelectorManager(context)
+    val selector = SelectorManager(context + blockingCalls)
 
     /** When set, outbound connections are tunnelled through this proxy, as [proxyFor] decides. */
     @Volatile
