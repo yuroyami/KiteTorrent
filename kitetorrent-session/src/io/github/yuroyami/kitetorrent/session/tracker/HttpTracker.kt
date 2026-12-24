@@ -54,11 +54,25 @@ class HttpTracker(
     suspend fun announce(announceUrl: String, req: AnnounceRequest): AnnounceResponse =
         HttpTrackerCodec.parseAnnounceResponse(fetch(HttpTrackerCodec.buildAnnounceUrl(announceUrl, req)))
 
-    /** Scrape swarm stats for [infoHashes] from the tracker behind [announceUrl]. */
+    /**
+     * Scrape swarm stats for [infoHashes] from the tracker behind [announceUrl]. Those that the
+     * tracker does not know are not in the result, and neither is any if it cannot be scraped.
+     *
+     * Trackers limit how many they answer at once and how long a URL may be. So each request asks
+     * for up to [MAX_HASHES_PER_SCRAPE], and more than that take several requests, one by one. If
+     * one of them fails, all of this does.
+     *
+     * @throws OutboundBlockedException if the URL may not be opened.
+     * @throws TorrentException if the answer is an error, malformed, too large or too late.
+     * @throws TrackerFailure if the tracker refuses the scrape.
+     */
     suspend fun scrape(announceUrl: String, infoHashes: List<Sha1Hash>): Map<Sha1Hash, ScrapeResponse> {
         if (HttpTrackerCodec.announceToScrape(announceUrl) == null) return emptyMap()
-        val body = fetch(HttpTrackerCodec.buildScrapeUrl(announceUrl, infoHashes))
-        return infoHashes.associateWith { HttpTrackerCodec.parseScrapeResponse(body, it) }
+        val out = HashMap<Sha1Hash, ScrapeResponse>()
+        for (some in infoHashes.distinct().chunked(MAX_HASHES_PER_SCRAPE)) {
+            out += HttpTrackerCodec.parseScrapeResponse(fetch(HttpTrackerCodec.buildScrapeUrl(announceUrl, some)), some)
+        }
+        return out
     }
 
     private suspend fun fetch(url: String): ByteArray {
@@ -70,6 +84,9 @@ class HttpTracker(
     companion object {
         /** Default response-body cap: 2 MiB, libtorrent's `max_http_recv_buffer_size` default. */
         const val DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+        /** What opentracker allows, and a URL of less than 5 KB. */
+        const val MAX_HASHES_PER_SCRAPE = 64
 
         /** The time for a whole request, redirects included: `tracker_completion_timeout`'s default. */
         const val DEFAULT_TIMEOUT_MS = 30_000L

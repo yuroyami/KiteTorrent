@@ -225,16 +225,18 @@ internal object HttpTrackerCodec {
     }
 
     /**
-     * Parse a bencoded scrape response [bytes] for [infoHash], porting the scrape
-     * branch of `parse_tracker_response()`: descend `files` → `<20-byte info-hash>`
-     * and read `complete` / `downloaded` / `incomplete` (each defaulting to `-1`).
+     * Parse a bencoded scrape response [bytes], porting the scrape branch of
+     * `parse_tracker_response()`: descend `files` → `<20-byte info-hash>` and read
+     * `complete` / `downloaded` / `incomplete` (each defaulting to `-1`).
+     *
+     * The result has those of [infoHashes] that the tracker says something about. The
+     * reply is decoded and gone through once, however many there are.
      *
      * @throws TorrentException [LibtorrentError.INVALID_TRACKER_RESPONSE] (non-dict
-     *   body), [LibtorrentError.TRACKER_FAILURE] (`failure reason`),
-     *   [LibtorrentError.INVALID_FILES_ENTRY] (no `files` dict), or
-     *   [LibtorrentError.INVALID_HASH_ENTRY] (no entry for [infoHash]).
+     *   body), [LibtorrentError.TRACKER_FAILURE] (`failure reason`) or
+     *   [LibtorrentError.INVALID_FILES_ENTRY] (no `files` dict).
      */
-    fun parseScrapeResponse(bytes: ByteArray, infoHash: Sha1Hash): ScrapeResponse {
+    fun parseScrapeResponse(bytes: ByteArray, infoHashes: Collection<Sha1Hash>): Map<Sha1Hash, ScrapeResponse> {
         val root = decodeDict(bytes)
 
         root.dictFindString("failure reason").let { failure ->
@@ -244,17 +246,22 @@ internal object HttpTrackerCodec {
         val files = root.dictFindDict("files")
         if (!files.isValid) throw TorrentException(LibtorrentError.INVALID_FILES_ENTRY)
 
-        // the key is the raw 20-byte info-hash, NOT its hex form (BEP-48).
-        val entry = files.dictFind(infoHash.toByteArray())
-        if (entry.type != BdecodeNode.Type.DICT) {
-            throw TorrentException(LibtorrentError.INVALID_HASH_ENTRY)
+        val wanted = infoHashes.toHashSet()
+        val out = HashMap<Sha1Hash, ScrapeResponse>()
+        for (i in 0 until files.dictSize()) {
+            if (out.size == wanted.size) break
+            // the key is the raw 20-byte info-hash, NOT its hex form (BEP-48).
+            val (key, entry) = files.dictAt(i)
+            if (key.size != 20 || entry.type != BdecodeNode.Type.DICT) continue
+            val hash = Sha1Hash.of(key)
+            if (hash !in wanted || hash in out) continue
+            out[hash] = ScrapeResponse(
+                seeders = count(entry, "complete"),
+                completed = count(entry, "downloaded"),
+                leechers = count(entry, "incomplete"),
+            )
         }
-
-        return ScrapeResponse(
-            seeders = count(entry, "complete"),
-            completed = count(entry, "downloaded"),
-            leechers = count(entry, "incomplete"),
-        )
+        return out
     }
 
     // --- helpers -------------------------------------------------------------
