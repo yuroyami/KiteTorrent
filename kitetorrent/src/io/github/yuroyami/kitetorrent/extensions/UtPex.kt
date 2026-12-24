@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.extensions
 
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -327,7 +328,7 @@ object UtPex {
      * @return the decoded [Message], or `null` if [payload] is not a bencode dict.
      */
     fun parse(payload: ByteArray): Message? {
-        val root: BdecodeNode = Bdecode.decodeOrNull(payload) ?: return null
+        val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (root.type != BdecodeNode.Type.DICT) return null
 
         val added = ArrayList<PexPeer>()

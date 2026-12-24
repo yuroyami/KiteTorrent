@@ -41,11 +41,10 @@ object Bencode {
             }
             is Entry.Dict -> {
                 out.append('d'.code.toByte())
-                // Canonical order: sort keys by raw (UTF-8) byte value, unsigned.
-                val keys = e.map.keys.toMutableList()
-                keys.sortWith { a, b -> compareKeysByBytes(a, b) }
-                for (k in keys) {
-                    val kb = k.encodeToByteArray()
+                // Canonical order: ascending raw bytes. A key keeps its bytes, so sorting
+                // and writing never convert text.
+                for (k in e.map.keys.sorted()) {
+                    val kb = k.rawBytes()
                     out.appendAscii(kb.size.toString())
                     out.append(':'.code.toByte())
                     out.append(kb)
@@ -60,16 +59,5 @@ object Bencode {
                 out.append(':'.code.toByte())
             }
         }
-    }
-
-    private fun compareKeysByBytes(a: String, b: String): Int {
-        val ab = a.encodeToByteArray()
-        val bb = b.encodeToByteArray()
-        val n = minOf(ab.size, bb.size)
-        for (i in 0 until n) {
-            val d = (ab[i].toInt() and 0xff) - (bb[i].toInt() and 0xff)
-            if (d != 0) return d
-        }
-        return ab.size - bb.size
     }
 }

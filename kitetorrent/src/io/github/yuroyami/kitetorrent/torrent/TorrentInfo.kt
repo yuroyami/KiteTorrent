@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
@@ -177,7 +178,7 @@ class TorrentInfo private constructor(
     companion object {
         /** Parse a `.torrent` file from its raw bencoded bytes. */
         fun parse(torrentFileBytes: ByteArray): TorrentInfo =
-            fromRoot(Bdecode.decode(torrentFileBytes))
+            fromRoot(Bdecode.decodePrefix(torrentFileBytes, BdecodeLimits.METAINFO).node)
 
         /** Build from an already-decoded root torrent dictionary. */
         fun fromRoot(root: BdecodeNode): TorrentInfo {

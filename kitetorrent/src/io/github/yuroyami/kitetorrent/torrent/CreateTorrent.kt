@@ -4,8 +4,9 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.BencodeKey
+import io.github.yuroyami.kitetorrent.bencode.BencodeMap
 import io.github.yuroyami.kitetorrent.bencode.Entry
-import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 
 /**
  * Builds a `.torrent` file from a set of files, piece geometry and pre-computed
@@ -352,7 +353,7 @@ class CreateTorrent(
 
     // ---- v1 info-dict assembly ----------------------------------------------
 
-    private fun writeV1Files(infoMap: MutableMap<String, Entry>) {
+    private fun writeV1Files(infoMap: BencodeMap) {
         if (!isMultiFile()) {
             val f = storage.files[0]
             infoMap["length"] = Entry.of(f.size)
@@ -380,7 +381,7 @@ class CreateTorrent(
 
     // ---- v2 info-dict assembly ----------------------------------------------
 
-    private fun writeV2FileTree(infoMap: MutableMap<String, Entry>) {
+    private fun writeV2FileTree(infoMap: BencodeMap) {
         val roots = fileRoots ?: error("file roots not computed")
         val tree = Entry.dict()
 
@@ -399,7 +400,7 @@ class CreateTorrent(
                     else -> throw IllegalStateException("inconsistent files: path conflict at '$comp'")
                 }
                 // a file already terminates here if the "" key exists
-                if (node.map.containsKey("")) {
+                if ("" in node.map) {
                     throw IllegalStateException("inconsistent files: a file already exists at '$comp'")
                 }
             }
@@ -430,20 +431,15 @@ class CreateTorrent(
      * file tree) and get no piece-layers entry. Mirrors the `make_v2` block of
      * `create_torrent::generate`.
      *
-     * The dict's **keys are raw 32-byte SHA-256 roots**, which are not valid UTF-8.
-     * KiteTorrent's [Entry.Dict] keys are [String]s that [Bencode] re-encodes as
-     * UTF-8 -- that would corrupt any byte >= 0x80. So this one dictionary is built
-     * directly into bencoded bytes (its keys sorted by raw byte order) and returned as
-     * an [Entry.Preformatted], which [Bencode] splices verbatim. The computed per-file
-     * roots are stored in [fileRoots] for the file tree.
+     * The computed per-file roots are stored in [fileRoots] for the file tree.
      */
     private fun buildPieceLayers(): Entry {
         val outer = filePieceHash ?: error("v2 hashes not set")
         val roots = Array(storage.numFiles) { ZERO_SHA256 }
         val blocksPerPiece = storage.pieceLength / DEFAULT_BLOCK_SIZE
 
-        // (rootBytes, layerBlob) pairs for files with >= 2 pieces.
-        val layerEntries = ArrayList<Pair<ByteArray, ByteArray>>()
+        // keyed by the raw 32-byte file root, for files with >= 2 pieces.
+        val layers = Entry.dict()
 
         for ((i, f) in storage.files.withIndex()) {
             if (f.isPadFile || f.size == 0L) continue
@@ -469,11 +465,11 @@ class CreateTorrent(
             for (p in pieceRoots.indices) {
                 pieceRoots[p].toByteArray().copyInto(blob, p * Digest32.SHA256_SIZE)
             }
-            layerEntries.add(roots[i].toByteArray() to blob)
+            layers.map[BencodeKey.of(roots[i].toByteArray())] = Entry.of(blob)
         }
 
         fileRoots = roots
-        return Entry.Preformatted(encodeRawKeyedDict(layerEntries))
+        return layers
     }
 
     /**
@@ -535,7 +531,7 @@ class CreateTorrent(
 
     // ---- shared entry helpers (mirror add_file_attrs / add_symlink_path) ----
 
-    private fun addFileAttrs(map: MutableMap<String, Entry>, f: FileEntry) {
+    private fun addFileAttrs(map: BencodeMap, f: FileEntry) {
         if (!f.isPadFile && f.symlinkTarget == null) return
         val sb = StringBuilder()
         if (f.isPadFile) sb.append('p')
@@ -543,7 +539,7 @@ class CreateTorrent(
         if (sb.isNotEmpty()) map["attr"] = Entry.of(sb.toString())
     }
 
-    private fun addSymlinkPath(map: MutableMap<String, Entry>, f: FileEntry) {
+    private fun addSymlinkPath(map: BencodeMap, f: FileEntry) {
         val target = f.symlinkTarget ?: return
         val list = Entry.list()
         for (part in target.split('/')) {
@@ -685,42 +681,5 @@ class CreateTorrent(
 
         private val ZERO_SHA1: Sha1Hash = Digest32.zeros(Digest32.SHA1_SIZE)
         private val ZERO_SHA256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
-
-        /**
-         * Bencodes a dictionary whose **keys are raw byte strings** (here, 32-byte
-         * SHA-256 file roots) directly into bytes, sorting the keys by unsigned raw
-         * byte order as BEP 3 requires. This exists because [Entry.Dict] keys are
-         * UTF-8 [String]s and cannot represent arbitrary bytes losslessly; the result
-         * is wrapped in an [Entry.Preformatted] and spliced verbatim by [Bencode].
-         *
-         * Each pair is `(keyBytes, valueBytes)` and is emitted as
-         * `<len>:<keyBytes><len>:<valueBytes>`, i.e. both key and value are bencode
-         * byte-strings -- matching libtorrent's `piece layers` layout.
-         */
-        private fun encodeRawKeyedDict(entries: List<Pair<ByteArray, ByteArray>>): ByteArray {
-            val out = ByteArrayBuilder(64)
-            out.append('d'.code.toByte())
-            val sorted = entries.sortedWith { a, b -> compareBytesUnsigned(a.first, b.first) }
-            for ((key, value) in sorted) {
-                out.appendAscii(key.size.toString())
-                out.append(':'.code.toByte())
-                out.append(key)
-                out.appendAscii(value.size.toString())
-                out.append(':'.code.toByte())
-                out.append(value)
-            }
-            out.append('e'.code.toByte())
-            return out.toByteArray()
-        }
-
-        /** Unsigned lexicographic comparison of two byte arrays (BEP 3 key order). */
-        private fun compareBytesUnsigned(a: ByteArray, b: ByteArray): Int {
-            val n = minOf(a.size, b.size)
-            for (i in 0 until n) {
-                val d = (a[i].toInt() and 0xff) - (b[i].toInt() and 0xff)
-                if (d != 0) return d
-            }
-            return a.size - b.size
-        }
     }
 }

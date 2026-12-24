@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -104,7 +105,7 @@ class DhtNode(
             } catch (_: Throwable) {
                 break // socket closed
             }
-            val raw = Bdecode.decodeOrNull(pkt.data)
+            val raw = Bdecode.decodePrefixOrNull(pkt.data, BdecodeLimits.DATAGRAM)?.node
             val msg = raw?.let { DhtMessage.parse(it) }
             if (msg != null) rpc.dispatchResponse(msg)
             if (msg is DhtMessage.Query) {

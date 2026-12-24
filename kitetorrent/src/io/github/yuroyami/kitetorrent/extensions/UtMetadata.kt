@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -203,7 +204,7 @@ object UtMetadata {
      *   `ut_metadata` message (not a dict, missing keys, or an unknown `msg_type`).
      */
     fun parse(payload: ByteArray): Message? {
-        val root: BdecodeNode = Bdecode.decodeOrNull(payload) ?: return null
+        val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (root.type != BdecodeNode.Type.DICT) return null
 
         val typeNode = root.dictFindInt("msg_type")
@@ -215,11 +216,8 @@ object UtMetadata {
         val totalSize = root.dictFindIntValue("total_size", 0L)
 
         val data: ByteArray = if (type == Type.DATA) {
-            // The raw piece bytes follow the bencoded dict. dataSection() gives the
-            // exact bytes the dict was parsed from (including framing), so its
-            // length is the offset of the appended payload. This is the same arithmetic as
-            // libtorrent's body.subspan(msg.data_section().size()).
-            val dictLen = root.dataSection().size
+            // The raw piece bytes follow the bencoded dict.
+            val dictLen = root.dataSize()
             if (dictLen < payload.size) payload.copyOfRange(dictLen, payload.size) else ByteArray(0)
         } else {
             ByteArray(0)

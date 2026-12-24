@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.extensions
 
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -53,7 +54,7 @@ object ExtensionHandshake {
     }
 
     fun parse(payload: ByteArray): Parsed? {
-        val node = Bdecode.decodeOrNull(payload) ?: return null
+        val node = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (node.type != BdecodeNode.Type.DICT) return null
         val m = node.dictFindDict("m")
         val utMetadata = if (m.isValid) m.dictFindIntValue("ut_metadata", 0L).toInt().takeIf { it != 0 } else null

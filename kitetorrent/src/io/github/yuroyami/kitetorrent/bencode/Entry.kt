@@ -10,9 +10,10 @@ package io.github.yuroyami.kitetorrent.bencode
  * a [ByteArray]. The [text] and [str] helpers cover the common case of UTF-8 keys and
  * values.
  *
- * Dictionary keys are byte strings too, but in practice always ASCII. [Dict] keeps
- * them as [String]; [Bencode.encode] sorts them by raw byte order (required by the
- * spec, and required for info-hashes to match other clients).
+ * Dictionary keys are byte strings too, held as [BencodeKey]. They are nearly always
+ * ASCII, so everything that takes a key also takes a [String]. [Bencode.encode] sorts
+ * keys by raw byte order (required by the spec, and required for info-hashes to match
+ * other clients).
  */
 sealed class Entry {
 
@@ -35,8 +36,8 @@ sealed class Entry {
         override fun toString() = "ListEntry($items)"
     }
 
-    /** A dictionary (`d…e`). Iteration/encoding order is canonical (keys sorted by bytes). */
-    class Dict(val map: MutableMap<String, Entry> = LinkedHashMap()) : Entry() {
+    /** A dictionary (`d…e`). It iterates in insertion order and encodes in canonical order. */
+    class Dict(val map: BencodeMap = BencodeMap()) : Entry() {
         override fun equals(other: Any?) = other is Dict && map == other.map
         override fun hashCode() = map.hashCode()
         override fun toString() = "Dict($map)"
@@ -65,7 +66,7 @@ sealed class Entry {
     fun list(): MutableList<Entry> = (this as? ListEntry)?.items
         ?: throw IllegalStateException("entry is not a list: ${typeName()}")
 
-    fun dict(): MutableMap<String, Entry> = (this as? Dict)?.map
+    fun dict(): BencodeMap = (this as? Dict)?.map
         ?: throw IllegalStateException("entry is not a dict: ${typeName()}")
 
     /** Dictionary lookup; returns null if this isn't a dict or the key is absent. */
@@ -103,10 +104,12 @@ sealed class Entry {
             BdecodeNode.Type.INT -> Int(node.intValue())
             BdecodeNode.Type.STRING -> Str(node.stringBytes())
             BdecodeNode.Type.LIST -> ListEntry(MutableList(node.listSize()) { from(node.listAt(it)) })
-            BdecodeNode.Type.DICT -> Dict(LinkedHashMap<String, Entry>().apply {
+            BdecodeNode.Type.DICT -> Dict(BencodeMap().apply {
                 for (i in 0 until node.dictSize()) {
                     val (k, v) = node.dictAt(i)
-                    put(k.decodeToString(), from(v))
+                    // The first of two equal keys wins, as it does in BdecodeNode.dictFind.
+                    val key = BencodeKey.of(k)
+                    if (key !in this) this[key] = from(v)
                 }
             })
             BdecodeNode.Type.NONE -> Undefined

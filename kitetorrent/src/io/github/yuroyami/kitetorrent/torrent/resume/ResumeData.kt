@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Version
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -263,7 +264,7 @@ object ResumeData {
      * or a mismatching embedded info dict).
      */
     fun read(buffer: ByteArray): AddTorrentParams {
-        val rd = Bdecode.decodeOrNull(buffer)
+        val rd = Bdecode.decodePrefixOrNull(buffer, BdecodeLimits.METAINFO)?.node
             ?: throw TorrentException(LibtorrentError.PARSE_FAILED)
         return readNode(rd)
     }

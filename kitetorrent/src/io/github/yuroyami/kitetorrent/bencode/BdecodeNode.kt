@@ -1,114 +1,121 @@
 package io.github.yuroyami.kitetorrent.bencode
 
+import kotlin.concurrent.Volatile
+
 /**
- * A node in the tree produced by [Bdecode.decode]. The port of libtorrent's
- * `bdecode_node` (bdecode.hpp). Every node keeps a reference to the original parsed
- * [buffer] plus the byte span it occupies, so [dataSection] can hand back the exact
- * bytes a node was parsed from. That is what makes correct info-hashing possible:
- * the v1 info-hash is `SHA-1(info-dict's dataSection)`.
+ * A node in the tree produced by [Bdecode]. The port of libtorrent's `bdecode_node`
+ * (bdecode.hpp). Every node knows the byte span it occupies in the parsed buffer, so
+ * [dataSection] can hand back the exact bytes a node was parsed from. That is what
+ * makes correct info-hashing possible: the v1 info-hash is
+ * `SHA-1(info-dict's dataSection)`.
  *
- * libtorrent stores the whole tree as a flat array of 8-byte tokens that index back
- * into the buffer (a neat allocation-free trick). This port uses an ordinary object
- * tree with the same public API; the flat-token representation is a future
- * optimization that would not change a single call site.
+ * A node is a small view into a token table shared by the whole document. Holding any
+ * node therefore keeps the entire parsed buffer in memory; use [detached] to keep a
+ * small part of a large document.
  */
 class BdecodeNode internal constructor(
-    val type: Type,
     private val buffer: ByteArray,
-    private val nodeStart: Int,
-    private val nodeEnd: Int,
-    private val intVal: Long = 0L,
-    private val strStart: Int = 0,
-    private val strLen: Int = 0,
-    private val items: List<BdecodeNode>? = null,
-    private val entries: List<DictEntry>? = null,
+    private val tokens: TokenTable,
+    private val token: Int,
 ) {
-    /** A key→value pair inside a dictionary node. Keys are raw bytes (usually ASCII). */
-    class DictEntry(val key: ByteArray, val value: BdecodeNode)
-
     enum class Type { NONE, DICT, LIST, STRING, INT }
+
+    val type: Type = tokens.type(token)
+
+    // The tokens of the direct children, keys and values alternating in a dictionary.
+    // Built on first use, so walking a list by index does not rescan it every time.
+    @Volatile
+    private var childTokens: IntArray? = null
 
     /** True if this is a real node (not the [none] sentinel / a failed lookup). */
     val isValid: Boolean get() = type != Type.NONE
 
     /** Byte offset of this node in the originally parsed buffer. */
-    fun dataOffset(): Int = nodeStart
+    fun dataOffset(): Int = tokens.start(token)
+
+    /** Number of bytes this node was parsed from, framing included. */
+    fun dataSize(): Int = tokens.end(token) - tokens.start(token)
 
     /**
      * The exact bytes this node was parsed from, including the framing characters
      * (`d…e`, `l…e`, `i…e`, `<len>:<bytes>`). For the `info` dictionary this is the
      * preimage of the info-hash.
      */
-    fun dataSection(): ByteArray = buffer.copyOfRange(nodeStart, nodeEnd)
+    fun dataSection(): ByteArray = buffer.copyOfRange(tokens.start(token), tokens.end(token))
+
+    /** This node and its children as a document of its own, which does not hold on to the original buffer. */
+    fun detached(): BdecodeNode {
+        if (!isValid) return none
+        // These bytes were parsed once already, so only the limits need to be out of the way.
+        val limits = BdecodeLimits(maxTokens = Int.MAX_VALUE, maxDepth = Int.MAX_VALUE)
+        return Bdecode.decodePrefix(dataSection(), limits).node
+    }
 
     // --- integers --------------------------------------------------------------
 
     fun intValue(): Long {
         check(type == Type.INT) { "node is not an int: $type" }
-        return intVal
+        // The decoder has already checked the digits and the range.
+        var i = tokens.start(token) + 1
+        val negative = buffer[i] == '-'.code.toByte()
+        if (negative) i++
+        var value = 0L
+        while (i < tokens.end(token) - 1) value = value * 10 + (buffer[i++] - '0'.code)
+        return if (negative) -value else value
     }
 
     // --- strings ---------------------------------------------------------------
 
     /** Raw string bytes (not NUL-terminated, may be binary). */
-    fun stringBytes(): ByteArray {
-        check(type == Type.STRING) { "node is not a string: $type" }
-        return buffer.copyOfRange(strStart, strStart + strLen)
-    }
+    fun stringBytes(): ByteArray = buffer.copyOfRange(stringOffset(), tokens.end(token))
 
     /** String value decoded as UTF-8, for text fields. */
-    fun stringValue(): String {
-        check(type == Type.STRING) { "node is not a string: $type" }
-        return buffer.decodeToString(strStart, strStart + strLen)
-    }
+    fun stringValue(): String = buffer.decodeToString(stringOffset(), tokens.end(token))
 
-    fun stringLength(): Int {
-        check(type == Type.STRING) { "node is not a string: $type" }
-        return strLen
-    }
+    fun stringLength(): Int = tokens.end(token) - stringOffset()
 
     /** Byte offset of the string *content* (after the `<len>:`) in the buffer. */
     fun stringOffset(): Int {
         check(type == Type.STRING) { "node is not a string: $type" }
-        return strStart
+        return tokens.start(token) + tokens.extra(token)
     }
 
     // --- lists -----------------------------------------------------------------
 
     fun listSize(): Int {
         check(type == Type.LIST) { "node is not a list: $type" }
-        return items!!.size
+        return children().size
     }
 
     fun listAt(i: Int): BdecodeNode {
         check(type == Type.LIST) { "node is not a list: $type" }
-        return items!![i]
+        return nodeAt(children()[checkIndex(i, children().size)])
     }
 
     fun listStringValueAt(i: Int, default: String = ""): String {
-        if (type != Type.LIST || i < 0 || i >= items!!.size) return default
-        val n = items[i]
+        val n = listAtOrNone(i)
         return if (n.type == Type.STRING) n.stringValue() else default
     }
 
     fun listIntValueAt(i: Int, default: Long = 0L): Long {
-        if (type != Type.LIST || i < 0 || i >= items!!.size) return default
-        val n = items[i]
-        return if (n.type == Type.INT) n.intVal else default
+        val n = listAtOrNone(i)
+        return if (n.type == Type.INT) n.intValue() else default
     }
+
+    private fun listAtOrNone(i: Int): BdecodeNode =
+        if (type != Type.LIST || i !in children().indices) none else listAt(i)
 
     // --- dictionaries ----------------------------------------------------------
 
     fun dictSize(): Int {
         check(type == Type.DICT) { "node is not a dict: $type" }
-        return entries!!.size
+        return children().size / 2
     }
 
     /** The i-th (key, value) pair, in parse order. */
     fun dictAt(i: Int): Pair<ByteArray, BdecodeNode> {
-        check(type == Type.DICT) { "node is not a dict: $type" }
-        val e = entries!![i]
-        return e.key to e.value
+        checkIndex(i, dictSize())
+        return nodeAt(children()[2 * i]).stringBytes() to nodeAt(children()[2 * i + 1])
     }
 
     /** Look up [key]; returns the [none] sentinel if absent or this isn't a dict. */
@@ -116,7 +123,13 @@ class BdecodeNode internal constructor(
 
     fun dictFind(key: ByteArray): BdecodeNode {
         if (type != Type.DICT) return none
-        for (e in entries!!) if (e.key.contentEquals(key)) return e.value
+        // Walk the tokens directly: most dictionaries are only ever searched, so there is
+        // no reason to build the child index for them.
+        var at = token + 1
+        while (at < tokens.extra(token)) {
+            if (keyEquals(at, key)) return nodeAt(at + 1)
+            at = tokens.next(at + 1)
+        }
         return none
     }
 
@@ -137,19 +150,49 @@ class BdecodeNode internal constructor(
 
     fun dictFindIntValue(key: String, default: Long = 0L): Long {
         val n = dictFind(key)
-        return if (n.type == Type.INT) n.intVal else default
+        return if (n.type == Type.INT) n.intValue() else default
     }
 
     override fun toString(): String = when (type) {
         Type.NONE -> "none"
-        Type.INT -> "int($intVal)"
+        Type.INT -> "int(${intValue()})"
         Type.STRING -> "string(${stringValue()})"
-        Type.LIST -> "list[${items!!.size}]"
-        Type.DICT -> "dict{${entries!!.size}}"
+        Type.LIST -> "list[${listSize()}]"
+        Type.DICT -> "dict{${dictSize()}}"
+    }
+
+    // --- internals ---------------------------------------------------------------
+
+    private fun nodeAt(child: Int) = BdecodeNode(buffer, tokens, child)
+
+    private fun children(): IntArray {
+        childTokens?.let { return it }
+        val end = tokens.extra(token)
+        var count = 0
+        var at = token + 1
+        while (at < end) { count++; at = tokens.next(at) }
+        val result = IntArray(count)
+        at = token + 1
+        for (i in 0 until count) { result[i] = at; at = tokens.next(at) }
+        childTokens = result
+        return result
+    }
+
+    private fun keyEquals(keyToken: Int, key: ByteArray): Boolean {
+        val from = tokens.start(keyToken) + tokens.extra(keyToken)
+        if (tokens.end(keyToken) - from != key.size) return false
+        for (i in key.indices) if (buffer[from + i] != key[i]) return false
+        return true
+    }
+
+    // Kotlin/JS does not check array bounds, so an index is checked by hand.
+    private fun checkIndex(i: Int, size: Int): Int {
+        if (i !in 0 until size) throw IndexOutOfBoundsException("index $i, size $size")
+        return i
     }
 
     companion object {
         /** The sentinel returned for "not found" / default-constructed, type == NONE. */
-        val none = BdecodeNode(Type.NONE, ByteArray(0), 0, 0)
+        val none = BdecodeNode(ByteArray(0), TokenTable().apply { add(Type.NONE, 0, 0, 0) }, 0)
     }
 }

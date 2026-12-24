@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
@@ -145,7 +146,7 @@ class DhtRpc(
      * or `null` if the bytes were not a well-formed KRPC envelope.
      */
     fun parseAndDispatch(data: ByteArray): DhtMessage? {
-        val node = Bdecode.decodeOrNull(data) ?: return null
+        val node = Bdecode.decodePrefixOrNull(data, BdecodeLimits.DATAGRAM)?.node ?: return null
         val message = DhtMessage.parse(node) ?: return null
         dispatchResponse(message)
         return message

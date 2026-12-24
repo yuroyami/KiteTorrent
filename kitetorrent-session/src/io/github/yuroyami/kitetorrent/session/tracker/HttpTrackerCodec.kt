@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.session.tracker
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeException
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
@@ -251,7 +252,7 @@ internal object HttpTrackerCodec {
 
     private fun decodeDict(bytes: ByteArray): BdecodeNode {
         val root = try {
-            Bdecode.decode(bytes)
+            Bdecode.decodePrefix(bytes, BdecodeLimits.TRACKER).node
         } catch (_: BdecodeException) {
             throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE)
         }
