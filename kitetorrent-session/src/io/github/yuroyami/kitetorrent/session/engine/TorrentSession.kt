@@ -644,12 +644,24 @@ class TorrentSession(
             withContext(NonCancellable) {
                 deactivateLocked() // somebody may have asked for a check before
                 started = true
-                resumeData?.let { adoptResumeData(it, resumeCheck) }
+                adoptOwnResumeDataLocked()
                 if (paused) null else activateLocked()
             } ?: return
         }
         round.join() // it goes on if whoever waits for it is cancelled
     }
+
+    /**
+     * Adopt [resumeData], but only once. It says what was true before this session, so it must not
+     * undo what a check has found out since. Hold [transitions], with nothing running.
+     */
+    private suspend fun adoptOwnResumeDataLocked() {
+        if (resumeAdopted) return
+        resumeAdopted = true
+        resumeData?.let { adoptResumeData(it, resumeCheck) }
+    }
+
+    private var resumeAdopted = false
 
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
@@ -695,13 +707,17 @@ class TorrentSession(
      * saved. The others are hashed first, and with [ResumeCheck.EVERYTHING] that is all of them. Blocks of an
      * unfinished piece need no such care, because the piece is hashed once it is complete.
      *
+     * This returns when all of that is done. As with [recheck], the connections are closed meanwhile.
+     *
      * @throws IllegalArgumentException if [atp] belongs to another torrent.
      */
     suspend fun applyResumeData(atp: AddTorrentParams, check: ResumeCheck = ResumeCheck.CHANGED_FILES) {
         requireOurs(atp)
-        transitions.withLock {
+        checkAnew {
+            val cutShort = !checked && (started || checkOwed)
+            resumeAdopted = true
             adoptResumeData(atp, check)
-            checkFiles()
+            if (cutShort) unchecked = null // then the check looks at everything that it would have
         }
     }
 
@@ -712,10 +728,17 @@ class TorrentSession(
         require((v1 == null || torrent.infoHashV1 == null || v1 == torrent.infoHashV1) && (v2 == null || torrent.infoHashV2 == null || v2 == torrent.infoHashV2)) {
             "the resume data belongs to another torrent"
         }
-        require(atp.havePieces.isEmpty() || atp.havePieces.size() == numPieces) {
+        require(atp.havePieces.isEmpty() || atp.havePieces.size() == numPieces || atp.havePieces.isPaddedMap()) {
             "the resume data knows ${atp.havePieces.size()} pieces, and the torrent has $numPieces"
         }
     }
+
+    /**
+     * Whether this can be our piece map with some zeros after it. Without the metadata nobody can tell
+     * how many of the bits in the last byte count.
+     */
+    private fun Bitfield.isPaddedMap(): Boolean =
+        size() == (numPieces + 7) / 8 * 8 && (numPieces until size()).none { getBit(it) }
 
     /** For each file whether its pieces have to be hashed, or null if none has to. */
     private suspend fun findChangedFiles(atp: AddTorrentParams, check: ResumeCheck): BooleanArray? {
@@ -747,8 +770,8 @@ class TorrentSession(
             val hp = atp.havePieces
             val have = verified.copy()
             changedFiles = changed ?: BooleanArray(torrent.numFiles)
-            claimed = (0 until hp.size()).filter { hp.getBit(it) && doubted.getBit(it) && !picker.havePiece(it) }
-            for (i in 0 until hp.size()) {
+            claimed = (0 until minOf(numPieces, hp.size())).filter { hp.getBit(it) && doubted.getBit(it) && !picker.havePiece(it) }
+            for (i in 0 until minOf(numPieces, hp.size())) {
                 if (hp.getBit(i) && !doubted.getBit(i) && !picker.havePiece(i)) {
                     picker.pieceFlushed(i)
                     have.setBit(i)
@@ -874,16 +897,27 @@ class TorrentSession(
      * takes. [full] looks at every piece, which is right after a crash. Otherwise only the ones the
      * disk layer may have are read.
      */
-    suspend fun recheck(full: Boolean = false) {
+    suspend fun recheck(full: Boolean = false) = checkAnew {
+        adoptOwnResumeDataLocked() // before the check, because it knows less than that
+        checked = false
+        checkAll = checkAll || full // one that has not come to its end is still owed
+        unchecked = null
+        claimed = emptyList()
+    }
+
+    /** Stop everything, call [prepare], which says what has to be checked, and return when that is done. */
+    private suspend fun checkAnew(prepare: suspend () -> Unit) {
         val check = transitions.withLock {
             if (closed) return
             // Half of it would leave a torrent that neither runs nor is paused.
             withContext(NonCancellable) {
                 deactivateLocked()
-                checked = false
-                checkAll = checkAll || full // one that has not come to its end is still owed
-                unchecked = null
-                claimed = emptyList()
+                try {
+                    prepare()
+                } catch (e: Throwable) {
+                    continueLocked()
+                    throw e
+                }
                 // whoever still waits for an earlier one gets this one
                 val done = checkDone?.takeIf { it.isActive } ?: CompletableDeferred<Unit>().also { checkDone = it }
                 continueLocked()
@@ -910,7 +944,7 @@ class TorrentSession(
         publishState()
         try {
             val known = unchecked
-            if (known != null) {
+            if (known != null && !checkAll) {
                 for (piece in known) verifyPiece(piece)
                 checkPieces(claimed)
             } else {
@@ -2032,39 +2066,44 @@ class TorrentSession(
     private suspend fun runAdmittedPeer(ctx: PeerContext, onSettled: () -> Unit) {
         val pc = ctx.pc
         var replaced: PeerContext? = null
-        val added = lock.withLock {
-            // errors::self_connection and errors::duplicate_peer_id
-            if (paused || ctx.host in bannedHosts || pc.isSelfConnect) return@withLock false
-            val other = peers.values.firstOrNull { !it.leaving && it.pc.remotePeerId == pc.remotePeerId }
-            if (other != null && !takesPrecedence(ctx, other)) return@withLock false
-            // per-torrent connection cap (max_connections): reject once we're full
-            if (other == null && peers.size >= maxPeers) return@withLock false
-            if (other != null) {
-                ctx.countsAsConnection = other.countsAsConnection
-                other.countsAsConnection = false
-                other.leaving = true
-                releaseInflightLocked(other)
-                replaced = other
-            } else {
-                // connections_limit: only a peer that has shown who it is takes one of these
-                if (connections?.tryAcquire() == false) return@withLock false
-                ctx.countsAsConnection = connections != null
+        val added = try {
+            lock.withLock {
+                // errors::self_connection and errors::duplicate_peer_id
+                if (paused || ctx.host in bannedHosts || pc.isSelfConnect) return@withLock false
+                val same = peers.values.filter { !it.leaving && it.pc.remotePeerId == pc.remotePeerId }
+                if (same.any { !canStayWith(ctx, it) && !takesPrecedence(ctx, it) }) return@withLock false
+                val other = same.firstOrNull { !canStayWith(ctx, it) }
+                // per-torrent connection cap (max_connections): reject once we're full
+                if (other == null && peers.size >= maxPeers) return@withLock false
+                if (other != null) {
+                    ctx.countsAsConnection = other.countsAsConnection
+                    other.countsAsConnection = false
+                    other.leaving = true
+                    releaseInflightLocked(other)
+                    replaced = other
+                } else {
+                    // connections_limit: only a peer that has shown who it is takes one of these
+                    if (connections?.tryAcquire() == false) return@withLock false
+                    ctx.countsAsConnection = connections != null
+                }
+                peers[pc] = ctx
+                ctx.offered?.let(dialing::remove)
+                // What we have comes before any other message, so nobody else may send to it first.
+                // super-seeding: advertise "have none" then hand out a single rarest piece.
+                if (superSeeding && picker.isSeeding()) {
+                    pc.sendAvailability(Bitfield(numPieces))
+                    val give = pickSuperSeedLocked(ctx)
+                    if (give >= 0) pc.sendHave(give)
+                } else {
+                    pc.sendAvailability(verified)
+                }
+                true
             }
-            peers[pc] = ctx
-            ctx.offered?.let(dialing::remove)
-            // What we have comes before any other message, so nobody else may send to it first.
-            // super-seeding: advertise "have none" then hand out a single rarest piece.
-            if (superSeeding && picker.isSeeding()) {
-                pc.sendAvailability(Bitfield(numPieces))
-                val give = pickSuperSeedLocked(ctx)
-                if (give >= 0) pc.sendHave(give)
-            } else {
-                pc.sendAvailability(verified)
-            }
-            true
+        } finally {
+            onSettled()
+            // Also when the new one has broken in the middle of this. The old one has given up its place already.
+            withContext(NonCancellable) { replaced?.let { drop(it) } }
         }
-        onSettled()
-        replaced?.let { drop(it) }
         if (!added) return
         alert(
             PeerConnectAlert(
@@ -2131,15 +2170,24 @@ class TorrentSession(
     /**
      * Whether [new] takes the place of [old], a connection to the same peer. If two peers call each
      * other at the same moment, both have to keep the same one of the two connections, or none is
-     * left. That is the one that was begun by the peer with the greater id. A stranger may give
-     * itself the id of another peer, but it cannot take that one's place from a different address.
+     * left. That is the one that was begun by the peer with the greater id. If both came from the
+     * same side, that is the older one.
      */
     private fun takesPrecedence(new: PeerContext, old: PeerContext): Boolean {
         val theirs = new.pc.remotePeerId ?: return false
         val oursIsNew = new.reachable != null
-        if (oursIsNew == (old.reachable != null) || hostOf(new.pc.remoteAddress) != hostOf(old.pc.remoteAddress)) return false
+        if (oursIsNew == (old.reachable != null)) return false
         return oursIsNew == peerId > theirs
     }
+
+    /**
+     * Whether we have both [new] and [old], which have the same peer id, if one of them was begun by
+     * us and the other was not. From different addresses they need not be the same peer, because a
+     * stranger can give itself any id, and must not push out another one with it. If they are the
+     * same, it may see only one address of ours. It ends one of the two then, and we must not end the other.
+     */
+    private fun canStayWith(new: PeerContext, old: PeerContext): Boolean =
+        (new.reachable != null) != (old.reachable != null) && hostOf(new.pc.remoteAddress) != hostOf(old.pc.remoteAddress)
 
     /** Close the connection from our side. */
     private suspend fun drop(ctx: PeerContext) {

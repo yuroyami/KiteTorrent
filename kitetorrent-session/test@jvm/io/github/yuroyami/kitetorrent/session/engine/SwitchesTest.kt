@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
@@ -8,6 +11,10 @@ import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.net.awaitClosed
+import io.github.yuroyami.kitetorrent.session.net.bindTcp
+import io.github.yuroyami.kitetorrent.session.peer.ByteStream
+import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
@@ -15,6 +22,8 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import java.io.IOException
 import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -279,7 +288,7 @@ class SwitchesTest {
         other.join()
         until("the end of the check") { session.state == TorrentState.FINISHED && session.isActive }
         session.setFilePriority(0, 4)
-        assertEquals(TorrentState.DOWNLOADING, session.state)
+        until("the download") { session.state == TorrentState.DOWNLOADING } // the check may only begin now
         engine.close()
     }
 
@@ -412,6 +421,76 @@ class SwitchesTest {
         network.close()
     }
 
+    /** A disk that is slow to hash, and tells how many pieces it has done and does at once. */
+    private class SlowDisk(private val inner: InMemoryDiskIo) : DiskIo by inner {
+        val hashed = AtomicInteger()
+        val hashing = AtomicInteger()
+        val atOnce = AtomicInteger()
+
+        override suspend fun hashPiece(piece: Int): PieceHashes {
+            atOnce.accumulateAndGet(hashing.incrementAndGet(), ::maxOf)
+            try {
+                delay(20)
+                return inner.hashPiece(piece)
+            } finally {
+                hashing.decrementAndGet()
+                hashed.incrementAndGet()
+            }
+        }
+    }
+
+    @Test
+    fun resumeDataDoesNotUndoACheck() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val good = TorrentSession(torrent, complete(), network, scope, listenPort = 0)
+        good.start()
+        val saved = good.saveResumeData()
+        good.close()
+        for (startLater in listOf(true, false)) {
+            val zeros = complete(torrent, ByteArray(data.size))
+            val disk = SlowDisk(zeros)
+            val session = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = saved)
+            val check = scope.launch { session.recheck(full = true) }
+            if (startLater) check.join() else until("the check") { disk.hashed.get() > 1 }
+            session.start()
+            check.join()
+            assertEquals(0, session.numHave(), "started after the check: $startLater")
+            assertTrue(disk.hashed.get() >= torrent.numPieces)
+            session.close()
+        }
+        network.close()
+    }
+
+    @Test
+    fun aPieceMapWithoutTheMetadataHasSomeBitsTooMany() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val padded = Bitfield((torrent.numPieces + 7) / 8 * 8)
+        for (i in 0 until torrent.numPieces) padded.setBit(i)
+        assertTrue(padded.size() > torrent.numPieces)
+        val session = TorrentSession(torrent, complete(), network, scope, listenPort = 0)
+        session.applyResumeData(AddTorrentParams(havePieces = padded))
+        assertEquals(torrent.numPieces, session.numHave())
+        padded.setBit(torrent.numPieces)
+        assertFailsWith<IllegalArgumentException> { session.applyResumeData(AddTorrentParams(havePieces = padded)) }
+        session.close()
+        network.close()
+    }
+
+    @Test
+    fun resumeDataWaitsForTheCheckBeforeIt() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val disk = SlowDisk(complete())
+        val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
+        val check = scope.launch { session.recheck() }
+        until("the check") { disk.hashing.get() == 1 }
+        session.applyResumeData(AddTorrentParams(ti = torrent))
+        check.join()
+        assertEquals(1, disk.atOnce.get())
+        assertTrue(session.isSeeding()) // the check was not forgotten either
+        session.close()
+        network.close()
+    }
+
     // --- ports, routes and calls -----------------------------------------------------------------
 
     @Test
@@ -462,6 +541,163 @@ class SwitchesTest {
             session.close()
         }
         engines.forEach { it.close() }
+    }
+
+    @Test
+    fun aPeerThatSeesTwoAddressesOfOursStays() = engineTest { scope ->
+        for (idOfTheCaller in 1..3 step 2) {
+            val settings = localSettings { setInt(IntSetting.MIN_RECONNECT_TIME, 1) }
+            val slow = localSettings { setInt(IntSetting.MIN_RECONNECT_TIME, 1); setInt(IntSetting.DOWNLOAD_RATE_LIMIT, 20_000) }
+            val a = KiteTorrentEngine(scope, peerId = id(2), listenPort = 0, settings = settings)
+            val b = KiteTorrentEngine(scope, peerId = id(idOfTheCaller), listenPort = 0, settings = slow)
+            a.start()
+            b.start()
+            val seeding = a.addTorrent(torrent, complete())
+            val session = b.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            seeding.connect(listOf(PeerEndpoint("127.0.0.1", b.boundListenPort)))
+            until("the first connection") { seeding.numPeers() == 1 && session.numPeers() == 1 }
+            session.connect(listOf(PeerEndpoint("127.0.0.2", a.boundListenPort)))
+            repeat(400) {
+                assertTrue(seeding.numPeers() > 0 && session.numPeers() > 0, "nothing is left")
+                delay(5)
+            }
+            a.close()
+            b.close()
+        }
+    }
+
+    @Test
+    fun aStrangerWithTheIdOfAPeerDoesNotPushItOut() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val session = TorrentSession(torrent, complete(), network, scope, peerId = id(9), listenPort = 0, settings = localSettings())
+        session.start()
+        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            answerHandshake(server, id(10))
+            session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+            until("the peer") { session.numPeers() == 1 }
+            val stranger = FakeDuplex(waitForMore = true, remoteAddress = "203.0.113.1:99")
+            scope.launch { session.acceptInbound(stranger, { stranger.end() }, Handshake.of(torrent.wireInfoHash(), id(10), Handshake.defaultReserved())) }
+            until("the stranger") { session.numPeers() == 2 }
+            stranger.end()
+            until("the peer alone") { session.numPeers() == 1 }
+            delay(200)
+            assertEquals(1, session.numPeers())
+        }
+        session.close()
+        network.close()
+    }
+
+    @Test
+    fun aConnectionThatBreaksAtOnceDoesNotLeaveTheOldOneBehind() = engineTest { scope ->
+        repeat(200) { round ->
+            val network = NetworkRuntime(Dispatchers.IO)
+            val session = TorrentSession(torrent, complete(), network, scope, peerId = id(9), listenPort = 0, settings = localSettings())
+            session.start()
+            session.superSeeding = true // it sends two messages at first
+            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+                answerHandshake(server, id(10))
+                session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+                until("the peer") { session.numPeers() == 1 }
+                val duplex = FakeDuplex(waitForMore = true, remoteAddress = "127.0.0.1:99")
+                val broken = object : ByteStream by duplex {
+                    var writes = 0
+                    override suspend fun write(bytes: ByteArray) = if (++writes > 1) throw IOException("reset") else duplex.write(bytes)
+                }
+                session.acceptInbound(broken, { duplex.end() }, Handshake.of(torrent.wireInfoHash(), id(10), Handshake.defaultReserved()))
+                until("the end of both, round $round") { session.numPeers() == 0 }
+            }
+            session.close()
+            network.close()
+        }
+    }
+
+    private fun id(n: Int) = PeerId.of(ByteArray(20) { n.toByte() })
+
+    /** Be a peer with [id] that says nothing after the handshake. */
+    private fun answerHandshake(server: ServerSocket, id: PeerId) = thread(isDaemon = true) {
+        runCatching {
+            server.accept().use { socket ->
+                socket.getInputStream().readNBytes(68)
+                socket.getOutputStream().write(Handshake.encode(torrent.wireInfoHash(), id, Handshake.defaultReserved()))
+                socket.getInputStream().readAllBytes()
+            }
+        }
+    }
+
+    @Test
+    fun aPortThatSomebodyElseTakesIsNotWaitedFor() = engineTest { _ ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val server = network.bindTcp(0)
+        server.close()
+        network.awaitClosed(server)
+        val calls = AtomicInteger()
+        ServerSocket(server.localPort).use { other ->
+            thread(isDaemon = true) { runCatching { while (true) { other.accept().close(); calls.incrementAndGet() } } }
+            network.awaitClosed(server)
+            assertTrue(calls.get() <= 10, "$calls")
+        }
+        network.close()
+    }
+
+    /** One peer does not answer our goodbye, so that takes a second. In that time another one is called. */
+    @Test
+    fun aCallDuringTheGoodbyeIsMadeAgain() = engineTest { scope ->
+        val data = ScriptedPeer.data(4_000_000)
+        val torrent = testTorrent(data)
+        val seeders = List(2) { KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = localSettings()) }
+        for (seeder in seeders) {
+            seeder.start()
+            seeder.addTorrent(torrent, complete(torrent, data))
+        }
+        val port = seeders[1].boundListenPort
+        SilentRelay(seeders[0].boundListenPort).use { relay -> FakeSocks5(mapOf("127.0.0.1:$port" to port)).use { proxy ->
+            val slow = localSettings { setInt(IntSetting.DOWNLOAD_RATE_LIMIT, 400_000) }
+            val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = slow)
+            engine.start()
+            val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            session.connect(listOf(PeerEndpoint("127.0.0.1", relay.port)))
+            until("the first pieces") { session.numHave() > 3 }
+            relay.silent = true
+            coroutineScope {
+                launch { engine.applySettings(anonymousOver(proxy.port).apply { clear(BoolSetting.ANONYMOUS_MODE) }) }
+                delay(200)
+                session.connect(listOf(PeerEndpoint("127.0.0.1", port)))
+            }
+            engine.setDownloadRateLimit(0)
+            until("the download", timeoutMs = 20_000) { session.isSeeding() }
+            engine.close()
+        } }
+        seeders.forEach { it.close() }
+    }
+
+    /** Passes datagrams on to [target] and back, until it is [silent]. */
+    private class SilentRelay(target: Int) : AutoCloseable {
+        private val local = InetAddress.getLoopbackAddress()
+        private val front = DatagramSocket(0, local)
+        private val back = DatagramSocket(0, local)
+        @Volatile private var client: SocketAddress? = null
+        @Volatile var silent = false
+        val port get() = front.localPort
+
+        init {
+            pass(front) { client = it.socketAddress; back.send(DatagramPacket(it.data, it.length, local, target)) }
+            pass(back) { front.send(DatagramPacket(it.data, it.length, client)) }
+        }
+
+        private fun pass(from: DatagramSocket, block: (DatagramPacket) -> Unit) = thread(isDaemon = true) {
+            runCatching {
+                while (true) {
+                    val packet = DatagramPacket(ByteArray(4096), 4096)
+                    from.receive(packet)
+                    if (!silent) block(packet)
+                }
+            }
+        }
+
+        override fun close() {
+            front.close()
+            back.close()
+        }
     }
 
     @Test

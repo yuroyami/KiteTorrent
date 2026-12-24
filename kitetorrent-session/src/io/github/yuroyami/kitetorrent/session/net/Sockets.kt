@@ -222,7 +222,8 @@ class TcpServer internal constructor(private val serverSocket: ServerSocket, pri
 /**
  * Return when nobody can connect to [server] any more, which is closed already. On the JVM a socket
  * that somebody waits for stays open until its selector has been round once more. Calling it wakes
- * the selector, and tells whether it is over.
+ * the selector, and tells whether it is over. If somebody still answers after some calls, it is
+ * another program that has taken the port, so this gives up soon.
  */
 internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
     val port = server.localPort
@@ -232,7 +233,8 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
         else -> bound
     }
     withTimeoutOrNull(CLOSE_TIMEOUT_MS) {
-        while (true) {
+        var pause = 1L
+        while (pause <= MAX_CLOSE_PAUSE_MS) {
             try {
                 TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port))).close()
             } catch (e: CancellationException) {
@@ -240,13 +242,15 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
             } catch (_: Exception) {
                 break
             }
-            delay(1)
+            delay(pause)
+            pause *= 2
         }
     }
 }
 
 /** Longer than a selector waits. */
 private const val CLOSE_TIMEOUT_MS = 2_000L
+private const val MAX_CLOSE_PAUSE_MS = 128L
 
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
 suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =

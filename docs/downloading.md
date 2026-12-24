@@ -227,7 +227,9 @@ With `full = true` it reads every piece, also the ones of which nothing seems to
 To persist and restore progress, save the session's resume data and feed it back on the next launch:
 
 ```kotlin
-// before closing: capture progress, priorities, and peer state
+// before closing: capture progress, priorities, and peer state. Pause first, because what is
+// written after the save looks like a file that somebody changed, and is hashed again.
+session.pause()
 val bytes = ResumeData.write(session.saveResumeData())   // store these yourself
 
 // next launch: rebuild the params and resume

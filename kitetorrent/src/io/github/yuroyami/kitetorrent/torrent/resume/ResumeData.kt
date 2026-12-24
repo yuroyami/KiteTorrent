@@ -500,7 +500,10 @@ object ResumeData {
                 val bitmask = e.dictFindStringBytes("bitmask") ?: continue
                 if (bitmask.isEmpty()) continue
                 val blocks = ti?.let { (it.storage.pieceSize(piece) + FileStorage.DEFAULT_BLOCK_SIZE - 1) / FileStorage.DEFAULT_BLOCK_SIZE }
-                unfinishedPieces[piece] = bitsOf(bitmask, blocks) ?: invalid("piece $piece does not have ${bitmask.size} bytes of blocks")
+                // libtorrent writes as many bits for a last piece that is shorter as for any other
+                val usual = ti?.let { bytesFor((it.pieceLength + FileStorage.DEFAULT_BLOCK_SIZE - 1) / FileStorage.DEFAULT_BLOCK_SIZE) }
+                val own = if (blocks != null && bitmask.size == usual) bitmask.copyOf(bytesFor(blocks)) else bitmask
+                unfinishedPieces[piece] = bitsOf(own, blocks) ?: invalid("piece $piece does not have ${bitmask.size} bytes of blocks")
             }
         }
 

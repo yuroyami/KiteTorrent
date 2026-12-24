@@ -98,11 +98,12 @@ class ResumeRulesTest {
         fun unfinished(piece: Long, bytes: Int) = list(dict("piece" to Entry.of(piece), "bitmask" to Entry.of(ByteArray(bytes) { -1 })))
         for (piece in listOf(-1L, 3L, Int.MAX_VALUE.toLong(), 1L shl 32, Long.MAX_VALUE)) assertRefused("unfinished", unfinished(piece, 2))
         for (bytes in listOf(1, 3, 100)) assertRefused("unfinished", unfinished(0, bytes))
-        assertRefused("unfinished", unfinished(2, 2)) // the last piece has two blocks
+        assertRefused("unfinished", unfinished(2, 3)) // the last piece has two blocks
         assertRefused("unfinished", unfinished(1L shl 32, 2), withoutInfo)
         assertRefused("unfinished", unfinished(0, 1025), withoutInfo)
         assertEquals(16, ResumeData.read(edited("unfinished", unfinished(1, 2))).unfinishedPieces.getValue(1).size())
-        assertEquals(2, ResumeData.read(edited("unfinished", unfinished(2, 1))).unfinishedPieces.getValue(2).size())
+        // libtorrent writes as many bits for the last piece as for any other
+        for (bytes in 1..2) assertEquals(Bitfield(2, true), ResumeData.read(edited("unfinished", unfinished(2, bytes))).unfinishedPieces.getValue(2))
         assertFailsWith<IllegalArgumentException> { ResumeData.write(params.copy(unfinishedPieces = mapOf(3 to Bitfield(2)))) }
         assertFailsWith<IllegalArgumentException> { ResumeData.write(params.copy(unfinishedPieces = mapOf(0 to Bitfield(2)))) }
     }

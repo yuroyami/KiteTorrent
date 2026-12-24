@@ -525,8 +525,9 @@ class KiteTorrentEngine(
         socket.block()
         routeJob?.cancelAndJoin()
         socket.block() // the old one may have opened a way since
+        // The last ones that came. For their peers we have moved as well.
+        utpManager?.abortAll()
         if (asSomebodyElse) {
-            utpManager?.abortAll() // those that came while the others were closed
             votesLock.withLock {
                 ipVotes.clear()
                 externalIp = null
@@ -687,7 +688,11 @@ class KiteTorrentEngine(
             val before = listOf(network.requireProxy, network.proxyPeers, network.proxy)
             val reroutes = before != listOf(anonymous, next.getBool(BoolSetting.PROXY_PEER_CONNECTIONS), proxy)
             // To the peers we have another address afterwards, and they would not know what the packets belong to.
-            if (reroutes) utpManager?.closeAll(GOODBYE_MS)
+            if (reroutes) {
+                utpManager?.closeAll(GOODBYE_MS)
+                // Those that came meanwhile. Without a goodbye, a peer would refuse us when we call it again.
+                utpManager?.closeAll(SHORT_GOODBYE_MS)
+            }
             if (anonymous) network.requireProxy = true
             settings.copyFrom(change)
             network.proxyPeers = settings.getBool(BoolSetting.PROXY_PEER_CONNECTIONS)
@@ -1785,6 +1790,7 @@ class KiteTorrentEngine(
     companion object {
         /** How long peers over µTP get to hear that we leave before the way out changes. */
         private const val GOODBYE_MS = 1_000L
+        private const val SHORT_GOODBYE_MS = 200L
 
         /** The most peers taken from one [discoverPeers]. */
         private const val MAX_DISCOVERED_PEERS = 1000

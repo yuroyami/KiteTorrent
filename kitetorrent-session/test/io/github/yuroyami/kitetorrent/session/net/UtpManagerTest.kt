@@ -144,7 +144,7 @@ class UtpManagerTest {
         }
         assertTrue(count in 1..512, "$count")
         assertEquals("d4999", last)
-        assertTrue(manager.numStreams() <= UtpLimits().halfOpenPerHost, "some noise looks like a SYN")
+        assertTrue(manager.numStreams() <= UtpLimits().halfOpenPerHost, "some noise looks like a SYN: ${manager.stats()}")
     }
 
     @Test
