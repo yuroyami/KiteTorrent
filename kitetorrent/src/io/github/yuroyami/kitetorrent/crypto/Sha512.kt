@@ -7,6 +7,9 @@ package io.github.yuroyami.kitetorrent.crypto
  *
  * Works on every KMP target, because Kotlin's `Long` is 64-bit everywhere (emulated on
  * JS, but semantically identical).
+ *
+ * An instance computes one digest: after [digest], [update] and [digest] throw
+ * [IllegalStateException]. It is not thread safe, so keep it on one thread at a time.
  */
 class Sha512 {
 
@@ -19,18 +22,34 @@ class Sha512 {
     private val block = ByteArray(128)
     private var blockLen = 0
     private var totalBytes = 0L
+    private var finished = false
 
+    /** The message schedule, reused for every block. */
+    private val w = LongArray(80)
+
+    /**
+     * Feed [length] bytes from [data] starting at [offset]. Returns this for chaining.
+     *
+     * @throws IndexOutOfBoundsException if the slice is not inside [data]. The state is unchanged.
+     */
     fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha512 {
+        check(!finished) { "digest() was already called" }
+        requireSlice(data, offset, length)
         var i = offset
         val end = offset + length
         totalBytes += length
         while (i < end) {
+            if (blockLen == 0 && end - i >= 128) {
+                processBlock(data, i)
+                i += 128
+                continue
+            }
             val take = minOf(128 - blockLen, end - i)
             data.copyInto(block, blockLen, i, i + take)
             blockLen += take
             i += take
             if (blockLen == 128) {
-                processBlock(block)
+                processBlock(block, 0)
                 blockLen = 0
             }
         }
@@ -38,14 +57,18 @@ class Sha512 {
     }
 
     fun digest(): ByteArray {
+        check(!finished) { "digest() was already called" }
+        finished = true
         val bitLen = totalBytes * 8
-        update(byteArrayOf(0x80.toByte()))
-        val pad = if (blockLen <= 112) 112 - blockLen else 240 - blockLen
-        if (pad > 0) update(ByteArray(pad))
-        // 128-bit length, big-endian; high 64 bits are 0 for any realistic message
-        val lenBytes = ByteArray(16)
-        for (j in 0 until 8) lenBytes[8 + j] = (bitLen ushr (56 - j * 8)).toByte()
-        update(lenBytes)
+        block[blockLen++] = 0x80.toByte()
+        if (blockLen > 112) {
+            block.fill(0, blockLen, 128)
+            processBlock(block, 0)
+            blockLen = 0
+        }
+        block.fill(0, blockLen, 120)
+        for (j in 0 until 8) block[120 + j] = (bitLen ushr (56 - j * 8)).toByte()
+        processBlock(block, 0)
         val out = ByteArray(64)
         for (j in 0 until 8) {
             val v = h[j]
@@ -54,10 +77,9 @@ class Sha512 {
         return out
     }
 
-    private fun processBlock(buf: ByteArray) {
-        val w = LongArray(80)
+    private fun processBlock(buf: ByteArray, start: Int) {
         for (t in 0 until 16) {
-            val o = t * 8
+            val o = start + t * 8
             var v = 0L
             for (k in 0 until 8) v = (v shl 8) or (buf[o + k].toLong() and 0xff)
             w[t] = v

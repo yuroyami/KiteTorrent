@@ -11,6 +11,9 @@ package io.github.yuroyami.kitetorrent.crypto
  *
  * This is not a cryptographically hardened implementation. BitTorrent uses SHA-1 as a
  * content checksum (info-hashes, piece hashes), not for security.
+ *
+ * An instance computes one digest: after [digest], [update] and [digest] throw
+ * [IllegalStateException]. It is not thread safe, so keep it on one thread at a time.
  */
 class Sha1 {
 
@@ -20,19 +23,34 @@ class Sha1 {
     private val block = ByteArray(64)
     private var blockLen = 0
     private var totalBytes = 0L
+    private var finished = false
 
-    /** Feed [length] bytes from [data] starting at [offset]. Returns this for chaining. */
+    /** The message schedule, reused for every block. */
+    private val w = IntArray(80)
+
+    /**
+     * Feed [length] bytes from [data] starting at [offset]. Returns this for chaining.
+     *
+     * @throws IndexOutOfBoundsException if the slice is not inside [data]. The state is unchanged.
+     */
     fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha1 {
+        check(!finished) { "digest() was already called" }
+        requireSlice(data, offset, length)
         var i = offset
         val end = offset + length
         totalBytes += length
         while (i < end) {
+            if (blockLen == 0 && end - i >= 64) {
+                processBlock(data, i)
+                i += 64
+                continue
+            }
             val take = minOf(64 - blockLen, end - i)
             data.copyInto(block, blockLen, i, i + take)
             blockLen += take
             i += take
             if (blockLen == 64) {
-                processBlock(block)
+                processBlock(block, 0)
                 blockLen = 0
             }
         }
@@ -41,16 +59,20 @@ class Sha1 {
 
     fun update(b: Byte): Sha1 = update(byteArrayOf(b))
 
-    /** Finish and return the 20-byte digest. The instance must not be reused after. */
+    /** Finish and return the 20-byte digest. */
     fun digest(): ByteArray {
+        check(!finished) { "digest() was already called" }
+        finished = true
         val bitLen = totalBytes * 8
-        update(byteArrayOf(0x80.toByte()))
-        val pad = if (blockLen <= 56) 56 - blockLen else 120 - blockLen
-        if (pad > 0) update(ByteArray(pad))
-        val lenBytes = ByteArray(8)
-        for (j in 0 until 8) lenBytes[j] = (bitLen ushr (56 - j * 8)).toByte()
-        update(lenBytes)
-        // blockLen is now 0; emit the state big-endian
+        block[blockLen++] = 0x80.toByte()
+        if (blockLen > 56) {
+            block.fill(0, blockLen, 64)
+            processBlock(block, 0)
+            blockLen = 0
+        }
+        block.fill(0, blockLen, 56)
+        for (j in 0 until 8) block[56 + j] = (bitLen ushr (56 - j * 8)).toByte()
+        processBlock(block, 0)
         val out = ByteArray(20)
         for (j in 0 until 5) {
             out[j * 4] = (h[j] ushr 24).toByte()
@@ -61,10 +83,9 @@ class Sha1 {
         return out
     }
 
-    private fun processBlock(buf: ByteArray) {
-        val w = IntArray(80)
+    private fun processBlock(buf: ByteArray, start: Int) {
         for (t in 0 until 16) {
-            val o = t * 4
+            val o = start + t * 4
             w[t] = ((buf[o].toInt() and 0xff) shl 24) or
                 ((buf[o + 1].toInt() and 0xff) shl 16) or
                 ((buf[o + 2].toInt() and 0xff) shl 8) or
