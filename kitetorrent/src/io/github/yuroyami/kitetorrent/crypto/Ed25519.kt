@@ -9,10 +9,13 @@ import kotlin.math.floor
  * uses. Every product and every sum of products stays far below 2^53, so the arithmetic is exact,
  * and it runs at native speed on JavaScript, where a [Long] is emulated.
  *
- * Every operation on a secret takes the same steps whatever the secret is: the scalar ladder does
- * one swap, one addition and one doubling per bit, the swap is a mask and not a branch, and the
- * loop counts are fixed. [verify] works on public values only and may return early.
- * This is constant time by construction in the source. No compiler or JIT promises to keep it so.
+ * The curve and scalar arithmetic takes the same steps whatever the secret is: the scalar ladder
+ * does one swap, one addition and one doubling per bit, the swap is a mask and not a branch, and
+ * the loop counts are fixed. [verify] works on public values only and may return early.
+ *
+ * This is not a hardened implementation. No compiler or JIT promises to keep the steps constant in
+ * time, and on JavaScript the SHA-512 over the nonce prefix runs on `BigInt`, whose speed depends
+ * on the values. Use a platform library for keys that matter outside the DHT.
  *
  * Key layout matches libtorrent:
  *  - `createKeypair(seed32)` -> (publicKey 32, privateKey 64) where privateKey = SHA-512(seed),
@@ -43,20 +46,23 @@ object Ed25519 {
         require(privateKey.size == 64) { "private key must be 64 bytes" }
 
         // r = SHA-512(prefix || message) mod L
-        val r = reduceScalar(Sha512().update(privateKey, 32, 32).update(message).digest())
+        val nonceHash = Sha512()
+        val nonce = nonceHash.update(privateKey, 32, 32).update(message).digest()
+        nonceHash.wipe()
+        val r = reduceScalar(nonce)
+        nonce.fill(0)
         val rEnc = encodePoint(scalarMultBase(r))
         // k = SHA-512(R || A || message) mod L
         val k = reduceScalar(Sha512().update(rEnc).update(publicKey).update(message).digest())
 
         // S = (r + k * a) mod L
-        val x = LongArray(64)
-        for (i in 0 until 32) x[i] = r[i].toLong() and 0xff
+        val x = DoubleArray(64)
+        for (i in 0 until 32) x[i] = digit(r, i)
         for (i in 0 until 32) {
-            for (j in 0 until 32) x[i + j] += (k[i].toLong() and 0xff) * (privateKey[j].toLong() and 0xff)
+            for (j in 0 until 32) x[i + j] += digit(k, i) * digit(privateKey, j)
         }
         val s = modL(x)
         r.fill(0)
-        x.fill(0)
         return rEnc + s
     }
 
@@ -332,35 +338,42 @@ object Ed25519 {
 
     // ---- scalars mod L ----
 
-    /** Reduce a 64-byte little-endian hash mod L. */
-    private fun reduceScalar(hash: ByteArray): ByteArray = modL(LongArray(64) { hash[it].toLong() and 0xff })
+    /** Byte [i] of [bytes] as an unsigned base-256 digit. */
+    private fun digit(bytes: ByteArray, i: Int): Double = (bytes[i].toInt() and 0xff).toDouble()
 
-    /** Reduce the 64 little-endian base-256 digits in [x] mod L. The digits may exceed 255. */
-    private fun modL(x: LongArray): ByteArray {
-        fun order(i: Int): Long = ORDER[i].toLong() and 0xff
+    /** Reduce a 64-byte little-endian hash mod L. */
+    private fun reduceScalar(hash: ByteArray): ByteArray = modL(DoubleArray(64) { digit(hash, it) })
+
+    /**
+     * Reduce the 64 little-endian base-256 digits in [x] mod L, and wipe [x]. The digits may
+     * exceed 255: a 256-bit product summed by columns stays below 2^22, and every intermediate
+     * value here stays below 2^40, so a [Double] holds all of them exactly.
+     */
+    private fun modL(x: DoubleArray): ByteArray {
         for (i in 63 downTo 32) {
-            var carry = 0L
+            var carry = 0.0
             for (j in i - 32 until i - 12) {
-                x[j] += carry - 16 * x[i] * order(j - (i - 32))
-                carry = (x[j] + 128) shr 8
-                x[j] -= carry shl 8
+                val v = x[j] + carry - 16.0 * x[i] * digit(ORDER, j - (i - 32))
+                carry = floor((v + 128.0) / 256.0)
+                x[j] = v - carry * 256.0
             }
             x[i - 12] += carry
-            x[i] = 0
+            x[i] = 0.0
         }
-        var carry = 0L
-        val top = x[31] shr 4
+        var carry = 0.0
+        val top = floor(x[31] / 16.0)
         for (j in 0 until 32) {
-            x[j] += carry - top * order(j)
-            carry = x[j] shr 8
-            x[j] = x[j] and 255
+            val v = x[j] + carry - top * digit(ORDER, j)
+            carry = floor(v / 256.0)
+            x[j] = v - carry * 256.0
         }
-        for (j in 0 until 32) x[j] -= carry * order(j)
+        for (j in 0 until 32) x[j] -= carry * digit(ORDER, j)
         val out = ByteArray(32)
         for (i in 0 until 32) {
-            x[i + 1] += x[i] shr 8
-            out[i] = x[i].toByte()
+            x[i + 1] += floor(x[i] / 256.0)
+            out[i] = x[i].toInt().toByte()
         }
+        x.fill(0.0)
         return out
     }
 

@@ -77,6 +77,14 @@ class Sha512 {
         return out
     }
 
+    /** Clear everything derived from the input. For a caller that hashed a secret. */
+    internal fun wipe() {
+        finished = true
+        block.fill(0)
+        w.fill(0)
+        h.fill(0)
+    }
+
     private fun processBlock(buf: ByteArray, start: Int) {
         for (t in 0 until 16) {
             val o = start + t * 8

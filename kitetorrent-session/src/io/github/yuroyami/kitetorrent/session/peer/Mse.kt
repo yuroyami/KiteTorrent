@@ -189,7 +189,8 @@ object Mse {
         // A->B: Ya (PadA follows, skipped at the req1 sync)
         val ya = raw.readExactly(DhKeyExchange.KEY_LEN)
         val secret = withKeyExchange(rng) { dh ->
-            dh.computeSecret(ya).also { raw.write(dh.publicKey + randomPad(rng)) }  // B->A: Yb, PadB
+            raw.write(dh.publicKey + randomPad(rng))                     // B->A: Yb, PadB
+            dh.computeSecret(ya)
         }
         return try {
             accept(raw, infoHashes, secret, allowedEncLevel, preferRc4)

@@ -108,7 +108,7 @@ No workflow runs these tests. `.github/workflows/` builds the docs only.
 **Pure core (`:kitetorrent`):**
 
 - **Bencoding.** `Bencode` (canonical, byte-sorted keys) and `Bdecode` to a queryable `BdecodeNode`.
-- **Crypto.** SHA-1/256/512, ed25519 (RFC 8032 validated), RC4, Diffie-Hellman and MSE, all in pure Kotlin. The secret-dependent paths take the same steps for every secret.
+- **Crypto.** SHA-1/256/512, ed25519 (RFC 8032 validated), RC4, Diffie-Hellman and MSE, all in pure Kotlin. The Ed25519 and Diffie-Hellman arithmetic takes the same steps for every secret, but none of this is a hardened implementation: RC4 indexes a table with secret values, and no compiler promises constant time.
 - **Torrents.** `TorrentInfo` and `FileStorage` for v1, v2 and hybrid with correct info-hashes, `CreateTorrent`, `MagnetUri`, merkle trees and resume data.
 - **Protocol and algorithms.** The peer wire-protocol codec, the `PiecePicker` with its full option set, the peer list, the IP filter and client-ID parsing.
 - **DHT data.** Node IDs (BEP-42), a k-bucket routing table, KRPC messages and mutable/immutable storage (BEP-44).
