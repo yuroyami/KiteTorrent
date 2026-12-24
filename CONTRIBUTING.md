@@ -37,11 +37,11 @@ live socket and disk tests, which exist for the JVM alone:
 ./kotlin test -p iosSimulatorArm64
 ```
 
-Core on Node. `./kotlin test` cannot run the JS tests, so this script links them and runs them in
-Node. It has no per-test timeout, so the slow crypto tests of #62 pass here:
+Core on Node and in a headless Chrome. `./kotlin test` cannot run the JS tests, so this script links
+them and runs them. A test that takes longer than two seconds fails:
 
 ```bash
-python3 .github/scripts/web-tests/run.py
+python3 .github/scripts/web-tests/run.py --target node --target browser
 ```
 
 Android artifacts:

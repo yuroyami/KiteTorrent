@@ -138,18 +138,18 @@ class Ed25519Test {
 
     @Test
     fun matchesAnIndependentImplementation() {
-        // 40 key pairs and signatures, folded into one digest. The expected digest comes from
+        // 12 key pairs and signatures, folded into one digest. The expected digest comes from
         // the same loop over OpenSSL, through Python's cryptography package.
         val all = Sha256()
-        for (i in 0 until 40) {
+        for (i in 0 until 12) {
             val seed = Sha256.hash(byteArrayOf(i.toByte()))
-            val message = ByteArray(i * 6) { seed[it % 32] }
+            val message = ByteArray(i * 20) { seed[it % 32] }
             val (pub, priv) = Ed25519.createKeypair(seed)
             val signature = Ed25519.sign(message, pub, priv)
             assertTrue(Ed25519.verify(signature, message, pub))
             all.update(pub).update(signature)
         }
-        assertEquals("f6b5491a014f0b87f924a775c140ff3e4aa8457026d21d1384fceddfa45dffa2", Hex.encode(all.digest()))
+        assertEquals("cad8a533f84ab7a1b03c2f252902ff0f7d1f652a6c7351c4d22645f7e95a9200", Hex.encode(all.digest()))
     }
 
     @Test

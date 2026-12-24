@@ -13,9 +13,6 @@ The build and test commands are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Things that cost someone time already.
 
-- The JS test script (`.github/scripts/web-tests/run.py`) has no per-test timeout.
-  The slow Diffie-Hellman and Ed25519 tests pass there, so a green JS run does not
-  close #62.
 - Everything under `build/` is ignored and overwritten by the next task. A number
   read from a generated report today may be gone tomorrow, so never cite one as
   durable evidence. See #85.

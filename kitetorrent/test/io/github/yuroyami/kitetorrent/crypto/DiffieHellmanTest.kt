@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.crypto
 
-import io.github.yuroyami.kitetorrent.math.BigInt
+import io.github.yuroyami.kitetorrent.Hex
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -12,34 +12,35 @@ import kotlin.test.assertTrue
  */
 class DhKeyExchangeTest {
 
-    /** The MSE prime, written out again so the test does not trust the production constant. */
-    private val PRIME = BigInt.fromHex(
+    /** The MSE prime minus [n], with the prime written out again rather than read from the code. */
+    private fun primeMinus(n: Int): ByteArray = Hex.decode(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74" +
             "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437" +
             "4FE1356D6D51C245E485B576625E7EC6F44C42E9A63A36210000000000090563"
-    )
+    ).also { it[95] = (it[95] - n).toByte() }
 
     @Test
-    fun agreesWithTextbookArithmetic() {
-        val edge = PRIME.toFixedBytes(96)
-        val exponents = List(6) { SeededRandom(it).nextBytes(96).also { b -> b[0] = 0x7f } } +
-            listOf(ByteArray(96).also { it[0] = 1 }, edge.copyOf().also { it[95] = (it[95] - 2).toByte() })
-        for ((i, e) in exponents.withIndex()) {
-            val dh = DhKeyExchange.fromSecret(e)
-            assertTrue(BigInt.TWO.modPow(BigInt.fromBytes(e), PRIME).toFixedBytes(96).contentEquals(dh.publicKey))
-            val remote = SeededRandom(100 + i).nextBytes(96).also { it[0] = (it[0].toInt() and 0x7f).toByte() }
-            val expected = BigInt.fromBytes(remote).modPow(BigInt.fromBytes(e), PRIME).toFixedBytes(96)
-            assertTrue(expected.contentEquals(dh.computeSecret(remote)))
+    fun matchesAnIndependentImplementation() {
+        // 20 public keys and shared secrets, folded into one digest. The expected digest comes from
+        // the same loop over Python's pow(). The last two use the largest secret and remote key.
+        fun bytes(tag: Int, i: Int): ByteArray =
+            (0..2).map { Sha256.hash(byteArrayOf(tag.toByte(), i.toByte(), it.toByte())) }
+                .reduce { a, b -> a + b }
+                .also { it[0] = (it[0].toInt() and 0x7f).toByte() }
+
+        val all = Sha256()
+        for (i in 0 until 20) {
+            val secret = if (i == 18) primeMinus(2) else bytes(1, i)
+            val remote = if (i == 19) primeMinus(2) else bytes(2, i)
+            val dh = DhKeyExchange.fromSecret(secret)
+            all.update(dh.publicKey).update(dh.computeSecret(remote))
         }
-        // The largest remote key allowed is P - 2, and P - 1 is not.
-        val dh = DhKeyExchange.fromSecret(exponents[0])
-        val largest = edge.copyOf().also { it[95] = (it[95] - 2).toByte() }
-        val expected = BigInt.fromBytes(largest).modPow(BigInt.fromBytes(exponents[0]), PRIME).toFixedBytes(96)
-        assertTrue(expected.contentEquals(dh.computeSecret(largest)))
-        assertFailsWith<IllegalArgumentException> {
-            dh.computeSecret(edge.copyOf().also { it[95] = (it[95] - 1).toByte() })
+        assertEquals("69044a02385aca04c8e4442b34f1375fbbb5e5e5b4b6903d5ef0c1680b0d0c80", Hex.encode(all.digest()))
+
+        val dh = DhKeyExchange.fromSecret(byteArrayOf(2))
+        for (bad in listOf(primeMinus(1), primeMinus(0), ByteArray(96) { -1 })) {
+            assertFailsWith<IllegalArgumentException> { dh.computeSecret(bad) }
         }
-        assertFailsWith<IllegalArgumentException> { dh.computeSecret(ByteArray(96) { -1 }) }
     }
 
     @Test
@@ -113,20 +114,19 @@ class DhKeyExchangeTest {
 
     @Test
     fun rejectsSecretsOutsideThePrivateRange() {
-        val primeMinusOne = PRIME.toFixedBytes(96).also { it[95] = (it[95] - 1).toByte() }
         val bad = listOf(
             ByteArray(0),
             ByteArray(96),
             byteArrayOf(1),
-            primeMinusOne,
-            PRIME.toFixedBytes(96),
+            primeMinus(1),
+            primeMinus(0),
             ByteArray(96) { -1 },
             ByteArray(97) { 1 },
         )
         for (secret in bad) assertFailsWith<IllegalArgumentException> { DhKeyExchange.fromSecret(secret) }
         // The two ends of the range are allowed.
         assertEquals(4, DhKeyExchange.fromSecret(byteArrayOf(2)).publicKey.last())
-        DhKeyExchange.fromSecret(primeMinusOne.also { it[95] = (it[95] - 1).toByte() })
+        DhKeyExchange.fromSecret(primeMinus(2))
     }
 
     @Test
