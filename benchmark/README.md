@@ -30,7 +30,7 @@ On an Apple simulator the tests of `benchmark-core` run each benchmark briefly a
 
 ## Read them
 
-Each result has the median time of one operation, the quartiles around it, the 99th percentile, the maximum, and the bytes that one operation allocates. Whole downloads and transports are per MiB.
+Each result has the median time of one operation, the quartiles around it, the 99th percentile, the maximum, and the bytes that one operation allocates. Whole downloads and transports are per MiB. A comparison ignores up to 32 bytes more or less, which is noise of the measurement, so the smallest operations can grow by that without a report.
 
 `session/lock-wait` is how long a question to a torrent has to wait while it downloads from 20 peers. It shows how long the lock of the torrent is held.
 

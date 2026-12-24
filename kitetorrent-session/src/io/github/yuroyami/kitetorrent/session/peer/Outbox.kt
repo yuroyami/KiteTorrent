@@ -48,7 +48,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
             check()
             if (!queueing) return@withLock false
             if (controlBytes + frame.size > MAX_CONTROL_BYTES && control.isNotEmpty()) {
-                throw fail(ProtocolException("${stream.remoteAddress} does not read what it is sent"))
+                throw fail(ProtocolException("the peer does not read what it is sent"))
             }
             control.addLast(frame)
             controlBytes += frame.size
@@ -93,7 +93,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
             block()
         } finally {
             watcher.cancel()
-            fail(ProtocolException("the connection is over"))
+            fail(DisconnectedException("the connection is over"))
             writer.cancel()
         }
     }
@@ -115,8 +115,13 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
     }
 
     private fun check() {
-        failure?.let { throw ProtocolException("cannot send to ${stream.remoteAddress}: ${it.message}") }
+        failure?.let { throw cannotSend(it) }
     }
+
+    /** What whoever wants to send gets to see, when [cause] has ended the connection. */
+    private fun cannotSend(cause: Throwable?): ProtocolException =
+        if (cause is ProtocolException && cause !is DisconnectedException) ProtocolException("cannot send: ${cause.message}")
+        else DisconnectedException("cannot send", cause)
 
     /** Note that it is over, and tell everyone who waits. */
     private fun fail(cause: Throwable): Throwable {
@@ -139,7 +144,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
                         try {
                             if (wanted && next.frame.isNotEmpty()) write(next.frame)
                         } catch (e: Throwable) {
-                            next.done.completeExceptionally(ProtocolException("cannot send to ${stream.remoteAddress}: ${e.message}"))
+                            next.done.completeExceptionally(cannotSend(e))
                             throw e
                         }
                         next.done.complete(wanted)
@@ -154,7 +159,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
         } finally {
             withContext(NonCancellable) {
                 lock.withLock {
-                    val gone = ProtocolException("cannot send to ${stream.remoteAddress}: ${failure?.message}")
+                    val gone = cannotSend(failure)
                     for (entry in bulk) entry.done.completeExceptionally(gone)
                     bulk.clear()
                     control.clear()
@@ -166,14 +171,13 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
 
     private suspend fun write(frame: ByteArray) = writing.withLock {
         check()
-        var whole = false
         try {
             if (writeTimeoutMs <= 0) stream.write(frame)
             else withTimeoutOrNull(writeTimeoutMs) { stream.write(frame) }
-                ?: throw ProtocolException("${stream.remoteAddress} does not read what it is sent")
-            whole = true
-        } finally {
-            if (!whole) fail(ProtocolException("a message was cut short"))
+                ?: throw ProtocolException("the peer does not read what it is sent")
+        } catch (e: Throwable) {
+            fail(e as? ProtocolException ?: DisconnectedException("a message was cut short", e))
+            throw e
         }
     }
 

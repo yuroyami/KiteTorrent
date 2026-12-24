@@ -149,7 +149,17 @@ class MetainfoRulesTest {
             }
         }
         // each of them is short enough, and all together are not
-        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("n".repeat(4_000)), List(51_000) { listOf(Entry.of("$it")) }) }
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("n".repeat(4_000)), List(13_000) { listOf(Entry.of("$it")) }) }
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "both parts are fine, but not together") {
+            named(Entry.of("n".repeat(3_000)), listOf(listOf(Entry.of("f".repeat(2_000)))))
+        }
+        // One long directory for many files, which v2 has only once.
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) {
+            changed(v2()) { root ->
+                val file = root.info().dict("file tree")["a"]!!
+                root.info().dict("file tree")["d".repeat(4_000)] = Entry.dict().also { for (i in 0 until 13_000) it["$i"] = file }
+            }
+        }
     }
 
     @Test

@@ -239,19 +239,19 @@ class DhtNode(
 
     /**
      * Ask the router nodes for their neighbours, then look ourselves up to fill the table. Returns
-     * how many of [routers] have answered.
+     * how many of [routers] have answered, and how many have a name that nobody knows.
      */
-    suspend fun bootstrap(routers: List<Pair<String, Int>>): Int = onNode {
-        val answered = routers.map { (host, port) ->
+    suspend fun bootstrap(routers: List<Pair<String, Int>>): Pair<Int, Int> = onNode {
+        val answers = routers.map { (host, port) ->
             async {
-                val address = resolve(host) ?: return@async false
+                val address = resolve(host) ?: return@async null
                 val response = ask(address, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
                 if (response != null) absorbNodes(response, address, port)
                 response != null
             }
         }.awaitAll()
         lookup(nodeId) // populate the routing table around our own id
-        answered.count { it }
+        answers.count { it == true } to answers.count { it == null }
     }
 
     /** Ping the node at [host]:[port], and remember it if it answers. */

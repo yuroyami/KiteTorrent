@@ -61,6 +61,21 @@ class HashPickerTest {
     ) = PeerMessage.Hashes(piecesRoot, base, index, length, proofLayers, hashes)
 
     @Test
+    fun it_knows_who_has_kept_it_waiting() {
+        val swarm = Swarm(block, 1500)
+        assertEquals(0, swarm.picker.failuresOf("a"))
+        val first = assertNotNull(swarm.ask("a"))
+        assertNotNull(swarm.ask("a"))
+        assertNotNull(swarm.ask("b"))
+        assertTrue(swarm.picker.onHashReject("a", swarm.reject(first), 0))
+        assertEquals(1, swarm.picker.failuresOf("a"))
+        swarm.picker.expire(1_000_000)
+        assertEquals(listOf(2, 1), listOf("a", "b").map(swarm.picker::failuresOf))
+        swarm.picker.onPeerGone("a")
+        assertEquals(0, swarm.picker.failuresOf("a"))
+    }
+
+    @Test
     fun every_request_can_be_answered_and_every_answer_is_accepted() {
         for (pieces in listOf(2, 3, 4, 5, 512, 513, 1500, 8200)) for (blocksPerPiece in if (pieces > 1000) listOf(1) else listOf(1, 2, 8)) {
             val swarm = Swarm(blocksPerPiece * block, pieces * blocksPerPiece)

@@ -30,6 +30,7 @@ internal object TorrentFiles {
     fun fromList(info: BdecodeNode, name: String): List<Item> {
         val list = info.dictFindList("files")
         if (!list.isValid) return listOf(itemOf(name, info))
+        val room = Room(name)
         return List(list.listSize()) { i ->
             val file = list.listAt(i)
             if (file.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "file $i is no dictionary")
@@ -37,7 +38,7 @@ internal object TorrentFiles {
             val parts = partsOf(names)
             val problem = if (parts.isEmpty()) "file $i has no path" else problemOf(parts)
             when {
-                problem == null -> itemOf(parts.joinToString("/"), file)
+                problem == null -> itemOf(parts.joinToString("/").also(room::take), file)
                 // Nobody writes those, and there are torrents in which they have no path.
                 isPad(file) -> itemOf(".pad/$i", file)
                 else -> fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, problem)
@@ -82,10 +83,26 @@ internal object TorrentFiles {
         return Item(path, size, 'p' in attributes, symlink, 'x' in attributes, 'h' in attributes, piecesRoot)
     }
 
-    /** The v2 files: a dictionary for each directory, and one with an empty key for each file. */
-    fun fromTree(tree: BdecodeNode): List<Item> {
+    /**
+     * Each file has its whole path with the name of the torrent in front, so a long name costs much
+     * more memory than it takes in the torrent. This is counted before there are too many.
+     */
+    private class Room(private val name: String) {
+        private var left = MAX_CHARACTERS
+
+        fun take(path: String) {
+            left -= name.length + path.length
+            if (left < 0) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "the paths are too long")
+        }
+    }
+
+    /**
+     * The v2 files of the torrent [name]: a dictionary for each directory, and one with an empty key
+     * for each file.
+     */
+    fun fromTree(tree: BdecodeNode, name: String): List<Item> {
         val out = ArrayList<Item>()
-        collect(tree, "", out)
+        collect(tree, "", out, Room(name))
         // the length of what a root belongs to is part of it, so there cannot be two
         val sizes = HashMap<Sha256Hash, Long>()
         for (file in out) if (file.piecesRoot != null && (sizes.getOrPut(file.piecesRoot) { file.size }) != file.size) {
@@ -94,7 +111,7 @@ internal object TorrentFiles {
         return out
     }
 
-    private fun collect(directory: BdecodeNode, path: String, out: ArrayList<Item>) {
+    private fun collect(directory: BdecodeNode, path: String, out: ArrayList<Item>, room: Room) {
         if (directory.dictSize() == 0) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a directory is empty")
         for (i in 0 until directory.dictSize()) {
             val (key, child) = directory.dictAt(i)
@@ -107,7 +124,8 @@ internal object TorrentFiles {
                 val below = if (path.isEmpty()) name else "$path/$name"
                 (RelativePath.problemOfPart(name) ?: if (below.length > RelativePath.MAX_LENGTH) "a path has ${below.length} characters" else null)
                     ?.let { fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, it) }
-                collect(child, below, out)
+                room.take(below)
+                collect(child, below, out, room)
             }
         }
     }
@@ -150,8 +168,8 @@ internal object TorrentFiles {
 
     private fun ceilTo(size: Long, step: Int): Long = (size + step - 1) / step * step
 
-    /** Far more than a million files have with paths of a usual length. */
-    private const val MAX_CHARACTERS = 200_000_000L
+    /** Enough for half a million files with paths of 100 characters. */
+    private const val MAX_CHARACTERS = 50_000_000L
 
     /** No two files may have the same path, and none may be where another one needs a directory. */
     private fun checkPlaces(files: List<Item>) {
@@ -183,12 +201,11 @@ internal object TorrentFiles {
         // what the pieces can hold at most, which is far from an overflow
         val most = FileStorage.MAX_PIECES.toLong() * pieceLength
         checkPlaces(files)
-        // Each file has the whole path, so a long name costs much more memory than it takes in the torrent.
-        if (files.sumOf { it.path.length.toLong() + name.length } > MAX_CHARACTERS) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "the paths are too long")
         var end = 0L
         val entries = files.map { file ->
             if (file.size > most - end) fail(LibtorrentError.TOO_MANY_PIECES_IN_TORRENT)
             val path = if (isSingle) name else "$name/${file.path}"
+            if (path.length > RelativePath.MAX_LENGTH) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a path has ${path.length} characters")
             FileEntry(path, file.size, end, file.piecesRoot, file.isPad, file.symlink, file.isExecutable, file.isHidden).also { end += file.size }
         }
         if (!isV2Only) return FileStorage(name, pieceLength, entries)

@@ -17,7 +17,10 @@ import io.ktor.utils.io.writeFully
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
@@ -409,7 +412,13 @@ suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String
 /** Ask [proxy] for a UDP relay. Only SOCKS5 has them. */
 internal suspend fun NetworkRuntime.openUdpRelay(proxy: ProxyConfig): Socks5UdpAssociation {
     if (proxy !is Socks5Config) throw OutboundBlockedException("only a SOCKS5 proxy can carry UDP")
-    val control = connectTcp(proxy.host, proxy.port, PROXY_TIMEOUT_MS, Traffic.PROXY)
+    val control = try {
+        connectTcp(proxy.host, proxy.port, PROXY_TIMEOUT_MS, Traffic.PROXY)
+    } catch (_: TimeoutCancellationException) {
+        // Whoever called this would take it for the end of its own coroutine.
+        currentCoroutineContext().ensureActive()
+        throw ProxyException("SOCKS5: the proxy does not answer")
+    }
     try {
         return withTimeoutOrNull(PROXY_TIMEOUT_MS) { socks5UdpAssociate(control, proxy) }
             ?: throw ProxyException("SOCKS5: no answer to UDP ASSOCIATE")

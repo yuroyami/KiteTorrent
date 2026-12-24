@@ -13,11 +13,16 @@ import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.session.net.NameNotFoundException
 import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.ProxyException
+import io.github.yuroyami.kitetorrent.session.net.UtpEofException
+import io.github.yuroyami.kitetorrent.session.net.UtpResetException
+import io.github.yuroyami.kitetorrent.session.peer.DisconnectedException
 import io.github.yuroyami.kitetorrent.session.peer.HandshakeException
 import io.github.yuroyami.kitetorrent.session.peer.MseException
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,6 +210,11 @@ private val PRIVATE_AREAS = setOf(
     Area.INBOUND, Area.PEER_CONNECT, Area.PEER_HANDSHAKE, Area.PEER, Area.METADATA, Area.STORAGE, Area.CALLBACK,
 )
 
+/** Whether this only says that the other side has gone, or that we have closed the connection. */
+internal fun Throwable.isHangUp(): Boolean =
+    this is IOException || this is DisconnectedException || this is UtpEofException || this is UtpResetException ||
+        this is ClosedSendChannelException || this is ClosedReceiveChannelException
+
 private val Throwable.name: String get() = this::class.simpleName ?: "it failed"
 
 private fun kindOf(area: Area, cause: Throwable): FailureKind {
@@ -217,6 +227,7 @@ private fun kindOf(area: Area, cause: Throwable): FailureKind {
             is TimeoutCancellationException -> return FailureKind.TIMEOUT
             is TrackerFailure, is DhtProtocolException -> return FailureKind.REFUSED
             is MissingDataException, is StorageCollisionException -> return FailureKind.STORAGE
+            is DisconnectedException -> return FailureKind.NETWORK
             is PeerWireException, is HandshakeException, is MseException, is BdecodeException -> return FailureKind.PROTOCOL
             is TorrentException -> return when (e.error) {
                 LibtorrentError.TIMED_OUT -> FailureKind.TIMEOUT

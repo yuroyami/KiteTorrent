@@ -69,7 +69,8 @@ class PeerConnectionTest {
         val ex = assertFailsWith<HandshakeException> {
             conn.performHandshake()
         }
-        assertTrue(ex.message!!.contains("info-hash mismatch"))
+        assertTrue("another torrent" in ex.message!!)
+        assertFalse(wrongInfoHash.toHex() in ex.message!!, "it may be logged")
         // peer-id must not have been recorded on a failed handshake.
         assertEquals(null, conn.remotePeerId)
     }

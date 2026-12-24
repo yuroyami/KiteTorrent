@@ -91,7 +91,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -110,7 +109,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.io.IOException
 
 /** What a [TorrentSession] gets from the engine that runs it. */
 internal class EngineLinks(
@@ -2088,7 +2086,7 @@ class TorrentSession(
             throw e
         } catch (e: Exception) {
             // It may have hung up while we were sending to it, and that is no failure.
-            if (!isKnown || (e !is IOException && e !is ClosedSendChannelException)) {
+            if (!isKnown || !e.isHangUp()) {
                 reason = links.failures.record(if (isKnown) Area.PEER else Area.PEER_HANDSHAKE, e).message
             }
         } finally {
@@ -2194,7 +2192,8 @@ class TorrentSession(
                 throw e
             } catch (e: PeerWireException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (!e.isHangUp()) links.failures.record(Area.INTERNAL, e)
                 // It has hung up. It may still be reading, and what it sent before counts.
                 lock.withLock {
                     ctx.leaving = true
@@ -2405,8 +2404,14 @@ class TorrentSession(
     /** Requests that got no answer are given up, and then everyone is asked again. */
     private suspend fun requestMissingHashes() {
         if (checkable == null) return
-        treeLock.withLock { roots?.picker?.expire(nowMs()) }
-        for (ctx in snapshotPeers()) requestHashes(ctx)
+        val peers = snapshotPeers()
+        val failures = treeLock.withLock {
+            val picker = roots?.picker ?: return
+            picker.expire(nowMs())
+            peers.associateWith { picker.failuresOf(it.pc) }
+        }
+        // First those that have not kept us waiting yet.
+        for (ctx in peers.sortedBy(failures::getValue)) requestHashes(ctx)
     }
 
     /**

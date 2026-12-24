@@ -353,6 +353,10 @@ class KiteTorrentEngine(
     @Volatile
     private var proxyFailure: Failure? = null
 
+    /** Whether the shared UDP socket has a way out. */
+    @Volatile
+    private var isRouted = false
+
     /** Keeps announce keys of different installations and runs apart. See [TrackerKey.derive]. */
     private val keySecret = ByteArray(20).also(SystemRandom::nextBytes)
 
@@ -445,6 +449,7 @@ class KiteTorrentEngine(
         if (enableUtp) {
             utpManager = UtpSocketManager(shared, services).also { mgr ->
                 mgr.onIncomingConnection = { stream -> acceptUtpPeer(mgr, stream) }
+                mgr.onOverflow = { log.record(Area.DHT, FailureKind.OTHER, "more messages came in than can be answered") }
                 mgr.start()
             }
         }
@@ -539,6 +544,9 @@ class KiteTorrentEngine(
             }
             dht?.changeIdentity()
         }
+        // Whatever failed was on the old way.
+        isRouted = false
+        proxyFailure = null
         val settled = CompletableDeferred<Unit>()
         routeJob = work.launch {
             routeUdp(socket) { settled.complete(Unit) }
@@ -555,12 +563,13 @@ class KiteTorrentEngine(
                 val proxy = network.proxyFor(Traffic.PEER)
                 if (proxy == null) {
                     socket.goDirect()
-                    proxyFailure = null
+                    isRouted = true
                     return
                 }
                 val relay = network.openUdpRelay(proxy)
                 socket.goThrough(relay)
                 proxyFailure = null
+                isRouted = true
                 fails = 0
                 onSettled()
                 relay.awaitEnd()
@@ -583,6 +592,7 @@ class KiteTorrentEngine(
     }
 
     private fun proxyFailed(failure: Failure) {
+        isRouted = false
         proxyFailure = log.record(failure)
         postAlert(UdpErrorAlert(proxyUrl()?.substringAfter("://").orEmpty(), "proxy", failure.message))
     }
@@ -881,7 +891,7 @@ class KiteTorrentEngine(
                     delay(ACCEPT_RETRY_MS) // out of file descriptors, for example
                     continue
                 }
-                val ticket = inboundGate.enter(hostOf(conn.remoteAddress).orEmpty())
+                val ticket = admit(conn.remoteAddress)
                 if (ticket == null) {
                     conn.close()
                     continue
@@ -907,11 +917,16 @@ class KiteTorrentEngine(
         network.awaitClosed(listening)
     }
 
+    /** A place in the gate for a connection from [address], or null if there is none. */
+    private fun admit(address: String): InboundGate.Ticket? = inboundGate.enter(hostOf(address).orEmpty()).also {
+        if (it == null) log.record(Area.INBOUND, FailureKind.REFUSED, "too many connections are in their handshakes")
+    }
+
     /** Accept one inbound µTP peer: detect plaintext/MSE and route by info-hash. */
     private suspend fun acceptUtpPeer(mgr: UtpSocketManager, stream: UtpStream) {
         try {
             if (anonymousMode()) return // it does not accept anyone over TCP either
-            val ticket = inboundGate.enter(hostOf(stream.remoteAddress).orEmpty()) ?: return
+            val ticket = admit(stream.remoteAddress) ?: return
             val routing = strangers.launch { routeInbound(stream, { mgr.disconnect(stream) }, ticket::leave) }
             routing.invokeOnCompletion { ticket.leave() }
             try {
@@ -945,7 +960,9 @@ class KiteTorrentEngine(
                 return
             }
             // It stays in the gate until the torrent has admitted it or turned it away.
-            registry.sessions[hello.infoHash]?.acceptInbound(secured, close, hello, onSettled)
+            val session = registry.sessions[hello.infoHash]
+            if (session == null) log.record(Area.INBOUND, FailureKind.REFUSED, "it wants a torrent that is not here")
+            else session.acceptInbound(secured, close, hello, onSettled)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -983,8 +1000,11 @@ class KiteTorrentEngine(
      * of them have answered, which is 0 when the DHT is off. One is enough.
      */
     suspend fun bootstrapDht(routers: List<Pair<String, Int>>): Int {
-        val answered = (dht ?: return 0).bootstrap(routers)
-        if (answered == 0 && routers.isNotEmpty()) log.record(Area.DHT, FailureKind.TIMEOUT, "none of the ${routers.size} routers has answered")
+        val (answered, unknown) = (dht ?: return 0).bootstrap(routers)
+        if (answered == 0 && routers.isNotEmpty()) {
+            if (unknown == routers.size) log.record(Area.DHT, FailureKind.NAME_LOOKUP, "none of the ${routers.size} routers was found")
+            else log.record(Area.DHT, FailureKind.TIMEOUT, "none of the ${routers.size} routers has answered")
+        }
         return answered
     }
 
@@ -1506,8 +1526,8 @@ class KiteTorrentEngine(
         return EngineStatus(
             phase = phase,
             tcp = part(isUp && !isAnonymous, server != null, listenFailure),
-            udp = part(isUp && sharedUdp != null, works = proxyFailure == null, proxyFailure),
-            dht = part(dhtStats != null, works = dhtStats != null && dhtStats.nodes > 0 && proxyFailure == null, proxyFailure),
+            udp = part(isUp && sharedUdp != null, works = isRouted, proxyFailure),
+            dht = part(dhtStats != null, works = dhtStats != null && dhtStats.nodes > 0 && isRouted, proxyFailure),
             upnp = part(isUp && natJob != null && wantsUpnp(), upnpReported != null && upnpFailure == null, upnpFailure),
             natPmp = part(isUp && natJob != null && natPmpGateway() != null, natpmpTcp != null && natPmpFailure == null, natPmpFailure),
             https = httpsStatus(isUp),
@@ -1649,7 +1669,7 @@ class KiteTorrentEngine(
         failure
     }
 
-    /** [leaseSeconds] is for the other port, if that one is mapped. */
+    /** [leaseSeconds] says when to try again: with half of it gone, like a renewal. */
     private class NotMappedException(kind: FailureKind, message: String, val leaseSeconds: Long? = null) : Exception(message) {
         val failure = Failure(Area.PORT_MAPPING, kind, null, message)
     }
@@ -1669,7 +1689,7 @@ class KiteTorrentEngine(
         val socket = network.openUdp(Traffic.GATEWAY)
         try {
             val igd = Upnp.discoverIgd(gatewayFetcher, socket)
-                ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered")
+                ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered", lease.toLong())
             // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
             upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpMapped = true, udpMapped = true)
             upnpMapped(Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease))
@@ -1717,11 +1737,15 @@ class KiteTorrentEngine(
             }
         }
         // One answer was lost and we still have the port: ask again soon, before the lease ends.
-        if ((tcp == null && natpmpTcp != null) || (udp == null && natpmpUdp != null)) return 0
-        if (tcp == null || udp == null) {
-            val what = listOfNotNull("TCP".takeIf { tcp == null }, "UDP".takeIf { udp == null }).joinToString(" and ")
-            throw NotMappedException(FailureKind.REFUSED, "the router did not map the $what port, or has not answered", (tcp ?: udp)?.lifetimeSeconds)
+        val soon = (tcp == null && natpmpTcp != null) || (udp == null && natpmpUdp != null)
+        if (natpmpTcp == null || natpmpUdp == null) {
+            val what = listOfNotNull("TCP".takeIf { natpmpTcp == null }, "UDP".takeIf { natpmpUdp == null }).joinToString(" and ")
+            throw NotMappedException(
+                FailureKind.REFUSED, "the router did not map the $what port, or has not answered",
+                if (soon) 0 else (tcp ?: udp)?.lifetimeSeconds,
+            )
         }
+        if (soon) return 0
         return listOfNotNull(tcp?.lifetimeSeconds, udp?.lifetimeSeconds).minOrNull() ?: Upnp.DEFAULT_LEASE_SECONDS.toLong()
     }
 

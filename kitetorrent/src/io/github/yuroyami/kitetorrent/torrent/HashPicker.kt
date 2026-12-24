@@ -188,6 +188,7 @@ class HashPicker(
     fun onPeerGone(peer: Any) {
         byPeer.remove(peer)?.forEach { it.asked.remove(peer) }
         for (bucket in buckets) bucket.failures.remove(peer)
+        failuresOf.remove(peer)
     }
 
     /** Gives up the requests that have waited for more than [TIMEOUT_MS]. */
@@ -200,7 +201,13 @@ class HashPicker(
         bucket.asked.remove(peer)
         forget(bucket, peer)
         bucket.failures[peer] = Failure((bucket.failures[peer]?.times ?: 0) + 1, now)
+        failuresOf[peer] = failuresOf(peer) + 1
     }
+
+    private val failuresOf = HashMap<Any, Int>()
+
+    /** How often [peer] has not given what it was asked for. Whoever has the fewest should be asked first. */
+    fun failuresOf(peer: Any): Int = failuresOf[peer] ?: 0
 
     /** The bucket that [peer] was asked for with exactly this request. */
     private fun answered(peer: Any, root: ByteArray, base: Int, index: Int, length: Int, proofLayers: Int): Bucket? =

@@ -211,7 +211,7 @@ class TorrentInfo private constructor(
                 fail(LibtorrentError.INVALID_BENCODING, "the info dictionary of a v2 torrent has to be canonical")
             }
 
-            val v2Files = if (hasV2) TorrentFiles.fromTree(fileTree) else null
+            val v2Files = if (hasV2) TorrentFiles.fromTree(fileTree, name) else null
             val storage = if (hasV1) {
                 val v1Files = TorrentFiles.fromList(info, name)
                 val files = if (v2Files == null) v1Files else TorrentFiles.joined(v1Files, v2Files, pieceLength.toInt())

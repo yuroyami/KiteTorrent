@@ -212,7 +212,7 @@ class FailureReportsTest {
         engine.start()
         assertEquals(PartState.WAITING, engine.status().dht.state)
         assertEquals(0, engine.bootstrapDht(listOf("no-such-host.invalid" to 6881)))
-        engine.onlyFailure(Area.DHT, FailureKind.TIMEOUT)
+        engine.onlyFailure(Area.DHT, FailureKind.NAME_LOOKUP)
         UdpSink.dhtNode().use { node ->
             assertEquals(1, engine.bootstrapDht(listOf("127.0.0.1" to node.port)))
             val status = engine.status()

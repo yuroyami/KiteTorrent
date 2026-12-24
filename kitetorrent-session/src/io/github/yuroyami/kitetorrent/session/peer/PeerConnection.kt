@@ -178,7 +178,7 @@ class PeerConnection(
         // 4. info-hash check: errors::invalid_info_hash on mismatch.
         if (hs.infoHash != infoHash) {
             throw HandshakeException(
-                "info-hash mismatch: peer offered ${hs.infoHash.toHex()}, expected ${infoHash.toHex()}",
+                "the peer offers another torrent",
             )
         }
 
@@ -205,7 +205,7 @@ class PeerConnection(
 
     /**
      * Mark this connection [disconnected] so any subsequent `send*` call fails
-     * immediately with [ProtocolException] instead of writing onto a stream the
+     * immediately with [DisconnectedException] instead of writing onto a stream the
      * orchestrator is about to close. Idempotent and safe to call from the
      * orchestrator on a self-connect, a duplicate peer-id, or a protocol error.
      * This is the analogue of libtorrent's `disconnect(...)` decision point.
@@ -221,7 +221,7 @@ class PeerConnection(
 
     /** Guard every outgoing write: refuse to emit a frame after [disconnect]. */
     private fun ensureWritable() {
-        if (disconnected) throw ProtocolException("connection to $remoteAddress is disconnected")
+        if (disconnected) throw DisconnectedException("this connection was ended")
     }
 
     /**
@@ -234,7 +234,7 @@ class PeerConnection(
         require(!infoHash.isAllZeros()) { "cannot handshake on an all-zero info-hash" }
         if (remote.infoHash != infoHash) {
             throw HandshakeException(
-                "info-hash mismatch: peer offered ${remote.infoHash.toHex()}, expected ${infoHash.toHex()}",
+                "the peer wants another torrent",
             )
         }
         outbox.send(Handshake.encode(infoHash, ourPeerId, ourReserved))
@@ -299,7 +299,7 @@ class PeerConnection(
         while (true) {
             val body = if (readTimeoutMs <= 0) readFrame(maxMessageLength) else {
                 withTimeoutOrNull(readTimeoutMs) { readFrame(maxMessageLength) }
-                    ?: throw ProtocolException("$remoteAddress sent no whole message for $readTimeoutMs ms")
+                    ?: throw ProtocolException("no whole message for $readTimeoutMs ms")
             }
             if (body.isEmpty()) {
                 // keep-alive: no id, no body. write_keepalive() sends {0,0,0,0}.
@@ -498,7 +498,7 @@ class PeerConnection(
 
     /** Refuse to send a message that the peer never said it understands. */
     private fun requireNegotiated(supported: Boolean, feature: String) =
-        check(supported) { "$remoteAddress did not negotiate the $feature" }
+        check(supported) { "the peer did not negotiate the $feature" }
 
     /** Send `have_all` (BEP-6, `write_have_all`). It replaces a full bitfield when seeding. */
     suspend fun sendHaveAll() {
@@ -631,4 +631,7 @@ class HandshakeException(message: String) : RuntimeException(message)
  * (for example with a wrong-sized bitfield). These match the family
  * of `peer_error` disconnects in libtorrent. The connection must be closed.
  */
-class ProtocolException(message: String) : PeerWireException(message)
+open class ProtocolException(message: String) : PeerWireException(message)
+
+/** Nothing can be sent, because the connection has ended. Nobody broke a rule. */
+class DisconnectedException(message: String, override val cause: Throwable? = null) : ProtocolException(message)

@@ -105,7 +105,10 @@ class UtpSocketManager(
     private val clock = MonotonicMicros()
 
     /** Datagrams that are not uTP. Bounded, since nothing says that somebody keeps up with them. */
-    private val otherInbox = Channel<UdpPacket>(OTHER_INBOX_SIZE, BufferOverflow.DROP_OLDEST)
+    private val otherInbox = Channel<UdpPacket>(OTHER_INBOX_SIZE, BufferOverflow.DROP_OLDEST) { onOverflow?.invoke() }
+
+    /** Called for each datagram for [dhtTransport] that is dropped because there are too many. */
+    @Volatile var onOverflow: (() -> Unit)? = null
 
     @Volatile private var hasOtherReader = false
 
