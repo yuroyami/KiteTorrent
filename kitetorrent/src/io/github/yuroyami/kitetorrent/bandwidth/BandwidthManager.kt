@@ -17,6 +17,10 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * [BandwidthSocket] callback, so it ports without any I/O or timers. The driver
  * decides when to call [updateQuotas] and with what elapsed time.
  *
+ * It has a single owner and takes no lock: calls must not overlap, and a peer has at most one
+ * request waiting at a time. A callback may request again from inside [updateQuotas], because
+ * its own request has left the queue by then.
+ *
  * @param channel which direction this manager assigns (upload or download); passed
  *   straight back to [BandwidthSocket.assignBandwidth].
  */
@@ -37,7 +41,7 @@ class BandwidthManager(private val channel: Int) {
     /** Total still-unassigned bytes across all queued requests. (`queued_bytes`) */
     fun queuedBytes(): Long = queuedBytes
 
-    /** True if [request] is currently in the queue. (`is_queued`) */
+    /** True if [peer] has a request in the queue. (`is_queued`) */
     fun isQueued(peer: BandwidthSocket): Boolean = queue.any { it.peer === peer }
 
     /**
@@ -84,6 +88,8 @@ class BandwidthManager(private val channel: Int) {
             "a peer may belong to at most ${BwRequest.MAX_BANDWIDTH_CHANNELS} channels"
         }
 
+        require(!isQueued(peer)) { "the peer already has a request waiting" }
+
         if (chans.isEmpty()) {
             // Not rate limited by anything, so satisfy the request immediately.
             return blk
@@ -91,7 +97,7 @@ class BandwidthManager(private val channel: Int) {
 
         val bwr = BwRequest(peer, blk, priority)
         for (ch in chans) {
-            if (ch.needQueueing(blk)) bwr.channels.add(ch)
+            if (ch.needQueueing(blk)) bwr.addChannel(ch)
         }
 
         if (bwr.channels.isEmpty()) return blk
@@ -118,6 +124,7 @@ class BandwidthManager(private val channel: Int) {
      * 5. [queuedBytes] is decremented by everything handed out or dropped.
      */
     fun updateQuotas(dtMilliseconds: Long) {
+        require(dtMilliseconds >= 0) { "elapsed time must be non-negative, was $dtMilliseconds" }
         if (abort) return
         if (queue.isEmpty()) return
 
@@ -137,7 +144,7 @@ class BandwidthManager(private val channel: Int) {
                 r.assigned = 0
                 dispatch.add(r)
             } else {
-                for (bwc in r.channels) bwc.tmp = 0
+                for (bwc in r.channels) bwc.tmp = 0L
                 survivors.add(r)
             }
         }
@@ -148,7 +155,7 @@ class BandwidthManager(private val channel: Int) {
         val channels = ArrayList<BandwidthChannel>()
         for (r in queue) {
             for (bwc in r.channels) {
-                if (bwc.tmp == 0) channels.add(bwc)
+                if (bwc.tmp == 0L) channels.add(bwc)
                 bwc.tmp += r.priority
             }
         }

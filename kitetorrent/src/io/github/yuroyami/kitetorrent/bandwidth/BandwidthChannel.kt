@@ -27,10 +27,11 @@ class BandwidthChannel {
      * Scratch accumulator the manager uses while distributing quota: the sum of the
      * priorities of all requests competing for this channel in the current round.
      */
-    var tmp: Int = 0
+    internal var tmp: Long = 0L
 
     /** The number of bytes this channel offers for distribution this round. */
     var distributeQuota: Int = 0
+        internal set
 
     /** Bytes accrued but not yet handed out. 64-bit to survive cap arithmetic. */
     private var quotaLeft: Long = 0L
@@ -71,9 +72,10 @@ class BandwidthChannel {
      * An unlimited channel (limit 0) does nothing.
      */
     fun updateQuota(dtMilliseconds: Int) {
+        require(dtMilliseconds >= 0) { "elapsed time must be non-negative, was $dtMilliseconds" }
         if (limit == 0) return
 
-        // "toAdd" never overflows int64: limit < int32 max, dt is a small duration.
+        // "toAdd" never overflows int64: both factors are below 2^31.
         val toAdd: Long = (limit.toLong() * dtMilliseconds.toLong() + 500L) / 1000L
 
         if (toAdd > inf - quotaLeft) {
@@ -90,28 +92,32 @@ class BandwidthChannel {
 
     /**
      * Refunds [amount] bytes to the bucket. Call it when a consumer disconnects with
-     * quota it never spent. No-op on an unlimited channel. (`return_quota`)
+     * quota it never spent. The bucket saturates at [inf]. No-op on an unlimited channel.
+     * (`return_quota`)
      */
     fun returnQuota(amount: Int) {
         require(amount >= 0) { "return amount must be non-negative, was $amount" }
         if (limit == 0) return
-        quotaLeft += amount
+        quotaLeft = minOf(quotaLeft + amount, inf.toLong())
     }
 
     /** Withdraws [amount] bytes from the bucket. No-op on an unlimited channel. (`use_quota`) */
     fun useQuota(amount: Int) {
         require(amount >= 0) { "use amount must be non-negative, was $amount" }
         if (limit == 0) return
-        quotaLeft -= amount
+        quotaLeft = maxOf(quotaLeft - amount, -inf.toLong())
     }
 
     /**
      * Fast path that lets a consumer skip the manager's queue: if more than one
      * second of quota is already banked, [amount] is withdrawn directly and this
      * returns false (no queueing needed). Otherwise nothing is withdrawn and it
-     * returns true. Faithful to `bandwidth_channel::need_queueing`.
+     * returns true. Faithful to `bandwidth_channel::need_queueing`. An unlimited
+     * channel never needs queueing.
      */
     fun needQueueing(amount: Int): Boolean {
+        require(amount >= 0) { "amount must be non-negative, was $amount" }
+        if (limit == 0) return false
         if (quotaLeft - amount < limit) return true
         quotaLeft -= amount
         return false

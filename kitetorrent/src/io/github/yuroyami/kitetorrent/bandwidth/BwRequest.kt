@@ -20,11 +20,13 @@ class BwRequest(
     val priority: Int,
 ) {
     init {
+        require(requestSize > 0) { "bandwidth request size must be positive, was $requestSize" }
         require(priority > 0) { "bandwidth request priority must be positive, was $priority" }
     }
 
     /** Bytes assigned to this request so far. (`assigned`) */
     var assigned: Int = 0
+        internal set
 
     /**
      * Remaining scheduling rounds before the request is force-dispatched even if
@@ -32,13 +34,22 @@ class BwRequest(
      * Starts at 20, matching libtorrent. (`ttl`)
      */
     var ttl: Int = 20
+        internal set
 
     /**
      * The channels rationing this request, in order. libtorrent uses a fixed array
      * of 10 slots terminated by a null; a list of at most [MAX_BANDWIDTH_CHANNELS]
      * is the faithful equivalent.
      */
-    val channels: MutableList<BandwidthChannel> = ArrayList(MAX_BANDWIDTH_CHANNELS)
+    val channels: List<BandwidthChannel> get() = rationing
+
+    private val rationing = ArrayList<BandwidthChannel>(2)
+
+    /** Let [channel] ration this request too. */
+    fun addChannel(channel: BandwidthChannel) {
+        check(rationing.size < MAX_BANDWIDTH_CHANNELS) { "a request may belong to at most $MAX_BANDWIDTH_CHANNELS channels" }
+        rationing.add(channel)
+    }
 
     /**
      * Assigns one round's worth of bandwidth from the most-limiting channel and
@@ -58,8 +69,8 @@ class BwRequest(
 
         for (ch in channels) {
             if (ch.throttle() == 0) continue
-            if (ch.tmp == 0) continue
-            val share = (ch.distributeQuota.toLong() * priority.toLong() / ch.tmp.toLong()).toInt()
+            if (ch.tmp == 0L) continue
+            val share = (ch.distributeQuota.toLong() * priority.toLong() / ch.tmp).toInt()
             quota = minOf(share, quota)
         }
         assigned += quota

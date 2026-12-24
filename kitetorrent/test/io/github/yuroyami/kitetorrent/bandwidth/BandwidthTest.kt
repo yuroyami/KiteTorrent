@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.bandwidth
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -269,5 +270,74 @@ class BandwidthTest {
             threw = true
         }
         assertTrue(threw, "priority 0 must be rejected")
+    }
+
+    // --- preconditions --------------------------------------------------------
+
+    private class Counting : BandwidthSocket {
+        val granted = ArrayList<Int>()
+        override fun assignBandwidth(channel: Int, amount: Int) { granted.add(amount) }
+        override fun isDisconnecting() = false
+    }
+
+    private fun limited(rate: Int) = BandwidthChannel().apply { throttle(rate) }
+
+    @Test
+    fun aPeerCannotWaitTwice() {
+        val m = BandwidthManager(0)
+        val ch = limited(1000)
+        val peer = Counting()
+        assertEquals(0, m.requestBandwidth(peer, 100, 1, listOf(ch)))
+        assertFailsWith<IllegalArgumentException> { m.requestBandwidth(peer, 100, 1, listOf(ch)) }
+        assertEquals(100L, m.queuedBytes())
+        m.updateQuotas(1000)
+        assertEquals(listOf(100), peer.granted)
+        assertEquals(0L, m.queuedBytes())
+        assertEquals(900, ch.quotaLeft())
+        assertEquals(0, m.requestBandwidth(peer, 100, 1, listOf(ch))) // free to ask again
+    }
+
+    @Test
+    fun elapsedTimeIsNotNegativeAndAHugeOneIsClamped() {
+        val m = BandwidthManager(0)
+        val ch = limited(1000)
+        val peer = Counting()
+        assertFailsWith<IllegalArgumentException> { m.updateQuotas(-1) }
+        assertFailsWith<IllegalArgumentException> { ch.updateQuota(-1) }
+        m.requestBandwidth(peer, 5000, 1, listOf(ch))
+        m.updateQuotas(Long.MAX_VALUE)
+        assertEquals(2000L, m.queuedBytes()) // three seconds at most
+    }
+
+    @Test
+    fun hugePrioritiesStillShareFairly() {
+        val m = BandwidthManager(0)
+        val ch = limited(1000)
+        val a = Counting()
+        val b = Counting()
+        m.requestBandwidth(a, 500, Int.MAX_VALUE, listOf(ch))
+        m.requestBandwidth(b, 500, Int.MAX_VALUE, listOf(ch))
+        m.updateQuotas(1000)
+        assertEquals(listOf(500), a.granted)
+        assertEquals(listOf(500), b.granted)
+        assertEquals(0, ch.quotaLeft())
+    }
+
+    @Test
+    fun refundsSaturate() {
+        val ch = limited(1000)
+        repeat(3) { ch.returnQuota(Int.MAX_VALUE) }
+        assertEquals(Int.MAX_VALUE, ch.quotaLeft())
+        ch.updateQuota(1000)
+        assertEquals(Int.MAX_VALUE, ch.quotaLeft())
+    }
+
+    @Test
+    fun aRequestChecksItself() {
+        assertFailsWith<IllegalArgumentException> { BwRequest(Counting(), 0, 1) }
+        assertFailsWith<IllegalArgumentException> { BwRequest(Counting(), -1, 1) }
+        val r = BwRequest(Counting(), 1, 1)
+        repeat(BwRequest.MAX_BANDWIDTH_CHANNELS) { r.addChannel(limited(1)) }
+        assertFailsWith<IllegalStateException> { r.addChannel(limited(1)) }
     }
 }
