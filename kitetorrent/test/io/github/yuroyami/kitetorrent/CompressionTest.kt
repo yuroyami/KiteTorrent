@@ -168,4 +168,64 @@ class CompressionTest {
         }
         assertEquals(InflateError.INFLATED_DATA_TOO_LARGE, ex.error)
     }
+
+    // --- output limit ------------------------------------------------------
+
+    private fun tooLarge(input: ByteArray, limit: Int) = assertEquals(
+        InflateError.INFLATED_DATA_TOO_LARGE,
+        assertFailsWith<InflateException> { Inflate.inflate(input, maximumSize = limit) }.error,
+    )
+
+    /** One fixed-Huffman block: a zero byte, then [copies] back-references of 258 bytes at distance 1. */
+    private fun zeros(copies: Int): ByteArray {
+        val bits = ArrayList<Int>()
+        fun huffman(code: Int, length: Int) { for (i in length - 1 downTo 0) bits.add((code shr i) and 1) }
+        bits.addAll(listOf(1, 1, 0)) // BFINAL=1, BTYPE=01
+        huffman(0x30, 8) // literal 0
+        repeat(copies) {
+            huffman(0xC5, 8) // length code 285: 258 bytes
+            huffman(0, 5) // distance code 0: 1 byte back
+        }
+        huffman(0, 7) // end of block
+        return ByteArray((bits.size + 7) / 8) { i ->
+            (0 until 8).sumOf { b -> (bits.getOrElse(i * 8 + b) { 0 }) shl b }.toByte()
+        }
+    }
+
+    @Test
+    fun output_may_be_exactly_the_limit_and_no_more() {
+        val stored = hex("010200fdff4869")
+        assertEquals("Hi", str(Inflate.inflate(stored, maximumSize = 2)))
+        tooLarge(stored, 1)
+        tooLarge(stored, 0)
+
+        val copied = zeros(1)
+        assertEquals(259, Inflate.inflate(copied, maximumSize = 259).size)
+        tooLarge(copied, 258)
+        tooLarge(copied, 0)
+    }
+
+    @Test
+    fun limits_around_the_first_growth_of_the_buffer_hold() {
+        val input = zeros(8) // 2065 bytes
+        for (limit in listOf(255, 256, 257, 511, 512, 513, 2064)) tooLarge(input, limit)
+        assertEquals(2065, Inflate.inflate(input, maximumSize = 2065).size)
+        assertEquals(2065, Inflate.inflate(input).size)
+    }
+
+    @Test
+    fun a_small_input_that_expands_enormously_stops_at_the_limit() {
+        val bomb = zeros(200_000) // 325 KB that expand to 51.6 MB
+        tooLarge(bomb, 100_000)
+    }
+
+    @Test
+    fun inflate_reads_only_its_range() {
+        val stored = hex("010200fdff4869")
+        val padded = ByteArray(3) { 7 } + stored + ByteArray(4) { 7 }
+        assertEquals("Hi", str(Inflate.inflate(padded, 3, 3 + stored.size)))
+        assertFailsWith<InflateException> { Inflate.inflate(padded, 3, 3 + stored.size - 1) }
+        assertFailsWith<IllegalArgumentException> { Inflate.inflate(padded, 3, padded.size + 1) }
+        assertFailsWith<IllegalArgumentException> { Inflate.inflate(padded, 5, 4) }
+    }
 }

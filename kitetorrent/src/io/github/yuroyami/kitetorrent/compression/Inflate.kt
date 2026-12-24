@@ -15,9 +15,8 @@ package io.github.yuroyami.kitetorrent.compression
  *    ("output space exhausted") when it's too small; libtorrent's `inflate_gzip`
  *    then doubles the buffer and re-runs the whole thing from scratch. That
  *    resize dance is an allocation strategy, not part of DEFLATE, so we drop it
- *    and grow the output array on demand. The error code `1` therefore never
- *    occurs here, which is correct. The algorithm itself never fails for lack of
- *    output; only the bounded-buffer wrapper did.
+ *    and grow the output array on demand, up to the caller's `maximumSize`. The
+ *    error code `1` therefore never occurs here.
  *
  *  - puff signals "ran past the end of input" via `setjmp`/`longjmp` from deep
  *    inside `bits()`/`decode()`, which the top-level `puff()` catches and turns
@@ -73,13 +72,25 @@ object Inflate {
 
     /**
      * Inflate a raw DEFLATE stream (no gzip/zlib wrapper) and return the
-     * decompressed bytes.
+     * decompressed bytes. The stream starts at [startIndex] and may not read past [endIndex].
      *
+     * @param maximumSize the most bytes to produce. It is checked before each write, so no
+     *   more than this is ever allocated for the output, apart from the final copy.
      * @throws InflateException with the faithful [InflateError] on malformed or
-     *   truncated input. These are the same failure cases puff returns numerically.
+     *   truncated input, the same failure cases puff returns numerically, or with
+     *   [InflateError.INFLATED_DATA_TOO_LARGE] when the output would pass [maximumSize].
      */
-    fun inflate(input: ByteArray): ByteArray {
-        val s = State(input)
+    fun inflate(
+        input: ByteArray,
+        startIndex: Int = 0,
+        endIndex: Int = input.size,
+        maximumSize: Int = Int.MAX_VALUE,
+    ): ByteArray {
+        require(startIndex in 0..endIndex && endIndex <= input.size) {
+            "range $startIndex until $endIndex is outside an input of ${input.size} bytes"
+        }
+        require(maximumSize >= 0) { "maximumSize must not be negative, was $maximumSize" }
+        val s = State(input, startIndex, endIndex, maximumSize)
         try {
             // Process blocks until the last block (puff()'s do/while).
             var last: Int
@@ -106,35 +117,36 @@ object Inflate {
 
     /**
      * Per-call inflate state. Holds the input cursor + bit buffer and the
-     * growable output. Mirrors puff's `struct state`, except [out] grows instead
-     * of being a fixed buffer, so there is no `outlen` overflow path.
+     * growable output. Mirrors puff's `struct state`, except [out] grows up to
+     * [maximumSize] instead of being a fixed buffer.
      */
-    private class State(private val inBuf: ByteArray) {
+    private class State(
+        private val inBuf: ByteArray,
+        private var incnt: Int,         // next byte to read
+        private val inEnd: Int,
+        private val maximumSize: Int,
+    ) {
         // input state
-        private var incnt = 0           // bytes read so far
         var bitbuf = 0                  // bit buffer
         var bitcnt = 0                  // number of valid low bits in bitbuf
 
         // output state (growable)
-        private var out = ByteArray(256)
+        private var out = ByteArray(minOf(256, maximumSize))
         var outcnt = 0
             private set
 
-        val inLen: Int get() = inBuf.size
-        val inAvailable: Int get() = inBuf.size - incnt
+        val inAvailable: Int get() = inEnd - incnt
 
         fun output(): ByteArray = out.copyOf(outcnt)
 
         /** Read one input byte (unsigned 0..255), or signal end-of-input. */
         fun nextByte(): Int {
-            if (incnt == inBuf.size) throw OutOfInput()
+            if (incnt == inEnd) throw OutOfInput()
             return inBuf[incnt++].toInt() and 0xff
         }
 
         /** Peek-free raw byte read used by [stored] (with its own bounds check). */
         fun rawByte(): Int = inBuf[incnt++].toInt() and 0xff
-
-        fun skip(n: Int) { incnt += n }
 
         /**
          * Return [need] bits from the input stream (puff `bits()`). Bits are
@@ -158,11 +170,12 @@ object Inflate {
         // --- output helpers (the part that differs from fixed-buffer puff) ---
 
         fun ensure(extra: Int) {
+            // Subtract instead of adding: the sum can wrap.
+            if (extra > maximumSize - outcnt) throw InflateException(InflateError.INFLATED_DATA_TOO_LARGE)
             val needed = outcnt + extra
             if (needed > out.size) {
-                var cap = if (out.size == 0) 256 else out.size
-                while (cap < needed) cap = cap shl 1
-                out = out.copyOf(cap)
+                val doubled = if (out.size > maximumSize / 2) maximumSize else out.size * 2
+                out = out.copyOf(maxOf(needed, doubled))
             }
         }
 

@@ -39,7 +39,8 @@ object Gzip {
      *
      * @param input the full gzip/zlib stream.
      * @param maximumSize reject output larger than this many bytes (libtorrent's
-     *   `maximum_size`). Must be positive.
+     *   `maximum_size`). Must be positive. The limit holds while inflating, so a small
+     *   input that would expand to gigabytes never gets that far.
      * @throws InflateException with [InflateError.INVALID_GZIP_HEADER] if neither
      *   a valid gzip nor zlib header is present, [InflateError.INFLATED_DATA_TOO_LARGE]
      *   if the cap is hit, or one of the DEFLATE-level errors from [Inflate].
@@ -54,13 +55,7 @@ object Gzip {
         // CRC32+ISIZE trailer and zlib's 4-byte Adler-32 trailer are ignored, as
         // in libtorrent: puff stops at the final DEFLATE block and never reads
         // them.)
-        val payload = input.copyOfRange(headerLen, input.size)
-        val out = Inflate.inflate(payload)
-
-        if (out.size > maximumSize) {
-            throw InflateException(InflateError.INFLATED_DATA_TOO_LARGE)
-        }
-        return out
+        return Inflate.inflate(input, headerLen, input.size, maximumSize)
     }
 
     /**
