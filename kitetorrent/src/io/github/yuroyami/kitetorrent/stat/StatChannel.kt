@@ -6,14 +6,14 @@ package io.github.yuroyami.kitetorrent.stat
  *
  * Each channel keeps three numbers:
  *  - a 64-bit running [total] of every byte ever counted,
- *  - a 32-bit [counter] accumulating the bytes seen *this tick* (reset each
+ *  - a [counter] accumulating the bytes seen *this tick* (reset each
  *    [secondTick]), and
  *  - a 32-bit exponentially-smoothed [rate] in bytes/second.
  *
  * libtorrent uses one of these per direction-and-class (payload vs protocol vs IP
- * overhead); [Stat] bundles six of them. Counters are signed like the C++ (`int32`
- * / `int64`); overflow is asserted away there and simply not guarded here, matching
- * the "callers never feed absurd values" contract.
+ * overhead); [Stat] bundles six of them. Where the C++ asserts that nothing overflows,
+ * the numbers here saturate: they feed scheduling decisions, and one that is too large
+ * is harmless there while one that wrapped to negative is not.
  */
 class StatChannel {
 
@@ -21,7 +21,7 @@ class StatChannel {
     private var totalCounter: Long = 0L
 
     /** Bytes accumulated during the current tick, reset by [secondTick]. (`m_counter`) */
-    private var counter: Int = 0
+    private var counter: Long = 0L
 
     /** Exponentially-smoothed rate, bytes/second. (`m_5_sec_average`) */
     private var fiveSecAverage: Int = 0
@@ -29,8 +29,7 @@ class StatChannel {
     /** Counts [count] freshly transferred bytes into this channel. Must be >= 0. */
     fun add(count: Int) {
         require(count >= 0) { "stat add count must be non-negative, was $count" }
-        counter += count
-        totalCounter += count
+        accumulate(count.toLong())
     }
 
     /**
@@ -39,8 +38,12 @@ class StatChannel {
      * both this counter and this total (it does **not** add the source total).
      */
     operator fun plusAssign(s: StatChannel) {
-        counter += s.counter
-        totalCounter += s.counter
+        accumulate(s.counter)
+    }
+
+    private fun accumulate(count: Long) {
+        counter = saturatingAdd(counter, count)
+        totalCounter = saturatingAdd(totalCounter, count)
     }
 
     /**
@@ -56,9 +59,10 @@ class StatChannel {
      * ```
      */
     fun secondTick(tickIntervalMs: Int) {
-        val sample: Long = counter.toLong() * 1000L / tickIntervalMs.toLong()
-        fiveSecAverage = (fiveSecAverage.toLong() * 4L / 5L + sample / 5L).toInt()
-        counter = 0
+        require(tickIntervalMs > 0) { "tick interval must be positive, was $tickIntervalMs" }
+        val sample = minOf(counter, Long.MAX_VALUE / 1000L) * 1000L / tickIntervalMs
+        fiveSecAverage = (fiveSecAverage.toLong() * 4L / 5L + sample / 5L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        counter = 0L
     }
 
     /** The smoothed transfer rate in bytes/second. (`rate()`) */
@@ -71,15 +75,16 @@ class StatChannel {
     fun total(): Long = totalCounter
 
     /** Bytes counted during the current (not-yet-ticked) interval. (`counter()`) */
-    fun counter(): Int = counter
+    fun counter(): Int = counter.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /**
      * Adjusts [total] by [c] without touching the per-tick counter or rate. Used to
-     * seed a fresh connection's stats with bytes from earlier sessions.
-     * (`offset()`)
+     * seed a fresh connection's stats with bytes from earlier sessions, so [c] must
+     * not be negative. (`offset()`)
      */
     fun offset(c: Long) {
-        totalCounter += c
+        require(c >= 0) { "stat offset must be non-negative, was $c" }
+        totalCounter = saturatingAdd(totalCounter, c)
     }
 
     /** Resets all three numbers to zero. (`clear()`) */
@@ -89,3 +94,6 @@ class StatChannel {
         totalCounter = 0
     }
 }
+
+/** The sum of two non-negative numbers, or [Long.MAX_VALUE] if it does not fit. */
+internal fun saturatingAdd(a: Long, b: Long): Long = if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b

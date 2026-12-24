@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.stat
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -230,5 +231,58 @@ class StatTest {
     @Test
     fun channelCountMatchesEnum() {
         assertEquals(Stat.NUM_CHANNELS, Stat.Channel.entries.size)
+    }
+
+    // --- bounds ----------------------------------------------------------------
+
+    @Test
+    fun tickIntervalMustBePositive() {
+        val c = StatChannel()
+        c.add(100)
+        assertFailsWith<IllegalArgumentException> { c.secondTick(0) }
+        assertFailsWith<IllegalArgumentException> { c.secondTick(-1) }
+        assertEquals(100, c.counter())
+        c.secondTick(1)
+        assertEquals(20_000, c.rate()) // 100 bytes in a millisecond
+        c.add(1000)
+        c.secondTick(Int.MAX_VALUE)
+        assertEquals(16_000, c.rate())
+    }
+
+    @Test
+    fun countersSaturateInsteadOfWrapping() {
+        val c = StatChannel()
+        repeat(3) { c.add(Int.MAX_VALUE) }
+        assertEquals(Int.MAX_VALUE, c.counter())
+        assertEquals(3L * Int.MAX_VALUE, c.total())
+        c.secondTick(1)
+        assertEquals(Int.MAX_VALUE, c.rate())
+        repeat(5) { c.secondTick(1000) }
+        assertTrue(c.rate() in 1 until Int.MAX_VALUE)
+        c.offset(Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE, c.total())
+        c.add(1)
+        assertEquals(Long.MAX_VALUE, c.total())
+        assertFailsWith<IllegalArgumentException> { c.offset(-1) }
+        assertFailsWith<IllegalArgumentException> { c.add(-1) }
+    }
+
+    @Test
+    fun rolledUpRatesAndTotalsSaturate() {
+        val s = Stat()
+        repeat(3) { s.receivedBytes(Int.MAX_VALUE, Int.MAX_VALUE) }
+        s.addStat(Long.MAX_VALUE, 0)
+        s.secondTick(1)
+        assertEquals(Int.MAX_VALUE, s.downloadRate())
+        assertEquals(Int.MAX_VALUE, s.lowPassDownloadRate())
+        assertEquals(Long.MAX_VALUE, s.totalDownload())
+    }
+
+    @Test
+    fun aHugeTransferIsChargedForEveryPacket() {
+        val s = Stat()
+        s.trancieveIpPacket(Int.MAX_VALUE, ipv6 = false)
+        assertEquals((Int.MAX_VALUE.toLong() + 1459) / 1460 * 40, s.uploadIpOverhead().toLong())
+        assertFailsWith<IllegalArgumentException> { s.trancieveIpPacket(-1, ipv6 = false) }
     }
 }

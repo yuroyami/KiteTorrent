@@ -74,10 +74,11 @@ class Stat {
      * packet, at least once even for a zero-byte transfer.
      */
     fun trancieveIpPacket(bytesTransferred: Int, ipv6: Boolean) {
+        require(bytesTransferred >= 0) { "bytes transferred must be non-negative, was $bytesTransferred" }
         val header = (if (ipv6) 40 else 20) + 20
         val mtu = 1500
         val packetSize = mtu - header
-        val overhead = maxOf(1, (bytesTransferred + packetSize - 1) / packetSize) * header
+        val overhead = maxOf(1L, (bytesTransferred.toLong() + packetSize - 1) / packetSize).toInt() * header
         stat[Channel.DOWNLOAD_IP_PROTOCOL.ordinal].add(overhead)
         stat[Channel.UPLOAD_IP_PROTOCOL.ordinal].add(overhead)
     }
@@ -100,40 +101,28 @@ class Stat {
 
     // --- rolled-up rates -------------------------------------------------------
 
-    fun uploadRate(): Int =
-        stat[Channel.UPLOAD_PAYLOAD.ordinal].rate() +
-            stat[Channel.UPLOAD_PROTOCOL.ordinal].rate() +
-            stat[Channel.UPLOAD_IP_PROTOCOL.ordinal].rate()
+    fun uploadRate(): Int = sumOfRates(Channel.UPLOAD_PAYLOAD, Channel.UPLOAD_PROTOCOL, Channel.UPLOAD_IP_PROTOCOL)
 
-    fun downloadRate(): Int =
-        stat[Channel.DOWNLOAD_PAYLOAD.ordinal].rate() +
-            stat[Channel.DOWNLOAD_PROTOCOL.ordinal].rate() +
-            stat[Channel.DOWNLOAD_IP_PROTOCOL.ordinal].rate()
+    fun downloadRate(): Int = sumOfRates(Channel.DOWNLOAD_PAYLOAD, Channel.DOWNLOAD_PROTOCOL, Channel.DOWNLOAD_IP_PROTOCOL)
 
-    fun lowPassUploadRate(): Int =
-        stat[Channel.UPLOAD_PAYLOAD.ordinal].lowPassRate() +
-            stat[Channel.UPLOAD_PROTOCOL.ordinal].lowPassRate() +
-            stat[Channel.UPLOAD_IP_PROTOCOL.ordinal].lowPassRate()
+    fun lowPassUploadRate(): Int = sumOfRates(Channel.UPLOAD_PAYLOAD, Channel.UPLOAD_PROTOCOL, Channel.UPLOAD_IP_PROTOCOL)
 
-    fun lowPassDownloadRate(): Int =
-        stat[Channel.DOWNLOAD_PAYLOAD.ordinal].lowPassRate() +
-            stat[Channel.DOWNLOAD_PROTOCOL.ordinal].lowPassRate() +
-            stat[Channel.DOWNLOAD_IP_PROTOCOL.ordinal].lowPassRate()
+    fun lowPassDownloadRate(): Int = sumOfRates(Channel.DOWNLOAD_PAYLOAD, Channel.DOWNLOAD_PROTOCOL, Channel.DOWNLOAD_IP_PROTOCOL)
 
     fun uploadPayloadRate(): Int = stat[Channel.UPLOAD_PAYLOAD.ordinal].rate()
     fun downloadPayloadRate(): Int = stat[Channel.DOWNLOAD_PAYLOAD.ordinal].rate()
 
+    private fun sumOfRates(vararg channels: Channel): Int =
+        channels.sumOf { this[it].rate().toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    private fun sumOfTotals(vararg channels: Channel): Long =
+        channels.fold(0L) { sum, c -> saturatingAdd(sum, this[c].total()) }
+
     // --- rolled-up totals ------------------------------------------------------
 
-    fun totalUpload(): Long =
-        stat[Channel.UPLOAD_PAYLOAD.ordinal].total() +
-            stat[Channel.UPLOAD_PROTOCOL.ordinal].total() +
-            stat[Channel.UPLOAD_IP_PROTOCOL.ordinal].total()
+    fun totalUpload(): Long = sumOfTotals(Channel.UPLOAD_PAYLOAD, Channel.UPLOAD_PROTOCOL, Channel.UPLOAD_IP_PROTOCOL)
 
-    fun totalDownload(): Long =
-        stat[Channel.DOWNLOAD_PAYLOAD.ordinal].total() +
-            stat[Channel.DOWNLOAD_PROTOCOL.ordinal].total() +
-            stat[Channel.DOWNLOAD_IP_PROTOCOL.ordinal].total()
+    fun totalDownload(): Long = sumOfTotals(Channel.DOWNLOAD_PAYLOAD, Channel.DOWNLOAD_PROTOCOL, Channel.DOWNLOAD_IP_PROTOCOL)
 
     fun totalPayloadUpload(): Long = stat[Channel.UPLOAD_PAYLOAD.ordinal].total()
     fun totalPayloadDownload(): Long = stat[Channel.DOWNLOAD_PAYLOAD.ordinal].total()
