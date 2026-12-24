@@ -713,6 +713,12 @@ class TorrentSession(
 
     /** Take over what [atp] says. This looks at the files, but does not read them, so a queued torrent can do it too. */
     private suspend fun adoptResumeData(atp: AddTorrentParams, check: ResumeCheck) = priorityChanges.withLock {
+        atp.ti?.let { info ->
+            treeLock.withLock {
+                roots?.adoptLayers(info)
+                updateCheckable()
+            }
+        }
         val priorities = filePriorities.copyOf()
         for (i in 0 until minOf(priorities.size, atp.filePriorities.size)) {
             // the file may have been damaged or edited
@@ -2175,7 +2181,7 @@ class TorrentSession(
                 }
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
-            is PeerMessage.HashReject -> if (treeLock.withLock { roots?.picker?.onHashReject(ctx.pc, msg) } == true) requestHashes(ctx)
+            is PeerMessage.HashReject -> if (treeLock.withLock { roots?.picker?.onHashReject(ctx.pc, msg, nowMs()) } == true) requestHashes(ctx)
             is PeerMessage.HashRequest -> serveHashRequest(ctx, msg)
             else -> {} // choke is applied by the connection
         }
@@ -2287,7 +2293,7 @@ class TorrentSession(
     /** The answer to [requestHashes]. */
     private suspend fun onHashes(ctx: PeerContext, msg: PeerMessage.Hashes) {
         val roots = roots ?: return
-        if (!treeLock.withLock { roots.onHashes(ctx.pc, msg) }) return
+        if (!treeLock.withLock { roots.onHashes(ctx.pc, msg, nowMs()) }) return
         adoptConfirmed()
         updateIdleState()
         requestHashes(ctx)
@@ -3057,7 +3063,6 @@ class TorrentSession(
     companion object {
         const val BLOCK_SIZE = 16 * 1024
 
-        /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
         const val DEFAULT_PRIORITY = 4
 
         /** The number just below 1, so that rounding never makes a download look finished. */

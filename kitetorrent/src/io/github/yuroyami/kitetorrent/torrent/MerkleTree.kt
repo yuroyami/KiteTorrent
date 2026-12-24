@@ -439,6 +439,31 @@ class MerkleTree(
     }
 
     /**
+     * Loads the run [pieces] of the piece layer from [startPiece] on, and with it the [proof] that leads
+     * from there to the root. The run includes the padding behind the last piece, and its length is a
+     * power of two. The caller has to have verified it, see [Merkle.verifyProof]. After that [getHashes]
+     * can answer the same question for others.
+     */
+    internal fun loadProvenPieces(startPiece: Int, pieces: List<Sha256Hash>, proof: List<Sha256Hash>) {
+        val start = pieceLayerStart() + startPiece
+        for (i in pieces.indices) tree[start + i] = pieces[i]
+        var first = start
+        var width = pieces.size
+        while (width > 1) {
+            for (i in 0 until width step 2) tree[Merkle.getParent(first + i)] = Merkle.hashPair(tree[first + i], tree[first + i + 1])
+            first = Merkle.getParent(first)
+            width /= 2
+        }
+        for (hash in proof) {
+            val sibling = Merkle.getSibling(first)
+            tree[sibling] = hash
+            val left = minOf(first, sibling)
+            first = Merkle.getParent(first)
+            tree[first] = Merkle.hashPair(tree[left], tree[left + 1])
+        }
+    }
+
+    /**
      * Verifies a run of a single piece's block-leaf hashes against that piece's
      * already-known piece-layer root, without marking anything. Folds the supplied
      * leaves (padded as needed) and compares to the stored piece root.

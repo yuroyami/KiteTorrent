@@ -12,9 +12,10 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
  * The hashes of a file are requested in buckets of [BUCKET_SIZE] pieces. Each reply comes with a
  * proof that leads to the root of the file, so it does not matter who sent it.
  *
- * A bucket is asked of one peer at a time, and a request ends with a reply, a reject, the end of the
- * connection or a [timeout][TIMEOUT_MS]. After that another peer gets a chance, or the same one, but not
- * more than [MAX_ATTEMPTS] times.
+ * A request ends with a reply, a reject, the end of the connection or a [timeout][TIMEOUT_MS]. If there
+ * is no answer after [ANOTHER_AFTER_MS], another peer is asked as well, so that a silent one does not
+ * hold up everybody. A peer that has failed is asked again, because it may get the hashes later, but
+ * each time after twice as long.
  *
  * ### Ownership
  * One owner at a time: it takes no lock, so calls must not overlap. That includes calls to the
@@ -34,13 +35,23 @@ class HashPicker(
 
     private class Bucket(val file: Int, val request: PeerMessage.HashRequest) {
         /** Who was asked and has not answered, and when that was. */
-        var peer: Any? = null
-        var askedAt = 0L
+        val asked = HashMap<Any, Long>()
+        var lastAsked = 0L
 
-        /** How often each peer was asked in vain. */
-        val attempts = HashMap<Any, Int>()
-        val numAttempts get() = attempts.values.sum()
+        /** How often somebody was asked. */
+        var numAsked = 0
+
+        /** Those who were asked in vain. */
+        val failures = HashMap<Any, Failure>()
+
+        fun mayAsk(peer: Any, now: Long): Boolean {
+            if (peer in asked || asked.isNotEmpty() && now - lastAsked < ANOTHER_AFTER_MS) return false
+            val failure = failures[peer] ?: return true
+            return now - failure.at >= RETRY_AFTER_MS shl minOf(failure.times - 1, MAX_DOUBLINGS)
+        }
     }
+
+    private class Failure(val times: Int, val at: Long)
 
     /** The buckets that are still missing, in the order of the pieces. */
     private val buckets: MutableList<Bucket> = trees.keys.sorted().flatMapTo(ArrayList()) { file ->
@@ -63,8 +74,17 @@ class HashPicker(
         }
     }
 
+    /** The same buckets by whom they were asked of. */
+    private val byPeer = HashMap<Any, MutableList<Bucket>>()
+
+    /** How many buckets of each file are missing. */
+    private val left = HashMap<Int, Int>().also { for (bucket in buckets) it[bucket.file] = (it[bucket.file] ?: 0) + 1 }
+
     /** True if all hashes are here. */
     val isDone: Boolean get() = buckets.isEmpty()
+
+    /** True if some hashes of [file] are still missing. */
+    fun isMissing(file: Int): Boolean = file in left
 
     /** True if the hash of [piece] is still missing, so that the piece cannot be checked. */
     fun needHashes(piece: Int): Boolean {
@@ -79,21 +99,28 @@ class HashPicker(
      * have a piece may not have the hashes either.
      */
     fun pick(peer: Any, now: Long, isWanted: (piece: Int) -> Boolean): PeerMessage.HashRequest? {
-        if (buckets.count { it.peer == peer } >= MAX_REQUESTS_PER_PEER) return null
-        val bucket = buckets
-            .filter {
-                val tried = it.attempts[peer] ?: 0
-                it.peer == null && tried < MAX_ATTEMPTS && (tried == 0 || now - it.askedAt >= RETRY_AFTER_MS)
-            }
-            .sortedBy { it.numAttempts } // which keeps the order of the pieces
-            .firstOrNull { bucket ->
-                val first = storage.firstPieceOf(bucket.file) + bucket.request.index
-                val end = minOf(first + bucket.request.length, storage.firstPieceOf(bucket.file) + storage.fileNumPieces(bucket.file))
-                (first until end).any(isWanted)
-            } ?: return null
-        bucket.peer = peer
-        bucket.askedAt = now
-        return bucket.request
+        if ((byPeer[peer]?.size ?: 0) >= MAX_REQUESTS_PER_PEER) return null
+        // The one that was asked for least, and of those the first. There can be a bucket for each of many files.
+        var best: Bucket? = null
+        for (bucket in buckets) {
+            if (best != null && bucket.numAsked >= best.numAsked) continue
+            if (!bucket.mayAsk(peer, now) || !hasWanted(bucket, isWanted)) continue
+            best = bucket
+            if (bucket.numAsked == 0) break
+        }
+        if (best == null) return null
+        best.asked[peer] = now
+        best.lastAsked = now
+        best.numAsked++
+        byPeer.getOrPut(peer) { ArrayList(MAX_REQUESTS_PER_PEER) } += best
+        return best.request
+    }
+
+    private inline fun hasWanted(bucket: Bucket, isWanted: (piece: Int) -> Boolean): Boolean {
+        val first = storage.firstPieceOf(bucket.file)
+        val end = first + minOf(bucket.request.index + bucket.request.length, storage.fileNumPieces(bucket.file))
+        for (piece in first + bucket.request.index until end) if (isWanted(piece)) return true
+        return false
     }
 
     enum class Result {
@@ -107,26 +134,37 @@ class HashPicker(
         UNEXPECTED,
     }
 
-    /** Takes the reply of [peer] to a request. Nothing changes in the tree unless it is right. */
-    fun onHashes(peer: Any, msg: PeerMessage.Hashes): Result {
+    /** Takes the reply of [peer] at [now] to a request. Nothing changes in the tree unless it is right. */
+    fun onHashes(peer: Any, msg: PeerMessage.Hashes, now: Long): Result {
         val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return Result.UNEXPECTED
-        if (!isRight(bucket, msg)) {
-            bucket.failed()
+        val hashes = msg.hashes.map { if (it.size == Merkle.HASH_SIZE) Sha256Hash.of(it) else Sha256Hash.ZERO }
+        if (!isRight(bucket, msg, hashes)) {
+            failed(bucket, peer, now)
             return Result.INVALID
         }
         val tree = trees.getValue(bucket.file)
-        val pieces = minOf(msg.length, tree.numPieces() - msg.index) // behind them there is only padding
-        tree.loadPieceLayerRow(msg.index, List(pieces) { Sha256Hash.of(msg.hashes[it]) })
-        buckets.remove(bucket)
-        // Now the layers above can be computed as well, so that we can prove the hashes to others.
-        if (buckets.none { it.file == bucket.file }) tree.fillFromPieces(List(tree.numPieces()) { tree.pieceHash(it)!! })
+        // With the proof we can prove these hashes to others right away, and not only once we have those of the whole file.
+        tree.loadProvenPieces(msg.index, hashes.subList(0, msg.length), hashes.subList(msg.length, hashes.size))
+        remove(bucket)
+        if (bucket.file !in left) tree.fillFromPieces(List(tree.numPieces()) { tree.pieceHash(it)!! })
         return Result.ACCEPTED
     }
 
-    private fun isRight(bucket: Bucket, msg: PeerMessage.Hashes): Boolean {
-        if (msg.hashes.size != msg.length + HashRequestRules.proofHashCount(msg.length, msg.proofLayers)) return false
-        if (msg.hashes.any { it.size != Merkle.HASH_SIZE }) return false
-        val hashes = msg.hashes.map { Sha256Hash.of(it) }
+    private fun remove(bucket: Bucket) {
+        buckets.remove(bucket)
+        for (peer in bucket.asked.keys) forget(bucket, peer)
+        val others = left.getValue(bucket.file) - 1
+        if (others == 0) left.remove(bucket.file) else left[bucket.file] = others
+    }
+
+    private fun forget(bucket: Bucket, peer: Any) {
+        val list = byPeer[peer] ?: return
+        list.remove(bucket)
+        if (list.isEmpty()) byPeer.remove(peer)
+    }
+
+    private fun isRight(bucket: Bucket, msg: PeerMessage.Hashes, hashes: List<Sha256Hash>): Boolean {
+        if (hashes.size != msg.length + HashRequestRules.proofHashCount(msg.length, msg.proofLayers)) return false
         val tree = trees.getValue(bucket.file)
         return Merkle.verifyProof(
             tree.root(), hashes.subList(0, msg.length), msg.index, hashes.subList(msg.length, hashes.size),
@@ -136,39 +174,38 @@ class HashPicker(
 
     /** The hashes of a file came from somewhere else, and are in its tree. */
     fun onFileKnown(file: Int) {
-        buckets.removeAll { it.file == file }
+        if (file in left) for (bucket in buckets.filter { it.file == file }) remove(bucket)
     }
 
-    /** [peer] will not answer this request. False if it was not asked. */
-    fun onHashReject(peer: Any, msg: PeerMessage.HashReject): Boolean {
+    /** [peer] says at [now] that it will not answer this request. False if it was not asked. */
+    fun onHashReject(peer: Any, msg: PeerMessage.HashReject, now: Long): Boolean {
         val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return false
-        bucket.failed()
+        failed(bucket, peer, now)
         return true
     }
 
     /** The connection to [peer] has ended, or a request could not be sent to it. */
     fun onPeerGone(peer: Any) {
-        for (bucket in buckets) {
-            if (bucket.peer == peer) bucket.peer = null
-            bucket.attempts.remove(peer)
-        }
+        byPeer.remove(peer)?.forEach { it.asked.remove(peer) }
+        for (bucket in buckets) bucket.failures.remove(peer)
     }
 
     /** Gives up the requests that have waited for more than [TIMEOUT_MS]. */
     fun expire(now: Long) {
-        for (bucket in buckets) if (bucket.peer != null && now - bucket.askedAt >= TIMEOUT_MS) bucket.failed()
+        val late = byPeer.flatMap { (peer, buckets) -> buckets.filter { now - it.asked.getValue(peer) >= TIMEOUT_MS }.map { it to peer } }
+        for ((bucket, peer) in late) failed(bucket, peer, now)
     }
 
-    private fun Bucket.failed() {
-        val who = peer ?: return
-        attempts[who] = (attempts[who] ?: 0) + 1
-        peer = null
+    private fun failed(bucket: Bucket, peer: Any, now: Long) {
+        bucket.asked.remove(peer)
+        forget(bucket, peer)
+        bucket.failures[peer] = Failure((bucket.failures[peer]?.times ?: 0) + 1, now)
     }
 
     /** The bucket that [peer] was asked for with exactly this request. */
     private fun answered(peer: Any, root: ByteArray, base: Int, index: Int, length: Int, proofLayers: Int): Bucket? =
-        buckets.find {
-            it.peer == peer && it.request.index == index && it.request.length == length && it.request.baseLayer == base &&
+        byPeer[peer]?.find {
+            it.request.index == index && it.request.length == length && it.request.baseLayer == base &&
                 it.request.proofLayers == proofLayers && it.request.piecesRoot.contentEquals(root)
         }
 
@@ -179,11 +216,14 @@ class HashPicker(
         /** How long a peer may take to answer. */
         const val TIMEOUT_MS: Long = 10_000
 
-        /** How long to wait before a peer that has failed is asked for the same again. */
+        /** How long to wait for one peer before another one is asked for the same. */
+        const val ANOTHER_AFTER_MS: Long = 3_000
+
+        /** How long to wait before a peer that has failed is asked for the same again. This doubles every time. */
         const val RETRY_AFTER_MS: Long = 3_000
 
-        /** How often one peer is asked for the same. */
-        const val MAX_ATTEMPTS: Int = 3
+        /** Up to a bit more than three minutes. */
+        private const val MAX_DOUBLINGS = 6
 
         const val MAX_REQUESTS_PER_PEER: Int = 4
     }

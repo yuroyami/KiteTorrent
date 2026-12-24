@@ -57,7 +57,7 @@ for (index in 0 until numPieces) {
 val torrentBytes: ByteArray = creator.generateBuffer()
 ```
 
-`generateBuffer()` is just `Bencode.encode(generate())`. If you want to add custom keys before encoding, call `generate()` to get the `Entry` tree, mutate it, then encode it yourself. For the same input, the bytes are identical to libtorrent's `create_torrent` output.
+`generateBuffer()` is just `Bencode.encode(generate())`. If you want to add custom keys before encoding, call `generate()` to get the `Entry` tree, mutate it, then encode it yourself.
 
 !!! tip "Round-trip to verify"
     Parse what you just produced: `TorrentInfo.parse(torrentBytes)`. The resulting `infoHashV1`, file list and piece count should match what you fed in. This is the cheapest possible check on a generated torrent.

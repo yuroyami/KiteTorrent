@@ -40,16 +40,34 @@ internal class PieceRoots(private val torrent: TorrentInfo) {
     fun checkable(): Bitfield? = if (picker.isDone) null else Bitfield.fromBytes(known.data(), known.size())
 
     /** Takes an answer from [peer]. True if we know more now. */
-    fun onHashes(peer: Any, msg: PeerMessage.Hashes): Boolean {
-        if (picker.onHashes(peer, msg) != HashPicker.Result.ACCEPTED) return false
-        val root = Sha256Hash.of(msg.piecesRoot)
-        for (file in storage.files.indices) {
-            if (storage.files[file].piecesRoot != root) continue // there can be two of the same content
+    fun onHashes(peer: Any, msg: PeerMessage.Hashes, now: Long): Boolean {
+        if (picker.onHashes(peer, msg, now) != HashPicker.Result.ACCEPTED) return false
+        for (file in filesByRoot[Sha256Hash.of(msg.piecesRoot)].orEmpty()) { // there can be two of the same content
             val first = storage.firstPieceOf(file) + msg.index
             val end = minOf(first + msg.length, storage.firstPieceOf(file) + storage.fileNumPieces(file))
-            for (piece in first until end) if (!picker.needHashes(piece)) known.setBit(piece)
+            for (piece in first until end) if (!picker.needHashes(piece)) markKnown(piece)
         }
         return true
+    }
+
+    /** Takes over the piece hashes that [info] has, the same torrent as it was saved. Each layer has to lead to the root of its file. */
+    fun adoptLayers(info: TorrentInfo) {
+        for ((file, tree) in trees) {
+            if (!picker.isMissing(file)) continue
+            val layer = info.files.getOrNull(file)?.let { info.pieceLayer(file) } ?: continue
+            if (!tree.loadPieceLayer(layer)) continue
+            picker.onFileKnown(file)
+            for (piece in storage.pieceRangeForFile(file)) markKnown(piece)
+        }
+    }
+
+    /** Pieces that got into [known] since the last [takeConfirmed]. */
+    private val newlyKnown = ArrayList<Int>()
+
+    private fun markKnown(piece: Int) {
+        if (known.getBit(piece)) return
+        known.setBit(piece)
+        newlyKnown += piece
     }
 
     /** What the data on disk hashes to, for pieces of which we do not know what it should be. */
@@ -87,7 +105,7 @@ internal class PieceRoots(private val torrent: TorrentInfo) {
         if (numComputed[file] != storage.fileNumPieces(file)) return null
         if (trees.getValue(file).loadPieceLayer(pieces.map { computed.getValue(it) })) {
             picker.onFileKnown(file)
-            for (i in pieces) known.setBit(i)
+            for (i in pieces) markKnown(i)
             return true
         }
         if (matchesV1 == true) throw InconsistentHashesException(piece)
@@ -102,7 +120,8 @@ internal class PieceRoots(private val torrent: TorrentInfo) {
 
     /** The pieces for which [judge] had no answer, and that are known to be right by now. Each is named once. */
     fun takeConfirmed(): List<Int> {
-        val decided = computed.keys.filter { expected(it) != null }
+        val decided = newlyKnown.filter { it in computed }
+        newlyKnown.clear()
         val right = decided.filter { computed.getValue(it) == expected(it) }
         for (piece in decided) {
             computed.remove(piece)
@@ -126,12 +145,12 @@ internal class PieceRoots(private val torrent: TorrentInfo) {
     private fun fileOf(request: PeerMessage.HashRequest): Int? {
         // cheap checks first: nothing is looked up for a request that no file could satisfy
         if (!HashRequestRules.isWellFormed(request.baseLayer, request.index, request.length, request.proofLayers)) return null
-        val file = fileByRoot[Sha256Hash.of(request.piecesRoot)] ?: return null
+        val file = filesByRoot[Sha256Hash.of(request.piecesRoot)]?.first() ?: return null
         val leafs = Merkle.numLeafs(storage.numBlocksInFile(file))
         return file.takeIf { HashRequestRules.fits(leafs, request.baseLayer, request.index, request.length, request.proofLayers) }
     }
 
-    private val fileByRoot: Map<Sha256Hash, Int> = storage.files.indices.filter { storage.files[it].piecesRoot != null }.associateBy { storage.files[it].piecesRoot!! }
+    private val filesByRoot: Map<Sha256Hash, List<Int>> = storage.files.indices.filter { storage.files[it].piecesRoot != null }.groupBy { storage.files[it].piecesRoot!! }
 
     /** The hashes of pieces, and the proof for them, or null if we do not have them. */
     fun answer(request: PeerMessage.HashRequest): List<Sha256Hash>? {

@@ -34,10 +34,10 @@ internal object TorrentFiles {
             val file = list.listAt(i)
             if (file.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "file $i is no dictionary")
             val names = file.dictFindList("path.utf-8").takeIf { it.isValid } ?: file.dictFindList("path")
-            val path = joined(names)
-            val problem = if (path == null) "file $i has no path" else RelativePath.problemOf(path)
+            val parts = partsOf(names)
+            val problem = if (parts.isEmpty()) "file $i has no path" else problemOf(parts)
             when {
-                problem == null -> itemOf(path!!, file)
+                problem == null -> itemOf(parts.joinToString("/"), file)
                 // Nobody writes those, and there are torrents in which they have no path.
                 isPad(file) -> itemOf(".pad/$i", file)
                 else -> fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, problem)
@@ -45,12 +45,26 @@ internal object TorrentFiles {
         }
     }
 
-    /** The parts of a path as one string. A separator inside a part must not get away as one between two. */
-    private fun joined(names: BdecodeNode): String? {
-        if (!names.isValid || names.listSize() == 0) return null
-        val parts = List(names.listSize()) { names.listStringValueAt(it) }
-        parts.firstNotNullOfOrNull(RelativePath::problemOfPart)?.let { return "" } // which is not a path either
-        return parts.joinToString("/")
+    private fun partsOf(names: BdecodeNode): List<String> =
+        if (!names.isValid) emptyList() else List(names.listSize()) { nameOf(names.listAt(it)) }
+
+    /** What is wrong with a path of these [parts], or null. A separator inside a part must not get away as one between two. */
+    private fun problemOf(parts: List<String>): String? {
+        parts.firstNotNullOfOrNull(RelativePath::problemOfPart)?.let { return it }
+        val length = parts.sumOf { it.length + 1 } - 1
+        return if (length > RelativePath.MAX_LENGTH) "a path has $length characters" else null
+    }
+
+    private fun nameOf(node: BdecodeNode): String = if (node.type == BdecodeNode.Type.STRING) nameOf(node.stringBytes()) else ""
+
+    /**
+     * A name as text. Old torrents have names in some other encoding, and nothing says in which. They
+     * are read as Latin-1 then, so that different names stay different.
+     */
+    fun nameOf(bytes: ByteArray): String = try {
+        bytes.decodeToString(throwOnInvalidSequence = true)
+    } catch (_: CharacterCodingException) {
+        CharArray(bytes.size) { (bytes[it].toInt() and 0xff).toChar() }.concatToString()
     }
 
     private fun isPad(file: BdecodeNode): Boolean = 'p' in file.dictFindStringValue("attr")
@@ -58,7 +72,10 @@ internal object TorrentFiles {
     private fun itemOf(path: String, file: BdecodeNode, piecesRoot: Sha256Hash? = null): Item {
         val attributes = file.dictFindStringValue("attr")
         val target = file.dictFindList("symlink path")
-        val symlink = if (!target.isValid) null else joined(target)?.ifEmpty { null } ?: fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a link leads to nowhere")
+        val symlink = if (!target.isValid) null else partsOf(target).let { parts ->
+            if (parts.isEmpty() || problemOf(parts) != null) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a link leads to nowhere")
+            parts.joinToString("/")
+        }
         // a link has no data of its own, whatever the length says
         val size = if (symlink != null) 0L else file.dictFindIntValue("length", -1L)
         if (size < 0) fail(LibtorrentError.TORRENT_INVALID_LENGTH)
@@ -66,7 +83,16 @@ internal object TorrentFiles {
     }
 
     /** The v2 files: a dictionary for each directory, and one with an empty key for each file. */
-    fun fromTree(tree: BdecodeNode): List<Item> = ArrayList<Item>().also { collect(tree, "", it) }
+    fun fromTree(tree: BdecodeNode): List<Item> {
+        val out = ArrayList<Item>()
+        collect(tree, "", out)
+        // the length of what a root belongs to is part of it, so there cannot be two
+        val sizes = HashMap<Sha256Hash, Long>()
+        for (file in out) if (file.piecesRoot != null && (sizes.getOrPut(file.piecesRoot) { file.size }) != file.size) {
+            fail(LibtorrentError.TORRENT_INCONSISTENT_FILES, "'${file.path}' has the root of a file of another size")
+        }
+        return out
+    }
 
     private fun collect(directory: BdecodeNode, path: String, out: ArrayList<Item>) {
         if (directory.dictSize() == 0) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a directory is empty")
@@ -77,9 +103,11 @@ internal object TorrentFiles {
                 if (path.isEmpty() || directory.dictSize() > 1) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "'$path' is a file and a directory")
                 out += leaf(path, child)
             } else {
-                val name = key.decodeToString()
-                RelativePath.problemOfPart(name)?.let { fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, it) }
-                collect(child, if (path.isEmpty()) name else "$path/$name", out)
+                val name = nameOf(key)
+                val below = if (path.isEmpty()) name else "$path/$name"
+                (RelativePath.problemOfPart(name) ?: if (below.length > RelativePath.MAX_LENGTH) "a path has ${below.length} characters" else null)
+                    ?.let { fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, it) }
+                collect(child, below, out)
             }
         }
     }
@@ -122,15 +150,43 @@ internal object TorrentFiles {
 
     private fun ceilTo(size: Long, step: Int): Long = (size + step - 1) / step * step
 
+    /** Far more than a million files have with paths of a usual length. */
+    private const val MAX_CHARACTERS = 200_000_000L
+
+    /** No two files may have the same path, and none may be where another one needs a directory. */
+    private fun checkPlaces(files: List<Item>) {
+        var paths = files.mapNotNull { if (it.isPad) null else it.path }
+        // Then the files below a path come right after it. Most torrents have them in that order.
+        if ((1 until paths.size).any { compareByPart(paths[it - 1], paths[it]) >= 0 }) paths = paths.sortedWith(::compareByPart)
+        for (i in 1 until paths.size) {
+            val before = paths[i - 1]
+            val path = paths[i]
+            if (path == before) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "two files are called '$path'")
+            if (path.length > before.length && path[before.length] == '/' && path.startsWith(before)) {
+                fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "'$before' is a file and a directory")
+            }
+        }
+    }
+
+    /** The order of the characters, but with '/' before all others. */
+    private fun compareByPart(a: String, b: String): Int {
+        for (i in 0 until minOf(a.length, b.length)) {
+            if (a[i] == b[i]) continue
+            return if (a[i] == '/') -1 else if (b[i] == '/') 1 else a[i].compareTo(b[i])
+        }
+        return a.length - b.length
+    }
+
     /** Puts the files one after the other, and checks what must hold for all together. */
     fun storage(name: String, pieceLength: Int, files: List<Item>, isSingle: Boolean, isV2Only: Boolean): FileStorage {
         if (files.none { !it.isPad && it.size > 0 }) fail(LibtorrentError.TORRENT_INVALID_LENGTH, "there is no data")
         // what the pieces can hold at most, which is far from an overflow
         val most = FileStorage.MAX_PIECES.toLong() * pieceLength
-        val paths = HashSet<String>()
+        checkPlaces(files)
+        // Each file has the whole path, so a long name costs much more memory than it takes in the torrent.
+        if (files.sumOf { it.path.length.toLong() + name.length } > MAX_CHARACTERS) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "the paths are too long")
         var end = 0L
         val entries = files.map { file ->
-            if (!file.isPad && !paths.add(file.path)) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "two files are called '${file.path}'")
             if (file.size > most - end) fail(LibtorrentError.TOO_MANY_PIECES_IN_TORRENT)
             val path = if (isSingle) name else "$name/${file.path}"
             FileEntry(path, file.size, end, file.piecesRoot, file.isPad, file.symlink, file.isExecutable, file.isHidden).also { end += file.size }

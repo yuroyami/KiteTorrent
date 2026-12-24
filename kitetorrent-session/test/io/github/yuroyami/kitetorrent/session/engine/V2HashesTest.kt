@@ -11,6 +11,7 @@ import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.Merkle
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -134,6 +135,24 @@ class V2HashesTest {
                 if (i >= good.size) assertTrue(answer is PeerMessage.HashReject, "${requests[i]}")
                 else assertEquals(rightAnswer(data, good[i].first, good[i].second), (answer as? PeerMessage.Hashes)?.hashes?.map { Sha256Hash.of(it) }, "${requests[i]}")
             }
+        }
+    }
+
+    @Test
+    fun a_seed_still_answers_after_a_restart() = runBlocking {
+        val data = create(TorrentFormat.V2, 9 * block + 1, 5)
+        val disk = data.fill(InMemoryDiskIo(data.withoutLayers.storage))
+        val ask = PeerMessage.HashRequest(data.torrent.files[0].piecesRoot!!.toByteArray(), 2, 0, 4, 1)
+        var saved = ByteArray(0)
+        ScriptedPeer.withSession(data.withoutLayers, disk) { session ->
+            session.start()
+            saved = ResumeData.write(session.saveResumeData())
+        }
+        // The application may give us the same torrent as before, which knows nothing of the hashes.
+        ScriptedPeer.withSession(data.withoutLayers, disk) { session ->
+            session.applyResumeData(ResumeData.read(saved))
+            assertTrue(session.isSeeding())
+            assertEquals(1, ScriptedPeer.run(session, ask).count { it is PeerMessage.Hashes })
         }
     }
 

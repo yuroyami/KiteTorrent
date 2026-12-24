@@ -197,7 +197,8 @@ class TorrentInfo private constructor(
                 fail(LibtorrentError.TORRENT_MISSING_PIECE_LENGTH, "$pieceLength is not a power of two from 16 KiB")
             }
 
-            val name = info.dictFindStringValue("name.utf-8").ifEmpty { info.dictFindStringValue("name") }
+            val name = listOf("name.utf-8", "name").firstNotNullOfOrNull { key -> info.dictFindStringBytes(key)?.takeIf { it.isNotEmpty() } }
+                ?.let(TorrentFiles::nameOf).orEmpty()
             if (name.isEmpty()) fail(LibtorrentError.TORRENT_MISSING_NAME)
             RelativePath.problemOfPart(name)?.let { fail(LibtorrentError.TORRENT_INVALID_NAME, it) }
 

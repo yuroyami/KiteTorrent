@@ -70,7 +70,7 @@ class HashPickerTest {
                 requests++
                 val decoded = PeerMessage.decode(request.encode().copyOfRange(4, request.encode().size)) as HashRequest
                 assertTrue(HashRequestRules.fits(Merkle.numLeafs(pieces * blocksPerPiece), decoded.baseLayer, decoded.index, decoded.length, decoded.proofLayers))
-                assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", swarm.answer(decoded)), "$pieces pieces")
+                assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", swarm.answer(decoded), 0), "$pieces pieces")
             }
             assertEquals((pieces + 511) / 512, requests)
             assertTrue(swarm.picker.isDone)
@@ -122,11 +122,11 @@ class HashPickerTest {
         val others = listOf(
             right.with(index = 0), right.with(length = 256), right.with(base = 0), right.with(proofLayers = right.proofLayers - 1),
         )
-        for (other in others) assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", other))
-        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("b", right))
+        for (other in others) assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", other, 0))
+        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("b", right, 0))
         assertTrue(swarm.picker.needHashes(600))
-        assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", right))
-        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", right)) // it has been answered
+        assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", right, 0))
+        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", right, 0)) // it has been answered
         assertEquals(listOf(true, false, false, true), listOf(511, 512, 1023, 1024).map(swarm.picker::needHashes))
     }
 
@@ -142,7 +142,7 @@ class HashPickerTest {
         for (i in 0 until 6) {
             val swarm = Swarm(block, 600)
             val request = swarm.ask("a")!!
-            assertEquals(Result.INVALID, swarm.picker.onHashes("a", broken(swarm.answer(request))[i]), "$i")
+            assertEquals(Result.INVALID, swarm.picker.onHashes("a", broken(swarm.answer(request))[i], 0), "$i")
             assertTrue((0 until 600).all(swarm.picker::needHashes))
             assertEquals(512, swarm.ask("a", 1)!!.index) // not the same again
             assertEquals(0, swarm.ask("b", 1)!!.index)
@@ -150,28 +150,52 @@ class HashPickerTest {
     }
 
     @Test
-    fun a_request_without_an_answer_is_asked_again_but_not_for_ever() {
+    fun a_peer_that_fails_is_asked_again_and_each_time_later() {
         val swarm = Swarm(block, 4)
         var now = 0L
-        repeat(HashPicker.MAX_ATTEMPTS) { round ->
+        for (wait in listOf(3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 96_000L, 192_000L, 192_000L)) {
             val request = assertNotNull(swarm.ask("a", now))
             assertNull(swarm.ask("a", now))
-            when (round) {
-                0 -> assertTrue(swarm.picker.onHashReject("a", swarm.reject(request)))
-                else -> {
-                    now += HashPicker.TIMEOUT_MS - 1
-                    swarm.picker.expire(now)
-                    assertNull(swarm.ask("b", now))
-                    swarm.picker.expire(++now)
-                }
-            }
-            if (round == 0) assertNull(swarm.ask("a", now + HashPicker.RETRY_AFTER_MS - 1))
-            now += HashPicker.RETRY_AFTER_MS
+            assertTrue(swarm.picker.onHashReject("a", swarm.reject(request), now))
+            assertNull(swarm.ask("a", now + wait - 1))
+            now += wait
         }
-        assertNull(swarm.ask("a", now + 1_000_000)) // it had its chances
-        val request = assertNotNull(swarm.ask("b", now))
-        assertFalse(swarm.picker.onHashReject("a", swarm.reject(request))) // that is not for it to say
-        assertEquals(Result.ACCEPTED, swarm.picker.onHashes("b", swarm.answer(request)))
+        // it may have got them meanwhile
+        assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", swarm.answer(assertNotNull(swarm.ask("a", now))), now))
+    }
+
+    @Test
+    fun a_silent_peer_does_not_hold_up_the_others() {
+        val swarm = Swarm(block, 4)
+        val request = assertNotNull(swarm.ask("a", 0))
+        assertNull(swarm.ask("b", HashPicker.ANOTHER_AFTER_MS - 1))
+        assertEquals(request.index, swarm.ask("b", HashPicker.ANOTHER_AFTER_MS)?.index)
+        assertNull(swarm.ask("c", HashPicker.ANOTHER_AFTER_MS)) // one after the other
+        swarm.picker.expire(HashPicker.TIMEOUT_MS)
+        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", swarm.answer(request), HashPicker.TIMEOUT_MS)) // too late
+        assertFalse(swarm.picker.onHashReject("c", swarm.reject(request), HashPicker.TIMEOUT_MS)) // that is not for it to say
+        assertNull(swarm.ask("a", HashPicker.TIMEOUT_MS)) // others come first
+        assertEquals(Result.ACCEPTED, swarm.picker.onHashes("b", swarm.answer(request), HashPicker.TIMEOUT_MS))
+        assertTrue(swarm.picker.isDone)
+    }
+
+    @Test
+    fun what_was_asked_for_least_comes_first() {
+        val swarm = Swarm(block, 1500)
+        swarm.picker.onHashReject("a", swarm.reject(swarm.ask("a")!!), 0)
+        assertEquals(listOf(512, 1024, 0), generateSequence { swarm.ask("b") }.map { it.index }.toList())
+    }
+
+    @Test
+    fun a_part_of_the_hashes_can_be_passed_on_right_away() {
+        for (blocksPerPiece in listOf(1, 2)) for (index in listOf(0, 512, 1024)) {
+            val swarm = Swarm(blocksPerPiece * block, 1100 * blocksPerPiece)
+            val request = swarm.ask { it in index until index + 512 }!!
+            assertEquals(index, request.index)
+            assertEquals(Result.ACCEPTED, swarm.picker.onHashes("a", swarm.answer(request), 0))
+            val hashes = swarm.trees.getValue(0).getHashes(request.baseLayer, request.index, request.length, request.proofLayers)
+            assertEquals(swarm.answer(request).hashes.map { Sha256Hash.of(it) }, hashes)
+        }
     }
 
     @Test
@@ -181,7 +205,7 @@ class HashPickerTest {
         swarm.picker.onPeerGone("b")
         assertNull(swarm.ask("b"))
         swarm.picker.onPeerGone("a")
-        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", swarm.answer(request)))
+        assertEquals(Result.UNEXPECTED, swarm.picker.onHashes("a", swarm.answer(request), 0))
         assertNotEquals(null, swarm.ask("b"))
     }
 }

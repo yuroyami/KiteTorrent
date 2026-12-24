@@ -270,7 +270,7 @@ The same `FileStorage` is what the session's `FileDiskIo` uses to lay files out 
 
 ### Creating a torrent
 
-`CreateTorrent` builds a `.torrent` from a file layout. For the same input it produces bytes that are identical to libtorrent's `create_torrent` output. See [Seeding](seeding.md) for the end-to-end flow.
+`CreateTorrent` builds a `.torrent` from a file layout. libtorrent loads the result, and finds the same files, hashes and info hash in it. The bytes of a hybrid can differ from what libtorrent itself would write. See [Seeding](seeding.md) for the end-to-end flow.
 
 ## Magnet links
 

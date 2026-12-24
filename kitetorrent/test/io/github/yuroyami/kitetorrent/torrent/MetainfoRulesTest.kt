@@ -113,6 +113,63 @@ class MetainfoRulesTest {
         assertEquals(listOf(true, true, false), TorrentInfo.parse(torrent(info)).files.map { it.isPadFile })
     }
 
+    /** A v1 torrent of files with these names, each with its parts. */
+    private fun named(name: Entry, paths: List<List<Entry>>): ByteArray {
+        val info = Entry.dict()
+        info["name"] = name
+        info["piece length"] = Entry.of(16384L)
+        info["pieces"] = Entry.of(ByteArray(20 * ((paths.size * 4 + 16383) / 16384)))
+        info["files"] = Entry.ListEntry(paths.mapTo(ArrayList()) { path ->
+            Entry.dict().also { it["length"] = Entry.of(4L); it["path"] = Entry.ListEntry(ArrayList(path)) }
+        })
+        return torrent(info)
+    }
+
+    private fun paths(vararg paths: String) = named(Entry.of("t"), paths.map { path -> path.split('/').map { Entry.of(it) } })
+
+    @Test
+    fun a_file_cannot_be_a_directory_as_well() {
+        for (order in listOf(listOf("a", "a/b"), listOf("a/b/c", "x", "a/b"), listOf("a.b", "a/c", "a b", "a"))) {
+            refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "$order") { paths(*order.toTypedArray()) }
+        }
+        val fine = listOf("a/b", "ab", "a.b", "b/a", "a b/c", "a/c/d", "a/cc")
+        assertEquals(fine.map { "t/$it" }, TorrentInfo.parse(paths(*fine.toTypedArray())).files.map { it.path })
+    }
+
+    @Test
+    fun long_names_cannot_use_up_the_memory() {
+        val many = List(3_000) { listOf(Entry.of("f$it")) }
+        refused(LibtorrentError.TORRENT_INVALID_NAME) { named(Entry.of("n".repeat(100_000)), many) }
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("t"), listOf(List(3_000) { Entry.of("d") })) }
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) {
+            changed(v2()) { root ->
+                var tree = root.info().dict("file tree")["a"]!!
+                repeat(50) { tree = Entry.dict().also { it["d".repeat(100)] = tree } }
+                root.info().dict("file tree")["a"] = tree
+            }
+        }
+        // each of them is short enough, and all together are not
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("n".repeat(4_000)), List(51_000) { listOf(Entry.of("$it")) }) }
+    }
+
+    @Test
+    fun names_in_an_unknown_encoding_stay_different() {
+        fun old(vararg bytes: Int) = Entry.of(ByteArray(bytes.size) { bytes[it].toByte() })
+        val torrent = TorrentInfo.parse(named(old(0xcf, 0xe5), listOf(listOf(old(0xe0, 0xe1)), listOf(old(0xe2, 0xe3)), listOf(Entry.of("é")))))
+        assertEquals("Ïå", torrent.name)
+        assertEquals(listOf("Ïå/àá", "Ïå/âã", "Ïå/é"), torrent.files.map { it.path })
+    }
+
+    @Test
+    fun one_root_belongs_to_one_size() {
+        refused(LibtorrentError.TORRENT_INCONSISTENT_FILES) {
+            changed(v2()) { root ->
+                val tree = root.info().dict("file tree")
+                tree.dict("b").dict("")["pieces root"] = tree.dict("a").dict("")["pieces root"]!!
+            }
+        }
+    }
+
     @Test
     fun ports_of_dht_nodes_that_cannot_be_are_left_out() {
         val root = Entry.dict()

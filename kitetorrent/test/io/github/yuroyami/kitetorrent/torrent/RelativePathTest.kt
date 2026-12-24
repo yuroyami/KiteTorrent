@@ -15,7 +15,7 @@ class RelativePathTest {
     /** None of these may be the name of a file or a directory. */
     private val badNames = listOf(
         "", ".", "..", "...", ".. ", " . .", "   ", "a/b", "/a", "a/", "../outside", "a\\b", "\\\\server\\share", "a\u0000b", "a\nb", "\u007f",
-        "C:", "c:evil.txt", "NUL", "nul", "con.txt", "Aux.tar.gz", "COM1", "lpt9.log", "COM¹", "CONIN$", "NUL .txt", "nul:stream", "name.", "name. ",
+        "C:", "c:evil.txt", "NUL", "nul", "con.txt", "Aux.tar.gz", "COM1", "lpt9.log", "COM¹", "CONIN$", "NUL .txt", "CON${" ".repeat(20)}.txt", "nul:stream", "x".repeat(5_000), "name.", "name. ",
     )
 
     private val goodNames = listOf(
