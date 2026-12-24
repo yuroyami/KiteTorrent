@@ -69,15 +69,11 @@ class PiecePicker(
     /** Number of pieces tracked. */
     val numPieces: Int = numPieces
 
-    /** Blocks in every piece except possibly the last (see [blocksInLastPiece]). */
+    /** Blocks in every piece but those in [shortPieces]. */
     private val blocksPerPiece: Int = blocksPerPiece
 
-    /**
-     * Blocks in the final piece. Defaults to a full [blocksPerPiece]; the caller
-     * may shrink it via [setBlocksInLastPiece] when the torrent's last piece is
-     * short. Kept as a simple knob since this core does not carry byte sizes.
-     */
-    private var blocksInLastPiece: Int = blocksPerPiece
+    /** The blocks of each piece, or null as long as they are all full. See [setBlocksInPiece]. */
+    private var shortPieces: ShortArray? = null
 
     // ---- per-piece state (the "m_piece_map") --------------------------------
 
@@ -154,28 +150,28 @@ class PiecePicker(
     // basic geometry
     // =========================================================================
 
-    /** Blocks in piece [index]: [blocksInLastPiece] for the last piece, else [blocksPerPiece]. */
+    /** Blocks in piece [index]. */
     fun blocksInPiece(index: Int): Int {
         requirePiece(index)
-        return if (index == numPieces - 1) blocksInLastPiece else blocksPerPiece
+        return shortPieces?.get(index)?.toInt() ?: blocksPerPiece
     }
 
-    /** Blocks in the final piece. Mirrors `piece_picker::blocks_in_last_piece()`. */
-    fun blocksInLastPiece(): Int = blocksInLastPiece
-
-    /** Blocks per (non-last) piece. */
+    /** Blocks in every piece that is not short. */
     fun blocksPerPiece(): Int = blocksPerPiece
 
     /**
-     * Override the block count of the final piece (for a short last piece). Must
-     * be called before any piece is downloading, whose blocks are laid out by then;
-     * it throws otherwise. This core does not derive it from a total byte size; the
-     * higher-level torrent layer supplies it.
+     * Say that piece [index] has only so many [blocks]. That is usually so for the last piece, and in a
+     * v2 torrent for the last one of each file. This core does not derive it from a byte size; the
+     * higher-level torrent layer supplies it. Must be called before any piece is downloading, whose
+     * blocks are laid out by then; it throws otherwise.
      */
-    fun setBlocksInLastPiece(blocks: Int) {
-        require(blocks in 1..blocksPerPiece) { "blocksInLastPiece out of range: $blocks" }
-        check(active.size == 0) { "the last piece cannot change size once a piece is downloading" }
-        blocksInLastPiece = blocks
+    fun setBlocksInPiece(index: Int, blocks: Int) {
+        requirePiece(index)
+        require(blocks in 1..blocksPerPiece) { "a piece cannot have $blocks of $blocksPerPiece blocks" }
+        check(active.size == 0) { "a piece cannot change size once a piece is downloading" }
+        if (blocks == blocksInPiece(index)) return
+        val counts = shortPieces ?: ShortArray(numPieces) { blocksPerPiece.toShort() }.also { shortPieces = it }
+        counts[index] = blocks.toShort()
     }
 
     private fun requirePiece(index: Int) {

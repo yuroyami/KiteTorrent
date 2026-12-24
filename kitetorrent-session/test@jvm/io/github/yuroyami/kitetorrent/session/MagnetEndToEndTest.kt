@@ -1,5 +1,10 @@
 package io.github.yuroyami.kitetorrent.session
 
+import kotlin.test.assertFalse
+import kotlin.test.assertContentEquals
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
+import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -93,5 +98,42 @@ class MagnetEndToEndTest {
             leecherDisk!!.snapshot().copyOf(data.size).contentEquals(data),
             "data downloaded via magnet must match the seeder",
         )
+    }
+
+    /**
+     * A v2 magnet link gives the info dictionary and with it the root of each file, but the hashes of the
+     * pieces have to come from peers. The third engine gets them from the second one, which never
+     * saw the torrent file.
+     */
+    @Test
+    fun aV2MagnetGetsItsHashesFromPeers() = runBlocking {
+        val block = 16 * 1024
+        val creator = CreateTorrent.Builder("files", pieceLength).addFile("a", 70_000).addFile("b", 5).addFile("c", 40_000).build(TorrentFormat.V2)
+        val storage = creator.files()
+        val data = ByteArray(storage.totalSize.toInt()) { ((it * 53 + 7) and 0xff).toByte() }
+        storage.files.forEachIndexed { i, file ->
+            val end = (file.offset + file.size).toInt()
+            if (!file.isPadFile) creator.setFileV2Leaves(i, (file.offset.toInt() until end step block).map { Hasher256.hash(data, it, minOf(block, end - it)) })
+        }
+        val torrent = TorrentInfo.parse(creator.generateBuffer())
+        val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btmh:1220${torrent.infoHashV2!!.toHex()}")
+        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+        val engines = List(3) { KiteTorrentEngine(workers, peerId = peerId("KT-$it"), listenPort = 0).also { engine -> engine.start() } }
+        fun range(p: Int) = p * pieceLength until p * pieceLength + torrent.storage.pieceSize(p)
+
+        val first = InMemoryDiskIo(torrent.storage)
+        for (p in 0 until torrent.numPieces) first.write(p, 0, data.sliceArray(range(p)))
+        engines[0].addTorrent(torrent, first)
+        for (i in 1..2) {
+            lateinit var disk: InMemoryDiskIo
+            val session = engines[i].addMagnet(magnet, listOf(PeerEndpoint("127.0.0.1", engines[i - 1].boundListenPort)), diskFactory = { t -> InMemoryDiskIo(t.storage).also { disk = it } })
+            assertNotNull(session, "engine $i got no metadata")
+            assertFalse(session.torrent.hasPieceLayers)
+            withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
+            for (p in 0 until torrent.numPieces) assertContentEquals(data.sliceArray(range(p)), disk.read(p, 0, torrent.storage.pieceSize(p)))
+            engines[i - 1].close()
+        }
+        workers.cancel()
+        engines[2].close()
     }
 }

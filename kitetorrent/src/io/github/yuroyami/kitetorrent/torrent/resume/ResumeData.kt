@@ -311,7 +311,7 @@ object ResumeData {
         val infoNode = rd.dictFindDict("info")
         if (infoNode.isValid) {
             val raw = infoNode.dataSection()
-            val parsed = TorrentInfo.parse(Bencode.encode(synthRoot(raw, rd)))
+            val parsed = TorrentInfo.build(Bdecode.decodeExact(Bencode.encode(synthRoot(raw, rd))).node, needsPieceLayers = false)
             val matchesV1 = infoHashV1 == null || parsed.infoHashV1 == infoHashV1
             val matchesV2 = infoHashV2 == null || parsed.infoHashV2 == infoHashV2
             if (matchesV1 && matchesV2) {

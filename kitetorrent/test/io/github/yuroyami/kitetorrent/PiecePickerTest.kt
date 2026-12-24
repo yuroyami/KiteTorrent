@@ -417,7 +417,7 @@ class PiecePickerTest {
     @Test
     fun shortLastPieceHasFewerBlocks() {
         val p = PiecePicker(PIECES, BLOCKS)
-        p.setBlocksInLastPiece(2)        // last piece only has 2 blocks
+        p.setBlocksInPiece(PIECES - 1, 2)        // last piece only has 2 blocks
         p.incRefcount(allBits(), "A")
 
         assertEquals(BLOCKS, p.blocksInPiece(0))
@@ -518,10 +518,10 @@ class PiecePickerTest {
     @Test
     fun theLastPieceKeepsItsSizeOnceAPieceIsDownloading() {
         val p = PiecePicker(PIECES, BLOCKS)
-        p.setBlocksInLastPiece(2)
+        p.setBlocksInPiece(PIECES - 1, 2)
         p.markAsDownloading(PieceBlock(0, 0), "A")
-        assertFailsWith<IllegalStateException> { p.setBlocksInLastPiece(1) }
-        assertEquals(2, p.blocksInLastPiece())
+        assertFailsWith<IllegalStateException> { p.setBlocksInPiece(PIECES - 1, 1) }
+        assertEquals(2, p.blocksInPiece(PIECES - 1))
     }
 
     @Test

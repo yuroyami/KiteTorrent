@@ -72,10 +72,11 @@ session?.onPieceVerified = { piece -> println("piece $piece") }
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 
 // 1. Build the .torrent. The core has no disk access, so you supply one
 //    Sha1Hash per piece yourself (compute them from the file bytes).
-val creator = CreateTorrent(storage).addTracker("udp://tracker.example:6969")
+val creator = CreateTorrent(storage, TorrentFormat.V1).addTracker("udp://tracker.example:6969")
 pieceHashes.forEachIndexed { i, h -> creator.setHash(i, h) }
 val torrentBytes = creator.generateBuffer()   // generate() returns the bencode tree
 

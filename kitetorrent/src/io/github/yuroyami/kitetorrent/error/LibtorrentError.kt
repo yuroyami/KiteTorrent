@@ -939,5 +939,7 @@ enum class LibtorrentError(val code: Int, val message: String) {
  * human-readable [LibtorrentError.message].
  *
  * @property error the underlying libtorrent error code that triggered this exception.
+ * @param detail what exactly was wrong. It is added to the message.
  */
-class TorrentException(val error: LibtorrentError) : Exception(error.message)
+class TorrentException(val error: LibtorrentError, detail: String? = null) :
+    Exception(if (detail == null) error.message else "${error.message}: $detail")

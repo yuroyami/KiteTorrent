@@ -25,6 +25,7 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -289,7 +290,7 @@ private fun server(answer: (com.sun.net.httpserver.HttpExchange) -> Unit): HttpS
 private fun torrentOf(data: ByteArray, v2: Boolean, seed: String? = null): TorrentInfo {
     val piece = 256 * 1024
     val storage = FileStorage.of("t", piece, listOf(FileEntry("t", data.size.toLong(), 0)))
-    val create = CreateTorrent(storage, v1Only = !v2, v2Only = v2)
+    val create = CreateTorrent(storage, if (v2) TorrentFormat.V2 else TorrentFormat.V1)
     if (v2) {
         create.setFileV2Leaves(0, (data.indices step BLOCK).map { Hasher256.hash(data, it, minOf(BLOCK, data.size - it)) })
     } else {
@@ -311,7 +312,7 @@ private fun zeros(files: Int, pieces: Int, pieceLength: Int = 256 * 1024): Torre
         FileEntry("t/directory${n / 100}/file$n", if (n == files - 1) total - each * n else each, each * n)
     })
     val hash = Hasher.hash(ByteArray(pieceLength))
-    val create = CreateTorrent(storage, v1Only = true)
+    val create = CreateTorrent(storage, TorrentFormat.V1)
     for (p in 0 until storage.numPieces) create.setHash(p, hash)
     return TorrentInfo.parse(create.generateBuffer())
 }

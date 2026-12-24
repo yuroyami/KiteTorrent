@@ -10,6 +10,7 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -43,7 +44,7 @@ class V2ExchangeTest {
             off += blockSize
         }
         val storage = FileStorage.of(name, pieceLength, listOf(FileEntry(path = name, size = data.size.toLong(), offset = 0L)))
-        val bytes = CreateTorrent(storage, v2Only = true).setFileV2Leaves(0, leaves).generateBuffer()
+        val bytes = CreateTorrent(storage, TorrentFormat.V2).setFileV2Leaves(0, leaves).generateBuffer()
         return TorrentInfo.parse(bytes)
     }
 

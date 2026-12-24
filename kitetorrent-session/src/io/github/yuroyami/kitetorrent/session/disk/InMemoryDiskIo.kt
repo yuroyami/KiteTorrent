@@ -59,7 +59,7 @@ class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
     override suspend fun hashPiece(piece: Int): PieceHashes = lock.withLock {
         val size = storage.pieceSize(piece)
         requireWritten(piece, 0, size)
-        PieceHasher(storage).also { it.add(data, size, startOf(piece)) }.result()
+        PieceHasher(storage, piece).also { it.add(data, size, startOf(piece)) }.result()
     }
 
     /** The pieces of which every byte was written. */

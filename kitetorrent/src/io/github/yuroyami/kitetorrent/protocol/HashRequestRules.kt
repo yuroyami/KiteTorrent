@@ -23,11 +23,12 @@ object HashRequestRules {
 
     /**
      * True if a tree with [numLeafs] leaves (a power of two) can hold the requested range:
-     * the layer exists below the root, the range lies inside that layer, and the proof
-     * stops before the root, which has no sibling.
+     * the layer exists below the root, the range is a whole subtree inside that layer, and
+     * the proof stops before the root, which has no sibling.
      */
     fun fits(numLeafs: Int, baseLayer: Int, index: Int, count: Int, proofLayers: Int): Boolean {
         if (!isWellFormed(baseLayer, index, count, proofLayers)) return false
+        if (count.countOneBits() != 1 || index % count != 0) return false
         val numLayers = Merkle.numLayers(numLeafs)
         if (baseLayer >= numLayers) return false
         val layerWidth = numLeafs shr baseLayer

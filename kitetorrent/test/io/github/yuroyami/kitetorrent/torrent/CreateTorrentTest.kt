@@ -31,7 +31,7 @@ class CreateTorrentTest {
     private fun singleFileV1(): CreateTorrent =
         CreateTorrent.Builder(name = "a", pieceLength = 16384)
             .addFile("a", 51200)
-            .build()
+            .build(TorrentFormat.V1)
             .setHash(0, piece0)
             .setHash(1, piece1)
             .setHash(2, piece2)
@@ -131,7 +131,7 @@ class CreateTorrentTest {
             .addFile("b", 18)
             .addFile("c", 19)
             .addFile("d", 53248)
-            .build()
+            .build(TorrentFormat.V1)
 
         // total = 104485 -> ceil(/16384) = 7 pieces
         val numPieces = ct.numPieces()
@@ -164,7 +164,7 @@ class CreateTorrentTest {
         val ct = CreateTorrent.Builder(name = "root", pieceLength = pieceLen)
             .addFile("x.bin", 32768)
             .addFile("y.bin", 32768)
-            .build(v2Only = true)
+            .build(TorrentFormat.V2)
             .setFileV2Leaves(0, leavesX)
             .setFileV2Leaves(1, leavesY)
 
@@ -203,7 +203,7 @@ class CreateTorrentTest {
         val ct = CreateTorrent.Builder(name = "h", pieceLength = 16384)
             .addFile("a", 32768)
             .addFile("b", 16384)
-            .build()
+            .build(TorrentFormat.HYBRID)
             .setFileV2Leaves(0, leavesA)
             .setFileV2Leaves(1, leavesB)
         for (i in 0 until ct.numPieces()) ct.setHash(i, fakeSha1(i))
@@ -227,7 +227,7 @@ class CreateTorrentTest {
     fun generate_fails_when_not_all_v1_hashes_set() {
         val ct = CreateTorrent.Builder(name = "a", pieceLength = 16384)
             .addFile("a", 51200)
-            .build()
+            .build(TorrentFormat.V1)
             .setHash(0, piece0) // only 1 of 4
         assertFailsWith<IllegalStateException> { ct.generate() }
     }
@@ -236,12 +236,12 @@ class CreateTorrentTest {
     fun v2_only_rejects_v1_hash_and_vice_versa() {
         val v2 = CreateTorrent.Builder(name = "a", pieceLength = 16384)
             .addFile("a", 16384)
-            .build(v2Only = true)
+            .build(TorrentFormat.V2)
         assertFailsWith<IllegalStateException> { v2.setHash(0, piece0) }
 
         val v1 = CreateTorrent.Builder(name = "a", pieceLength = 16384)
             .addFile("a", 16384)
-            .build(v1Only = true)
+            .build(TorrentFormat.V1)
         assertFailsWith<IllegalStateException> { v1.setHash2(0, 0, fakeSha256("a", 0)) }
     }
 
@@ -250,7 +250,7 @@ class CreateTorrentTest {
         assertFailsWith<IllegalArgumentException> {
             CreateTorrent.Builder(name = "a", pieceLength = 16384)
                 .addFile("a", 0) // zero total size
-                .build()
+                .build(TorrentFormat.V1)
         }
     }
 

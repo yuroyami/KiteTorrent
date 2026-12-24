@@ -14,6 +14,7 @@ import io.github.yuroyami.kitetorrent.dht.DhtStorage
 import io.github.yuroyami.kitetorrent.dht.RoutingTable
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.Merkle
@@ -44,7 +45,7 @@ fun manyFiles(files: Int, pieces: Int): FileStorage {
 
 private fun torrent(files: Int, pieces: Int): ByteArray {
     val storage = manyFiles(files, pieces)
-    val create = CreateTorrent(storage, v1Only = true)
+    val create = CreateTorrent(storage, TorrentFormat.V1)
     val random = Random(1)
     for (piece in 0 until storage.numPieces) create.setHash(piece, Sha1Hash.of(random.nextBytes(20)))
     return create.generateBuffer()

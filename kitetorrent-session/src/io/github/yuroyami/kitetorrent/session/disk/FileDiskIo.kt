@@ -254,7 +254,7 @@ class FileDiskIo internal constructor(
     override suspend fun hashPiece(piece: Int): PieceHashes {
         val size = storage.pieceSize(piece)
         return shared {
-            val hasher = PieceHasher(storage)
+            val hasher = PieceHasher(storage, piece)
             val buffer = ByteArray(minOf(size, HASH_BUFFER_SIZE))
             var at = 0
             while (at < size) {
@@ -435,18 +435,22 @@ internal fun FileStorage.fileAt(position: Long): Int {
     return low
 }
 
-/** Hashes a piece that comes in chunks. Every chunk but the last is a multiple of 16 KiB long. */
-internal class PieceHasher(storage: FileStorage) {
-    private val v1 = Hasher()
-    private val leaves: ArrayList<Sha256Hash>? = if (storage.files.any { it.piecesRoot != null }) ArrayList() else null
+/** Hashes [piece], which comes in chunks. Every chunk but the last is a multiple of 16 KiB long. */
+internal class PieceHasher(storage: FileStorage, piece: Int) {
+    private val v1 = if (storage.piecesEndWithFiles) null else Hasher()
+    private val leaves = ArrayList<Sha256Hash>()
+
+    /** How much of what is still to come has v2 hashes. A pad file behind the file does not. */
+    private var inFile = if (storage.files[storage.fileForPiece(piece)].piecesRoot != null) storage.pieceSizeInFile(piece) else 0
 
     fun add(bytes: ByteArray, length: Int, offset: Int = 0) {
-        v1.update(bytes, offset, length)
-        if (leaves == null) return
-        for (at in 0 until length step BLOCK_SIZE) leaves += Hasher256.hash(bytes, offset + at, minOf(BLOCK_SIZE, length - at))
+        v1?.update(bytes, offset, length)
+        val n = minOf(length, inFile)
+        for (at in 0 until n step BLOCK_SIZE) leaves += Hasher256.hash(bytes, offset + at, minOf(BLOCK_SIZE, n - at))
+        inFile -= n
     }
 
-    fun result() = PieceHashes(v1.final(), leaves.orEmpty())
+    fun result() = PieceHashes(v1?.final(), leaves)
 
     private companion object {
         const val BLOCK_SIZE = 16 * 1024

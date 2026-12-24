@@ -8,8 +8,9 @@ import io.github.yuroyami.kitetorrent.torrent.FileStorage
 data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
 
 /**
- * The hashes of a piece: its v1 SHA-1 and the SHA-256 of each 16 KiB block. There are none of the
- * latter if no file of the torrent has a v2 root to compare them with.
+ * The hashes of a piece: its v1 SHA-1, which is null if the torrent is v2 only, and the SHA-256 of each
+ * 16 KiB block. The blocks are those of the file that the piece starts in, without the pad file behind
+ * it. There are none if that file has no v2 root to compare them with.
  */
 data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
 

@@ -1029,16 +1029,7 @@ class KiteTorrentEngine(
         // the hash we present to the wire/peer-connection is always the 20-byte form.
         val wireHash: Sha1Hash = magnet.infoHashV1 ?: magnet.infoHashV2!!.truncated()
         val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash) } ?: return null
-        // Splice the verified info bytes in verbatim (Preformatted) so the info-hash
-        // is preserved exactly; attach the magnet's trackers.
-        val root = Entry.dict()
-        root.map["info"] = Entry.Preformatted(infoBytes)
-        if (magnet.trackers.isNotEmpty()) {
-            root.map["announce-list"] = Entry.ListEntry(
-                magnet.trackers.mapTo(ArrayList()) { Entry.ListEntry(mutableListOf(Entry.of(it))) },
-            )
-        }
-        val torrent = TorrentInfo.parse(Bencode.encode(root))
+        val torrent = TorrentInfo.fromInfoDict(infoBytes, magnet.trackers.map(::listOf))
         val disk = diskFactory(torrent)
         val session = try {
             addTorrent(torrent, disk)

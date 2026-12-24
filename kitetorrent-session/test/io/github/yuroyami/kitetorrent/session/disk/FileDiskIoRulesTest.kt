@@ -569,10 +569,11 @@ class FileDiskIoRulesTest {
 
     @Test
     fun namesThatLeadOutAreRefused() = runBlocking {
-        for (name in listOf("../out", "t/../../out", "/out", "t//x", "a\\..\\b")) {
-            val disk = disk(FileStorage.of("t", piece, listOf(FileEntry(name, 10, 0))))
-            assertFailsWith<IOException>(name) { disk.write(0, 0, ByteArray(10)) }
-            assertFailsWith<IOException>(name) { disk.read(0, 0, 10) }
+        // a torrent cannot have such a name at all, so it can only come from a rename
+        for (name in listOf("../out", "t/../../out", "/out", "t//x", "a\\..\\b", "C:/out", "\\\\server\\out", "t/NUL", "t/x.", "t/a\u0000b", "")) {
+            assertFailsWith<IllegalArgumentException>(name) { FileEntry(name, 10, 0) }
+            val disk = disk(FileStorage.of("t", piece, listOf(FileEntry("t", 10, 0))))
+            assertFailsWith<IOException>(name) { disk.rename(0, name) }
             disk.close()
         }
         assertEquals(emptyList(), names(base.toString()))

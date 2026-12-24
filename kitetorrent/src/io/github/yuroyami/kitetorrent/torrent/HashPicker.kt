@@ -1,43 +1,20 @@
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 
 /**
- * Decides which BitTorrent v2 merkle-hash ranges to request from peers, and validates the
- * `hashes` responses into per-file [MerkleTree]s. This is a practical-level port of libtorrent's
- * `hash_picker` (`src/hash_picker.cpp`).
+ * Asks peers for the piece hashes of a v2 torrent (BEP 52). A torrent file has them in its `piece
+ * layers`, but someone who starts from a magnet link knows only the root of each file. The port of
+ * libtorrent's `hash_picker`.
  *
- * ## What this is for
- * A v2 download started from a magnet (or any time the `.torrent`'s `piece layers` are
- * absent) does not yet know each file's per-piece roots. Before a peer's piece data can be
- * verified, the client must obtain the **piece layer** of every multi-piece file. Peers
- * supply it through the `hash_request` / `hashes` / `hash_reject` exchange (BEP-52):
+ * The hashes of a file are requested in buckets of [BUCKET_SIZE] pieces. Each reply comes with a
+ * proof that leads to the root of the file, so it does not matter who sent it.
  *
- *  - We send a [PeerMessage.HashRequest] naming the file (by its `pieces root`), the layer
- *    we want (`base`), an `index`/`length` window into that layer, and how many `proofLayers`
- *    (uncle hashes) we need to anchor the response to the file root we already trust.
- *  - The peer replies with [PeerMessage.Hashes]: `length` hashes at the requested layer,
- *    followed by the uncle hashes. We fold them with [Merkle.verifyProof] against the file
- *    root; on success they go into that file's [MerkleTree].
- *  - Or the peer replies with [PeerMessage.HashReject], freeing the slot to retry elsewhere.
- *
- * ## Scope vs. libtorrent
- * libtorrent's production picker carries 512-piece request buckets, a future per-block
- * priority-request path, and `min_request_interval` rate limiting. This port keeps the
- * load-bearing core that matters for correctness:
- *
- *  - per-file piece-layer requests anchored to the known file root,
- *  - proof verification via the Tier-A [Merkle.verifyProof],
- *  - insertion of validated piece roots via [MerkleTree.loadPieceLayerRow],
- *  - outstanding-request tracking so a piece is not requested twice concurrently,
- *  - reject handling that re-opens the slot.
- *
- * It requests a file's piece layer in one window (libtorrent's common case for files of up
- * to 512 pieces); larger files are still handled correctly, just in a single larger request.
- *
- * The picker needs each file's own [MerkleTree] (constructed with the file's known root). It
- * does not own them (the session does), so they are passed in keyed by file index.
+ * A bucket is asked of one peer at a time, and a request ends with a reply, a reject, the end of the
+ * connection or a [timeout][TIMEOUT_MS]. After that another peer gets a chance, or the same one, but not
+ * more than [MAX_ATTEMPTS] times.
  *
  * ### Ownership
  * One owner at a time: it takes no lock, so calls must not overlap. That includes calls to the
@@ -45,9 +22,9 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
  * which has a lock for the hashes.
  *
  * @param info the parsed torrent (provides the file→piece mapping and known file roots).
- * @param trees per-file merkle trees, keyed by file index. A file's tree must have been
- *   constructed with that file's `pieces root` as its expected root for verification to work.
- *   Pad files and single-piece files may be omitted.
+ * @param trees per-file merkle trees, keyed by file index, each with the root of its file. Files with
+ *   only one piece can be left out, because their root is the hash of that. A file whose piece hashes
+ *   are in its tree already is never asked for.
  */
 class HashPicker(
     private val info: TorrentInfo,
@@ -55,182 +32,159 @@ class HashPicker(
 ) {
     private val storage: FileStorage get() = info.storage
 
-    /** Per-file outstanding piece-layer request flag (true while a request is in flight). */
-    private val outstanding = HashSet<Int>()
+    private class Bucket(val file: Int, val request: PeerMessage.HashRequest) {
+        /** Who was asked and has not answered, and when that was. */
+        var peer: Any? = null
+        var askedAt = 0L
 
-    private val zero: Sha256Hash = Sha256Hash.ZERO
+        /** How often each peer was asked in vain. */
+        val attempts = HashMap<Any, Int>()
+        val numAttempts get() = attempts.values.sum()
+    }
 
-    // --- queries -------------------------------------------------------------
+    /** The buckets that are still missing, in the order of the pieces. */
+    private val buckets: MutableList<Bucket> = trees.keys.sorted().flatMapTo(ArrayList()) { file ->
+        val tree = trees.getValue(file)
+        val pieces = tree.numPieces()
+        val layer = Merkle.numLeafs(pieces)
+        if (pieces == 1 || (0 until pieces).all { tree.pieceHash(it) != null }) emptyList()
+        else (0 until pieces step BUCKET_SIZE).map { index ->
+            Bucket(
+                file,
+                PeerMessage.HashRequest(
+                    piecesRoot = info.files[file].piecesRoot!!.toByteArray(),
+                    baseLayer = tree.blocksPerPieceLog,
+                    index = index,
+                    length = minOf(BUCKET_SIZE, layer),
+                    // up to the layer below the root, because the root itself has no sibling
+                    proofLayers = Merkle.numLayers(layer) - 1,
+                ),
+            )
+        }
+    }
 
-    /**
-     * True if we still need v2 hashes to verify [piece]. That happens when its owning file is
-     * a real (non-pad) multi-piece file whose piece-layer node for this piece is not yet
-     * present in its [MerkleTree]. Single-piece files need no request (the file root *is* the
-     * piece hash), and files whose `piece layers` were already loaded from the `.torrent`
-     * return false. Mirrors the negation of `hash_picker::have_hash`.
-     */
+    /** True if all hashes are here. */
+    val isDone: Boolean get() = buckets.isEmpty()
+
+    /** True if the hash of [piece] is still missing, so that the piece cannot be checked. */
     fun needHashes(piece: Int): Boolean {
-        val fidx = storage.fileForPiece(piece)
-        if (fidx < 0) return false
-        if (storage.isPadFile(fidx)) return false
-        if (storage.fileNumPieces(fidx) <= 1) return false // file root is the piece hash
-        val tree = trees[fidx] ?: return false
-        val pieceInFile = piece - storage.firstPieceOf(fidx)
-        if (pieceInFile < 0 || pieceInFile >= tree.numPieces()) return false
-        val node = tree.pieceLayerStart() + pieceInFile
-        return !tree.hasNode(node)
+        val file = storage.fileForPiece(piece)
+        val tree = trees[file] ?: return false
+        return tree.pieceHash(piece - storage.firstPieceOf(file)) == null
     }
-
-    /** True once every (real) block of [piece] has been verified against its file's root. */
-    fun pieceVerified(piece: Int): Boolean {
-        val fidx = storage.fileForPiece(piece)
-        if (fidx < 0) return false
-        if (storage.isPadFile(fidx)) return true
-        val tree = trees[fidx] ?: return false
-        val pieceInFile = piece - storage.firstPieceOf(fidx)
-        if (pieceInFile < 0 || pieceInFile >= tree.numPieces()) return false
-        return tree.isPieceVerified(pieceInFile)
-    }
-
-    // --- request building ----------------------------------------------------
 
     /**
-     * Builds the [PeerMessage.HashRequest] needed to obtain the piece-layer hashes for the
-     * file that owns [piece], or null when no request is warranted ([needHashes] is false, or
-     * a request for this file is already outstanding). On success the file is marked as having
-     * an outstanding request until [onHashes] or [onHashReject] is called for it.
-     *
-     * The request covers the file's entire piece layer (`index = 0`, `length = numPieces of
-     * the file rounded up to a power of two`), anchored to the file root with the right number
-     * of `proofLayers`. This is libtorrent's standard piece-layer request shape.
-     *
-     * Wire fields (mirroring libtorrent's `hash_request`):
-     *  - `piecesRoot`: the file's 32-byte v2 root (identifies the file on the wire),
-     *  - `baseLayer`: number of tree layers between the block leaves and the piece layer
-     *    (`log2(blocksPerPiece)`), i.e. the piece layer expressed as a `base`,
-     *  - `index`: offset within the piece layer (0 means the whole layer),
-     *  - `length`: count of piece-layer hashes requested,
-     *  - `proofLayers`: uncle hashes needed to fold up to the root.
+     * What to ask [peer] for now, or null if there is nothing. The request counts as sent at [now], in
+     * milliseconds. [isWanted] says for a piece if the peer has it and we want it. A peer that does not
+     * have a piece may not have the hashes either.
      */
-    fun buildHashRequest(piece: Int): PeerMessage.HashRequest? {
-        if (!needHashes(piece)) return null
-        val fidx = storage.fileForPiece(piece)
-        if (fidx < 0 || fidx in outstanding) return null
-        val tree = trees[fidx] ?: return null
-        val root = info.files[fidx].piecesRoot ?: return null
+    fun pick(peer: Any, now: Long, isWanted: (piece: Int) -> Boolean): PeerMessage.HashRequest? {
+        if (buckets.count { it.peer == peer } >= MAX_REQUESTS_PER_PEER) return null
+        val bucket = buckets
+            .filter {
+                val tried = it.attempts[peer] ?: 0
+                it.peer == null && tried < MAX_ATTEMPTS && (tried == 0 || now - it.askedAt >= RETRY_AFTER_MS)
+            }
+            .sortedBy { it.numAttempts } // which keeps the order of the pieces
+            .firstOrNull { bucket ->
+                val first = storage.firstPieceOf(bucket.file) + bucket.request.index
+                val end = minOf(first + bucket.request.length, storage.firstPieceOf(bucket.file) + storage.fileNumPieces(bucket.file))
+                (first until end).any(isWanted)
+            } ?: return null
+        bucket.peer = peer
+        bucket.askedAt = now
+        return bucket.request
+    }
 
-        val numPieces = tree.numPieces()
-        if (numPieces <= 1) return null
+    enum class Result {
+        /** The hashes are right, and now they are in the tree. */
+        ACCEPTED,
 
-        val base = blocksPerPieceLog(tree)
-        // length: pad the real piece count up to a power of two. That is the count of nodes the
-        // peer should send at the piece layer (libtorrent uses merkle_num_leafs here).
-        val length = Merkle.numLeafs(numPieces)
-        // proof layers: the levels above the piece layer whose uncle hashes anchor the run,
-        // stopping below the root, which has no sibling (see HashRequestRules.fits).
-        val proofLayers = Merkle.numLayers(length) - 1
+        /** They do not lead to the root of the file, or their number is wrong. */
+        INVALID,
 
-        outstanding.add(fidx)
-        return PeerMessage.HashRequest(
-            piecesRoot = root.toByteArray(),
-            baseLayer = base,
-            index = 0,
-            length = length,
-            proofLayers = proofLayers,
+        /** Nobody asked this peer for them, or not any more. */
+        UNEXPECTED,
+    }
+
+    /** Takes the reply of [peer] to a request. Nothing changes in the tree unless it is right. */
+    fun onHashes(peer: Any, msg: PeerMessage.Hashes): Result {
+        val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return Result.UNEXPECTED
+        if (!isRight(bucket, msg)) {
+            bucket.failed()
+            return Result.INVALID
+        }
+        val tree = trees.getValue(bucket.file)
+        val pieces = minOf(msg.length, tree.numPieces() - msg.index) // behind them there is only padding
+        tree.loadPieceLayerRow(msg.index, List(pieces) { Sha256Hash.of(msg.hashes[it]) })
+        buckets.remove(bucket)
+        // Now the layers above can be computed as well, so that we can prove the hashes to others.
+        if (buckets.none { it.file == bucket.file }) tree.fillFromPieces(List(tree.numPieces()) { tree.pieceHash(it)!! })
+        return Result.ACCEPTED
+    }
+
+    private fun isRight(bucket: Bucket, msg: PeerMessage.Hashes): Boolean {
+        if (msg.hashes.size != msg.length + HashRequestRules.proofHashCount(msg.length, msg.proofLayers)) return false
+        if (msg.hashes.any { it.size != Merkle.HASH_SIZE }) return false
+        val hashes = msg.hashes.map { Sha256Hash.of(it) }
+        val tree = trees.getValue(bucket.file)
+        return Merkle.verifyProof(
+            tree.root(), hashes.subList(0, msg.length), msg.index, hashes.subList(msg.length, hashes.size),
+            Merkle.pad(tree.blocksPerPiece(), 1),
         )
     }
 
-    // --- response handling ---------------------------------------------------
+    /** The hashes of a file came from somewhere else, and are in its tree. */
+    fun onFileKnown(file: Int) {
+        buckets.removeAll { it.file == file }
+    }
 
-    /**
-     * Validates and applies a received [PeerMessage.Hashes]. The message is matched to a file
-     * by its `piecesRoot`; its leading `length` hashes are the requested piece-layer run and
-     * any trailing hashes are uncle/proof hashes. The run + proof are folded with
-     * [Merkle.verifyProof] against the file's known root; on success the validated piece roots
-     * are written into that file's [MerkleTree] via [MerkleTree.loadPieceLayerRow] and the
-     * outstanding-request slot is cleared.
-     *
-     * @return true if the hashes validated and were inserted; false (and no mutation) on any
-     *   mismatch: a wrong file, malformed hash sizes, or a failed proof.
-     */
-    fun onHashes(msg: PeerMessage.Hashes): Boolean {
-        val fidx = fileForRoot(msg.piecesRoot) ?: return false
-        val tree = trees[fidx] ?: return false
-        val fileRoot = info.files[fidx].piecesRoot ?: return false
-
-        // sanity: every hash must be a 32-byte node.
-        if (msg.hashes.any { it.size != Merkle.HASH_SIZE }) return false
-
-        val numPieces = tree.numPieces()
-        // the run is the requested layer's hashes; the remainder are uncle hashes.
-        val runLen = msg.length
-        if (runLen <= 0 || runLen > msg.hashes.size) return false
-        val baseHashes = msg.hashes.subList(0, runLen).map { Sha256Hash.of(it) }
-        val proofLayers = msg.hashes.subList(runLen, msg.hashes.size).map { Sha256Hash.of(it) }
-
-        // only the piece layer (base == log2(blocksPerPiece)) and the block layer (base == 0)
-        // are supported, matching libtorrent. Here we apply piece-layer responses.
-        val pieceBase = blocksPerPieceLog(tree)
-        if (msg.baseLayer != pieceBase && msg.baseLayer != 0) return false
-
-        // pad hash for the requested layer: at the piece layer the pad folds blocksPerPiece
-        // all-zero blocks; at the block layer it is the all-zero hash.
-        val padHash = if (msg.baseLayer == pieceBase && pieceBase > 0) {
-            Merkle.pad(tree.blocksPerPiece(), 1)
-        } else {
-            zero
-        }
-
-        // verify the run + proof fold to the file root.
-        if (!Merkle.verifyProof(fileRoot, baseHashes, msg.index, proofLayers, padHash)) {
-            // failed proof: leave the outstanding slot set so a different peer can be tried by
-            // a higher layer; but mirror libtorrent and surface failure to the caller.
-            return false
-        }
-
-        if (msg.baseLayer == pieceBase) {
-            // piece-layer response: insert the real piece roots (clamp to the file's actual
-            // piece count; trailing entries are padding we don't store).
-            val realCount = minOf(runLen, numPieces - msg.index)
-            if (realCount <= 0 || msg.index < 0 || msg.index + realCount > numPieces) {
-                outstanding.remove(fidx)
-                return false
-            }
-            tree.loadPieceLayerRow(msg.index, baseHashes.subList(0, realCount))
-        }
-        outstanding.remove(fidx)
+    /** [peer] will not answer this request. False if it was not asked. */
+    fun onHashReject(peer: Any, msg: PeerMessage.HashReject): Boolean {
+        val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return false
+        bucket.failed()
         return true
     }
 
-    /**
-     * Handles a [PeerMessage.HashReject]: the peer declined our request for that file. Clears
-     * the outstanding slot so the file can be requested again (from this or another peer).
-     * Mirrors `hash_picker::hashes_rejected` (the bucket's request is re-opened). No-op if the
-     * file is unknown or had no outstanding request.
-     */
-    fun onHashReject(msg: PeerMessage.HashReject) {
-        val fidx = fileForRoot(msg.piecesRoot) ?: return
-        outstanding.remove(fidx)
-    }
-
-    /** Whether a piece-layer request for the file owning [piece] is currently in flight. */
-    fun hasOutstanding(piece: Int): Boolean {
-        val fidx = storage.fileForPiece(piece)
-        return fidx >= 0 && fidx in outstanding
-    }
-
-    // --- internals -----------------------------------------------------------
-
-    /** Number of tree levels between the block leaves and the piece layer for [tree]. */
-    private fun blocksPerPieceLog(tree: MerkleTree): Int = tree.blocksPerPieceLog
-
-    /** The file index whose v2 root matches [rootBytes], or null. */
-    private fun fileForRoot(rootBytes: ByteArray): Int? {
-        if (rootBytes.size != Merkle.HASH_SIZE) return null
-        val target = Sha256Hash.of(rootBytes)
-        for (i in info.files.indices) {
-            if (info.files[i].piecesRoot == target) return i
+    /** The connection to [peer] has ended, or a request could not be sent to it. */
+    fun onPeerGone(peer: Any) {
+        for (bucket in buckets) {
+            if (bucket.peer == peer) bucket.peer = null
+            bucket.attempts.remove(peer)
         }
-        return null
+    }
+
+    /** Gives up the requests that have waited for more than [TIMEOUT_MS]. */
+    fun expire(now: Long) {
+        for (bucket in buckets) if (bucket.peer != null && now - bucket.askedAt >= TIMEOUT_MS) bucket.failed()
+    }
+
+    private fun Bucket.failed() {
+        val who = peer ?: return
+        attempts[who] = (attempts[who] ?: 0) + 1
+        peer = null
+    }
+
+    /** The bucket that [peer] was asked for with exactly this request. */
+    private fun answered(peer: Any, root: ByteArray, base: Int, index: Int, length: Int, proofLayers: Int): Bucket? =
+        buckets.find {
+            it.peer == peer && it.request.index == index && it.request.length == length && it.request.baseLayer == base &&
+                it.request.proofLayers == proofLayers && it.request.piecesRoot.contentEquals(root)
+        }
+
+    companion object {
+        /** How many hashes one request asks for, unless the file has fewer pieces. Other clients use the same. */
+        const val BUCKET_SIZE: Int = 512
+
+        /** How long a peer may take to answer. */
+        const val TIMEOUT_MS: Long = 10_000
+
+        /** How long to wait before a peer that has failed is asked for the same again. */
+        const val RETRY_AFTER_MS: Long = 3_000
+
+        /** How often one peer is asked for the same. */
+        const val MAX_ATTEMPTS: Int = 3
+
+        const val MAX_REQUESTS_PER_PEER: Int = 4
     }
 }

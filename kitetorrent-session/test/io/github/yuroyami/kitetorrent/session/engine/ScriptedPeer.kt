@@ -10,6 +10,7 @@ import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -33,7 +34,7 @@ object ScriptedPeer {
     /** A v1 torrent over [data]. */
     fun v1(data: ByteArray): TorrentInfo {
         val storage = storage(data.size)
-        val create = CreateTorrent(storage, v1Only = true)
+        val create = CreateTorrent(storage, TorrentFormat.V1)
         for (p in 0 until storage.numPieces) {
             create.setHash(p, Hasher.hash(data, p * PIECE, storage.pieceSize(p)))
         }
@@ -44,7 +45,7 @@ object ScriptedPeer {
     fun v2(data: ByteArray): TorrentInfo {
         val block = 16 * 1024
         val leaves = (data.indices step block).map { Hasher256.hash(data, it, minOf(block, data.size - it)) }
-        return TorrentInfo.parse(CreateTorrent(storage(data.size), v2Only = true).setFileV2Leaves(0, leaves).generateBuffer())
+        return TorrentInfo.parse(CreateTorrent(storage(data.size), TorrentFormat.V2).setFileV2Leaves(0, leaves).generateBuffer())
     }
 
     fun peerId(n: Int): PeerId = PeerId.of(ByteArray(20) { n.toByte() })

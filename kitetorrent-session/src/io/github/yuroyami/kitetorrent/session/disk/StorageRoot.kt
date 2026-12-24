@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.disk
 
+import io.github.yuroyami.kitetorrent.torrent.RelativePath
 import kotlinx.io.IOException
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -14,14 +15,9 @@ internal class StorageRoot(val path: String) {
         require(path.isNotEmpty()) { "the path to save to is empty" }
     }
 
-    /** The place of [relative], which has '/' between its parts. This looks at the name only. */
+    /** The place of [relative], which has to be a [RelativePath]. This looks at the name only. */
     fun resolve(relative: String): String {
-        val parts = relative.split('/')
-        for (part in parts) {
-            if (part.isEmpty() || part == "." || part == ".." || part.any { it == '\\' || it < ' ' }) {
-                throw IOException("not a path inside the save directory: '$relative'")
-            }
-        }
+        if (RelativePath.ofOrNull(relative) == null) throw IOException("not a path inside the save directory: '$relative'")
         return if (path.endsWith("/")) path + relative else "$path/$relative"
     }
 

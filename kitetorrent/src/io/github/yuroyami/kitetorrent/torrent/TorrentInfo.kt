@@ -5,8 +5,12 @@ import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
+import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
+import io.github.yuroyami.kitetorrent.error.TorrentException
 
 /**
  * A parsed `.torrent` file. This is the pure-Kotlin counterpart of libtorrent's
@@ -19,10 +23,12 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher256
  * returns the exact bytes the `info` dictionary was parsed from, the hash is computed
  * over the original bytes and is byte-for-byte identical to every other client's.
  *
- * v1 (and the v1 side of hybrid torrents) is fully parsed. Pure-v2 file trees are
- * parsed for their file list and per-file merkle roots. This class does not fold the
- * `piece layers` back to each file's root, so it accepts a `.torrent` whose piece
- * layers disagree with its file tree.
+ * A torrent file can come from anyone, so one that parses is also consistent. The paths stay below
+ * the directory of the torrent ([RelativePath]), the sizes and the number of pieces fit together,
+ * and there is a hash for every piece. For v2, the `piece layers` are not part of what the info-hash
+ * covers. They are only accepted if they lead to the root of their file, which is. A hybrid torrent
+ * describes the same files twice, and both have to agree. Everything else throws a
+ * [TorrentException] or a [io.github.yuroyami.kitetorrent.bencode.BdecodeException].
  */
 class TorrentInfo private constructor(
     /** The files and piece geometry. */
@@ -50,13 +56,8 @@ class TorrentInfo private constructor(
     /** The exact bytes of the `info` dictionary. This is the info-hash preimage, and
      *  what `ut_metadata` serves to magnet peers. */
     val infoBytes: ByteArray,
-    /**
-     * BEP-52 top-level `piece layers`: each file's merkle root → the SHA-256 hash of every
-     * one of its pieces (the merkle layer at piece granularity). Present only for v2 files
-     * larger than a single piece. This is the verification anchor for a v2 download from a
-     * `.torrent`, so no `hash_request` exchange is needed.
-     */
-    private val pieceLayers: Map<Sha256Hash, List<Sha256Hash>>,
+    /** The `piece layers` of BEP 52: for the root of a file the hashes of its pieces, one after the other. All are checked. */
+    private val pieceLayers: Map<Sha256Hash, ByteArray>,
 ) {
     val name: String get() = storage.name
     val pieceLength: Int get() = storage.pieceLength
@@ -72,79 +73,34 @@ class TorrentInfo private constructor(
     /** The v1 SHA-1 hash for piece [index], sliced from the `pieces` blob. */
     fun pieceHashV1(index: Int): Sha1Hash? {
         val blob = piecesBlob ?: return null
-        val off = index * 20
-        if (off < 0 || off + 20 > blob.size) return null
-        return Sha1Hash.of(blob.copyOfRange(off, off + 20))
+        return if (index in 0 until numPieces) Sha1Hash.of(blob, index * Sha1Hash.SIZE) else null
     }
 
     /**
-     * The v2 piece hash: the merkle root of piece [index]'s 16 KiB block leaves. This is
-     * the verification target for a v2 download. It comes from the `piece layers`, except
-     * for a file that fits in a single piece, where the file's own merkle root is the
-     * piece hash.
-     *
-     * Single-file: index directly into the file's piece-layer row (or the file root for a
-     * one-piece file).
-     *
-     * Multi-file v2/hybrid: every file starts on a piece boundary (pad files enforce this),
-     * so the piece is mapped to its owning file via [FileStorage.fileForPiece], then to the
-     * file-relative piece index (`piece - file's first piece`). Pad files have no content
-     * hash (return null); a file spanning a single piece uses its own `pieces root`.
+     * The v2 hash of piece [index]: the merkle root over its 16 KiB blocks. It comes from the
+     * `piece layers`, or it is the root of the file if that has only one piece. Null if this is not a
+     * v2 torrent, for a pad file, and if the piece layers are missing (see [hasPieceLayers]).
      */
     fun pieceHashV2(index: Int): Sha256Hash? {
-        if (!isV2) return null
-        if (index < 0 || index >= numPieces) return null
+        if (!isV2 || index !in 0 until numPieces) return null
+        val file = storage.fileForPiece(index)
+        val root = files[file].piecesRoot ?: return null
+        if (storage.fileNumPieces(file) == 1) return root
+        val layer = pieceLayers[root] ?: return null
+        return Sha256Hash.of(layer, (index - storage.firstPieceOf(file)) * Sha256Hash.SIZE)
+    }
 
-        if (numFiles == 1) {
-            val root = files[0].piecesRoot ?: return null
-            if (numPieces == 1) return root // one-piece file: the file root IS the piece hash
-            return pieceLayers[root]?.getOrNull(index)
-        }
-
-        // multi-file: locate the owning file and the file-relative piece index.
-        val fileIndex = storage.fileForPiece(index)
-        if (fileIndex < 0) return null
-        val file = files[fileIndex]
-        if (file.isPadFile) return null
-        val root = file.piecesRoot ?: return null
-
-        val firstPiece = storage.firstPieceOf(fileIndex)
-        val pieceInFile = index - firstPiece
-        if (pieceInFile < 0) return null
-
-        // a file that fits in a single piece has no piece-layer row: its own root IS the hash.
-        if (storage.fileNumPieces(fileIndex) <= 1) {
-            return if (pieceInFile == 0) root else null
-        }
-        return pieceLayers[root]?.getOrNull(pieceInFile)
+    /** The v2 hashes of all pieces of file [index], or null if it has only one piece or they are missing. */
+    fun pieceLayer(index: Int): List<Sha256Hash>? {
+        val layer = pieceLayers[files[index].piecesRoot ?: return null] ?: return null
+        return List(layer.size / Sha256Hash.SIZE) { Sha256Hash.of(layer, it * Sha256Hash.SIZE) }
     }
 
     /**
-     * For a v2 / hybrid torrent, checks the BEP-52 layout invariant that every file (except
-     * the last) begins on a piece boundary. Pad files in a hybrid v1 list, and the v2 file
-     * tree's natural per-file trees, are supposed to enforce this. Returns true for v1-only
-     * torrents (the invariant does not apply) and for an empty/degenerate layout.
-     *
-     * This is a non-throwing guard: callers can decide whether to refuse a malformed torrent;
-     * parsing itself never crashes on a misaligned file. Mirrors the alignment checks
-     * libtorrent performs while reconstructing a v2 `file_storage`.
+     * True if all v2 piece hashes are here, which is always so for a torrent file. Peers send only the
+     * info dictionary for a magnet link, and it does not have them.
      */
-    fun isV2LayoutValid(): Boolean {
-        if (!isV2) return true
-        if (pieceLength <= 0) return false
-        var prevOffset = -1L
-        for (i in files.indices) {
-            val f = files[i]
-            // ordering: offsets must be non-decreasing (and contiguous, since offset is
-            // the running sum of sizes, so a decrease means the file list is inconsistent).
-            if (f.offset < prevOffset) return false
-            prevOffset = f.offset
-            // every file except the last must start on a piece boundary.
-            val isLast = i == files.size - 1
-            if (!isLast && f.size > 0L && f.offset % pieceLength != 0L) return false
-        }
-        return true
-    }
+    val hasPieceLayers: Boolean = files.indices.all { !needsLayer(storage, it) || files[it].piecesRoot in pieceLayers }
 
     /**
      * The 20-byte info-hash used on the wire (the BitTorrent handshake / peer routing): the
@@ -180,35 +136,74 @@ class TorrentInfo private constructor(
             fromRoot(Bdecode.decodePrefix(torrentFileBytes, BdecodeLimits.METAINFO).node)
 
         /** Build from an already-decoded root torrent dictionary. */
-        fun fromRoot(root: BdecodeNode): TorrentInfo {
-            require(root.type == BdecodeNode.Type.DICT) { "torrent root is not a dictionary" }
-            val info = root.dictFindDict("info")
-            require(info.isValid) { "torrent has no 'info' dictionary" }
+        fun fromRoot(root: BdecodeNode): TorrentInfo = build(root, needsPieceLayers = true)
 
-            val meta = info.dictFindIntValue("meta version", 1L).toInt()
-            val pieceLength = info.dictFindIntValue("piece length", -1L).toInt()
-            require(pieceLength > 0) { "missing or invalid 'piece length'" }
+        /**
+         * Build from nothing but the bencoded info dictionary, as peers send it for a magnet link. For a
+         * v2 torrent the piece layers may be missing then, see [hasPieceLayers].
+         */
+        fun fromInfoDict(infoBytes: ByteArray, trackers: List<List<String>> = emptyList()): TorrentInfo {
+            val root = Entry.dict()
+            root["info"] = Entry.Preformatted(infoBytes)
+            if (trackers.isNotEmpty()) {
+                root["announce-list"] = Entry.ListEntry(trackers.mapTo(ArrayList()) { tier -> Entry.ListEntry(tier.mapTo(ArrayList()) { Entry.of(it) }) })
+            }
+            return build(Bdecode.decodeExact(Bencode.encode(root), BdecodeLimits.METAINFO).node, needsPieceLayers = false)
+        }
+
+        internal fun build(root: BdecodeNode, needsPieceLayers: Boolean): TorrentInfo {
+            if (root.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_IS_NO_DICT)
+            val info = root.dictFindDict("info")
+            if (!info.isValid) fail(if (root.dictFind("info").isValid) LibtorrentError.TORRENT_INFO_NO_DICT else LibtorrentError.TORRENT_MISSING_INFO)
+
+            val version = info.dictFind("meta version").let { if (!it.isValid) 1L else if (it.type == BdecodeNode.Type.INT) it.intValue() else -1L }
+            if (version != 1L && version != 2L) fail(LibtorrentError.TORRENT_UNKNOWN_VERSION, "$version")
+            val fileTree = info.dictFind("file tree")
+            if (version == 1L && fileTree.isValid) fail(LibtorrentError.TORRENT_MISSING_META_VERSION)
+            if (version == 2L && fileTree.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_MISSING_FILE_TREE)
+            val hasV2 = version == 2L
+            val hasV1 = !hasV2 || listOf("pieces", "files", "length").any { info.dictFind(it).isValid }
+
+            val pieceLength = info.dictFindIntValue("piece length", -1L)
+            if (pieceLength !in 1..FileStorage.MAX_PIECE_LENGTH) fail(LibtorrentError.TORRENT_MISSING_PIECE_LENGTH, "$pieceLength")
+            if (hasV2 && (pieceLength < FileStorage.DEFAULT_BLOCK_SIZE || pieceLength.countOneBits() != 1)) {
+                fail(LibtorrentError.TORRENT_MISSING_PIECE_LENGTH, "$pieceLength is not a power of two from 16 KiB")
+            }
 
             val name = info.dictFindStringValue("name.utf-8").ifEmpty { info.dictFindStringValue("name") }
-            require(name.isNotEmpty()) { "missing 'name'" }
-
-            val piecesBlob = info.dictFindStringBytes("pieces")
-            val hasV1 = piecesBlob != null || info.dictFind("files").isValid || info.dictFind("length").isValid
-            val hasV2 = meta >= 2 && info.dictFindDict("file tree").isValid
+            if (name.isEmpty()) fail(LibtorrentError.TORRENT_MISSING_NAME)
+            RelativePath.problemOfPart(name)?.let { fail(LibtorrentError.TORRENT_INVALID_NAME, it) }
 
             val infoBytes = info.dataSection()
-            val infoHashV1 = if (hasV1) Hasher.hash(infoBytes) else null
-            val infoHashV2 = if (hasV2) Hasher256.hash(infoBytes) else null
+            // Two clients that read a sloppy encoding in two ways would take it for two torrents.
+            if (hasV2 && !Bdecode.decodeExact(infoBytes, BdecodeLimits.METAINFO).isCanonical) {
+                fail(LibtorrentError.INVALID_BENCODING, "the info dictionary of a v2 torrent has to be canonical")
+            }
 
-            val files = parseFiles(info, name)
-            val storage = FileStorage(name, pieceLength, files)
+            val v2Files = if (hasV2) TorrentFiles.fromTree(fileTree) else null
+            val storage = if (hasV1) {
+                val v1Files = TorrentFiles.fromList(info, name)
+                val files = if (v2Files == null) v1Files else TorrentFiles.joined(v1Files, v2Files, pieceLength.toInt())
+                TorrentFiles.storage(name, pieceLength.toInt(), files, isSingle = !info.dictFindList("files").isValid, isV2Only = false)
+            } else {
+                val isSingle = v2Files!!.size == 1 && v2Files[0].path == name
+                TorrentFiles.storage(name, pieceLength.toInt(), v2Files, isSingle, isV2Only = true)
+            }
+
+            val pieces = info.dictFindStringBytes("pieces")
+            if (hasV1) {
+                if (pieces == null) fail(LibtorrentError.TORRENT_MISSING_PIECES)
+                if (pieces.size != storage.numPieces * Sha1Hash.SIZE) {
+                    fail(LibtorrentError.TORRENT_INVALID_HASHES, "${pieces.size} bytes of hashes for ${storage.numPieces} pieces")
+                }
+            }
 
             return TorrentInfo(
                 storage = storage,
-                infoHashV1 = infoHashV1,
-                infoHashV2 = infoHashV2,
-                piecesBlob = piecesBlob,
-                metaVersion = meta,
+                infoHashV1 = if (hasV1) Hasher.hash(infoBytes) else null,
+                infoHashV2 = if (hasV2) Hasher256.hash(infoBytes) else null,
+                piecesBlob = if (hasV1) pieces else null,
+                metaVersion = version.toInt(),
                 isPrivate = info.dictFindIntValue("private", 0L) != 0L,
                 trackers = parseTrackers(root),
                 webSeeds = parseStringOrList(root.dictFind("url-list")),
@@ -217,145 +212,42 @@ class TorrentInfo private constructor(
                 createdBy = root.dictFindString("created by").takeIf { it.isValid }?.stringValue(),
                 creationDate = root.dictFindInt("creation date").takeIf { it.isValid }?.intValue(),
                 infoBytes = infoBytes,
-                pieceLayers = parsePieceLayers(root),
+                pieceLayers = if (hasV2) parsePieceLayers(root, storage, needsPieceLayers) else emptyMap(),
             )
         }
 
+        private fun fail(error: LibtorrentError, detail: String? = null): Nothing = throw TorrentException(error, detail)
+
+        /** A file with only one piece needs no layer, because its root is the hash of that. */
+        private fun needsLayer(storage: FileStorage, file: Int): Boolean =
+            storage.files[file].piecesRoot != null && storage.fileNumPieces(file) > 1
+
         /**
-         * Parse the BEP-52 top-level `piece layers` dict, of the form `{ file-root(32B) →
-         * concatenated 32-byte piece hashes }`. Absent for v1 torrents and for v2 files
-         * that fit in a single piece.
+         * The `piece layers`: a dictionary with the root of a file as the key, and the hashes of all its
+         * pieces as the value. They are not covered by the info-hash, so each one has to lead to its root.
          */
-        private fun parsePieceLayers(root: BdecodeNode): Map<Sha256Hash, List<Sha256Hash>> {
-            val node = root.dictFindDict("piece layers")
-            if (!node.isValid) return emptyMap()
-            val out = LinkedHashMap<Sha256Hash, List<Sha256Hash>>()
-            for (i in 0 until node.dictSize()) {
-                val (keyBytes, value) = node.dictAt(i)
-                if (keyBytes.size != Sha256Hash.SIZE || value.type != BdecodeNode.Type.STRING) continue
-                val blob = value.stringBytes()
-                if (blob.isEmpty() || blob.size % Sha256Hash.SIZE != 0) continue
-                val hashes = ArrayList<Sha256Hash>(blob.size / Sha256Hash.SIZE)
-                var off = 0
-                while (off + Sha256Hash.SIZE <= blob.size) {
-                    hashes.add(Sha256Hash.of(blob.copyOfRange(off, off + Sha256Hash.SIZE)))
-                    off += Sha256Hash.SIZE
+        private fun parsePieceLayers(root: BdecodeNode, storage: FileStorage, needed: Boolean): Map<Sha256Hash, ByteArray> {
+            val files = storage.files.indices.filter { needsLayer(storage, it) }.groupBy { storage.files[it].piecesRoot!! }
+            val node = root.dictFind("piece layers")
+            if (node.isValid && node.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER)
+            val out = HashMap<Sha256Hash, ByteArray>()
+            for (i in 0 until if (node.isValid) node.dictSize() else 0) {
+                val (key, value) = node.dictAt(i)
+                val layer = if (value.type == BdecodeNode.Type.STRING) value.stringBytes() else null
+                val file = if (key.size == Sha256Hash.SIZE) Sha256Hash.of(key) else null
+                val owners = files[file]
+                if (file == null || layer == null || owners == null) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it belongs to no file")
+                if (owners.any { storage.fileNumPieces(it).toLong() * Sha256Hash.SIZE != layer.size.toLong() }) {
+                    fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it does not have one hash for each piece")
                 }
-                out[Sha256Hash.of(keyBytes)] = hashes
+                val hashes = List(layer.size / Sha256Hash.SIZE) { Sha256Hash.of(layer, it * Sha256Hash.SIZE) }
+                if (Merkle.merkleRoot(hashes, Merkle.pad(storage.blocksPerPiece, 1)) != file) {
+                    fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it does not lead to the root of the file")
+                }
+                if (out.put(file, layer) != null) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "there are two for one file")
             }
+            if (needed && out.size != files.size) fail(LibtorrentError.TORRENT_MISSING_PIECE_LAYER)
             return out
-        }
-
-        private fun parseFiles(info: BdecodeNode, name: String): List<FileEntry> {
-            val filesNode = info.dictFindList("files")
-            val fileTree = info.dictFindDict("file tree")
-
-            if (filesNode.isValid) {
-                // multi-file v1 (or the v1 side of a hybrid torrent). The v1 `path` list
-                // is relative to the torrent name. For a hybrid we additionally pull each
-                // file's v2 merkle root out of the file tree, keyed by that relative path.
-                val v2Roots: Map<String, Sha256Hash> =
-                    if (fileTree.isValid)
-                        collectFileTreeLeaves(fileTree, "")
-                            .mapNotNull { lf -> lf.piecesRoot?.let { lf.relPath to it } }
-                            .toMap()
-                    else emptyMap()
-                val out = ArrayList<FileEntry>(filesNode.listSize())
-                var offset = 0L
-                for (i in 0 until filesNode.listSize()) {
-                    val f = filesNode.listAt(i)
-                    if (f.type != BdecodeNode.Type.DICT) continue
-                    val size = f.dictFindIntValue("length", 0L)
-                    val pathNode = f.dictFindList("path.utf-8").takeIf { it.isValid }
-                        ?: f.dictFindList("path")
-                    val components = ArrayList<String>()
-                    if (pathNode.isValid) {
-                        for (j in 0 until pathNode.listSize()) components.add(pathNode.listStringValueAt(j))
-                    }
-                    val rel = components.joinToString("/")
-                    val attr = f.dictFindStringValue("attr")
-                    out.add(
-                        FileEntry(
-                            path = if (rel.isEmpty()) name else "$name/$rel",
-                            size = size,
-                            offset = offset,
-                            piecesRoot = v2Roots[rel],
-                            isPadFile = attr.contains('p'),
-                            symlinkTarget = parseSymlink(f),
-                            isExecutable = attr.contains('x'),
-                            isHidden = attr.contains('h'),
-                        ),
-                    )
-                    offset += size
-                }
-                return out
-            }
-
-            if (fileTree.isValid) {
-                // pure v2: reconstruct the files from the nested file-tree dict.
-                val leaves = collectFileTreeLeaves(fileTree, "")
-                // A single-file torrent is exactly one file sitting at the tree root (its
-                // key is the name); anything else is multi-file and lives under `name/`.
-                val multiFile = leaves.size > 1 || leaves.any { it.relPath.contains('/') }
-                val out = ArrayList<FileEntry>(leaves.size)
-                var offset = 0L
-                for (lf in leaves) {
-                    out.add(
-                        FileEntry(
-                            path = if (multiFile) "$name/${lf.relPath}" else lf.relPath,
-                            size = lf.size,
-                            offset = offset,
-                            piecesRoot = lf.piecesRoot,
-                            symlinkTarget = lf.symlink,
-                            isPadFile = lf.attr.contains('p'),
-                            isExecutable = lf.attr.contains('x'),
-                            isHidden = lf.attr.contains('h'),
-                        ),
-                    )
-                    offset += lf.size
-                }
-                return out
-            }
-
-            // single-file v1
-            val size = info.dictFindIntValue("length", 0L)
-            return listOf(FileEntry(path = name, size = size, offset = 0L))
-        }
-
-        private class V2Leaf(
-            val relPath: String,
-            val size: Long,
-            val piecesRoot: Sha256Hash?,
-            val symlink: String?,
-            val attr: String = "",
-        )
-
-        // BEP 52 file tree: nested dicts keyed by path component; a file terminates in a
-        // "" key whose value holds {length, pieces root}. Returns one entry per file with
-        // the path RELATIVE to the torrent name (the name itself is not included here).
-        private fun collectFileTreeLeaves(node: BdecodeNode, prefix: String): List<V2Leaf> {
-            val out = ArrayList<V2Leaf>()
-            for (i in 0 until node.dictSize()) {
-                val (keyBytes, child) = node.dictAt(i)
-                val key = keyBytes.decodeToString()
-                if (key.isEmpty()) {
-                    val size = child.dictFindIntValue("length", 0L)
-                    val rootBytes = child.dictFindStringBytes("pieces root")
-                    val piecesRoot =
-                        if (rootBytes != null && rootBytes.size == 32) Sha256Hash.of(rootBytes) else null
-                    out.add(V2Leaf(prefix, size, piecesRoot, parseSymlink(child), child.dictFindStringValue("attr")))
-                } else if (child.type == BdecodeNode.Type.DICT) {
-                    val childPrefix = if (prefix.isEmpty()) key else "$prefix/$key"
-                    out.addAll(collectFileTreeLeaves(child, childPrefix))
-                }
-            }
-            return out
-        }
-
-        private fun parseSymlink(f: BdecodeNode): String? {
-            val s = f.dictFindList("symlink path")
-            if (!s.isValid) return null
-            return (0 until s.listSize()).joinToString("/") { s.listStringValueAt(it) }
         }
 
         private fun parseTrackers(root: BdecodeNode): List<List<String>> {
@@ -393,8 +285,8 @@ class TorrentInfo private constructor(
                 val pair = node.listAt(i)
                 if (pair.type == BdecodeNode.Type.LIST && pair.listSize() >= 2) {
                     val host = pair.listStringValueAt(0)
-                    val port = pair.listIntValueAt(1).toInt()
-                    if (host.isNotEmpty()) out.add(host to port)
+                    val port = pair.listIntValueAt(1)
+                    if (host.isNotEmpty() && port in 1..65535) out.add(host to port.toInt())
                 }
             }
             return out

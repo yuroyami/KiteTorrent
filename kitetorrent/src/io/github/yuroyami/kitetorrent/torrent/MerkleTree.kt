@@ -19,7 +19,9 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  * (`empty_tree`, `piece_layer`, `block_layer`, `full_tree`) plus resume-data and
  * on-disk plumbing. This port keeps the conceptual core that is pure computation:
  *
- *  - a flat `2*numLeafs-1` node array (the "full tree" representation),
+ *  - nodes under the flat index of a tree with `2*numLeafs-1` of them (the "full tree"
+ *    representation). Memory goes only to the nodes from the root to the piece layer, and to
+ *    those below a piece once there are hashes for its blocks,
  *  - filling interior nodes from a complete leaf set ([fillFromLeaves]),
  *  - filling interior nodes from the piece layer ([fillFromPieces]),
  *  - reading the [root] and arbitrary nodes,
@@ -35,8 +37,8 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
  * `TorrentSession`, which has a lock for the hashes.
  *
- * @param numBlocks number of real (non-padding) block hashes in the file. Must be
- *   `>= 1`.
+ * @param numBlocks number of real (non-padding) block hashes in the file, from 1 to
+ *   [Merkle.MAX_LEAFS].
  * @param blocksPerPiece blocks contained in one piece, always a power of two. This
  *   fixes where the piece layer sits relative to the leaves. For the common case
  *   where a piece *is* a block, pass `1`.
@@ -87,18 +89,53 @@ class MerkleTree(
     /** Flat index of the first node in the piece layer. */
     fun pieceLayerStart(): Int = Merkle.firstLeaf(Merkle.numLeafs(numPieces()))
 
-    /**
-     * The flat node array. Index 0 is the root, [blockLayerStart] is the first
-     * block hash. All-zero entries are "unknown", exactly libtorrent's
-     * convention. Mutable so the tree can be filled incrementally.
-     */
-    private val tree: Array<Sha256Hash> = Array(size) { ZERO }
+    /** How many layers lie between the block layer and the root of a piece. In a file smaller than a piece, that is the root of the file. */
+    private val layersInPiece: Int = Merkle.numLayers(numLeafs) - Merkle.numLayers(Merkle.numLeafs(numPieces()))
+
+    /** The nodes under their flat index. An all-zero one is not known, as in libtorrent. */
+    private val tree = Nodes()
+
+    private inner class Nodes {
+        private val pieceLeafs = numLeafs shr layersInPiece
+        private val pieceLayer = Merkle.numLayers(pieceLeafs)
+
+        /** From the root down to the pieces. */
+        private val upper = arrayOfNulls<Sha256Hash>(2 * pieceLeafs - 1)
+
+        /** For a piece the nodes below it, in the same order. The first one is left empty, as the piece is in [upper]. */
+        private val lower = HashMap<Int, Array<Sha256Hash?>>()
+
+        /** Finds the place of node [index], and calls [use] with the piece it is below, if it is, and its index there. */
+        private inline fun <T> locate(index: Int, use: (piece: Int, index: Int) -> T): T {
+            if (index < upper.size) return use(-1, index)
+            val layer = Merkle.getLayer(index)
+            val offset = Merkle.getLayerOffset(index)
+            val depth = layer - pieceLayer
+            return use(offset shr depth, (1 shl depth) - 1 + (offset and ((1 shl depth) - 1)))
+        }
+
+        operator fun get(index: Int): Sha256Hash =
+            locate(index) { piece, at -> if (piece < 0) upper[at] else lower[piece]?.get(at) } ?: ZERO
+
+        operator fun set(index: Int, hash: Sha256Hash) = locate(index) { piece, at ->
+            if (piece < 0) upper[at] = hash
+            else if (piece in lower || !hash.isAllZeros()) lower.getOrPut(piece) { arrayOfNulls((2 shl layersInPiece) - 1) }[at] = hash
+        }
+
+        fun forgetBelow(piece: Int) {
+            lower.remove(piece)
+        }
+    }
+
+    init {
+        if (expectedRoot != null) tree[0] = expectedRoot
+    }
 
     /**
      * One bit per block, set when that block hash has been *verified* against the
      * root (not merely present). Mirrors `m_block_verified`.
      */
-    private val blockVerified = Bitfield(numBlocks)
+    private val blockVerified by lazy(LazyThreadSafetyMode.NONE) { Bitfield(numBlocks) }
 
     // --- node access ---------------------------------------------------------
 
@@ -111,7 +148,6 @@ class MerkleTree(
     /** Sets the hash at flat node `idx` directly (no validation). */
     operator fun set(idx: Int, h: Sha256Hash) {
         require(idx in 0 until size) { "node index $idx out of range [0,$size)" }
-        require(h.size == Merkle.HASH_SIZE) { "merkle node must be 32 bytes, was ${h.size}" }
         tree[idx] = h
     }
 
@@ -276,16 +312,21 @@ class MerkleTree(
             return if (tree[blockTreeIndex] == h) SetBlockResult.OK else SetBlockResult.BLOCK_HASH_FAILED
         }
 
+        // A piece of one block has only one node, and it can be here before the block.
+        if (layersInPiece == 0 && hasNode(blockTreeIndex)) {
+            if (tree[blockTreeIndex] != h) return SetBlockResult.HASH_FAILED
+            blockVerified.setBit(blockIndex)
+            return SetBlockResult.OK
+        }
         tree[blockTreeIndex] = h
+        if (layersInPiece == 0) return SetBlockResult.UNKNOWN
 
         // the enclosing subtree whose root we can check against: the piece this
         // block belongs to. piece root index, and that piece's leaf range.
-        val piece = blockIndex shr blocksPerPieceLog
-        val leafsStart = piece shl blocksPerPieceLog
-        val leafsSize = blocksPerPiece()
-        // flat index of the piece root: walk up `blocksPerPieceLog` levels.
-        var rootIndex = blockTreeIndex
-        repeat(blocksPerPieceLog) { rootIndex = Merkle.getParent(rootIndex) }
+        val piece = blockIndex shr layersInPiece
+        val leafsStart = piece shl layersInPiece
+        val leafsSize = 1 shl layersInPiece
+        val rootIndex = pieceLayerStart() + piece
 
         // need the piece root to verify against.
         if (tree[rootIndex].isAllZeros()) return SetBlockResult.UNKNOWN
@@ -301,14 +342,32 @@ class MerkleTree(
         val savedRoot = tree[rootIndex]
         fillTree(leafsSize, blockLayerStart + leafsStart)
         if (savedRoot != tree[rootIndex]) {
-            // hash failure: restore the known root, leave the (bad) leaves as-is.
+            // One of them is bad, but not which. None may stay, because we would give them to peers.
             tree[rootIndex] = savedRoot
+            tree.forgetBelow(piece)
             return SetBlockResult.HASH_FAILED
         }
 
         val leafsEnd = minOf(numBlocks, leafsStart + leafsSize)
         for (i in leafsStart until leafsEnd) blockVerified.setBit(i)
         return SetBlockResult.OK
+    }
+
+    /**
+     * Forgets the block hashes of [pieceIndex] and frees their memory. A file has 32 bytes of them for
+     * every 16 KiB, so keep them only for as long as they are used. The hash of the piece stays.
+     */
+    fun forgetBlocks(pieceIndex: Int) {
+        require(pieceIndex in 0 until numPieces()) { "piece index $pieceIndex out of range [0,${numPieces()})" }
+        tree.forgetBelow(pieceIndex)
+        val start = pieceIndex shl layersInPiece
+        for (b in start until minOf(numBlocks, start + (1 shl layersInPiece))) blockVerified.clearBit(b)
+    }
+
+    /** The hash of piece [pieceIndex] of this file, or null if it is not known. */
+    fun pieceHash(pieceIndex: Int): Sha256Hash? {
+        require(pieceIndex in 0 until numPieces()) { "piece index $pieceIndex out of range [0,${numPieces()})" }
+        return tree[pieceLayerStart() + pieceIndex].takeUnless { it.isAllZeros() }
     }
 
     /** True if block `blockIndex`'s hash has been verified against the root. */
@@ -329,9 +388,8 @@ class MerkleTree(
         require(pieceIndex in 0 until numPieces()) {
             "piece index $pieceIndex out of range [0,${numPieces()})"
         }
-        val bpp = blocksPerPiece()
-        val start = pieceIndex shl blocksPerPieceLog
-        val end = minOf(numBlocks, start + bpp)
+        val start = pieceIndex shl layersInPiece
+        val end = minOf(numBlocks, start + (1 shl layersInPiece))
         for (b in start until end) if (!blockVerified[b]) return false
         return start < end
     }

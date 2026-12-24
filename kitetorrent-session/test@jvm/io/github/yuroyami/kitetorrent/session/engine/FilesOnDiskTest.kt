@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -35,7 +36,7 @@ class FilesOnDiskTest {
     private val torrent = run {
         var at = 0L
         val storage = FileStorage.of("t", piece, sizes.mapIndexed { i, size -> FileEntry("t/$i", size.toLong(), at).also { at += size } })
-        val create = CreateTorrent(storage, v1Only = true)
+        val create = CreateTorrent(storage, TorrentFormat.V1)
         for (p in 0 until storage.numPieces) create.setHash(p, Hasher.hash(data, p * piece, storage.pieceSize(p)))
         TorrentInfo.parse(create.generateBuffer())
     }

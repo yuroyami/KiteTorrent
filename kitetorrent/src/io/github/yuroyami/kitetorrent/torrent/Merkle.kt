@@ -37,6 +37,15 @@ object Merkle {
     const val HASH_SIZE: Int = Sha256Hash.SIZE
 
     /**
+     * The most leaves a tree can have. One more layer, and the index of a node would not fit in an
+     * `Int`. With blocks of 16 KiB this is a file of 16 TiB.
+     */
+    const val MAX_LEAFS: Int = 1 shl 30
+
+    private fun requirePowerOfTwo(leafs: Int) =
+        require(leafs in 1..MAX_LEAFS && leafs and (leafs - 1) == 0) { "the number of leaves must be a power of two up to $MAX_LEAFS, was $leafs" }
+
+    /**
      * Index of the first node in `layer`, counting the root as layer 0.
      * `(1 << layer) - 1`. From `merkle_layer_start`.
      */
@@ -52,8 +61,8 @@ object Merkle {
      */
     fun toFlatIndex(layer: Int, offset: Int): Int {
         require(layer >= 0) { "layer must be >= 0, was $layer" }
-        require(offset >= 0) { "offset must be >= 0, was $offset" }
         require(layer < 31) { "layer $layer out of int range" }
+        require(offset in 0 until (1 shl layer)) { "layer $layer has no node $offset" }
         return layerStart(layer) + offset
     }
 
@@ -80,22 +89,26 @@ object Merkle {
      * Index of `treeNode`'s first (left) child, `2*treeNode + 1`.
      * From `merkle_get_first_child`.
      */
-    fun getFirstChild(treeNode: Int): Int = treeNode * 2 + 1
+    fun getFirstChild(treeNode: Int): Int = getFirstChild(treeNode, 1)
 
     /**
      * Index of the first descendant of `treeNode` exactly `depth` layers below
      * it, `((treeNode + 1) << depth) - 1`. From the two-argument
      * `merkle_get_first_child`.
      */
-    fun getFirstChild(treeNode: Int, depth: Int): Int = ((treeNode + 1) shl depth) - 1
+    fun getFirstChild(treeNode: Int, depth: Int): Int {
+        require(treeNode >= 0 && depth in 0..30) { "node $treeNode has no descendants $depth layers below it" }
+        val child = ((treeNode + 1L) shl depth) - 1
+        require(child <= Int.MAX_VALUE) { "node $treeNode has no descendants $depth layers below it" }
+        return child.toInt()
+    }
 
     /**
      * Number of nodes in a tree with `leafs` leaves (which must be a power of
      * two): `2*leafs - 1`. From `merkle_num_nodes`.
      */
     fun numNodes(leafs: Int): Int {
-        require(leafs > 0) { "leafs must be > 0, was $leafs" }
-        require(leafs and (leafs - 1) == 0) { "leafs must be a power of two, was $leafs" }
+        requirePowerOfTwo(leafs)
         // (leafs << 1) - 1, expressed so it never needs the extra top bit.
         return ((leafs - 1) shl 1) + 1
     }
@@ -105,20 +118,17 @@ object Merkle {
      * `numLeafs - 1`. From `merkle_first_leaf`.
      */
     fun firstLeaf(numLeafs: Int): Int {
-        require(numLeafs > 0) { "numLeafs must be > 0, was $numLeafs" }
-        require((numLeafs - 1) and numLeafs == 0) { "numLeafs must be a power of two, was $numLeafs" }
+        requirePowerOfTwo(numLeafs)
         return numLeafs - 1
     }
 
     /**
      * Given a number of `blocks`, the number of leaves the tree needs, rounded
-     * up to the next power of two. From `merkle_num_leafs`.
+     * up to the next power of two. There can be at most [MAX_LEAFS]. From `merkle_num_leafs`.
      */
     fun numLeafs(blocks: Int): Int {
-        require(blocks > 0) { "blocks must be > 0, was $blocks" }
-        var ret = 1
-        while (blocks > ret) ret = ret shl 1
-        return ret
+        require(blocks in 1..MAX_LEAFS) { "blocks must be from 1 to $MAX_LEAFS, was $blocks" }
+        return 1 shl (32 - (blocks - 1).countLeadingZeroBits())
     }
 
     /**
@@ -127,14 +137,8 @@ object Merkle {
      * From `merkle_num_layers`.
      */
     fun numLayers(leaves: Int): Int {
-        require(leaves and (leaves - 1) == 0) { "leaves must be a power of two, was $leaves" }
-        var layers = 0
-        var l = leaves
-        while (l > 1) {
-            layers++
-            l = l shr 1
-        }
-        return layers
+        requirePowerOfTwo(leaves)
+        return leaves.countTrailingZeroBits()
     }
 
     /**
@@ -143,9 +147,7 @@ object Merkle {
      */
     fun getLayer(idx: Int): Int {
         require(idx >= 0) { "idx must be >= 0, was $idx" }
-        var layer = 1
-        while (idx > (1 shl layer) - 2) layer++
-        return layer - 1
+        return 63 - (idx + 1L).countLeadingZeroBits()
     }
 
     /**
@@ -161,11 +163,11 @@ object Merkle {
      * until the level width reaches `blocks`. From `merkle_pad`.
      */
     fun pad(blocks: Int, pieces: Int): Sha256Hash {
-        require(blocks >= pieces) { "blocks ($blocks) must be >= pieces ($pieces)" }
+        require(pieces in 1..blocks && blocks <= MAX_LEAFS) { "a layer cannot have $pieces of $blocks nodes" }
         var ret = Sha256Hash.ZERO
         var p = pieces
         while (p < blocks) {
-            ret = Hasher256().update(ret.toByteArray()).update(ret.toByteArray()).final()
+            ret = hashPair(ret, ret)
             p *= 2
         }
         return ret
@@ -175,7 +177,7 @@ object Merkle {
      * Computes `SHA-256(left || right)`, one interior merkle node.
      */
     fun hashPair(left: Sha256Hash, right: Sha256Hash): Sha256Hash =
-        Hasher256().update(left.toByteArray()).update(right.toByteArray()).final()
+        Hasher256().update(left.bytes).update(right.bytes).final()
 
     /**
      * True if `parent == SHA-256(left || right)`. From `merkle_validate_node`.
@@ -215,9 +217,8 @@ object Merkle {
      * @param pad the pad hash for the bottom level.
      */
     fun rootScratch(leaves: List<Sha256Hash>, numLeafs: Int, pad: Sha256Hash): Sha256Hash {
-        require(numLeafs > 0) { "numLeafs must be > 0, was $numLeafs" }
-        require((numLeafs - 1) and numLeafs == 0) { "numLeafs must be a power of two, was $numLeafs" }
-        require(leaves.isNotEmpty()) { "need at least one leaf" }
+        requirePowerOfTwo(numLeafs)
+        require(leaves.size in 1..numLeafs) { "$numLeafs leaves are needed, or fewer that are padded, but there are ${leaves.size}" }
 
         if (numLeafs == 1) return leaves[0]
 

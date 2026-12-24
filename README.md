@@ -187,7 +187,7 @@ val info = TorrentInfo.parse(bytes)
 println("${info.name}: ${info.numFiles} files, ${info.totalSize} bytes")
 println(info.infoHashHex())
 
-val creator = CreateTorrent(storage).addTracker("udp://tracker.example:6969")
+val creator = CreateTorrent(storage, TorrentFormat.V1).addTracker("udp://tracker.example:6969")
 pieceHashes.forEachIndexed { i, h -> creator.setHash(i, h) }
 val torrentBytes = creator.generateBuffer()
 ```

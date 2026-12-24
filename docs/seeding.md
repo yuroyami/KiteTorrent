@@ -11,7 +11,7 @@ A `.torrent` file is a bencoded dictionary: the file list and piece geometry in 
 `CreateTorrent` builds that structure in pure common code. It lives in the core module, so you can construct a torrent on any target the core supports (Android, iOS, JVM, JS).
 
 !!! note "Hashing is the caller's job"
-    `CreateTorrent` deliberately does not read files from disk. The core has no filesystem in `commonMain`, so it never pretends to have one. You read and hash the bytes yourself, with [`Hasher`](core-toolkit.md) for v1 and [`Hasher256`](core-toolkit.md) for v2, then feed the hashes in.
+    `CreateTorrent` deliberately does not read files from disk. The core has no filesystem, so it never pretends to have one. You read and hash the bytes yourself, with [`Hasher`](core-toolkit.md) for v1 and [`Hasher256`](core-toolkit.md) for v2, then feed the hashes in.
 
 ### The four steps
 
@@ -27,8 +27,9 @@ A `.torrent` file is a bencoded dictionary: the file list and piece geometry in 
 Use `CreateTorrent.Builder` to collect the files and the torrent name, then `build()` to get a `CreateTorrent`. For a v1 torrent you set one SHA-1 per piece with `setHash`, then call `generateBuffer()` for the `.torrent` bytes.
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.crypto.Hasher
+import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 
 val pieceLength = 256 * 1024   // a power of two; 256 KiB here
 
@@ -36,7 +37,7 @@ val pieceLength = 256 * 1024   // a power of two; 256 KiB here
 //    path equals the torrent name.
 val creator = CreateTorrent.Builder(name = "ubuntu.iso", pieceLength = pieceLength)
     .addFile(relPath = "ubuntu.iso", size = fileBytes.size.toLong())
-    .build(v1Only = true)
+    .build(TorrentFormat.V1)
 
 // 2. set properties
 creator.setComment("Built with KiteTorrent")
@@ -70,10 +71,12 @@ val creator = CreateTorrent.Builder(name = "my-release", pieceLength = 512 * 102
     .addFile("README.md", readme.size.toLong())
     .addFile("bin/app", appBinary.size.toLong())
     .addFile("docs/guide.pdf", guide.size.toLong())
-    .build(v1Only = true)
+    .build(TorrentFormat.V1)
 ```
 
-Pieces span the concatenated byte stream across all files in insertion order, so hash the concatenation, not each file separately. `creator.pieceSize(index)` gives the size of any individual piece (the last one is usually short).
+`addFile` also takes `isExecutable`, `isHidden` and a `symlinkTarget`. A path that could lead out of the torrent's directory, or that Windows cannot store, throws.
+
+Pieces of a v1 torrent span the concatenated byte stream across all files in insertion order, so hash the concatenation, not each file separately. `creator.pieceSize(index)` gives the size of any individual piece (the last one is usually short).
 
 ### Properties you can set
 
@@ -96,14 +99,19 @@ All setters are fluent and return the `CreateTorrent`, so you can chain them.
 
 ## v1, v2 and hybrid
 
-The flavour of the torrent you produce is decided by which hashes you set and the flags you pass:
+A `TorrentFormat` decides the flavour, and you pass it to `build()`. It comes before the hashes because the files lie differently in each:
+
+- In a `V1` torrent one file follows the other in the order you added them, so a piece can hold parts of several files. Any piece length up to 128 MiB works.
+- In `V2` and `HYBRID` torrents every file starts with a new piece. The builder sorts the files the way v2 wants them and puts pad files in between. The piece length has to be a power of two from 16 KiB to 128 MiB.
+
+So for these two, take the files from `creator.files()` and not from your own list. A pad file is zeros, and it has no v2 hashes.
 
 === "v1 only"
 
-    BitTorrent v1 (BEP-3). One SHA-1 per piece via `setHash`. Force it so a stray v2 hash is rejected:
+    BitTorrent v1 (BEP-3). One SHA-1 per piece via `setHash`. A v2 hash is refused:
 
     ```kotlin
-    val creator = builder.build(v1Only = true)
+    val creator = builder.build(TorrentFormat.V1)
     for (i in 0 until creator.numPieces()) {
         creator.setHash(i, Hasher.hash(piece(i), length = piece(i).size))
     }
@@ -114,28 +122,30 @@ The flavour of the torrent you produce is decided by which hashes you set and th
     BitTorrent v2 (BEP-52). One SHA-256 per 16 KiB block, per file. `CreateTorrent.DEFAULT_BLOCK_SIZE` is that 16 KiB. The core folds each file's merkle tree itself:
 
     ```kotlin
-    val creator = builder.build(v2Only = true)
+    val creator = builder.build(TorrentFormat.V2)
     val block = CreateTorrent.DEFAULT_BLOCK_SIZE   // 16 KiB
-    files.forEachIndexed { fileIndex, fileBytes ->
-        val leaves = fileBytes.toList()
-            .chunked(block)
-            .map { Hasher256.hash(it.toByteArray(), length = it.size) }
-        creator.setFileV2Leaves(fileIndex, leaves)
+    creator.files().files.forEachIndexed { index, file ->
+        if (file.isPadFile) return@forEachIndexed
+        val bytes = read(file.path)
+        val leaves = (bytes.indices step block).map { at ->
+            Hasher256.hash(bytes, at, minOf(block, bytes.size - at))
+        }
+        creator.setFileV2Leaves(index, leaves)
     }
     ```
 
 === "Hybrid"
 
-    Both at once (the modern default; v1 clients see a v1 torrent, v2 clients see a v2 one, and they share a swarm). Set **both** the v1 piece hashes and the v2 block leaves, and pass neither `v1Only` nor `v2Only`:
+    Both at once. v1 clients see a v1 torrent, v2 clients see a v2 one, and they share a swarm. Set **both** the v1 piece hashes and the v2 block leaves:
 
     ```kotlin
-    val creator = builder.build()   // hybrid when both hash sets are complete
-    // ... setHash(...) for every v1 piece
-    // ... setFileV2Leaves(...) for every file's v2 blocks
+    val creator = builder.build(TorrentFormat.HYBRID)
+    // ... setHash(...) for every v1 piece, where pad files count as zeros
+    // ... setFileV2Leaves(...) for every file that is not a pad file
     val bytes = creator.generateBuffer()
     ```
 
-`generate()` enforces one rule: it produces a flavour only when **every** hash for that flavour is set. An all-zero hash is the "unset" sentinel and never counts. If neither a complete v1 set nor a complete v2 set is present, `generate()` throws.
+`generate()` throws if any hash of the format is missing. An all-zero hash is the "unset" sentinel and never counts.
 
 !!! warning "Use `Hasher256`, not the wrong granularity"
     v1 hashes one SHA-1 per *piece*. v2 hashes one SHA-256 per 16 KiB *block*, and the per-piece and per-file merkle roots are computed for you. If you mix the two up, you produce a torrent whose info-hash no other client agrees with. If you are unsure, parse the output back and compare `infoHashV1` and `infoHashV2` against a reference client.
@@ -252,7 +262,7 @@ You add web seeds when you **build** the torrent, with `addUrlSeed`. The URL goe
 ```kotlin
 val creator = CreateTorrent.Builder("dataset.bin", pieceLength = 1 shl 20)
     .addFile("dataset.bin", data.size.toLong())
-    .build(v1Only = true)
+    .build(TorrentFormat.V1)
     .addUrlSeed("https://cdn.example.org/files/")
     .addTracker("udp://tracker.example.org:1337/announce")
 ```
@@ -284,7 +294,7 @@ suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) 
     // 1. build a v1 torrent
     val creator = CreateTorrent.Builder("payload.bin", pieceLength)
         .addFile("payload.bin", fileBytes.size.toLong())
-        .build(v1Only = true)
+        .build(TorrentFormat.V1)
         .addTracker("udp://tracker.example.org:1337/announce")
         .setCreator("KiteTorrent/0.0.1")
 

@@ -117,7 +117,7 @@ No workflow runs these tests. `.github/workflows/` builds the docs only.
 - **Transports.** TCP and µTP (BEP-29, a UDP-based transport), with outgoing dials trying µTP and falling back to TCP. µTP runs LEDBAT congestion control against a 100 ms target delay, an RTO with exponential backoff, go-back-N resend, SACK, duplicate-ACK fast resend and Nagle coalescing.
 - **Encryption.** MSE in both directions, with plaintext sniffing on inbound connections, selected by `out_enc_policy` and `in_enc_policy`.
 - **Proxies.** SOCKS5 (including UDP ASSOCIATE, so the DHT and µTP are relayed too), SOCKS4/4a and HTTP CONNECT.
-- **BitTorrent v2.** `hash_request` / `hashes` / `hash_reject` are served and consumed, with received leaves folded into per-file merkle trees.
+- **BitTorrent v2.** `hash_request` / `hashes` / `hash_reject` are served and consumed, so a v2 magnet link gets its piece hashes from peers and checks them against the root of each file.
 - **Rate limiting.** Session-wide and per-torrent upload/download caps, enforced on the send path and by how much peers are asked for.
 - **Discovery.** HTTP and UDP trackers, a live DHT node, web seeds (BEP-19: plain HTTP servers that host the same files), and UPnP plus NAT-PMP port mapping.
 

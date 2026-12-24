@@ -10,6 +10,7 @@ import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -39,7 +40,7 @@ class ResumeDataTest {
     private fun singleFileTorrentBuffer(): ByteArray =
         CreateTorrent.Builder(name = "a", pieceLength = 16384)
             .addFile("a", 51200)
-            .build()
+            .build(TorrentFormat.V1)
             .setHash(0, piece0)
             .setHash(1, piece1)
             .setHash(2, piece2)

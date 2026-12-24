@@ -29,18 +29,12 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  * encoded bytes.
  *
  * ### v1 / v2 / hybrid
- * Like libtorrent, the "flavour" produced depends on the flags and which hashes were
- * set:
- *  - construct with [v1Only] = true to force a v1-only torrent (setting v2 hashes is
- *    then an error),
- *  - construct with [v2Only] = true to force a v2-only torrent (setting v1 hashes is
- *    then an error),
- *  - otherwise, if both v1 and v2 hashes are fully set a **hybrid** torrent is
- *    produced; if only one side's hashes are set, that flavour is produced.
+ * The [TorrentFormat] is chosen first, because the files lie differently in each: v2 and hybrid
+ * torrents need every file to start with a piece. So the [storage] has to fit the format already
+ * when the data is hashed. [Builder.build] and [FileStorage.alignedForV2] take care of that.
  *
- * A SHA-1/SHA-256 hash of all zeros is the "unset" sentinel: setting such a hash is
- * ignored, and a torrent whose hashes are not all set will not generate that
- * flavour (mirrors `validate_v1_hashes` / `validate_v2_hashes`).
+ * All hashes of the format have to be set before [generate]. A SHA-1/SHA-256 hash of all zeros is
+ * the "unset" sentinel (mirrors `validate_v1_hashes` / `validate_v2_hashes`).
  *
  * ### Files
  * Files are added through the constructor's [FileStorage] (build it directly) or,
@@ -55,21 +49,31 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  *
  * @param storage the files and piece geometry to encode. Must contain at least one
  *   file and a non-zero total size.
- * @param v1Only force a v1-only torrent (reject v2 hashes). Mutually exclusive with
- *   [v2Only].
- * @param v2Only force a v2-only torrent (reject v1 hashes). Mutually exclusive with
- *   [v1Only].
+ * @param format which hashes the torrent has. For v2 and hybrid torrents the piece length must be a
+ *   power of two from 16 KiB, and the [storage] must be [aligned][FileStorage.isAlignedForV2]. A v1
+ *   torrent can have any piece length up to [FileStorage.MAX_PIECE_LENGTH], also an odd one.
  */
 class CreateTorrent(
     private val storage: FileStorage,
-    private val v1Only: Boolean = false,
-    private val v2Only: Boolean = false,
+    val format: TorrentFormat,
 ) {
     init {
-        require(!(v1Only && v2Only)) { "v1Only and v2Only are mutually exclusive" }
-        require(storage.numFiles > 0) { "the file storage has 0 files" }
         require(storage.totalSize > 0) { "the total size of the file storage is 0 bytes" }
-        require(storage.pieceLength > 0) { "piece length must be > 0" }
+        if (format.hasV2) {
+            require(storage.pieceLength >= DEFAULT_BLOCK_SIZE && storage.pieceLength.countOneBits() == 1) {
+                "a piece of a v2 torrent must have a power of two from 16 KiB, but has ${storage.pieceLength} bytes"
+            }
+            require(storage.isAlignedForV2()) {
+                "in a v2 torrent the files are sorted and each one starts with a piece, see FileStorage.alignedForV2()"
+            }
+        }
+        val paths = HashSet<String>()
+        for (file in storage.files) {
+            require(storage.isSingleFile || file.path.startsWith(storage.name + "/")) { "'${file.path}' is not in '${storage.name}'" }
+            require(file.symlinkTarget == null || file.size == 0L) { "the link '${file.path}' cannot have data" }
+            require(file.isPadFile || paths.add(file.path)) { "two files are called '${file.path}'" }
+        }
+        require(storage.files.any { !it.isPadFile && it.size > 0 }) { "there are only pad files" }
     }
 
     // ---- torrent properties (step 2) ----------------------------------------
@@ -119,9 +123,6 @@ class CreateTorrent(
 
     /** Total number of bytes across all files. */
     fun totalSize(): Long = storage.totalSize
-
-    fun isV1Only(): Boolean = v1Only
-    fun isV2Only(): Boolean = v2Only
 
     // ---- property setters (mirroring create_torrent member functions) -------
 
@@ -187,11 +188,10 @@ class CreateTorrent(
      * Sets the SHA-1 hash for piece [index] (v1, BEP 3). You must set every piece
      * before [generate]. An all-zero hash is treated as "unset".
      *
-     * @throws IllegalStateException if this torrent was constructed [v2Only].
+     * @throws IllegalStateException if the [format] has no v1 hashes.
      */
     fun setHash(index: Int, h: Sha1Hash): CreateTorrent {
-        check(!v2Only) { "set_hash() called on a v2-only torrent" }
-        require(h.size == Sha1Hash.SIZE) { "v1 piece hash must be 20 bytes, was ${h.size}" }
+        check(format.hasV1) { "setHash() called on a v2-only torrent" }
         require(index in 0 until storage.numPieces) {
             "piece index $index out of range [0,${storage.numPieces})"
         }
@@ -210,23 +210,21 @@ class CreateTorrent(
      * disk hasher, so this method takes the raw block leaves and [generate] folds each
      * file's merkle tree itself (per-piece roots, file root, and the `piece layers`).
      *
-     * @throws IllegalStateException if this torrent was constructed [v1Only].
+     * @throws IllegalStateException if the [format] has no v2 hashes.
      */
     fun setHash2(file: Int, block: Int, h: Sha256Hash): CreateTorrent {
-        check(!v1Only) { "set_hash2() called on a v1-only torrent" }
-        require(h.size == Sha256Hash.SIZE) { "v2 hash must be 32 bytes, was ${h.size}" }
+        check(format.hasV2) { "setHash2() called on a v1-only torrent" }
         require(file in 0 until storage.numFiles) {
             "file index $file out of range [0,${storage.numFiles})"
         }
-        require(block >= 0) { "block index must be >= 0, was $block" }
         val entry = storage.files[file]
         require(!entry.isPadFile) { "cannot set a v2 hash on a pad file" }
 
         val outer = filePieceHash ?: arrayOfNulls<Array<Sha256Hash>?>(storage.numFiles)
             .also { filePieceHash = it }
-        val blocks = numBlocksInFile(entry.size)
+        val blocks = storage.numBlocksInFile(file)
         val inner = outer[file] ?: Array(blocks) { ZERO_SHA256 }.also { outer[file] = it }
-        require(block < inner.size) {
+        require(block in inner.indices) {
             "block index $block out of range [0,${inner.size}) for file $file"
         }
         inner[block] = h
@@ -237,7 +235,7 @@ class CreateTorrent(
      * Convenience for the common v2 case where the caller already holds a file's
      * 16 KiB block hashes in order. Equivalent to calling [setHash2] for each block.
      *
-     * @throws IllegalStateException if this torrent was constructed [v1Only].
+     * @throws IllegalStateException if the [format] has no v2 hashes.
      */
     fun setFileV2Leaves(file: Int, leaves: List<Sha256Hash>): CreateTorrent {
         leaves.forEachIndexed { i, h -> setHash2(file, i, h) }
@@ -253,19 +251,13 @@ class CreateTorrent(
      * Builds the `.torrent` as a bencode [Entry] tree, ready for [Bencode.encode] or
      * for adding custom keys before encoding. Mirrors `create_torrent::generate`.
      *
-     * @throws IllegalStateException if neither a full v1 nor a full v2 hash set is
-     *   present, or a v2 file-tree path conflict is found.
+     * @throws IllegalStateException if a hash of the [format] is missing, or a v2 file-tree path conflict is found.
      */
     fun generate(): Entry {
-        check(storage.numFiles > 0 && storage.totalSize > 0) { "torrent is missing a file tree" }
-
-        val makeV2 = !v1Only && validateV2Hashes()
-        val makeV1 = !v2Only && validateV1Hashes()
-
-        check(makeV1 || makeV2) {
-            "no complete set of piece hashes was provided (need all v1 set_hash() " +
-                "or all v2 set_hash2() values)"
-        }
+        val makeV1 = format.hasV1
+        val makeV2 = format.hasV2
+        check(!makeV1 || validateV1Hashes()) { "not every piece has a v1 hash yet, see setHash()" }
+        check(!makeV2 || validateV2Hashes()) { "not every block has a v2 hash yet, see setHash2()" }
 
         val dict = Entry.dict()
         val root = dict.map
@@ -438,7 +430,7 @@ class CreateTorrent(
     private fun buildPieceLayers(): Entry {
         val outer = filePieceHash ?: error("v2 hashes not set")
         val roots = Array(storage.numFiles) { ZERO_SHA256 }
-        val blocksPerPiece = storage.pieceLength / DEFAULT_BLOCK_SIZE
+        val blocksPerPiece = storage.blocksPerPiece
 
         // keyed by the raw 32-byte file root, for files with >= 2 pieces.
         val layers = Entry.dict()
@@ -522,7 +514,7 @@ class CreateTorrent(
                 if (inner != null && inner.isNotEmpty()) return false
                 continue
             }
-            val expected = numBlocksInFile(f.size)
+            val expected = storage.numBlocksInFile(i)
             if (inner == null || inner.size != expected) return false
             if (inner.any { it.isAllZeros() }) return false
             anyReal = true
@@ -534,9 +526,10 @@ class CreateTorrent(
     // ---- shared entry helpers (mirror add_file_attrs / add_symlink_path) ----
 
     private fun addFileAttrs(map: BencodeMap, f: FileEntry) {
-        if (!f.isPadFile && f.symlinkTarget == null) return
         val sb = StringBuilder()
         if (f.isPadFile) sb.append('p')
+        if (f.isExecutable) sb.append('x')
+        if (f.isHidden) sb.append('h')
         if (f.symlinkTarget != null) sb.append('l')
         if (sb.isNotEmpty()) map["attr"] = Entry.of(sb.toString())
     }
@@ -544,9 +537,7 @@ class CreateTorrent(
     private fun addSymlinkPath(map: BencodeMap, f: FileEntry) {
         val target = f.symlinkTarget ?: return
         val list = Entry.list()
-        for (part in target.split('/')) {
-            if (part.isNotEmpty()) list.items.add(Entry.of(part))
-        }
+        for (part in target.split('/')) list.items.add(Entry.of(part))
         map["symlink path"] = list
     }
 
@@ -573,8 +564,8 @@ class CreateTorrent(
 
     /** Path split into components, dropping the leading root (== torrent name). */
     private fun pathComponentsWithoutRoot(path: String): List<String> {
-        val parts = path.split('/').filter { it.isNotEmpty() }
-        return if (parts.isNotEmpty()) parts.drop(1) else parts
+        val parts = path.split('/')
+        return parts.drop(1)
     }
 
     /**
@@ -586,18 +577,8 @@ class CreateTorrent(
      * of which then iterate over the *second* element.
      */
     private fun v2TreeComponents(path: String): List<String> {
-        val parts = path.split('/').filter { it.isNotEmpty() }
-        return if (isMultiFile()) {
-            if (parts.isNotEmpty()) parts.drop(1) else parts
-        } else {
-            parts
-        }
-    }
-
-    /** Number of 16 KiB blocks covering a file of [size] bytes (0 for an empty file). */
-    private fun numBlocksInFile(size: Long): Int {
-        if (size <= 0L) return 0
-        return ((size + DEFAULT_BLOCK_SIZE - 1) / DEFAULT_BLOCK_SIZE).toInt()
+        val parts = path.split('/')
+        return if (isMultiFile()) parts.drop(1) else parts
     }
 
     /**
@@ -606,75 +587,60 @@ class CreateTorrent(
      * [FileStorage] directly, analogous to libtorrent's `add_files` + `file_storage`
      * feeding `create_torrent`.
      *
-     * Offsets are assigned automatically in insertion order. For a multi-file
+     * [build] puts the files one after the other. For v2 and hybrid torrents it sorts them first, and adds
+     * pad files. So take the files to hash from [CreateTorrent.files], and count a pad file as zeros. For a multi-file
      * torrent, file paths are stored as `name/<relative path>` so they round-trip
      * through [TorrentInfo].
      */
     class Builder(private val name: String, private val pieceLength: Int) {
-        init {
-            require(name.isNotEmpty()) { "torrent name must not be empty" }
-            require(pieceLength > 0) { "piece length must be > 0, was $pieceLength" }
-        }
-
-        private class Spec(
-            val relPath: String,
-            val size: Long,
-            val isPadFile: Boolean,
-            val symlinkTarget: String?,
-        )
-
-        private val specs = ArrayList<Spec>()
+        /** The files with their path below the torrent. */
+        private val specs = ArrayList<FileEntry>()
 
         /**
-         * Adds a file. [relPath] is relative to the torrent root (no leading name);
+         * Adds a file. [relPath] is a [RelativePath] below the torrent root (no leading name);
          * for a single-file torrent add exactly one file whose [relPath] equals the
-         * torrent [name] (or empty, treated as the name).
+         * torrent [name] (or empty, treated as the name). A link has a [symlinkTarget], which is
+         * below the torrent root as well, and no [size].
          */
         fun addFile(
             relPath: String,
             size: Long,
             isPadFile: Boolean = false,
             symlinkTarget: String? = null,
+            isExecutable: Boolean = false,
+            isHidden: Boolean = false,
         ): Builder {
-            require(size >= 0L) { "file size must be >= 0, was $size" }
-            specs.add(Spec(relPath, size, isPadFile, symlinkTarget))
+            specs.add(
+                FileEntry(
+                    relPath.ifEmpty { name }, size, offset = 0, isPadFile = isPadFile, symlinkTarget = symlinkTarget,
+                    isExecutable = isExecutable, isHidden = isHidden,
+                ),
+            )
             return this
         }
 
-        /** Builds the immutable [FileStorage] from the collected specs. */
+        /** The files one after the other in the order they were added, which is only right for v1. */
         fun buildStorage(): FileStorage {
             require(specs.isNotEmpty()) { "no files added" }
-            val singleFile = specs.size == 1 &&
-                !specs[0].isPadFile &&
-                (specs[0].relPath.isEmpty() || specs[0].relPath == name) &&
-                !specs[0].relPath.contains('/')
-
-            val entries = ArrayList<FileEntry>(specs.size)
+            val singleFile = specs.size == 1 && !specs[0].isPadFile && specs[0].path == name
             var offset = 0L
-            for (s in specs) {
-                val fullPath = if (singleFile) {
-                    name
-                } else {
-                    val rel = s.relPath.trim('/')
-                    if (rel.isEmpty()) name else "$name/$rel"
-                }
-                entries.add(
+            return FileStorage(
+                name, pieceLength,
+                specs.map {
+                    val path = if (singleFile) name else "$name/${it.path}"
                     FileEntry(
-                        path = fullPath,
-                        size = s.size,
-                        offset = offset,
-                        isPadFile = s.isPadFile,
-                        symlinkTarget = s.symlinkTarget,
-                    ),
-                )
-                offset += s.size
-            }
-            return FileStorage(name, pieceLength, entries)
+                        path, it.size, offset, isPadFile = it.isPadFile, symlinkTarget = it.symlinkTarget,
+                        isExecutable = it.isExecutable, isHidden = it.isHidden,
+                    ).also { file -> offset = file.end }
+                },
+            )
         }
 
         /** Builds the [CreateTorrent] from the collected files. */
-        fun build(v1Only: Boolean = false, v2Only: Boolean = false): CreateTorrent =
-            CreateTorrent(buildStorage(), v1Only = v1Only, v2Only = v2Only)
+        fun build(format: TorrentFormat): CreateTorrent {
+            val storage = buildStorage()
+            return CreateTorrent(if (format.hasV2) storage.alignedForV2() else storage, format)
+        }
     }
 
     companion object {
@@ -684,4 +650,16 @@ class CreateTorrent(
         private val ZERO_SHA1: Sha1Hash = Sha1Hash.ZERO
         private val ZERO_SHA256: Sha256Hash = Sha256Hash.ZERO
     }
+}
+
+/** Which hashes a torrent has. */
+enum class TorrentFormat(val hasV1: Boolean, val hasV2: Boolean) {
+    /** SHA-1 over pieces that can span files (BEP 3). Every client reads it. */
+    V1(true, false),
+
+    /** SHA-256 over the blocks of each file (BEP 52). */
+    V2(false, true),
+
+    /** Both in one torrent, for clients of either kind. */
+    HYBRID(true, true),
 }

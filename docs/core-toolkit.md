@@ -213,7 +213,11 @@ val v2: Sha256Hash? = torrent.infoHashV2   // present on v2 and hybrid
 println("meta version ${torrent.metaVersion}")
 ```
 
-`wireInfoHash()` returns the hash to put on the wire (the v1 hash for v1/hybrid, otherwise the truncated v2 hash), and `isV2LayoutValid()` checks that a v2 file tree is well-formed.
+`wireInfoHash()` returns the hash to put on the wire (the v1 hash for v1/hybrid, otherwise the truncated v2 hash).
+
+A torrent that parses is consistent. The paths stay below the torrent's own directory, the sizes and the number of pieces fit together, and there is a hash for every piece. The `piece layers` of a v2 torrent lead to the root of their file, and both halves of a hybrid describe the same files. Everything else throws a `TorrentException` or a `BdecodeException`. That includes a few names that only Windows cannot store, such as `aux.txt` or one with a dot at the end.
+
+`TorrentInfo.fromInfoDict(bytes)` takes just the info dictionary, which is what peers send for a magnet link. It has no `piece layers`, so `hasPieceLayers` can be false for v2, and then `pieceHashV2()` is null for files of more than one piece. The engine gets those hashes from peers.
 
 ### Trackers, web seeds, and the rest
 
@@ -249,7 +253,7 @@ val pieceV1: Sha1Hash?   = torrent.pieceHashV1(0)
 val pieceV2: Sha256Hash? = torrent.pieceHashV2(0)
 ```
 
-`FileEntry` carries `path`, `size`, `offset`, `name`, `piecesRoot` (the v2 per-file merkle root), `isPadFile`, `symlinkTarget`, `isExecutable`, and `isHidden`.
+In v2 and hybrid torrents every file starts with a piece, so `files` has pad files in between, also for a v2 torrent that does not name any. `FileEntry` carries `path`, `size`, `offset`, `name`, `piecesRoot` (the v2 per-file merkle root), `isPadFile`, `symlinkTarget`, `isExecutable`, and `isHidden`.
 
 `FileStorage` is the geometry of the torrent, independent of any download. It maps between files and pieces:
 

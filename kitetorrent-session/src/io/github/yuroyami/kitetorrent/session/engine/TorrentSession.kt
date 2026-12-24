@@ -30,7 +30,6 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
 import io.github.yuroyami.kitetorrent.picker.PiecePicker
 import io.github.yuroyami.kitetorrent.protocol.Handshake
-import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.protocol.PeerWireException
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
@@ -72,9 +71,6 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.stat.Stat
-import io.github.yuroyami.kitetorrent.torrent.HashPicker
-import io.github.yuroyami.kitetorrent.torrent.Merkle
-import io.github.yuroyami.kitetorrent.torrent.MerkleTree
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
@@ -207,7 +203,8 @@ enum class TorrentState {
  *  - [publishing] is held while [state] changes and the callbacks for that run. So they come one
  *    after the other, and in the order of the changes.
  *
- * They are taken in this order: [transitions], [priorityChanges], then any of the others.
+ * They are taken in this order: [transitions], [priorityChanges], then any one of the others, but
+ * [treeLock] can also be taken while [lock] is held.
  *
  * What an observer gets is a value or a copy. Callbacks run after the change they tell about is
  * complete, and an exception in one of them changes nothing. They may come from any thread. To act
@@ -412,6 +409,7 @@ class TorrentSession(
     /** Monotonic seconds since session construction, the clock the announce scheduler uses. */
     private val monotonicStart = kotlin.time.TimeSource.Monotonic.markNow()
     private fun nowSecs(): Long = monotonicStart.elapsedNow().inWholeSeconds
+    private fun nowMs(): Long = monotonicStart.elapsedNow().inWholeMilliseconds
 
     /** The download finished and the trackers have to hear about it. Each entry knows whether it has. */
     @Volatile
@@ -540,33 +538,22 @@ class TorrentSession(
     /** True when this torrent carries v2 metadata (advertised on the wire, BEP-52 upgrade bit). */
     private val hasV2: Boolean = torrent.infoHashV2 != null
 
-    /**
-     * Per-file incremental v2 merkle trees, keyed by file index, for multi-piece real files.
-     * Built lazily on first v2 verification. Each is constructed with the file's known
-     * `pieces root` so [HashPicker] / [MerkleTree.setBlock] can validate against it.
-     * Every peer's coroutine uses them, so hold [treeLock]. The same goes for [hashPicker].
-     */
-    private val merkleTrees: HashMap<Int, MerkleTree> = run {
-        val m = HashMap<Int, MerkleTree>()
-        if (torrent.infoHashV2 != null) {
-            for (fidx in 0 until torrent.numFiles) {
-                if (torrent.storage.isPadFile(fidx)) continue
-                val numBlocks = torrent.storage.numBlocksInFile(fidx)
-                if (numBlocks <= 0) continue
-                if (torrent.storage.fileNumPieces(fidx) <= 1) continue // single-piece: root IS the hash
-                val root = torrent.files[fidx].piecesRoot ?: continue
-                m[fidx] = MerkleTree(numBlocks, torrent.storage.blocksPerPiece, root)
-            }
-        }
-        m
-    }
+    /** The v2 hashes, or null if this is not a v2 torrent. Hold [treeLock]. */
+    private val roots: PieceRoots? = if (hasV2) PieceRoots(torrent) else null
 
-    /** v2 hash picker: decides when to request piece-layer hashes and validates responses. */
-    private val hashPicker: HashPicker? = if (hasV2) HashPicker(torrent, merkleTrees) else null
+    /**
+     * The pieces that can be checked, or null if that is all of them. After a v2 magnet link we have to
+     * ask peers for the hashes first, and until then nothing is downloaded that could be wrong.
+     * It is replaced and never changed.
+     */
+    @Volatile
+    private var checkable: Bitfield? = null
 
     init {
-        val lastBlocks = (torrent.storage.pieceSize(numPieces - 1) + blockSize - 1) / blockSize
-        picker.setBlocksInLastPiece(lastBlocks)
+        updateCheckable()
+        for (piece in if (torrent.storage.piecesEndWithFiles) 0 until numPieces else numPieces - 1 until numPieces) {
+            picker.setBlocksInPiece(piece, (torrent.storage.pieceSize(piece) + blockSize - 1) / blockSize)
+        }
         // The scope may be cancelled without a word to us, and the disk has to be closed even so.
         work.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -575,6 +562,11 @@ class TorrentSession(
                 withContext(NonCancellable) { transitions.withLock { endLocked(goodbye = false) } }
             }
         }
+    }
+
+    /** Hold [treeLock]. A v1 hash is there for every piece, so those of v2 are only needed without them. */
+    private fun updateCheckable() {
+        checkable = if (torrent.isV1) null else roots?.checkable()
     }
 
     private fun secondsToTicks(seconds: Int): Int =
@@ -867,6 +859,7 @@ class TorrentSession(
 
     private suspend fun checkPieces(all: Boolean) {
         val candidates = if (all) null else disk.checkExistingFiles()
+        treeLock.withLock { roots?.forgetComputed() }
         for (i in 0 until numPieces) {
             val matches = if (candidates != null && (i >= candidates.size || !candidates[i])) false else try {
                 pieceHashMatches(i)
@@ -883,69 +876,42 @@ class TorrentSession(
                 }
             }
         }
+        adoptConfirmed()
     }
 
     /**
-     * Hash-verify piece [i] against the torrent's hashes: v1 (SHA-1 of the piece) when a v1
-     * hash exists (v1 / hybrid), otherwise v2. The v2 path recomputes the piece's merkle root
-     * from its 16 KiB-block SHA-256 leaves and compares it to the published piece hash
-     * (BEP-52). For a multi-piece file the leaves are padded to blocks-per-piece with the
-     * zero block hash.
+     * Take the pieces whose hashes we knew before we knew what they should be. The result is who has to
+     * be told about them.
+     */
+    private suspend fun adoptConfirmed() {
+        val roots = roots ?: return
+        val confirmed = treeLock.withLock {
+            updateCheckable()
+            roots.takeConfirmed()
+        }
+        if (confirmed.isEmpty()) return
+        val (new, notify) = lock.withLock {
+            val new = confirmed.filter { !picker.havePiece(it) }
+            for (piece in new) picker.pieceFlushed(piece)
+            verified = verified.copy().also { for (piece in new) it.setBit(piece) }
+            new to peers.keys.toList()
+        }
+        for (piece in new) for (pc in notify) runCatching { pc.sendHave(piece) }
+    }
+
+    /**
+     * Compare piece [i] on disk with the hashes of the torrent. A hybrid torrent has two for each
+     * piece, and it takes only one of them to say that a piece is wrong.
+     *
+     * @throws InconsistentHashesException if they contradict each other.
      */
     private suspend fun pieceHashMatches(i: Int): Boolean {
         val hashes = disk.hashPiece(i)
-        torrent.pieceHashV1(i)?.let { return hashes.v1 == it }
-        return treeLock.withLock { verifyPieceV2(i, hashes.v2Leaves) }
-    }
-
-    /**
-     * Verify piece [i] against its v2 merkle data. The owning file's [MerkleTree] is used
-     * incrementally: each 16 KiB block leaf is folded into the tree via [MerkleTree.setBlock]
-     * and checked against the already-known piece-layer root (loaded from the `.torrent`'s
-     * `piece layers` or fetched via [HashPicker]). For single-piece files the piece root *is*
-     * the file root, so we compare the recomputed root to [TorrentInfo.pieceHashV2] directly.
-     */
-    private fun verifyPieceV2(i: Int, leaves: List<Sha256Hash>): Boolean {
-        val fidx = torrent.storage.fileForPiece(i)
-        if (fidx < 0) return false
-        if (torrent.storage.isPadFile(fidx)) return true // pad pieces carry no data to verify
-        val tree = merkleTrees[fidx]
-        if (tree == null) {
-            // single-piece file (or no tree): the published piece hash is the whole answer.
-            val v2 = torrent.pieceHashV2(i) ?: return false
-            return computePieceRootV2(leaves) == v2
-        }
-        val pieceInFile = i - torrent.storage.firstPieceOf(fidx)
-        if (pieceInFile < 0 || pieceInFile >= tree.numPieces()) return false
-        // need the piece-layer root present to verify against; if absent we can't yet.
-        if (!tree.hasNode(tree.pieceLayerStart() + pieceInFile)) {
-            // fall back: maybe the published piece hash is directly available (piece layers loaded)
-            val v2 = torrent.pieceHashV2(i) ?: return false
-            return computePieceRootV2(leaves) == v2
-        }
-        // fold each block leaf in; verifies against the known piece root.
-        val firstBlock = pieceInFile * tree.blocksPerPiece()
-        var ok = true
-        for ((b, h) in leaves.withIndex()) {
-            val blockIndex = firstBlock + b
-            if (blockIndex >= tree.numBlocks) break
-            when (tree.setBlock(blockIndex, h)) {
-                MerkleTree.SetBlockResult.OK, MerkleTree.SetBlockResult.UNKNOWN -> {}
-                MerkleTree.SetBlockResult.HASH_FAILED,
-                MerkleTree.SetBlockResult.BLOCK_HASH_FAILED -> ok = false
-            }
-        }
-        return ok && tree.isPieceVerified(pieceInFile)
-    }
-
-    private fun computePieceRootV2(leaves: List<Sha256Hash>): Sha256Hash {
-        val blocksPerPiece = torrent.pieceLength / blockSize
-        val padded = if (numPieces > 1 && leaves.size < blocksPerPiece) {
-            leaves.toMutableList().apply { while (size < blocksPerPiece) add(ZERO256) }
-        } else {
-            leaves
-        }
-        return Merkle.merkleRoot(padded, ZERO256)
+        val v1 = torrent.pieceHashV1(i)?.let { hashes.v1 == it }
+        val roots = roots ?: return v1 == true
+        val v2 = treeLock.withLock { roots.judge(i, roots.rootOf(i, hashes.v2Leaves), v1) }
+        if (v1 != null && v2 != null && v1 != v2) throw InconsistentHashesException(i)
+        return v1 ?: v2 ?: false
     }
 
     /**
@@ -1554,7 +1520,7 @@ class TorrentSession(
     private fun pickRunLocked(source: Any): List<PieceBlock> {
         if (storageError != null || picker.isFinished()) return emptyList()
         val options = if (sequentialDownload) PiecePicker.OPTION_SEQUENTIAL else PiecePicker.OPTION_RAREST_FIRST
-        val everything = Bitfield(numPieces).also { it.setAll() }.withoutSoloOfOthers(source)
+        val everything = Bitfield(numPieces).also { it.setAll() }.onlyCheckable().withoutSoloOfOthers(source)
         val run = ArrayList<PieceBlock>()
         val picked = picker.pickPieces(
             everything, WEB_SEED_RUN_BLOCKS, options, pickRandom, numPeers = peers.size + 1, requesterPeer = source,
@@ -1660,6 +1626,7 @@ class TorrentSession(
         // nothing to do is asked again, and everybody is when requests were given up just now.
         val idle = lock.withLock { peers.values.filter { cancels.isNotEmpty() || it.inflight.isEmpty() } }
         for (ctx in idle) maybeRequest(ctx)
+        requestMissingHashes()
         if (sendKeepAlives) snapshotPeers().forEach { runCatching { it.pc.sendKeepAlive() } }
         // never let a throw here kill the maintenance tick (the loop would exit permanently)
         if (runChoke) runCatching { runChokeRound() }
@@ -1931,6 +1898,7 @@ class TorrentSession(
                 picker.clearPeer(pc)
                 picker.decRefcount(ctx.countedPieces, pc)
                 releaseSoloLocked(pc)
+                treeLock.withLock { roots?.picker?.onPeerGone(pc) }
                 if (ctx.countsAsConnection) connections?.release()
                 present
             } }
@@ -2061,6 +2029,7 @@ class TorrentSession(
             is PeerMessage.Bitfield, PeerMessage.HaveAll, PeerMessage.HaveNone -> {
                 lock.withLock { syncAvailabilityLocked(ctx) }
                 maybeRequest(ctx)
+                requestHashes(ctx)
             }
             is PeerMessage.Have -> {
                 if (msg.piece >= numPieces) throw ProtocolException("peer has piece ${msg.piece} of $numPieces")
@@ -2106,7 +2075,7 @@ class TorrentSession(
                 }
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
-            is PeerMessage.HashReject -> treeLock.withLock { hashPicker?.onHashReject(msg) }
+            is PeerMessage.HashReject -> if (treeLock.withLock { roots?.picker?.onHashReject(ctx.pc, msg) } == true) requestHashes(ctx)
             is PeerMessage.HashRequest -> serveHashRequest(ctx, msg)
             else -> {} // choke is applied by the connection
         }
@@ -2121,17 +2090,13 @@ class TorrentSession(
     }
 
     /**
-     * Inbound `hash_request` (BEP-52, id 21): a peer wants merkle hashes from our tree.
-     * Mirrors `bt_peer_connection::on_hash_request` + `write_hashes` / `write_hash_reject`:
-     * locate the file by its `pieces root`, extract the requested run plus uncle proof from
-     * that file's [MerkleTree] via [MerkleTree.getHashes], and reply with `hashes`. When we
-     * cannot answer (not a v2 torrent, unknown root, or an incomplete tree), fall back to a
-     * protocol-valid `hash_reject`. We only ever serve hashes actually present in our tree
-     * (so they verify against the known root); we never fabricate hashes.
+     * Inbound `hash_request` (BEP-52, id 21): a peer wants the hashes of pieces or blocks, with a proof
+     * that they belong to the file. Mirrors `bt_peer_connection::on_hash_request`. We only send hashes
+     * that lead to the root of the file, and a `hash_reject` if we do not have them.
      */
     private suspend fun serveHashRequest(ctx: PeerContext, msg: PeerMessage.HashRequest) {
-        try {
-            val hashes = if (hasV2) treeLock.withLock { extractHashesFor(msg) } else null
+        val hashes = roots?.let { hashesFor(ctx, it, msg) }
+        runCatching { // if it fails the peer is gone, and its receive loop ends the connection
             if (hashes != null) {
                 ctx.pc.sendHashes(
                     PeerMessage.Hashes(
@@ -2144,50 +2109,57 @@ class TorrentSession(
                     PeerMessage.HashReject(msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers),
                 )
             }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    private suspend fun hashesFor(ctx: PeerContext, roots: PieceRoots, msg: PeerMessage.HashRequest): List<Sha256Hash>? {
+        treeLock.withLock { roots.answer(msg) }?.let { return it }
+        // We do not keep the hashes of blocks, so this means reading a piece. As with blocks, not for everyone.
+        val piece = roots.pieceToHash(msg) ?: return null
+        if (lock.withLock { ctx.amChoking || !picker.havePiece(piece) }) return null
+        val blocks = try {
+            hashingForPeers.withLock { disk.hashPiece(piece) }.v2Leaves
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // the peer is gone; its receive loop ends the connection
+            return null
+        }
+        return treeLock.withLock { roots.answer(msg, blocks) }
+    }
+
+    /** One piece at a time, so that the questions of peers do not keep the disk busy. */
+    private val hashingForPeers = Mutex()
+
+    /**
+     * Ask [ctx] for hashes that we need, see [checkable]. Only for pieces that it has, because then it
+     * must have had the hashes to check them.
+     */
+    private suspend fun requestHashes(ctx: PeerContext) {
+        val roots = roots ?: return
+        if (checkable == null || paused || storageError != null || !(ctx.pc.supportsV2 || !torrent.isV1)) return
+        while (true) {
+            val request = lock.withLock {
+                if (peers[ctx.pc] !== ctx || ctx.leaving) return
+                treeLock.withLock {
+                    roots.picker.pick(ctx.pc, nowMs()) { ctx.countedPieces[it] && !picker.havePiece(it) && picker.piecePriority(it) > 0 }
+                }
+            } ?: return
+            try {
+                ctx.pc.sendHashRequest(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                treeLock.withLock { roots.picker.onPeerGone(ctx.pc) }
+                return
+            }
         }
     }
 
-    /**
-     * Resolves a `hash_request` against our merkle trees, returning the run + proof hashes to
-     * put in a `hashes` reply, or null if we cannot fully answer (matching libtorrent's empty
-     * return → reject). Only the block layer (`base == 0`) and piece layer
-     * (`base == blocksPerPieceLog`) are answerable, as in `hash_picker`/`on_hash_request`.
-     */
-    private fun extractHashesFor(msg: PeerMessage.HashRequest): List<Sha256Hash>? {
-        // cheap checks first: nothing is looked up for a request that no file could satisfy
-        if (!HashRequestRules.isWellFormed(msg.baseLayer, msg.index, msg.length, msg.proofLayers)) return null
-        val target = Sha256Hash.of(msg.piecesRoot)
-        var fidx = -1
-        for (i in 0 until torrent.numFiles) {
-            if (torrent.files[i].piecesRoot == target) { fidx = i; break }
-        }
-        if (fidx < 0) return null
-        val tree = merkleTrees[fidx] ?: return null
-        // only the block layer and the piece layer are valid request bases (libtorrent).
-        if (msg.baseLayer != 0 && msg.baseLayer != tree.blocksPerPieceLog) return null
-        return tree.getHashes(msg.baseLayer, msg.index, msg.length, msg.proofLayers)
-    }
-
-    /**
-     * For a v2 peer, request the merkle hashes needed to verify the pieces we are about to
-     * download from it (BEP-52). Tied to [toSend] so the peer provably has those pieces (the
-     * picker chose them from the peer's bitfield); [HashPicker] dedups via its outstanding set.
-     */
-    private suspend fun maybeRequestHashes(ctx: PeerContext, toSend: List<PieceBlock>) {
-        val picker = hashPicker ?: return
-        if (!hasV2 || !ctx.pc.supportsV2 || toSend.isEmpty()) return
-        val pieces = HashSet<Int>()
-        for (b in toSend) pieces.add(b.pieceIndex)
-        for (p in pieces) {
-            val req = treeLock.withLock {
-                if (picker.needHashes(p) && !picker.hasOutstanding(p)) picker.buildHashRequest(p) else null
-            } ?: continue
-            runCatching { ctx.pc.sendHashRequest(req) }
-        }
+    /** Requests that got no answer are given up, and then everyone is asked again. */
+    private suspend fun requestMissingHashes() {
+        if (checkable == null) return
+        treeLock.withLock { roots?.picker?.expire(nowMs()) }
+        for (ctx in snapshotPeers()) requestHashes(ctx)
     }
 
     /**
@@ -2212,10 +2184,14 @@ class TorrentSession(
         if (askAgain) maybeRequest(ctx)
     }
 
-    /** Feed a received `hashes` (BEP-52) response into the [HashPicker]; on success re-pick. */
+    /** The answer to [requestHashes]. */
     private suspend fun onHashes(ctx: PeerContext, msg: PeerMessage.Hashes) {
-        val picker = hashPicker ?: return
-        if (treeLock.withLock { picker.onHashes(msg) }) maybeRequest(ctx)
+        val roots = roots ?: return
+        if (!treeLock.withLock { roots.onHashes(ctx.pc, msg) }) return
+        adoptConfirmed()
+        updateIdleState()
+        requestHashes(ctx)
+        for (other in snapshotPeers()) maybeRequest(other) // there are more pieces to choose from
     }
 
     /**
@@ -2486,7 +2462,6 @@ class TorrentSession(
             if (ctx.unstored.size >= MAX_UNSTORED_BLOCKS) return
             toSend = pickRequestsLocked(ctx, effectiveQueueSize(ctx) - ctx.unstored.size, allowedFastOnly = choked)
         }
-        maybeRequestHashes(ctx, toSend) // v2: fetch merkle hashes for pieces we're about to request
         sendRequests(ctx, toSend)
     }
 
@@ -2511,7 +2486,7 @@ class TorrentSession(
             (strictEndgame && picker.downloadQueueSize() < picker.numWantLeft())
 
         val pickable =
-            (if (allowedFastOnly) ctx.countedPieces.onlyThese(ctx.allowedFast) else ctx.countedPieces).withoutSoloOfOthers(pc)
+            (if (allowedFastOnly) ctx.countedPieces.onlyThese(ctx.allowedFast) else ctx.countedPieces).onlyCheckable().withoutSoloOfOthers(pc)
         fun pick(from: Bitfield) = picker.pickPieces(
             from, want,
             options = pickerOptionsLocked(ctx),
@@ -2585,6 +2560,13 @@ class TorrentSession(
         if (piece in soloPieces) soloPieces[piece] = requester
     }
 
+    private fun Bitfield.onlyCheckable(): Bitfield {
+        val mask = checkable?.data() ?: return this
+        val bytes = data()
+        for (i in bytes.indices) bytes[i] = (bytes[i].toInt() and mask[i].toInt()).toByte()
+        return Bitfield.fromBytes(bytes, size())
+    }
+
     /** The pieces in this bitfield that are also in [wanted]. */
     private fun Bitfield.onlyThese(wanted: Set<Int>): Bitfield {
         val out = Bitfield(size())
@@ -2637,7 +2619,7 @@ class TorrentSession(
             }
             // A file cut short under us is worth one more download. Anything else would only
             // repeat, and each round costs the whole piece.
-            val message = "disk read failed: ${e.message}"
+            val message = if (e is InconsistentHashesException) e.message!! else "disk read failed: ${e.message}"
             if (e is MissingDataException && !lostBefore) alert(TorrentErrorAlert(torrent.name, errorMessage = message))
             else storageFailed(message)
             return
@@ -2974,7 +2956,6 @@ class TorrentSession(
         const val BLOCK_SIZE = 16 * 1024
 
         /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
-        private val ZERO256: Sha256Hash = Sha256Hash.ZERO
         const val DEFAULT_PRIORITY = 4
 
         /** The number just below 1, so that rounding never makes a download look finished. */

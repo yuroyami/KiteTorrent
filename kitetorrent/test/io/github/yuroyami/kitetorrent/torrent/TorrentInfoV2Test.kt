@@ -36,7 +36,7 @@ class TorrentInfoV2Test {
         }
 
         val storage = FileStorage(name, pieceLength, listOf(FileEntry(path = name, size = data.size.toLong(), offset = 0L)))
-        val bytes = CreateTorrent(storage, v2Only = true).setFileV2Leaves(0, leaves).generateBuffer()
+        val bytes = CreateTorrent(storage, TorrentFormat.V2).setFileV2Leaves(0, leaves).generateBuffer()
 
         val ti = TorrentInfo.parse(bytes)
         assertTrue(ti.isV2 && !ti.isV1, "must be a v2-only torrent")
@@ -70,7 +70,7 @@ class TorrentInfoV2Test {
             leaves.add(Hasher256.hash(data, off, minOf(blockSize, data.size - off))); off += blockSize
         }
         val storage = FileStorage(name, pieceLength, listOf(FileEntry(path = name, size = data.size.toLong(), offset = 0L)))
-        val ti = TorrentInfo.parse(CreateTorrent(storage, v2Only = true).setFileV2Leaves(0, leaves).generateBuffer())
+        val ti = TorrentInfo.parse(CreateTorrent(storage, TorrentFormat.V2).setFileV2Leaves(0, leaves).generateBuffer())
 
         val wire = ti.wireInfoHash()
         assertEquals(Sha1Hash.SIZE, wire.toByteArray().size)
