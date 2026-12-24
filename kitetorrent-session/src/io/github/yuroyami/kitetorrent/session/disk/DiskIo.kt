@@ -26,10 +26,10 @@ interface DiskIo {
     /**
      * Read [length] bytes at [offset] within [piece].
      *
-     * The result is always exactly [length] bytes of real data. A range outside the piece
-     * throws [IllegalArgumentException], and data that was never written throws
-     * [MissingDataException]; an implementation must not fill the gap with zeros, because
-     * the caller would send them to a peer.
+     * The result is always exactly [length] bytes. A range outside the piece throws
+     * [IllegalArgumentException]. Where the storage ends before the range does, this throws
+     * [MissingDataException] and does not make the bytes up. A hole inside a sparse file, or in
+     * [InMemoryDiskIo], still reads as zeros, so only read what a hash check has confirmed.
      */
     suspend fun read(piece: Int, offset: Int, length: Int): ByteArray
 
@@ -38,7 +38,7 @@ interface DiskIo {
 
     /**
      * Hash a fully-downloaded [piece] for verification against the torrent's hashes.
-     * Throws [MissingDataException] if part of the piece was never written.
+     * Throws [MissingDataException] if the storage ends before the piece does.
      */
     suspend fun hashPiece(piece: Int): PieceHashes
 

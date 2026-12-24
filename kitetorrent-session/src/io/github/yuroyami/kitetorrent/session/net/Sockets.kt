@@ -10,9 +10,10 @@ import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
@@ -229,8 +230,9 @@ class UdpSocket(
     override suspend fun resolve(host: String): String? {
         canonicalAddress(host)?.let { return it }
         if (socks5 != null) return null
-        // The resolver call blocks, so keep it off the caller's dispatcher.
-        val address = withContext(Dispatchers.Default) { InetSocketAddress(host, 0).resolveAddress() }
+        // The resolver call blocks and cannot be interrupted. It runs outside the caller's job, so
+        // that a caller which is cancelled or out of time can leave without waiting for it.
+        val address = CoroutineScope(Dispatchers.Default).async { InetSocketAddress(host, 0).resolveAddress() }.await()
         return addressLiteral(address ?: throw IOException("cannot resolve $host"))
     }
 

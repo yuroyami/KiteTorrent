@@ -12,6 +12,7 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeSoftError.TRAILING_BYTES
 import io.github.yuroyami.kitetorrent.bencode.BdecodeSoftError.UNSORTED_KEYS
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,6 +42,18 @@ class BdecodeLimitsTest {
         val node = exact("d1:ai1e1:ai2ee").node
         assertEquals(1L, node.dictFindIntValue("a"))
         assertEquals("d1:ai1ee", Bencode.encode(Entry.from(node)).decodeToString())
+    }
+
+    @Test
+    fun resume_data_may_be_larger_than_the_metadata_inside_it() {
+        // One token more than a .torrent may hold, in an unknown key that the reader skips.
+        val count = BdecodeLimits.METAINFO.maxTokens + 1
+        val list = ByteArray(count * 2) { if (it % 2 == 0) '0'.code.toByte() else ':'.code.toByte() }
+        fun withList(head: String) = head.encodeToByteArray() + list + "ee".encodeToByteArray()
+        assertEquals(null, Bdecode.decodeExactOrNull(withList("d1:zl"), BdecodeLimits.METAINFO))
+        val hash = "a".repeat(20)
+        val head = "d11:file-format22:libtorrent resume file12:file-versioni1e9:info-hash20:${hash}2:zzl"
+        assertEquals(Digest32.of(hash.encodeToByteArray()), ResumeData.read(withList(head)).infoHashV1)
     }
 
     @Test

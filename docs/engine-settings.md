@@ -205,6 +205,8 @@ val state: ByteArray? = engine.saveDhtState()
 engine.restoreDhtState(state)
 ```
 
+The restored nodes are not trusted until they answer. The next lookup asks them first, so `bootstrapDht` is only needed when none of them is left.
+
 `shutdownGraceful()` returns the serialized DHT state as well, so a clean shutdown gives you the snapshot in one call. See [Magnet links](magnets.md) for how the DHT feeds peer discovery when you start from a magnet.
 
 ## Trackers

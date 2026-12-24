@@ -96,6 +96,77 @@ class DhtNodeTest {
     private suspend fun DhtNode.meet(vararg others: Int) =
         bootstrap(others.map { FakeNetwork.address(it) to FakeNetwork.PORT })
 
+    // --- joining the network -----------------------------------------------------
+
+    /** Ten nodes that all know each other, one of which stores a peer for [hash]. */
+    private suspend fun swarm(scope: CoroutineScope): List<DhtNode> {
+        val nodes = (1..10).map { node(scope, it) }
+        for (n in nodes) for (other in 1..10) n.introduce(FakeNetwork.address(other), FakeNetwork.PORT)
+        assertEquals(DhtNode.K_BUCKET, nodes[4].announce(hash, 7000)) // each of the closest nodes, once
+        return nodes
+    }
+
+    @Test
+    fun a_router_given_by_name_is_enough_to_join() = dhtTest { scope ->
+        network.names["router.example"] = FakeNetwork.address(1)
+        swarm(scope)
+        val me = node(scope, 50)
+        me.bootstrap(listOf("nowhere.example" to 1, "router.example" to FakeNetwork.PORT))
+        assertTrue(me.routingTable.size().first > 1, "${me.routingTable.size()}")
+        assertEquals(1, me.getPeers(hash).peers.size)
+    }
+
+    @Test
+    fun a_restored_table_works_without_a_bootstrap() = dhtTest { scope ->
+        val state = swarm(scope)[2].serialize()
+        val me = node(scope, 60)
+        me.restore(state)
+        assertEquals(0, me.routingTable.size().first)
+        assertEquals(1, me.getPeers(hash).peers.size)
+        assertTrue(me.routingTable.size().first > 1)
+    }
+
+    @Test
+    fun hearsay_that_does_not_answer_is_forgotten() = dhtTest { scope ->
+        val me = node(scope, 60, queryTimeoutMillis = 50)
+        me.restore(swarm(scope)[2].serialize().also { network.disconnect() })
+        assertTrue(me.routingTable.size().second > 0)
+        me.getPeers(hash)
+        assertEquals(0, me.routingTable.size().second)
+    }
+
+    @Test
+    fun an_item_goes_once_to_each_of_the_closest_nodes() = dhtTest { scope ->
+        val nodes = swarm(scope)
+        val item = ImmutableItem.of(Entry.of("counted"))
+        assertEquals(DhtNode.K_BUCKET, nodes[0].putItem(item))
+        assertEquals(DhtNode.K_BUCKET, nodes.count { it.storage.getImmutableItem(item.target) != null })
+    }
+
+    @Test
+    fun a_reply_under_another_id_does_not_count() = dhtTest { scope ->
+        val me = node(scope, 1)
+        val claimed = id(3)
+        responder(2) { q, _ ->
+            DhtMessage.buildNodesResponse(
+                q.transactionId, id(2),
+                listOf(CompactNode(claimed, DhtEndpoint.of(FakeNetwork.address(3), FakeNetwork.PORT)!!)), emptyList(),
+            )
+        }
+        var asked = 0
+        responder(3) { q, _ ->
+            asked++
+            val peer = DhtEndpoint.of("20.9.9.9", 9)!!
+            DhtMessage.buildPeersResponse(q.transactionId, id(33), byteArrayOf(1), listOf(peer), emptyList(), emptyList())
+        }
+        me.introduce(FakeNetwork.address(2), FakeNetwork.PORT)
+        val result = me.getPeers(hash)
+        coroutineContext.cancelChildren()
+        assertTrue(asked > 0)
+        assertTrue(result.peers.isEmpty())
+        assertTrue(result.closestWithTokens.isEmpty())
+    }
+
     // --- malformed input ---------------------------------------------------------
 
     @Test

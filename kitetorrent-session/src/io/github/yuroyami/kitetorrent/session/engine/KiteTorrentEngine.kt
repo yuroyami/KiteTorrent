@@ -632,7 +632,7 @@ class KiteTorrentEngine(
                         val hp = parseUdpHostPort(url) ?: return@runCatching null
                         val sock = bindUdpTracker()
                         try {
-                            UdpTracker(sock).scrape(hp.first, hp.second, req)
+                            UdpTracker(sock, timeSource = timeSource).scrape(hp.first, hp.second, req)
                         } finally {
                             sock.close()
                         }
@@ -653,7 +653,7 @@ class KiteTorrentEngine(
             val hostPort = parseUdpHostPort(url) ?: return null
             val sock = bindUdpTracker()
             try {
-                UdpTracker(sock).announce(hostPort.first, hostPort.second, req)
+                UdpTracker(sock, timeSource = timeSource).announce(hostPort.first, hostPort.second, req)
             } finally {
                 sock.close()
             }

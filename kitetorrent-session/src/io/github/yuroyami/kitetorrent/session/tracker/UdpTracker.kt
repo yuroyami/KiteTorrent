@@ -107,12 +107,18 @@ class UdpTracker(
         val result = withTimeoutOrNull(operationTimeoutMs) {
             operation.withLock {
                 val target = Target(host, udp.resolve(host), port)
-                val connectionId = obtainConnectionId(target)
-                val transactionId = newTransactionId()
                 try {
-                    val packet = transact(target, build(connectionId, transactionId), transactionId, action)
-                    parse(packet, transactionId)
-                        ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
+                    var answer: T? = null
+                    while (answer == null) {
+                        val connection = obtainConnection(target)
+                        val transactionId = newTransactionId()
+                        val request = build(connection.connectionId, transactionId)
+                        // No packet means that the id ran out between two attempts: connect again.
+                        val packet = transact(target, request, transactionId, action, connection) ?: continue
+                        answer = parse(packet, transactionId)
+                            ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
+                    }
+                    answer
                 } catch (e: Throwable) {
                     // The tracker may have forgotten the id, so do not count on it again.
                     connectionCache.remove(target.key)
@@ -124,27 +130,28 @@ class UdpTracker(
     }
 
     /**
-     * A connection id for [target], from the cache while it is fresh, otherwise from a new
+     * A connection to [target], from the cache while it is fresh, otherwise from a new
      * BEP-15 connect exchange. Ports the cache lookup at the top of `start_announce` plus
      * `send_udp_connect` / `on_connect_response`.
      */
-    private suspend fun obtainConnectionId(target: Target): Long {
+    private suspend fun obtainConnection(target: Target): CachedConnection {
         connectionCache[target.key]?.let { cached ->
-            if (cached.obtained.elapsedNow().inWholeMilliseconds < connectionIdTtlMs) return cached.connectionId
+            if (cached.isFresh()) return cached
         }
         val transactionId = newTransactionId()
         val request = UdpTrackerCodec.buildConnectRequest(transactionId)
-        val packet = transact(target, request, transactionId, UdpTrackerCodec.ACTION_CONNECT)
+        val packet = checkNotNull(transact(target, request, transactionId, UdpTrackerCodec.ACTION_CONNECT))
         val result = UdpTrackerCodec.parseConnectResponse(packet.data, transactionId)
             ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
 
-        connectionCache[target.key] = CachedConnection(result.connectionId, timeSource.markNow())
-        return result.connectionId
+        return CachedConnection(result.connectionId, timeSource.markNow()).also { connectionCache[target.key] = it }
     }
+
+    private fun CachedConnection.isFresh() = obtained.elapsedNow().inWholeMilliseconds < connectionIdTtlMs
 
     /**
      * Send [request] and return the tracker's reply to it, retransmitting when an attempt's
-     * share of the time is over.
+     * share of the time is over. Null if [connection] is given and became too old to send again.
      *
      * @throws TorrentException if the tracker replied with an error packet, or not at all.
      */
@@ -153,9 +160,11 @@ class UdpTracker(
         request: ByteArray,
         transactionId: Int,
         expectedAction: Int,
-    ): UdpPacket {
+        connection: CachedConnection? = null,
+    ): UdpPacket? {
         var timeout = baseTimeoutMs
         repeat(maxAttempts) {
+            if (connection?.isFresh() == false) return null
             udp.send(request, target.sendHost, target.port)
             withTimeoutOrNull(timeout) { awaitReply(target, transactionId, expectedAction) }?.let { return it }
             timeout *= 2

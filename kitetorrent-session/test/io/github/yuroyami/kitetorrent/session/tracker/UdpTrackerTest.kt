@@ -82,7 +82,7 @@ class UdpTrackerTest {
         assertEquals(1800, announce(tracker(1800)).interval)
         assertEquals(AnnounceInterval.MIN_SECONDS, announce(tracker(0)).interval)
         assertEquals(AnnounceInterval.MAX_SECONDS, announce(tracker(0x7fffffff)).interval)
-        assertEquals(AnnounceInterval.MAX_SECONDS, announce(tracker(0xffffffff)).interval)
+        assertEquals(AnnounceInterval.MIN_SECONDS, announce(tracker(0xffffffff)).interval) // minus one
     }
 
     @Test
@@ -147,6 +147,44 @@ class UdpTrackerTest {
         fail = true
         assertEquals(0, connects())
         assertEquals(1, connects())
+    }
+
+    @Test
+    fun an_old_connection_id_is_not_sent_again() = runBlocking {
+        val time = TestTimeSource()
+        var silent = false
+        val transport = ScriptedTransport { p ->
+            when {
+                p.data.size == UdpTrackerCodec.CONNECT_PACKET_SIZE -> {
+                    silent = false
+                    deliver(connectReply(p), p.host, p.port)
+                }
+                silent -> time += 5.seconds // the id is 64 seconds old when the attempt times out
+                else -> deliver(announceReply(p), p.host, p.port)
+            }
+        }
+        val tracker = UdpTracker(transport, baseTimeoutMs = 50, timeSource = time)
+        tracker.announce("20.0.0.1", 80, request)
+        time += 59.seconds
+        silent = true
+        transport.sent.clear()
+        tracker.announce("20.0.0.1", 80, request)
+        val sizes = transport.sent.map { it.data.size == UdpTrackerCodec.CONNECT_PACKET_SIZE }
+        assertEquals(listOf(false, true, false), sizes) // announce, then connect and announce anew
+    }
+
+    @Test
+    fun a_scrape_counts_only_from_the_tracker() = runBlocking {
+        fun counts(p: UdpPacket, n: Long) = int(2) + tid(p) + int(n) + int(n) + int(n)
+        val transport = ScriptedTransport { p ->
+            if (action(p) == 0) {
+                deliver(connectReply(p), p.host, p.port)
+            } else {
+                deliver(counts(p, 66), "20.0.0.2", 80)
+                deliver(counts(p, 5), "20.0.0.1", 80)
+            }
+        }
+        assertEquals(5, UdpTracker(transport, baseTimeoutMs = 200).scrape("20.0.0.1", 80, request).seeders)
     }
 
     // --- HTTP ----------------------------------------------------------------------

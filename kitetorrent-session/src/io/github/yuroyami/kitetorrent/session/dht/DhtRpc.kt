@@ -8,7 +8,6 @@ import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,13 +80,6 @@ class DhtRpc(
                 waiting.reply.completeExceptionally(DhtProtocolException(message.code, message.message))
             is DhtMessage.Query -> false
         }
-    }
-
-    /** Cancel every query that is still waiting. */
-    fun cancelAll() {
-        val waiting = pending.values.toList()
-        pending.clear()
-        for (w in waiting) w.reply.cancel(CancellationException("the DHT node was closed"))
     }
 
     /** Number of queries currently waiting for a reply. */

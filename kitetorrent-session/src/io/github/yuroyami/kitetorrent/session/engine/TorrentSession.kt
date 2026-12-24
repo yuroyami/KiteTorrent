@@ -212,6 +212,17 @@ class TorrentSession(
     @Volatile
     private var paused = false
 
+    /**
+     * Why the torrent stopped itself: its storage failed, for example because the disk is full
+     * or gone. The torrent is paused when this is set, and [resume] clears it and tries again.
+     */
+    @Volatile
+    var storageError: String? = null
+        private set
+
+    /** Pieces that were downloaded and then not found on disk. Losing one twice is a storage error. */
+    private val lostPieces = HashSet<Int>()
+
     /** Pick pieces in index order instead of rarest-first (`torrent_flags::sequential_download`). */
     @Volatile
     var sequentialDownload: Boolean = false
@@ -572,6 +583,10 @@ class TorrentSession(
     /** Resume after a [pause]: re-announce and reconnect. */
     suspend fun resume() {
         if (!paused) return
+        lock.withLock {
+            storageError = null
+            lostPieces.clear()
+        }
         paused = false
         setState(if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING)
         connect(announceToAllTrackers(TrackerEvent.STARTED))
@@ -1353,6 +1368,7 @@ class TorrentSession(
         ctx.reachable?.let { "${it.host}:${it.port}" } ?: ctx.pc.remoteAddress
 
     private suspend fun onBlockReceived(ctx: PeerContext, msg: PeerMessage.Piece) {
+        if (paused || storageError != null) return // asked for before the torrent stopped
         // --- received PIECE validation (peer_connection::incoming_piece) ---
         // piece in range, block-aligned begin, expected block length, and the (piece,begin)
         // must be an outstanding request to THIS peer. Otherwise ignore (no finish, no write).
@@ -1401,14 +1417,14 @@ class TorrentSession(
         }
 
         // disk-write safety: only mark the block FINISHED *after* the write succeeds. On a
-        // write failure re-queue it (abortDownload) so the picker hands it out again, and
-        // surface a storage error. Never advance the piece on un-persisted data.
+        // write failure free it (abortDownload), so the picker can hand it out again after a
+        // resume, and stop the torrent. Never advance the piece on un-persisted data.
         try {
             disk.write(msg.piece, msg.begin, msg.block)
         } catch (e: Exception) {
             lock.withLock { picker.abortDownload(block, ctx.pc) }
-            alert(TorrentErrorAlert(torrent.name, errorMessage = "disk write failed: ${e.message}"))
-            maybeRequest(ctx)
+            if (e is CancellationException) throw e
+            storageFailed("disk write failed: ${e.message}")
             return
         }
         val complete: Boolean
@@ -1432,7 +1448,7 @@ class TorrentSession(
      */
     private suspend fun maybeRequest(ctx: PeerContext) {
         val pc = ctx.pc
-        if (paused) return
+        if (paused || storageError != null) return
         // While choked we may still request pieces the peer granted via allowed_fast (BEP-6),
         // provided we still need them. Otherwise a choked peer gets nothing.
         val choked = pc.theirChoking
@@ -1526,6 +1542,15 @@ class TorrentSession(
         }
     }
 
+    /** Stop the torrent, because nothing more can be stored. [resume] starts it again. */
+    private suspend fun storageFailed(message: String) {
+        val first = lock.withLock { (storageError == null).also { if (it) storageError = message } }
+        if (!first) return
+        alert(TorrentErrorAlert(torrent.name, errorMessage = message))
+        // Not from here: pausing closes the connection that this coroutine is reading from.
+        scope.launch { pause() }
+    }
+
     private suspend fun verifyPiece(piece: Int) {
         val matches = try {
             pieceHashMatches(piece)
@@ -1533,11 +1558,16 @@ class TorrentSession(
             throw e
         } catch (e: Exception) {
             // our disk failed, so no peer is to blame; free the piece to be fetched again
-            lock.withLock {
+            val lostBefore = lock.withLock {
                 picker.weDontHave(piece)
                 pieceContributors.remove(piece)
+                !lostPieces.add(piece)
             }
-            alert(TorrentErrorAlert(torrent.name, errorMessage = "disk read failed: ${e.message}"))
+            // A file cut short under us is worth one more download. Anything else would only
+            // repeat, and each round costs the whole piece.
+            val message = "disk read failed: ${e.message}"
+            if (e is MissingDataException && !lostBefore) alert(TorrentErrorAlert(torrent.name, errorMessage = message))
+            else storageFailed(message)
             return
         }
         if (matches) {

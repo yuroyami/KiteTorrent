@@ -752,9 +752,9 @@ sealed class DhtMessage {
             return Response(tid, id, reply, r)
         }
 
-        /** Take the value out of a `get` reply. Null when there is none or it is over a BEP-44 limit. */
+        /** Take the value out of a `get` reply. Null when there is none or BEP-44 does not allow it. */
         private fun parseReceivedValue(r: BdecodeNode, v: BdecodeNode, seq: BdecodeNode): ReceivedValue? {
-            if (!v.isValid || v.dataSize() > DhtKeySizes.MAX_VALUE_LEN) return null
+            if (!v.isValid || v.dataSize() > DhtKeySizes.MAX_VALUE_LEN || !isCanonical(v)) return null
             return ReceivedValue(
                 v,
                 publicKey = r.dictFindStringBytes("k"),

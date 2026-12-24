@@ -150,6 +150,8 @@ session.resume()
 
 Pausing a single torrent is independent of the engine. You can also pause and resume the **entire** engine at once with `engine.pauseSession()` / `engine.resumeSession()`, which affects every torrent it holds.
 
+A torrent also pauses itself when its storage fails, for example because the disk is full. It raises a `TorrentErrorAlert`, and `session.storageError` says what went wrong. Call `resume()` once the disk is usable again.
+
 ## Priorities
 
 ### File priorities

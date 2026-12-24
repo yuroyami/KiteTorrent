@@ -163,8 +163,7 @@ internal object UdpTrackerCodec {
         if (transaction != expectedTransactionId) return null
         if (action != ACTION_ANNOUNCE) return null
 
-        // The field is a signed 32-bit integer, but no tracker means a negative wait.
-        val interval = AnnounceInterval.clamp(readI32(packet, 8).toLong() and 0xFFFFFFFFL)
+        val interval = AnnounceInterval.clamp(readI32(packet, 8).toLong())
         val leechers = readI32(packet, 12)
         val seeders = readI32(packet, 16)
 

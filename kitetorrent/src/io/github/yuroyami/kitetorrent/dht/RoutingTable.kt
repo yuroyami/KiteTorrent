@@ -505,6 +505,24 @@ class RoutingTable(
         while (l.size > count) l.removeAt(l.size - 1)
     }
 
+    /**
+     * Up to [count] nodes nobody has confirmed yet, closest to [target] first: the ones we only
+     * heard about, and live ones whose last query failed (those come last). A lookup starts
+     * from these when [findNode] has too little to offer, as after a restart or a bootstrap.
+     */
+    fun findUnconfirmed(target: Sha1Hash, count: Int): List<NodeEntry> {
+        val found = ArrayList<NodeEntry>()
+        forEachNode(includeReplacements = true) { if (!it.confirmed()) found.add(it) }
+        found.sortWith { x, y ->
+            when {
+                x.failCount() != y.failCount() -> x.failCount().compareTo(y.failCount())
+                x.id == y.id -> 0
+                else -> if (compareRef(x.id, y.id, target)) -1 else 1
+            }
+        }
+        return found.take(count)
+    }
+
     // --- node_failed -----------------------------------------------------------
 
     /**
@@ -523,7 +541,7 @@ class RoutingTable(
         if (j == null) {
             j = rb.firstOrNull { it.id == nid }
             if (j == null || !j.sameEndpoint(host, port)) return
-            j.timedOut()
+            if (j.pinged()) j.timedOut() else removeNode(j, rb) // it never answered
             return
         }
 

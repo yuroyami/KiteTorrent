@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import kotlinx.coroutines.delay
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -16,8 +17,13 @@ import kotlin.coroutines.startCoroutine
  * actually suspends as long as enough bytes were preloaded; this lets the suspend
  * functions complete synchronously under [runSuspendTest]. Reading past the end
  * throws [EndOfStream], which models a peer disconnect.
+ *
+ * With [waitForMore] a read past the end parks until more is [feed] or [end] is called, for a
+ * peer whose next message depends on what it was sent.
  */
-class FakeDuplex(inbound: ByteArray = ByteArray(0)) : ByteStream {
+class FakeDuplex(inbound: ByteArray = ByteArray(0), private val waitForMore: Boolean = false) : ByteStream {
+    private var ended = false
+
     private var inbound: ByteArray = inbound
     private var readPos: Int = 0
 
@@ -31,8 +37,16 @@ class FakeDuplex(inbound: ByteArray = ByteArray(0)) : ByteStream {
         inbound = inbound + bytes
     }
 
+    /** Hang up once everything fed so far has been read. */
+    fun end() {
+        ended = true
+    }
+
     override suspend fun readExactly(n: Int): ByteArray {
-        if (readPos + n > inbound.size) throw EndOfStream
+        while (readPos + n > inbound.size) {
+            if (!waitForMore || ended) throw EndOfStream
+            delay(1)
+        }
         val out = inbound.copyOfRange(readPos, readPos + n)
         readPos += n
         return out

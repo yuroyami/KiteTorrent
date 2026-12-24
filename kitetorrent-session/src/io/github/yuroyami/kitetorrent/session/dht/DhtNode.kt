@@ -27,6 +27,7 @@ import io.github.yuroyami.kitetorrent.dht.verifyId
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
+import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -77,8 +78,7 @@ class DhtNode(
      * BEP-42 secure node-id enforcement (`enforce_node_id`). When true, a node whose id
      * does not derive from its source IP is kept out of the routing table and its replies are
      * ignored. This makes Sybil attacks harder. It is off by default for compatibility with the
-     * many legacy nodes that do not use secure ids. Hostnames cannot be verified, so they are
-     * always allowed.
+     * many legacy nodes that do not use secure ids.
      */
     private var enforceNodeId: Boolean = false,
     /**
@@ -159,9 +159,11 @@ class DhtNode(
     /**
      * A node confirmed itself by answering us. Only then is it recorded as seen; anything that
      * merely arrived from an address, or was named by someone else, goes through [heardAbout].
+     * A node known only by a name is not recorded, because nothing could be sent to it later.
      */
     private fun sawNode(id: Sha1Hash, host: String, port: Int) {
-        if (dhtNodeAccepted(id, host, enforceNodeId)) routingTable.nodeSeen(id, host, port, RTT_OK)
+        val address = canonicalAddress(host) ?: return
+        if (dhtNodeAccepted(id, address, enforceNodeId)) routingTable.nodeSeen(id, address, port, RTT_OK)
     }
 
     private fun heardAbout(id: Sha1Hash, host: String, port: Int) {
@@ -212,8 +214,9 @@ class DhtNode(
     suspend fun bootstrap(routers: List<Pair<String, Int>>): Unit = onNode {
         routers.map { (host, port) ->
             async {
-                val response = ask(host, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
-                if (response != null) absorbNodes(response, host, port)
+                val address = resolve(host) ?: return@async
+                val response = ask(address, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
+                if (response != null) absorbNodes(response, address, port)
             }
         }.awaitAll()
         lookup(nodeId) // populate the routing table around our own id
@@ -221,9 +224,19 @@ class DhtNode(
 
     /** Ping the node at [host]:[port], and remember it if it answers. */
     suspend fun introduce(host: String, port: Int): Unit = onNode {
-        val response = ask(host, port) { DhtMessage.buildPingQuery(it, nodeId) }
-        if (response != null) sawNode(response.nodeId, host, port)
+        val address = resolve(host) ?: return@onNode
+        val response = ask(address, port) { DhtMessage.buildPingQuery(it, nodeId) }
+        if (response != null) sawNode(response.nodeId, address, port)
     }
+
+    /** The address of [host], [host] itself if only a proxy can resolve it, or null if nobody can. */
+    private suspend fun resolve(host: String): String? =
+        try {
+            socket.resolve(host) ?: host
+        } catch (_: Throwable) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
 
     /** Iterative get_peers traversal toward [infoHash]; returns the swarm peers it found. */
     suspend fun getPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult =
@@ -338,8 +351,12 @@ class DhtNode(
     private fun List<CompactNode>.withTokens(tokens: Map<Sha1Hash, ByteArray>): List<Pair<CompactNode, ByteArray>> =
         mapNotNull { node -> tokens[node.id]?.let { node to it } }
 
+    /** Start from the nodes that have answered us, and from hearsay while those are too few. */
     private fun seed(state: TraversalState, target: Sha1Hash) {
-        for (entry in routingTable.findNode(target, K_BUCKET)) {
+        val known = routingTable.findNode(target, K_BUCKET)
+        val hearsay =
+            if (known.size < K_BUCKET) routingTable.findUnconfirmed(target, MAX_UNCONFIRMED_SEEDS) else emptyList()
+        for (entry in known + hearsay) {
             val ep = DhtEndpoint.of(entry.host, entry.port) ?: continue
             state.add(CompactNode(entry.id, ep))
         }
@@ -625,9 +642,10 @@ class DhtNode(
      */
     suspend fun sampleInfohashes(host: String, port: Int, target: Sha1Hash = generateRandomId(random)): SampleResult? =
         onNode {
-            val response = ask(host, port) { DhtMessage.buildSampleInfohashesQuery(it, nodeId, target) }
+            val address = resolve(host) ?: return@onNode null
+            val response = ask(address, port) { DhtMessage.buildSampleInfohashesQuery(it, nodeId, target) }
             val reply = response?.reply as? DhtMessage.Reply.Samples ?: return@onNode null
-            sawNode(response.nodeId, host, port)
+            sawNode(response.nodeId, address, port)
             SampleResult(
                 infohashes = reply.infoHashes,
                 nodes = reply.nodes + reply.nodes6,
@@ -872,6 +890,9 @@ class DhtNode(
     companion object {
         const val K_BUCKET = 8
         private const val RTT_OK = 50
+
+        /** Most unconfirmed nodes a lookup starts from. It stops asking once enough of them answer. */
+        private const val MAX_UNCONFIRMED_SEEDS = 64
 
         /** Most info-hashes in one BEP-51 reply (`dht_max_infohashes_sample_count`). */
         const val MAX_SAMPLE: Int = 20
