@@ -118,6 +118,8 @@ internal class EngineLinks(
     val trackerKey: Int = 0,
     /** One permit for each connection that is being set up, over all torrents. */
     val halfOpen: Semaphore = Semaphore(MAX_HALF_OPEN),
+    /** The one that the engine uses now. */
+    val ipFilter: () -> IpFilter? = { null },
 ) {
     companion object {
         /** How many connections may be on their way at a time, from the first packet to the end of the handshakes. */
@@ -192,10 +194,21 @@ enum class TorrentState {
  *
  * ## Shared state
  *
- * [lock] guards the picker, [have], the peer set and all that belongs to a peer. Sends happen
- * outside of it. [transitions] is held while the torrent starts, pauses, resumes or closes, and
- * may be held for long. It comes before [lock], never after it. Callbacks run after the change
- * they tell about is complete, and an exception in one of them changes nothing.
+ * All functions can be called from any thread. Every piece of state has one owner:
+ *
+ *  - [lock] guards the picker, the pieces we have, the peer set and all that belongs to a peer.
+ *    Sends happen outside of it. What is read without it is volatile, and written under it.
+ *  - [transitions] is held while the torrent starts, pauses, resumes or closes, and may be held for
+ *    long. Flags such as [paused] change only under it.
+ *  - [treeLock] guards the hashes of a v2 torrent, and [announcing] what we know of the trackers.
+ *  - [publishing] is held while [state] changes and the callbacks for that run. So they come one
+ *    after the other, and in the order of the changes.
+ *
+ * They are taken in this order: [transitions], [priorityChanges], then any of the others.
+ *
+ * What an observer gets is a value or a copy. Callbacks run after the change they tell about is
+ * complete, and an exception in one of them changes nothing. They may come from any thread. To act
+ * on the torrent from one, launch a coroutine. Do not block in it until that is through.
  */
 class TorrentSession(
     val torrent: TorrentInfo,
@@ -243,6 +256,7 @@ class TorrentSession(
     private val infoHash: Sha1Hash = torrent.wireInfoHash()
 
     /** What the engine around this torrent provides. The engine sets it before [start]. */
+    @Volatile
     internal var links: EngineLinks = EngineLinks()
 
     /**
@@ -287,10 +301,18 @@ class TorrentSession(
         settings.getInt(IntSetting.OPTIMISTIC_UNCHOKE_INTERVAL) / maxOf(1, settings.getInt(IntSetting.UNCHOKE_INTERVAL)),
     )
 
-    /** The pieces we have verified on disk. */
-    val have = Bitfield(numPieces)
+    /** The pieces we have. It is replaced under [lock] and never changed, so anyone may read it. */
+    @Volatile
+    private var verified = Bitfield(numPieces)
+
+    /** The pieces we have verified on disk. This is a copy, which does not change any more. */
+    val have: Bitfield get() = verified.copy()
+
+    private fun Bitfield.copy() = Bitfield.fromBytes(data(), size())
 
     private val lock = Mutex()
+    private val treeLock = Mutex()
+    private val publishing = Mutex()
     private val peers = LinkedHashMap<PeerConnection, PeerContext>()
 
     /** One change of [filePriorities] at a time, because the disk has to follow. It comes before [lock]. */
@@ -299,7 +321,9 @@ class TorrentSession(
     /** Per-file download priorities (0 = don't download, 4 = normal, up to 7). */
     private val filePriorities = IntArray(torrent.numFiles) { DEFAULT_PRIORITY }
 
+    @Volatile
     private var uploadedBytes = 0L
+    @Volatile
     private var downloadedBytes = 0L
 
     /**
@@ -338,6 +362,14 @@ class TorrentSession(
 
     @Volatile
     private var closed = false
+
+    /** [closed], and everything has been put away. */
+    @Volatile
+    private var ended = false
+
+    /** [checkFiles] is running. A paused torrent can be checked too. */
+    @Volatile
+    private var checking = false
 
     /** Whether we know which pieces are on disk. Until then nobody is told about any. */
     @Volatile
@@ -454,15 +486,18 @@ class TorrentSession(
         private set
 
     /** Invoked (off-lock) whenever [state] changes. */
+    @Volatile
     var onStateChanged: ((TorrentState) -> Unit)? = null
 
     /**
      * Engine-internal state hook (queue manager). It is kept separate so the app's
      * [onStateChanged] is never overwritten.
      */
+    @Volatile
     internal var onStateChangedInternal: ((TorrentState) -> Unit)? = null
 
     /** Invoked (off-lock) whenever a piece is verified and completed. */
+    @Volatile
     var onPieceVerified: ((Int) -> Unit)? = null
 
     /**
@@ -470,6 +505,7 @@ class TorrentSession(
      * the torrent finished or was paused. The app responds by calling [saveResumeData] and
      * writing the bytes (the port of libtorrent's `save_resume_data` / `NEED_SAVE_RESUME`).
      */
+    @Volatile
     var onNeedSaveResume: (() -> Unit)? = null
 
     /**
@@ -478,12 +514,14 @@ class TorrentSession(
      * null (no-op). Called at the event sites this engine touches: tracker reply/error, peer
      * connect/disconnect/ban, piece finished, torrent finished, hash failures.
      */
+    @Volatile
     var onAlert: ((Alert) -> Unit)? = null
 
     /**
      * Invoked (off-lock) with a DHT-capable peer's advertised UDP port whenever a BEP-5
      * `port` message arrives. The engine feeds it into the DHT as a fresh node. Null = ignore.
      */
+    @Volatile
     var onDhtPort: ((host: String, port: Int) -> Unit)? = null
 
     /** True when this torrent carries v2 metadata (advertised on the wire, BEP-52 upgrade bit). */
@@ -493,6 +531,7 @@ class TorrentSession(
      * Per-file incremental v2 merkle trees, keyed by file index, for multi-piece real files.
      * Built lazily on first v2 verification. Each is constructed with the file's known
      * `pieces root` so [HashPicker] / [MerkleTree.setBlock] can validate against it.
+     * Every peer's coroutine uses them, so hold [treeLock]. The same goes for [hashPicker].
      */
     private val merkleTrees: HashMap<Int, MerkleTree> = run {
         val m = HashMap<Int, MerkleTree>()
@@ -572,10 +611,12 @@ class TorrentSession(
     suspend fun start() {
         val round = transitions.withLock {
             if (closed || started) return
-            started = true
-            resumeData?.let { adoptResumeData(it) }
-            if (paused) return
-            activateLocked()
+            // Half a start would be the end of it, because it is not begun a second time.
+            withContext(NonCancellable) {
+                started = true
+                resumeData?.let { adoptResumeData(it) }
+                if (paused) null else activateLocked()
+            } ?: return
         }
         round.join() // it goes on if whoever waits for it is cancelled
     }
@@ -584,10 +625,10 @@ class TorrentSession(
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
      * ends with the first round of announces. Hold [transitions], with nothing running.
      */
-    private fun activateLocked(): Job {
+    private suspend fun activateLocked(): Job {
         val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
         activity = scope
-        setState(if (checked) idleState else TorrentState.CHECKING)
+        publishState()
         return scope.launch {
             if (!checked && !checkFiles()) return@launch
             scope.launch { runTicks() }
@@ -603,6 +644,7 @@ class TorrentSession(
         val scope = activity ?: return
         activity = null
         scope.coroutineContext.job.cancelAndJoin()
+        checking = false
         lock.withLock {
             dialing.clear()
             for (dial in called.values) dialQueue.trySend(dial)
@@ -638,12 +680,14 @@ class TorrentSession(
         if (!priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
         lock.withLock {
             val hp = atp.havePieces
+            val have = verified.copy()
             for (i in 0 until minOf(numPieces, hp.size())) {
                 if (hp.getBit(i) && !picker.havePiece(i)) {
                     picker.pieceFlushed(i)
                     have.setBit(i)
                 }
             }
+            verified = have
             for ((piece, blocks) in atp.unfinishedPieces) {
                 if (piece < 0 || piece >= numPieces || picker.havePiece(piece)) continue
                 val n = minOf(picker.blocksInPiece(piece), blocks.size())
@@ -701,7 +745,7 @@ class TorrentSession(
         lock.withLock {
             // Without a look at the files we know nothing. To say that there is nothing would be wrong.
             val known = checked || unchecked != null
-            haveBf = if (known) Bitfield.fromBytes(have.data(), numPieces) else Bitfield()
+            haveBf = if (known) have else Bitfield()
             unfinished = if (known) picker.finishedBlocks() else emptyMap()
             fileRanks = filePriorities.copyOf()
             pieceRanks = picker.piecePriorities()
@@ -778,24 +822,28 @@ class TorrentSession(
 
     /** Find out which pieces we have. False if the disk failed, and then the torrent stops. */
     private suspend fun checkFiles(): Boolean {
-        setState(TorrentState.CHECKING)
+        checking = true
+        publishState()
         try {
             val known = unchecked
             if (known != null) for (piece in known) verifyPiece(piece) else checkPieces(checkAll)
         } catch (e: CancellationException) {
+            checking = false
             throw e
         } catch (e: Exception) {
             storageFailed("the check of the files failed: ${e.message}")
         }
         if (storageError != null) {
-            if (paused) setState(TorrentState.PAUSED) // otherwise it pauses now
+            checking = false
+            publishState()
             return false
         }
         checked = true
         unchecked = null
         checkAll = false
         lock.withLock { idleState = idleStateLocked() }
-        setState(if (paused) TorrentState.PAUSED else idleState)
+        checking = false
+        publishState()
         checkDone?.complete(Unit)
         return true
     }
@@ -811,10 +859,10 @@ class TorrentSession(
             lock.withLock {
                 if (matches && !picker.havePiece(i)) {
                     picker.pieceFlushed(i)
-                    have.setBit(i)
+                    verified = verified.copy().also { it.setBit(i) }
                 } else if (!matches && picker.havePiece(i)) {
                     picker.weDontHave(i)
-                    have.clearBit(i)
+                    verified = verified.copy().also { it.clearBit(i) }
                 }
             }
         }
@@ -830,7 +878,7 @@ class TorrentSession(
     private suspend fun pieceHashMatches(i: Int): Boolean {
         val hashes = disk.hashPiece(i)
         torrent.pieceHashV1(i)?.let { return hashes.v1 == it }
-        return verifyPieceV2(i, hashes.v2Leaves)
+        return treeLock.withLock { verifyPieceV2(i, hashes.v2Leaves) }
     }
 
     /**
@@ -1008,7 +1056,8 @@ class TorrentSession(
         if (paused || closed) return
         withContext(NonCancellable) {
             lock.withLock { paused = true }
-            setState(TorrentState.PAUSED)
+            checking = false // it is cut short
+            publishState()
             deactivateLocked()
             runCatching { disk.flush() }
             announceStopped()
@@ -1039,10 +1088,12 @@ class TorrentSession(
             lostPieces.clear()
         }
         if (!paused && checked) return null // still running, and the next tick asks for blocks again
-        withContext(NonCancellable) { deactivateLocked() }
-        isQueued = false
-        paused = false
-        return if (started) activateLocked() else null
+        return withContext(NonCancellable) {
+            deactivateLocked()
+            isQueued = false
+            paused = false
+            if (started) activateLocked() else null
+        }
     }
 
     /**
@@ -1092,7 +1143,8 @@ class TorrentSession(
         runCatching { disk.flush() }
         runCatching { disk.close() }
         dialQueue.close()
-        setState(TorrentState.CLOSED)
+        ended = true
+        publishState()
     }
 
     // --- priorities ---------------------------------------------------------------
@@ -1164,7 +1216,7 @@ class TorrentSession(
         }
         if (finished) alert(TorrentFinishedAlert(torrent.name))
         // a check goes on with the other pieces, and says how it went at the end
-        if (!paused && checked) setState(idleState)
+        publishState()
     }
 
     private fun applyFilePrioritiesLocked() {
@@ -1683,7 +1735,7 @@ class TorrentSession(
             peer = PeerEndpoint(host, peer.port)
         }
         // IpFilter.access throws on a non-literal host; an unfilterable host is "allowed"
-        val filter = ipFilter
+        val filter = links.ipFilter() ?: ipFilter
         if (filter != null && runCatching { filter.access(peer.host) }.getOrDefault(0) == IpFilter.BLOCKED) {
             return // blocklisted peer
         }
@@ -1861,7 +1913,7 @@ class TorrentSession(
                 val give = pickSuperSeedLocked(ctx)
                 if (give >= 0) pc.sendHave(give)
             } else {
-                pc.sendAvailability(have)
+                pc.sendAvailability(verified)
             }
             true
         }
@@ -1947,7 +1999,7 @@ class TorrentSession(
      */
     private fun syncAvailabilityLocked(ctx: PeerContext) {
         picker.decRefcount(ctx.countedPieces, ctx.pc)
-        ctx.countedPieces = Bitfield.fromBytes(ctx.pc.theirBitfield.data(), numPieces)
+        ctx.countedPieces = ctx.pc.theirBitfield.copy()
         picker.incRefcount(ctx.countedPieces, ctx.pc)
     }
 
@@ -2005,7 +2057,7 @@ class TorrentSession(
                 }
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
-            is PeerMessage.HashReject -> hashPicker?.onHashReject(msg)
+            is PeerMessage.HashReject -> treeLock.withLock { hashPicker?.onHashReject(msg) }
             is PeerMessage.HashRequest -> serveHashRequest(ctx, msg)
             else -> {} // choke is applied by the connection
         }
@@ -2030,7 +2082,7 @@ class TorrentSession(
      */
     private suspend fun serveHashRequest(ctx: PeerContext, msg: PeerMessage.HashRequest) {
         try {
-            val hashes = if (hasV2) extractHashesFor(msg) else null
+            val hashes = if (hasV2) treeLock.withLock { extractHashesFor(msg) } else null
             if (hashes != null) {
                 ctx.pc.sendHashes(
                     PeerMessage.Hashes(
@@ -2082,8 +2134,9 @@ class TorrentSession(
         val pieces = HashSet<Int>()
         for (b in toSend) pieces.add(b.pieceIndex)
         for (p in pieces) {
-            if (!picker.needHashes(p) || picker.hasOutstanding(p)) continue
-            val req = picker.buildHashRequest(p) ?: continue
+            val req = treeLock.withLock {
+                if (picker.needHashes(p) && !picker.hasOutstanding(p)) picker.buildHashRequest(p) else null
+            } ?: continue
             runCatching { ctx.pc.sendHashRequest(req) }
         }
     }
@@ -2113,7 +2166,7 @@ class TorrentSession(
     /** Feed a received `hashes` (BEP-52) response into the [HashPicker]; on success re-pick. */
     private suspend fun onHashes(ctx: PeerContext, msg: PeerMessage.Hashes) {
         val picker = hashPicker ?: return
-        if (picker.onHashes(msg)) maybeRequest(ctx)
+        if (treeLock.withLock { picker.onHashes(msg) }) maybeRequest(ctx)
     }
 
     /**
@@ -2126,7 +2179,7 @@ class TorrentSession(
             superSeedAssigned.remove(ctx.superSeedPiece)
             ctx.superSeedPiece = -1
         }
-        val their = ctx.pc.theirBitfield
+        val their = ctx.countedPieces
         var best = -1
         var bestAvail = Int.MAX_VALUE
         for (p in 0 until numPieces) {
@@ -2412,7 +2465,7 @@ class TorrentSession(
             (strictEndgame && picker.downloadQueueSize() < picker.numWantLeft())
 
         val pickable =
-            (if (allowedFastOnly) pc.theirBitfield.onlyThese(ctx.allowedFast) else pc.theirBitfield).withoutSoloOfOthers(pc)
+            (if (allowedFastOnly) ctx.countedPieces.onlyThese(ctx.allowedFast) else ctx.countedPieces).withoutSoloOfOthers(pc)
         fun pick(from: Bitfield) = picker.pickPieces(
             from, want,
             options = pickerOptionsLocked(ctx),
@@ -2461,7 +2514,7 @@ class TorrentSession(
         val own = peers[requester]?.let(::badness) ?: 0
         val taken = soloPieces.filter { (piece, owner) ->
             if (owner != null) owner != requester
-            else own > 0 && peers.values.any { badness(it) < own && !it.pc.theirChoking && it.pc.theirBitfield[piece] }
+            else own > 0 && peers.values.any { badness(it) < own && !it.pc.theirChoking && it.countedPieces[piece] }
         }.keys
         if (taken.isEmpty()) return this
         return Bitfield.fromBytes(data(), size()).also { for (piece in taken) it.clearBit(piece) }
@@ -2546,7 +2599,7 @@ class TorrentSession(
         if (matches) {
             val notify = lock.withLock {
                 picker.piecePassed(piece)
-                have.setBit(piece)
+                verified = verified.copy().also { it.setBit(piece) }
                 pieceContributors.remove(piece) // good piece: clear blame bookkeeping
                 peers.keys.toList()
             }
@@ -2734,13 +2787,27 @@ class TorrentSession(
     private fun bytesHereLocked(): Long =
         (0 until numPieces).sumOf { if (picker.havePiece(it)) torrent.storage.pieceSize(it).toLong() else 0L }
 
-    private fun setState(s: TorrentState) {
-        if (state != s) {
-            state = s
-            onStateChangedInternal?.invoke(s)
-            call("onStateChanged") { onStateChanged?.invoke(s) }
-            // finishing or pausing makes the on-disk resume data stale, so ask to re-save
-            if (s == TorrentState.SEEDING || s == TorrentState.FINISHED || s == TorrentState.PAUSED) call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
+    /**
+     * Work out [state] anew after something that it depends on has changed, and tell everyone if it
+     * is different. The result depends only on what is true now and not on who called this. So of
+     * two changes at the same time, such as the last piece and a pause, neither can undo the other.
+     */
+    private suspend fun publishState(): Unit = publishing.withLock {
+        val now = when {
+            ended -> TorrentState.CLOSED
+            closed -> return // that it was paused for this is nobody's business
+            checking -> TorrentState.CHECKING
+            paused -> TorrentState.PAUSED
+            !checked -> TorrentState.CHECKING
+            else -> idleState
+        }
+        if (now == state) return
+        state = now
+        onStateChangedInternal?.invoke(now)
+        call("onStateChanged") { onStateChanged?.invoke(now) }
+        // finishing or pausing makes the on-disk resume data stale, so ask to re-save
+        if (now == TorrentState.SEEDING || now == TorrentState.FINISHED || now == TorrentState.PAUSED) {
+            call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
         }
     }
 
@@ -2770,9 +2837,11 @@ class TorrentSession(
 
         /** Blocks requested from this peer → age in ticks (for request timeouts). */
         val inflight = LinkedHashMap<PieceBlock, Int>()
+        @Volatile
         var metadataId: Int? = null
 
         /** The id this peer wants `ut_pex` messages sent under (their handshake `m["ut_pex"]`). */
+        @Volatile
         var pexId: Int? = null
 
         /** Reachable endpoints we've already advertised to this peer (PEX delta tracking). */

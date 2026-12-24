@@ -37,6 +37,10 @@ import io.github.yuroyami.kitetorrent.crypto.nextBytes
  * round-trip against *this* node's own [verify].
  *
  * The token width is fixed at [TOKEN_SIZE] (4 bytes), matching `write_token_size`.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. That is [DhtNode], on
+ * its own dispatcher.
  */
 class DhtTokens(random: SecureRandom = SystemRandom) {
 

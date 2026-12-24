@@ -187,8 +187,13 @@ class KiteTorrentEngine(
     private val halfOpen = Semaphore(EngineLinks.MAX_HALF_OPEN)
     internal val inboundGate = InboundGate()
 
-    /** Session-wide IP blocklist. Add ranges via [IpFilter.addRule]. Enforced on dial and accept. */
-    val ipFilter = IpFilter()
+    /**
+     * The addresses that we neither connect to nor accept connections from. To change them, fill a
+     * new [IpFilter] and set it here. One that is in use must not be changed. It applies to new
+     * connections, and does not end those that are there.
+     */
+    @Volatile
+    var ipFilter: IpFilter = IpFilter()
 
     /** The torrents in the order in which they were added, which is also their order in the queue. */
     private class Registry(val sessions: Map<Sha1Hash, TorrentSession> = emptyMap()) {
@@ -908,7 +913,6 @@ class KiteTorrentEngine(
             torrentBandwidth = rateLimiter.newTorrentChannels(),
             connections = connections,
             resumeData = resume,
-            ipFilter = ipFilter,
         )
         session.links = EngineLinks(
             fetcher = fetcher,
@@ -917,6 +921,7 @@ class KiteTorrentEngine(
             searchDht = { findOnDht(session) },
             trackerKey = TrackerKey.derive(keySecret, torrent.wireInfoHash()),
             halfOpen = halfOpen,
+            ipFilter = { ipFilter },
         )
         // funnel per-torrent events into the session-wide alert queue.
         session.onAlert = { a -> postAlert(a) }
@@ -1379,8 +1384,8 @@ class KiteTorrentEngine(
         else old?.takeIf { it.end.hasNotPassedNow() }
 
     /** Stop renewing the mappings, and forget them. */
-    private fun forgetNatTraversal() {
-        natJob?.cancel()
+    private suspend fun forgetNatTraversal() {
+        natJob?.cancelAndJoin()
         natJob = null
         upnpMapping = null
         natpmpTcp = null

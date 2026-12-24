@@ -22,6 +22,9 @@ class MseException(message: String) : Exception(message)
  * sitting in `bt_peer_connection`'s send/recv path. RC4 is a byte-stream cipher, so the
  * chunk boundaries a [PeerConnection] happens to read/write in are irrelevant; only the
  * total byte order matters, and the per-direction locks keep encrypt-order == wire-order.
+ *
+ * ### Ownership
+ * One reader and one writer at a time, which need not be the same.
  */
 class MseByteStream(private val raw: ByteStream, private val enc: MseEncryption) : ByteStream {
     private val writeLock = Mutex()
@@ -40,6 +43,9 @@ class MseByteStream(private val raw: ByteStream, private val enc: MseEncryption)
  * A [ByteStream] that serves [prefix] bytes first, then delegates to [raw]. Lets the engine
  * peek the opening bytes of an inbound connection (to tell plaintext from MSE) and then hand
  * them back to the chosen handler as if never consumed.
+ *
+ * ### Ownership
+ * One reader and one writer at a time, which need not be the same.
  */
 class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream) : ByteStream {
     private val pre = prefix

@@ -181,6 +181,10 @@ data class ScrapeResponse(
  * in place across announces, exactly as libtorrent mutates the fields of an
  * `announce_entry` between calls.
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In a torrent that is whoever
+ * announces.
+ *
  * @property url the tracker's announce URL (libtorrent `announce_entry::url`).
  * @property tier the tier this tracker belongs to; trackers are tried tier by tier,
  *   lowest first (BEP-12, libtorrent `announce_entry::tier`).

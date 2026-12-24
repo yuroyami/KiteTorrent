@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import kotlin.concurrent.Volatile
 
 /**
  * The per-connection choke/interest state: the Kotlin counterpart of the four
@@ -24,24 +25,31 @@ import io.github.yuroyami.kitetorrent.Bitfield
  * This is a plain mutable holder with no I/O: [PeerConnection] flips these as
  * messages arrive and are sent, and the session orchestrator reads them to drive the
  * request scheduler / unchoke algorithm (which live above this class).
+ *
+ * The four flags can be read from any thread. The rest belongs to the coroutine that receives the
+ * messages of this connection.
  */
 class PeerState(
     /** Number of pieces in the torrent; sizes [theirBitfield]. */
     val numPieces: Int,
 ) {
     /** We are choking the remote peer (won't honour its requests). Starts true. */
+    @Volatile
     var amChoking: Boolean = true
         internal set
 
     /** We are interested in the remote peer (want to request pieces). Starts false. */
+    @Volatile
     var amInterested: Boolean = false
         internal set
 
     /** The remote peer is choking us (won't honour our requests). Starts true. */
+    @Volatile
     var theirChoking: Boolean = true
         internal set
 
     /** The remote peer is interested in us. Starts false. */
+    @Volatile
     var theirInterested: Boolean = false
         internal set
 
