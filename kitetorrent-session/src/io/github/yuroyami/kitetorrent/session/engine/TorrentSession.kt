@@ -2228,14 +2228,7 @@ class TorrentSession(
             superSeedAssigned.remove(ctx.superSeedPiece)
             ctx.superSeedPiece = -1
         }
-        val their = ctx.countedPieces
-        var best = -1
-        var bestAvail = Int.MAX_VALUE
-        for (p in 0 until numPieces) {
-            if (their.getBit(p) || p in superSeedAssigned) continue
-            val avail = picker.availability(p)
-            if (avail < bestAvail) { bestAvail = avail; best = p }
-        }
+        val best = picker.rarestToOffer(ctx.countedPieces, pickRandom) { it in superSeedAssigned }
         if (best >= 0) {
             superSeedAssigned.add(best)
             ctx.superSeedPiece = best
@@ -2411,7 +2404,11 @@ class TorrentSession(
      */
     private fun claimLocked(block: PieceBlock, requester: Any): List<PeerContext>? {
         if (picker.havePiece(block.pieceIndex) || picker.isDownloaded(block)) return null
+        // almost always nobody else, and then there is no need to look at every peer
+        val asked = picker.numPeers(block)
+        val isOnlyOne = asked == 0 || asked == 1 && picker.getDownloader(block) == requester
         picker.markAsWriting(block, requester)
+        if (isOnlyOne) return emptyList()
         return peers.values.filter { it.inflight.remove(block) != null }
     }
 

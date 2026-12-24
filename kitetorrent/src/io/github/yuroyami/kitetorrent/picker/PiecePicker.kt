@@ -40,13 +40,16 @@ import kotlin.random.Random
  * Deliberately omitted (and noted in the module summary): the `reverse`,
  * `on_parole`, `piece_extent_affinity`, `prefer_contiguous_blocks`/`expand_piece`
  * whole-piece heuristics, suggested-pieces, end-game busy-block stealing, pad
- * files, hashing-job details, and the mutable `m_pieces`/`m_priority_boundaries`
- * swap-list with random in-bucket shuffling. Instead of that swap-list,
- * [pickPieces] computes the pick order by stably sorting the pickable pieces on
- * the same `priority()` key the swap-list encodes. The *ordering semantics* are
- * the same, with far less machinery. Equal-priority ties are broken by piece
- * index (the swap list randomizes them); pass a [Random] to [pickPieces] to
- * restore randomized tie-breaking.
+ * files, and hashing-job details.
+ *
+ * ### What it costs
+ * The pieces that can be picked are kept in [PieceBuckets] by that key, which every
+ * change keeps up to date. So a pick looks at as many pieces as it takes until there
+ * are enough blocks, and not at all of them. If a peer has few of them, those are looked
+ * for in its bitfield instead. Only when a peer comes or goes that has a large part of
+ * the pieces, the next pick sorts all of them in again. What is being downloaded, and
+ * from whom, is in lists of its own, so [clearPeer] and the end game do not depend on
+ * the size of the torrent either.
  *
  * ### Ownership
  * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
@@ -101,14 +104,27 @@ class PiecePicker(
      */
     private val downloads: Array<DownloadingPiece?> = arrayOfNulls(numPieces)
 
+    /** The entries of [downloads], in no particular order. */
+    private val active = ArrayList<DownloadingPiece>()
+
+    /** The pieces that we want and that may have blocks nobody was asked for. */
+    private val open = Bitfield(numPieces, true)
+
+    /**
+     * The pieces of [open] by [effectivePriority], or all pieces by availability once we have
+     * them all. Out of date while [isStale].
+     */
+    private val buckets by lazy(LazyThreadSafetyMode.NONE) { PieceBuckets(numPieces) }
+    private var isStale = true
+
+    /** For each peer the first of the blocks that name it. */
+    private val blocksOf = HashMap<Any, BlockInfo>()
+
     /** The number of connected seeds (peers that have every piece). Mirrors `m_seeds`. */
     private var seeds: Int = 0
 
     /** Pieces currently in [STATE_DOWNLOADING] (the `m_downloads[piece_downloading]` size). */
     private var numDownloading: Int = 0
-
-    /** Pieces in *any* download bucket (non-null [downloads] entries). */
-    private var numDownloadEntries: Int = 0
 
     // ---- aggregate counters -------------------------------------------------
 
@@ -158,7 +174,7 @@ class PiecePicker(
      */
     fun setBlocksInLastPiece(blocks: Int) {
         require(blocks in 1..blocksPerPiece) { "blocksInLastPiece out of range: $blocks" }
-        check(numDownloadEntries == 0) { "the last piece cannot change size once a piece is downloading" }
+        check(active.size == 0) { "the last piece cannot change size once a piece is downloading" }
         blocksInLastPiece = blocks
     }
 
@@ -179,6 +195,7 @@ class PiecePicker(
     fun incRefcount(index: Int, peerId: Any? = null) {
         requirePiece(index)
         peerCount[index] += 1
+        sortIn(index)
     }
 
     /**
@@ -197,6 +214,7 @@ class PiecePicker(
         }
         check(peerCount[index] > 0) { "dec_refcount underflow on piece $index" }
         peerCount[index] -= 1
+        sortIn(index)
     }
 
     /**
@@ -211,7 +229,11 @@ class PiecePicker(
             return
         }
         val n = minOf(bitmask.size(), numPieces)
-        for (i in 0 until n) if (bitmask.getBit(i)) peerCount[i] += 1
+        expectChanges(bitmask)
+        for (i in 0 until n) if (bitmask.getBit(i)) {
+            peerCount[i] += 1
+            sortIn(i)
+        }
     }
 
     /**
@@ -226,6 +248,7 @@ class PiecePicker(
             return
         }
         val n = minOf(bitmask.size(), numPieces)
+        expectChanges(bitmask)
         for (i in 0 until n) {
             if (!bitmask.getBit(i)) continue
             if (peerCount[i] == 0) {
@@ -234,6 +257,7 @@ class PiecePicker(
             }
             check(peerCount[i] > 0) { "dec_refcount underflow on piece $i" }
             peerCount[i] -= 1
+            sortIn(i)
         }
     }
 
@@ -255,6 +279,7 @@ class PiecePicker(
             seeds -= 1
             return
         }
+        isStale = true
         for (i in 0 until numPieces) {
             check(peerCount[i] > 0) { "dec_refcount_all underflow on piece $i" }
             peerCount[i] -= 1
@@ -268,7 +293,82 @@ class PiecePicker(
     private fun breakOneSeed() {
         check(seeds > 0) { "break_one_seed with no seeds" }
         seeds -= 1
+        isStale = true
         for (i in 0 until numPieces) peerCount[i] += 1
+    }
+
+    // =========================================================================
+    // the pick order
+    // =========================================================================
+
+    /** Put [piece] where it belongs now. Everything that [effectivePriority] depends on calls this. */
+    private fun sortIn(piece: Int) {
+        val state = downloadState[piece]
+        val isOpen = piecePriority[piece] != DownloadPriority.DONT_DOWNLOAD && !havePiece[piece] &&
+            state != STATE_FULL && state != STATE_FINISHED
+        open.setBit(piece, isOpen)
+        if (isStale) return
+        if (isSeeding()) return buckets.put(piece, peerCount[piece], GROUP_NORMAL)
+        val group = (if (peerCount[piece] == 0) GROUP_SEEDS_ONLY else GROUP_NORMAL) +
+            if (piecePriority[piece] == DownloadPriority.TOP_PRIORITY) GROUP_TOP else 0
+        buckets.put(piece, if (isOpen) rankOf(piece) else -1, group)
+    }
+
+    /** If much changes at once, it is faster to sort in everything when it is needed. */
+    private fun expectChanges(bitmask: Bitfield) {
+        if (!isStale && bitmask.count() > numPieces / 8) isStale = true
+    }
+
+    private fun sortInAll() {
+        if (!isStale) return
+        isStale = false
+        buckets.clear()
+        for (piece in 0 until numPieces) sortIn(piece)
+    }
+
+    /**
+     * Call [visit] for the [open] pieces in [from] in the order of [effectivePriority], until it
+     * returns false. If [from] has few of them, some may come twice.
+     */
+    private fun inOrder(from: Bitfield, topOnly: Boolean, reverse: Boolean, random: Random?, visit: (piece: Int) -> Boolean) {
+        sortInAll()
+        // Without a seed, nobody has the pieces that no other peer has.
+        val available = if (seeds > 0) (1 shl GROUP_SEEDS_ONLY) or (1 shl GROUP_NORMAL) else 1 shl GROUP_NORMAL
+        val groups = (available shl GROUP_TOP) or if (topOnly) 0 else available
+        var visited = 0
+        var hasFew = false
+        buckets.walk(groups, reverse, random, cursor, reverseCursor) { piece ->
+            if (++visited == FEW_PIECES * 2) hasFew = open.countCommon(from) <= FEW_PIECES
+            !hasFew && (!isPieceFree(piece, from) || visit(piece))
+        }
+        if (!hasFew) return
+
+        val pieces = ArrayList<Int>()
+        var next = open.nextCommon(from, 0)
+        while (next >= 0) {
+            if (effectivePriority(next) >= 0 && (!topOnly || piecePriority[next] == DownloadPriority.TOP_PRIORITY)) pieces.add(next)
+            next = open.nextCommon(from, next + 1)
+        }
+        if (random != null) pieces.shuffle(random)
+        pieces.sortBy { effectivePriority(it) }
+        if (reverse) pieces.reverse()
+        for (piece in pieces) if (!visit(piece)) return
+    }
+
+    /**
+     * Once we have every piece: one that the fewest peers have, for a peer that has the pieces
+     * [has] (`torrent::superseed_picking`). None of those that [isTaken]. The result is -1 if there
+     * is none, or if we do not have every piece.
+     */
+    fun rarestToOffer(has: Bitfield, random: Random? = null, isTaken: (piece: Int) -> Boolean): Int {
+        if (!isSeeding()) return -1
+        sortInAll()
+        var rarest = -1
+        buckets.walk(1 shl GROUP_NORMAL, reverse = false, random, 0, numPieces) { piece ->
+            if (!(piece < has.size() && has.getBit(piece)) && !isTaken(piece)) rarest = piece
+            rarest < 0
+        }
+        return rarest
     }
 
     /** Availability of [piece]: connected peers (incl. seeds) that have it. `get_availability`. */
@@ -318,11 +418,15 @@ class PiecePicker(
             return -1
         }
 
-        // keep downloading (partial) pieces ahead of untouched open pieces
-        val adjustment = if (state != STATE_OPEN) -3 else -2
+        return rankOf(piece)
+    }
 
+    /** The [effectivePriority] of a piece that can be picked. */
+    private fun rankOf(piece: Int): Int {
+        // keep downloading (partial) pieces ahead of untouched open pieces
+        val adjustment = if (downloadState[piece] != STATE_OPEN) -3 else -2
         val avail = peerCount[piece] + 1
-        return avail * (PRIORITY_LEVELS - prio) * PRIO_FACTOR + adjustment
+        return avail * (PRIORITY_LEVELS - piecePriority[piece]) * PRIO_FACTOR + adjustment
     }
 
     /**
@@ -364,6 +468,8 @@ class PiecePicker(
         }
 
         piecePriority[piece] = newPriority
+        updatePieceState(piece) // whether it is wanted at all is part of that
+        sortIn(piece)
         return flipped
     }
 
@@ -507,6 +613,7 @@ class PiecePicker(
         if (!passed) accountHave(piece)
 
         havePiece[piece] = true
+        sortIn(piece)
         advanceCursorsForFilteredOrHave(piece)
     }
 
@@ -519,11 +626,14 @@ class PiecePicker(
         cursor = numPieces
         reverseCursor = 0
         numHavePieces = numPieces
-        numDownloadEntries = 0
+        isStale = true
+        blocksOf.clear()
+        active.clear()
         for (i in 0 until numPieces) {
             downloads[i] = null
             setDownloadState(i, STATE_OPEN)
             havePiece[i] = true
+            sortIn(i)
         }
     }
 
@@ -548,6 +658,7 @@ class PiecePicker(
             if (reverseCursor == cursor) { reverseCursor = 0; cursor = numPieces }
         }
         havePiece[piece] = false
+        sortIn(piece)
     }
 
     // =========================================================================
@@ -625,7 +736,7 @@ class PiecePicker(
             BlockState.FINISHED -> dp.finished -= 1
         }
         when (to) {
-            BlockState.NONE -> info.peer = null
+            BlockState.NONE -> name(null, info)
             BlockState.REQUESTED -> dp.requested += 1
             BlockState.WRITING -> dp.writing += 1
             BlockState.FINISHED -> dp.finished += 1
@@ -651,12 +762,12 @@ class PiecePicker(
             BlockState.WRITING, BlockState.FINISHED -> return false
             BlockState.REQUESTED -> {
                 // already requested from someone else: just add this peer
-                info.peer = peerId
+                name(peerId, info)
                 info.numPeers += 1
             }
             BlockState.NONE -> {
                 moveBlock(dp, info, BlockState.REQUESTED)
-                info.peer = peerId
+                name(peerId, info)
             }
         }
         updatePieceState(block.pieceIndex)
@@ -675,11 +786,11 @@ class PiecePicker(
         val dp = ensureDownloadPiece(block.pieceIndex)
         val info = dp.blocks[requireBlock(dp, block)]
         if (info.state == BlockState.WRITING || info.state == BlockState.FINISHED) {
-            info.peer = peerId
+            name(peerId, info)
             return false
         }
         moveBlock(dp, info, BlockState.WRITING)
-        info.peer = peerId
+        name(peerId, info)
         updatePieceState(block.pieceIndex)
         return true
     }
@@ -698,7 +809,7 @@ class PiecePicker(
 
         // preserve a known downloader if this finish carries no peer (peer may
         // have disconnected between writing and finishing)
-        if (info.state != BlockState.WRITING || peerId != null) info.peer = peerId
+        if (info.state != BlockState.WRITING || peerId != null) name(peerId, info)
 
         moveBlock(dp, info, BlockState.FINISHED)
         updatePieceState(block.pieceIndex)
@@ -758,7 +869,7 @@ class PiecePicker(
         if (info.state != BlockState.REQUESTED) return
 
         if (info.numPeers > 0) info.numPeers -= 1
-        if (info.peer == peerId) info.peer = null
+        if (info.peer == peerId) name(null, info)
 
         // other peers still want it: leave it requested
         if (info.numPeers > 0) return
@@ -816,10 +927,32 @@ class PiecePicker(
 
     /** Clear [peerId] from every block that referenced it (a peer disconnected). `clear_peer`. */
     fun clearPeer(peerId: Any?) {
-        for (dp in downloads) {
-            if (dp == null) continue
-            for (info in dp.blocks) if (info.peer == peerId) info.peer = null
+        var info = blocksOf.remove(peerId ?: return)
+        while (info != null) {
+            val next = info.next
+            info.peer = null
+            info.next = null
+            info.previous = null
+            info = next
         }
+    }
+
+    /** The only place that says who the block [info] comes from, so [blocksOf] always matches. */
+    private fun name(peerId: Any?, info: BlockInfo) {
+        val old = info.peer
+        if (old == peerId) return
+        if (old != null) {
+            val next = info.next
+            val previous = info.previous
+            next?.previous = previous
+            if (previous != null) previous.next = next
+            else if (next != null) blocksOf[old] = next
+            else blocksOf.remove(old)
+        }
+        info.peer = peerId
+        info.previous = null
+        info.next = if (peerId == null) null else blocksOf.put(peerId, info)
+        info.next?.previous = info
     }
 
     // =========================================================================
@@ -887,15 +1020,15 @@ class PiecePicker(
         // numBlocksWanted may be Int.MAX_VALUE, meaning everything
         val addressable = numPieces.toLong() * blocksPerPiece
         val result = ArrayList<PieceBlock>(minOf(numBlocksWanted.toLong(), addressable, MAX_PARTIAL_BLOCKS.toLong()).toInt())
-        val visited = HashSet<Int>()
+        val taken = HashSet<Int>()
         var remaining = numBlocksWanted
 
-        // take every free block of [piece] (in index order) until satisfied.
-        // This is the free-block half of add_blocks / add_blocks_downloading
-        fun takeFreeBlocks(piece: Int) {
-            if (remaining <= 0 || !visited.add(piece)) return
+        // Take every free block of [piece] (in index order) until there are enough, and say whether to
+        // go on. This is the free-block half of add_blocks / add_blocks_downloading
+        fun takeFreeBlocks(piece: Int): Boolean {
             val dp = downloads[piece]
-            if (dp != null && dp.locked) return
+            if (dp != null && dp.locked || piece in taken) return true
+            taken.add(piece)
             val blocks = blocksInPiece(piece)
             var j = 0
             while (j < blocks && remaining > 0) {
@@ -905,81 +1038,57 @@ class PiecePicker(
                 }
                 j += 1
             }
+            return remaining > 0
         }
 
         // ---- 1. prioritize_partials: drain downloading pieces first --------------
-        if (opts and OPTION_PRIORITIZE_PARTIALS != 0) {
-            val partials = ArrayList<Int>()
-            for (p in 0 until numPieces) {
-                if (downloadState[p] != STATE_DOWNLOADING) continue
-                if (!isPieceFree(p, peerBitfield)) continue
-                partials.add(p)
+        val partialsFirst = opts and OPTION_PRIORITIZE_PARTIALS != 0
+        if (partialsFirst) {
+            // partial_compare_rarest_first: order partials by availability, and then by index
+            val byAvailability = opts and OPTION_RAREST_FIRST != 0
+            var count = 0
+            val partials = LongArray(numDownloading)
+            for (dp in active) {
+                val p = dp.index
+                if (downloadState[p] != STATE_DOWNLOADING || !isPieceFree(p, peerBitfield)) continue
+                partials[count++] = (if (byAvailability) peerCount[p].toLong() shl 32 else 0L) or p.toLong()
             }
-            // partial_compare_rarest_first: order partials by availability
-            if (opts and OPTION_RAREST_FIRST != 0) partials.sortBy { peerCount[it] + seeds }
-            for (p in partials) {
-                takeFreeBlocks(p)
-                if (remaining <= 0) return result
-            }
+            partials.sort(0, count)
+            for (at in 0 until count) if (!takeFreeBlocks(partials[at].toInt())) return result
         }
 
         // ---- 2. the main mode -----------------------------------------------------
+        val reverse = opts and OPTION_REVERSE != 0
         when {
             opts and OPTION_SEQUENTIAL != 0 -> {
                 // top-priority pieces are always picked first, in priority order
-                val top = ArrayList<Int>()
-                for (p in 0 until numPieces) {
-                    if (piecePriority[p] != DownloadPriority.TOP_PRIORITY) continue
-                    if (!isPieceFree(p, peerBitfield) || effectivePriority(p) < 0) continue
-                    top.add(p)
-                }
-                top.sortBy { effectivePriority(it) }
-                for (p in top) {
-                    takeFreeBlocks(p)
-                    if (remaining <= 0) return result
-                }
-                val range = if (opts and OPTION_REVERSE != 0) {
-                    (reverseCursor - 1) downTo cursor
-                } else {
-                    cursor until reverseCursor
-                }
-                for (p in range) {
-                    if (p !in 0 until numPieces) continue
-                    if (piecePriority[p] == DownloadPriority.TOP_PRIORITY) continue
-                    if (!isPieceFree(p, peerBitfield) || effectivePriority(p) < 0) continue
-                    takeFreeBlocks(p)
-                    if (remaining <= 0) return result
+                inOrder(peerBitfield, topOnly = true, reverse = false, random = null) { takeFreeBlocks(it) }
+                if (remaining <= 0) return result
+                fun next(after: Int) = if (reverse) open.previousCommon(peerBitfield, after - 1) else open.nextCommon(peerBitfield, after + 1)
+                var p = next(if (reverse) numPieces else -1)
+                while (p >= 0) {
+                    val isTop = piecePriority[p] == DownloadPriority.TOP_PRIORITY
+                    if (!isTop && effectivePriority(p) >= 0 && !takeFreeBlocks(p)) return result
+                    p = next(p)
                 }
             }
 
-            opts and OPTION_RAREST_FIRST != 0 -> {
-                val candidates = ArrayList<Int>()
-                val n = minOf(peerBitfield.size(), numPieces)
-                for (piece in 0 until n) {
-                    if (!isPieceFree(piece, peerBitfield)) continue
-                    // skip full/finished buckets (no free blocks); effectivePriority == -1
-                    if (effectivePriority(piece) < 0) continue
-                    candidates.add(piece)
-                }
-                if (random != null) candidates.shuffle(random)
-                // stable sort by effective priority (ascending == rarest/most-important first)
-                candidates.sortBy { effectivePriority(it) }
-                if (opts and OPTION_REVERSE != 0) candidates.reverse()
-                for (piece in candidates) {
-                    takeFreeBlocks(piece)
-                    if (remaining <= 0) return result
-                }
-            }
+            opts and OPTION_RAREST_FIRST != 0 ->
+                inOrder(peerBitfield, topOnly = false, reverse, random) { takeFreeBlocks(it) }
 
             else -> {
                 // random-start walk over every pickable piece, wrapping once
                 val start = random?.nextInt(numPieces) ?: 0
-                var p = start
-                do {
-                    if (isPieceFree(p, peerBitfield) && effectivePriority(p) >= 0) takeFreeBlocks(p)
-                    p += 1
-                    if (p == numPieces) p = 0
-                } while (p != start && remaining > 0)
+                var p = open.nextCommon(peerBitfield, start)
+                while (p >= 0) {
+                    if (effectivePriority(p) >= 0 && !takeFreeBlocks(p)) return result
+                    p = open.nextCommon(peerBitfield, p + 1)
+                }
+                p = open.nextCommon(peerBitfield, 0)
+                while (p in 0 until start) {
+                    if (effectivePriority(p) >= 0 && !takeFreeBlocks(p)) return result
+                    p = open.nextCommon(peerBitfield, p + 1)
+                }
             }
         }
         if (remaining <= 0) return result
@@ -991,21 +1100,21 @@ class PiecePicker(
         // collect the partial (downloading + full) pieces this peer could duplicate
         // a request into, capped like upstream's stack allocation
         val busyPieces = ArrayList<DownloadingPiece>()
-        for (p in 0 until numPieces) {
+        for (dp in active) {
+            val p = dp.index
             val st = downloadState[p]
             if (st != STATE_DOWNLOADING && st != STATE_FULL) continue
-            val dp = downloads[p] ?: continue
             if (dp.locked || dp.requested == 0) continue
-            if (p >= peerBitfield.size() || !peerBitfield.getBit(p)) continue
-            if (havePieceInternal(p)) continue
-            if (piecePriority[p] == DownloadPriority.DONT_DOWNLOAD) continue
+            if (dp.passedHashCheck || !isPieceFree(p, peerBitfield)) continue
             busyPieces.add(dp)
-            if (busyPieces.size >= MAX_ENDGAME_PARTIALS) break
+            // without chance the lowest ones count, so all have to be there
+            if (random != null && busyPieces.size >= MAX_ENDGAME_PARTIALS) break
         }
+        if (random == null) busyPieces.sortBy { it.index }
 
         // pick one random busy piece; within it one random requested-by-someone-else
         // block. A piece whose outstanding requests are all our own is discarded.
-        var size = busyPieces.size
+        var size = minOf(busyPieces.size, MAX_ENDGAME_PARTIALS)
         val temp = ArrayList<PieceBlock>()
         while (size > 0) {
             val idx = if (random != null) random.nextInt(size) else 0
@@ -1040,24 +1149,17 @@ class PiecePicker(
      * [numWantLeft]: only when every wanted piece is already in the download queue
      * may a busy block be double-requested.
      */
-    fun downloadQueueSize(): Int = numDownloadEntries
+    fun downloadQueueSize(): Int = active.size
 
     /** The finished blocks of every piece that has some and is not complete. The result is a copy. */
     fun finishedBlocks(): Map<Int, Bitfield> {
         val out = LinkedHashMap<Int, Bitfield>()
-        var left = numDownloadEntries
-        var piece = 0
-        while (left > 0 && piece < numPieces) {
-            val dp = downloads[piece]
-            if (dp != null) {
-                left--
-                if (dp.finished > 0 && !havePiece[piece]) {
-                    val blocks = Bitfield(blocksInPiece(piece))
-                    for (b in 0 until blocksInPiece(piece)) if (isFinished(PieceBlock(piece, b))) blocks.setBit(b)
-                    out[piece] = blocks
-                }
-            }
-            piece++
+        for (dp in active.sortedBy { it.index }) {
+            val piece = dp.index
+            if (dp.finished == 0 || havePiece[piece]) continue
+            val blocks = Bitfield(dp.blocks.size)
+            for (b in dp.blocks.indices) if (dp.blocks[b].state == BlockState.FINISHED) blocks.setBit(b)
+            out[piece] = blocks
         }
         return out
     }
@@ -1093,7 +1195,8 @@ class PiecePicker(
         val n = blocksInPiece(piece)
         val dp = DownloadingPiece(piece, Array(n) { BlockInfo() })
         downloads[piece] = dp
-        numDownloadEntries += 1
+        dp.position = active.size
+        active.add(dp)
         // it's now in a download bucket; classify it (starts as 'downloading')
         setDownloadState(piece, STATE_DOWNLOADING)
         updatePieceState(piece)
@@ -1102,7 +1205,14 @@ class PiecePicker(
 
     /** Drop [piece]'s download entry and return it to the open state. `erase_download_piece`. */
     private fun eraseDownloadPiece(piece: Int) {
-        if (downloads[piece] != null) numDownloadEntries -= 1
+        downloads[piece]?.let { dp ->
+            for (info in dp.blocks) name(null, info)
+            val last = active.removeAt(active.size - 1)
+            if (last !== dp) {
+                active[dp.position] = last
+                last.position = dp.position
+            }
+        }
         downloads[piece] = null
         setDownloadState(piece, STATE_OPEN)
     }
@@ -1114,6 +1224,7 @@ class PiecePicker(
         if (old == STATE_DOWNLOADING) numDownloading -= 1
         if (newState == STATE_DOWNLOADING) numDownloading += 1
         downloadState[piece] = newState
+        sortIn(piece)
     }
 
     /** If [piece]'s download entry has no active blocks, drop it. */
@@ -1164,6 +1275,7 @@ class PiecePicker(
     /** Bump the have counters for [piece] (it passed the hash check). `account_have`. */
     private fun accountHave(piece: Int) {
         numHavePieces += 1
+        if (isSeeding()) isStale = true
         if (piecePriority[piece] == DownloadPriority.DONT_DOWNLOAD) {
             numFiltered -= 1
             numHaveFiltered += 1
@@ -1172,6 +1284,7 @@ class PiecePicker(
 
     /** Reverse [accountHave] (we lost a piece we had). `account_lost`. */
     private fun accountLost(piece: Int) {
+        if (isSeeding()) isStale = true
         numHavePieces -= 1
         if (piecePriority[piece] == DownloadPriority.DONT_DOWNLOAD) {
             numFiltered += 1
@@ -1250,6 +1363,14 @@ class PiecePicker(
 
         /** Cap on partial pieces scanned by the end-game tail (upstream's `TORRENT_ALLOCA` cap). */
         const val MAX_ENDGAME_PARTIALS: Int = 200
+
+        /** What [inOrder] looks for in the bitfield of a peer and sorts, rather than go through all others. */
+        private const val FEW_PIECES = 500
+
+        // How [buckets] are divided. The pieces of top priority are the others plus GROUP_TOP.
+        private const val GROUP_SEEDS_ONLY = 0
+        private const val GROUP_NORMAL = 1
+        private const val GROUP_TOP = 2
 
         // download-queue categories (subset of piece_pos::download_queue_t).
         // values match libtorrent's numbering; reverse sub-states are omitted.

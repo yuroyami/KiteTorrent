@@ -62,7 +62,7 @@ class Bitfield private constructor(
     fun count(): Int {
         var c = 0
         val n = numBytes()
-        for (i in 0 until n) c += countOnes(buf[i].toInt() and 0xff)
+        for (i in 0 until n) c += (buf[i].toInt() and 0xff).countOneBits()
         return c
     }
 
@@ -74,6 +74,40 @@ class Bitfield private constructor(
         val n = numBytes()
         for (i in 0 until n) if (buf[i].toInt() != 0) return false
         return true
+    }
+
+    /** How many bits are set both here and in [other]. */
+    internal fun countCommon(other: Bitfield): Int {
+        var c = 0
+        for (i in 0 until minOf(numBytes(), other.numBytes())) {
+            c += (buf[i].toInt() and other.buf[i].toInt() and 0xff).countOneBits()
+        }
+        return c
+    }
+
+    /** The first bit from [from] on that is set both here and in [other], or -1. */
+    internal fun nextCommon(other: Bitfield, from: Int): Int {
+        val end = minOf(numBytes(), other.numBytes())
+        var mask = 0xff ushr (from and 7)
+        for (i in from ushr 3 until end) {
+            val common = buf[i].toInt() and other.buf[i].toInt() and mask
+            if (common != 0) return i * 8 + common.countLeadingZeroBits() - 24
+            mask = 0xff
+        }
+        return -1
+    }
+
+    /** The last bit up to [from] that is set both here and in [other], or -1. */
+    internal fun previousCommon(other: Bitfield, from: Int): Int {
+        if (from < 0) return -1
+        val last = minOf(numBytes(), other.numBytes()) - 1
+        var mask = if (from ushr 3 > last) 0xff else 0xff00 ushr ((from and 7) + 1) and 0xff
+        for (i in minOf(from ushr 3, last) downTo 0) {
+            val common = buf[i].toInt() and other.buf[i].toInt() and mask
+            if (common != 0) return i * 8 + 7 - common.countTrailingZeroBits()
+            mask = 0xff
+        }
+        return -1
     }
 
     /** Index of the first set (1) bit, or -1 if none. */
@@ -168,13 +202,6 @@ class Bitfield private constructor(
 
     companion object {
         private val EMPTY = ByteArray(0)
-
-        private fun countOnes(b: Int): Int {
-            var v = b and 0xff
-            var c = 0
-            while (v != 0) { v = v and (v - 1); c++ }
-            return c
-        }
 
         /** Build a bitfield from raw wire bytes carrying [bitCount] bits. */
         fun fromBytes(bytes: ByteArray, bitCount: Int): Bitfield {

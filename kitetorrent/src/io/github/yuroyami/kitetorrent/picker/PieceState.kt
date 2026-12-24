@@ -56,6 +56,10 @@ class BlockInfo {
     /** The state of this block. */
     var state: BlockState = BlockState.NONE
         internal set
+
+    /** The other blocks with the same [peer] are a list, which [PiecePicker.clearPeer] goes through. */
+    internal var next: BlockInfo? = null
+    internal var previous: BlockInfo? = null
 }
 
 /**
@@ -106,6 +110,9 @@ class DownloadingPiece(
      */
     var locked: Boolean = false
         internal set
+
+    /** Where this is in the picker's list of them. */
+    internal var position: Int = -1
 
     /** Set while there is an outstanding hash job for this piece (v2 torrents). */
     var hashing: Boolean = false
