@@ -163,7 +163,8 @@ internal object UdpTrackerCodec {
         if (transaction != expectedTransactionId) return null
         if (action != ACTION_ANNOUNCE) return null
 
-        val interval = readI32(packet, 8)
+        // The field is a signed 32-bit integer, but no tracker means a negative wait.
+        val interval = AnnounceInterval.clamp(readI32(packet, 8).toLong() and 0xFFFFFFFFL)
         val leechers = readI32(packet, 12)
         val seeders = readI32(packet, 16)
 
@@ -177,7 +178,7 @@ internal object UdpTrackerCodec {
         repeat(numPeers) {
             val host = if (ipv6) formatIpv6(packet, off) else formatIpv4(packet, off)
             val port = readU16(packet, off + (if (ipv6) 16 else 4))
-            peers.add(PeerEndpoint(host, port))
+            if (port != 0) peers.add(PeerEndpoint(host, port)) // nobody listens on port 0
             off += stride
         }
         return AnnounceResponse(interval = interval, leechers = leechers, seeders = seeders, peers = peers)
@@ -221,6 +222,9 @@ internal object UdpTrackerCodec {
 
     /** Read the action id from any response packet (first 4 bytes), or -1 if too short. */
     fun peekAction(packet: ByteArray): Int = if (packet.size < 4) -1 else readI32(packet, 0)
+
+    /** Read the transaction id from any response packet, or null if it is too short for one. */
+    fun peekTransaction(packet: ByteArray): Int? = if (packet.size < 8) null else readI32(packet, 4)
 
     /** The compact-peer stride for an IPv4 tracker: 4-byte IP + 2-byte port. */
     const val PEER_STRIDE_V4 = 6

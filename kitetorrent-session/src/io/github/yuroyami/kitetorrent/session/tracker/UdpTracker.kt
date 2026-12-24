@@ -1,14 +1,18 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
-import io.github.yuroyami.kitetorrent.crypto.SecureRandom
-import io.github.yuroyami.kitetorrent.crypto.SystemRandom
-import io.github.yuroyami.kitetorrent.crypto.nextInt
+import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A BEP-15 UDP tracker client: the live half of libtorrent's
@@ -18,23 +22,24 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
  * connect→announce handshake, the random transaction ids, connection-id caching,
  * and the "ignore datagrams that aren't ours" filtering.
  *
- * libtorrent retransmits a UDP request a few times with a growing timeout before
- * giving up (`tracker_completion_timeout` / `tracker_receive_timeout`). We do the
- * same: each request is attempted up to [maxAttempts] times, with the per-attempt
- * receive bounded by an exponentially growing timeout starting at [baseTimeoutMs].
- * That is the BEP-15 recommended `15 * 2^n` back-off, capped so a single announce
- * cannot block the caller indefinitely. Cancellation propagates through structured
- * concurrency: cancel the calling coroutine and every `receive()` unwinds.
+ * A request is sent up to [maxAttempts] times. Each wait is twice as long as the one before,
+ * starting at [baseTimeoutMs], which is BEP-15's `15 * 2^n`. Connect and announce both have to
+ * fit in [operationTimeoutMs], so an announce ends in that time however the tracker behaves.
  *
- * BEP-15 caches a tracker's `connection_id` for ~60 seconds; libtorrent keeps a
- * process-wide `m_connection_cache` keyed by tracker address. We keep an
- * instance-level cache keyed by `host:port`, refreshed by [connect] and reused by
- * [announce]/[scrape] until it expires after [connectionIdTtlMs].
+ * The tracker's name is resolved once per operation. A reply counts only if it echoes the random
+ * transaction id **and** comes from the address and port that was asked. When only a proxy can
+ * resolve the name, there is no address to compare and the port and the id have to do.
+ *
+ * BEP-15 lets a client use a `connection_id` for a minute. The ids are cached per tracker address
+ * in this object, reused by [announce] and [scrape], and dropped when a request using one fails.
+ *
+ * Operations on one instance run one after the other, because they share the socket.
  *
  * @property udp the bound UDP socket to send from and receive on. Ownership stays
  *   with the caller. This class never closes it.
  * @property random the source of transaction ids (and so, indirectly, of the
  *   anti-spoofing guarantee). A test can pass a deterministic one.
+ * @property timeSource measures the age of cached connection ids.
  */
 class UdpTracker(
     private val udp: DatagramTransport,
@@ -42,13 +47,20 @@ class UdpTracker(
     private val maxAttempts: Int = 4,
     private val baseTimeoutMs: Long = 15_000L,
     private val connectionIdTtlMs: Long = 60_000L,
-    private val nowMs: () -> Long = { 0L },
+    private val operationTimeoutMs: Long = DEFAULT_OPERATION_TIMEOUT_MS,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
 
-    /** A cached BEP-15 connection id and the wall-clock instant it stops being valid. */
-    private class CachedConnection(val connectionId: Long, val expiresAtMs: Long)
+    /** A tracker as it is reached: [address] is null when only a proxy can resolve [host]. */
+    private class Target(val host: String, val address: String?, val port: Int) {
+        val sendHost: String get() = address ?: host
+        val key: String get() = "$sendHost:$port"
+    }
+
+    private class CachedConnection(val connectionId: Long, val obtained: TimeMark)
 
     private val connectionCache = HashMap<String, CachedConnection>()
+    private val operation = Mutex()
 
     /**
      * Announce to the UDP tracker at [host]:[port], performing the BEP-15
@@ -58,139 +70,114 @@ class UdpTracker(
      * Mirrors `udp_tracker_connection::start_announce` → `send_udp_announce` →
      * `on_announce_response`.
      *
-     * @throws TorrentException if the tracker returns a BEP-15 error packet, or if
-     *   no valid response arrives within [maxAttempts] attempts.
+     * @throws TorrentException if the tracker returns a BEP-15 error packet, answers with a
+     *   malformed packet, or does not answer in time.
      */
-    suspend fun announce(host: String, port: Int, req: AnnounceRequest): AnnounceResponse {
-        val connectionId = obtainConnectionId(host, port)
-        val transactionId = newTransactionId()
-        val request = UdpTrackerCodec.buildAnnounceRequest(connectionId, transactionId, req)
-        val response = transact(host, port, request, transactionId, UdpTrackerCodec.ACTION_ANNOUNCE)
-        // libtorrent picks the peer stride from the *endpoint family* it sent the
-        // announce to (on_announce_response branches on the resolved address): an IPv6
-        // tracker returns 18-byte (16+2) compact peers, an IPv4 tracker 6-byte (4+2).
-        // We key off whether [host] is an IPv6 literal.
-        return UdpTrackerCodec.parseAnnounceResponse(response, transactionId, ipv6 = isIpv6Host(host))
-            ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
-    }
+    suspend fun announce(host: String, port: Int, req: AnnounceRequest): AnnounceResponse =
+        request(host, port, UdpTrackerCodec.ACTION_ANNOUNCE, { connectionId, transactionId ->
+            UdpTrackerCodec.buildAnnounceRequest(connectionId, transactionId, req)
+        }) { packet, transactionId ->
+            // The peers are of the family the tracker was reached over. Its URL does not say which.
+            val source = canonicalAddress(packet.host)
+            UdpTrackerCodec.parseAnnounceResponse(packet.data, transactionId, ipv6 = source?.contains(':') == true)
+        }
 
     /**
      * Scrape the swarm statistics for [req]'s info-hash from the UDP tracker at
      * [host]:[port]. Mirrors `send_udp_scrape` → `on_scrape_response`.
      *
-     * @throws TorrentException on a tracker error packet or no valid response.
+     * @throws TorrentException under the same conditions as [announce].
      */
-    suspend fun scrape(host: String, port: Int, req: AnnounceRequest): ScrapeResponse {
-        val connectionId = obtainConnectionId(host, port)
-        val transactionId = newTransactionId()
-        val request = UdpTrackerCodec.buildScrapeRequest(
-            connectionId, transactionId, req.infoHash.toByteArray(),
-        )
-        val response = transact(host, port, request, transactionId, UdpTrackerCodec.ACTION_SCRAPE)
-        return UdpTrackerCodec.parseScrapeResponse(response, transactionId)
-            ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
+    suspend fun scrape(host: String, port: Int, req: AnnounceRequest): ScrapeResponse =
+        request(host, port, UdpTrackerCodec.ACTION_SCRAPE, { connectionId, transactionId ->
+            UdpTrackerCodec.buildScrapeRequest(connectionId, transactionId, req.infoHash.toByteArray())
+        }) { packet, transactionId ->
+            UdpTrackerCodec.parseScrapeResponse(packet.data, transactionId)
+        }
+
+    /** One whole operation: resolve, connect if there is no usable connection id, then ask. */
+    private suspend fun <T : Any> request(
+        host: String,
+        port: Int,
+        action: Int,
+        build: (connectionId: Long, transactionId: Int) -> ByteArray,
+        parse: (UdpPacket, transactionId: Int) -> T?,
+    ): T {
+        require(port in 1..0xffff) { "tracker port out of range: $port" }
+        val result = withTimeoutOrNull(operationTimeoutMs) {
+            operation.withLock {
+                val target = Target(host, udp.resolve(host), port)
+                val connectionId = obtainConnectionId(target)
+                val transactionId = newTransactionId()
+                try {
+                    val packet = transact(target, build(connectionId, transactionId), transactionId, action)
+                    parse(packet, transactionId)
+                        ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
+                } catch (e: Throwable) {
+                    // The tracker may have forgotten the id, so do not count on it again.
+                    connectionCache.remove(target.key)
+                    throw e
+                }
+            }
+        }
+        return result ?: throw TorrentException(LibtorrentError.TIMED_OUT)
     }
 
     /**
-     * Return a valid connection id for [host]:[port], reusing the cache when the
-     * cached entry has not yet expired, otherwise performing a fresh BEP-15 connect
-     * exchange. Ports the cache lookup at the top of `start_announce` plus
+     * A connection id for [target], from the cache while it is fresh, otherwise from a new
+     * BEP-15 connect exchange. Ports the cache lookup at the top of `start_announce` plus
      * `send_udp_connect` / `on_connect_response`.
      */
-    private suspend fun obtainConnectionId(host: String, port: Int): Long {
-        val key = "$host:$port"
-        val cached = connectionCache[key]
-        if (cached != null && nowMs() < cached.expiresAtMs) return cached.connectionId
-
+    private suspend fun obtainConnectionId(target: Target): Long {
+        connectionCache[target.key]?.let { cached ->
+            if (cached.obtained.elapsedNow().inWholeMilliseconds < connectionIdTtlMs) return cached.connectionId
+        }
         val transactionId = newTransactionId()
         val request = UdpTrackerCodec.buildConnectRequest(transactionId)
-        val response = transact(host, port, request, transactionId, UdpTrackerCodec.ACTION_CONNECT)
-        val result = UdpTrackerCodec.parseConnectResponse(response, transactionId)
+        val packet = transact(target, request, transactionId, UdpTrackerCodec.ACTION_CONNECT)
+        val result = UdpTrackerCodec.parseConnectResponse(packet.data, transactionId)
             ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
 
-        connectionCache[key] = CachedConnection(result.connectionId, nowMs() + connectionIdTtlMs)
+        connectionCache[target.key] = CachedConnection(result.connectionId, timeSource.markNow())
         return result.connectionId
     }
 
     /**
-     * Send [request] to [host]:[port] and return the first datagram that is a valid
-     * response of [expectedAction] for [transactionId], retransmitting up to
-     * [maxAttempts] times with a growing per-attempt timeout.
+     * Send [request] and return the tracker's reply to it, retransmitting when an attempt's
+     * share of the time is over.
      *
-     * This method drives the UDP transaction loop. Within one attempt we keep
-     * draining [DatagramTransport.receive], discarding datagrams whose transaction id does
-     * not match (the spoofing/late-reply guard from `on_receive`). We stop when the
-     * matching response arrives, when a tracker error packet arrives (surfaced as a
-     * [TorrentException]), or when the attempt's timeout elapses and we retransmit.
+     * @throws TorrentException if the tracker replied with an error packet, or not at all.
      */
     private suspend fun transact(
-        host: String,
-        port: Int,
+        target: Target,
         request: ByteArray,
         transactionId: Int,
         expectedAction: Int,
-    ): ByteArray {
-        var attempt = 0
+    ): UdpPacket {
         var timeout = baseTimeoutMs
-        while (attempt < maxAttempts) {
-            udp.send(request, host, port)
-            val reply = try {
-                withTimeout(timeout) { awaitMatching(transactionId, expectedAction) }
-            } catch (e: TimeoutCancellationException) {
-                null
-            }
-            if (reply != null) {
-                // a BEP-15 error packet maps to errors::tracker_failure, exactly as
-                // udp_tracker_connection::on_receive does. The tracker's human-readable
-                // message (reply.errorMessage) is informational only, and libtorrent
-                // merely logs it, so the carried error is the faithful error code.
-                if (reply.isError) throw TorrentException(LibtorrentError.TRACKER_FAILURE)
-                return reply.packet
-            }
-            attempt++
+        repeat(maxAttempts) {
+            udp.send(request, target.sendHost, target.port)
+            withTimeoutOrNull(timeout) { awaitReply(target, transactionId, expectedAction) }?.let { return it }
             timeout *= 2
         }
-        // exhausted all retransmissions: errors::timed_out, as in on_timeout
-        throw TorrentException(LibtorrentError.TIMED_OUT)
+        throw TorrentException(LibtorrentError.TIMED_OUT) // errors::timed_out, as in on_timeout
     }
-
-    /** The outcome of waiting for a datagram: either the matching payload or a tracker error. */
-    private class Reply(val packet: ByteArray, val isError: Boolean, val errorMessage: String?)
 
     /**
-     * Suspend, draining datagrams, until one matches [transactionId] as either an
-     * [expectedAction] response or a BEP-15 error packet. Datagrams shorter than the
-     * 8-byte header, or whose transaction id is not ours, are dropped and we keep
-     * waiting (the loop in `udp_tracker_connection::on_receive`). The enclosing
-     * [withTimeout] bounds how long this can block.
+     * Read datagrams until one answers [transactionId]. Anything late, stray or forged is
+     * skipped, like the loop in `udp_tracker_connection::on_receive`.
      */
-    private suspend fun awaitMatching(transactionId: Int, expectedAction: Int): Reply {
+    private suspend fun awaitReply(target: Target, transactionId: Int, expectedAction: Int): UdpPacket {
         while (true) {
-            val datagram: UdpPacket = udp.receive()
-            val packet = datagram.data
-            val action = UdpTrackerCodec.peekAction(packet)
-
-            val err = UdpTrackerCodec.parseErrorMessage(packet, transactionId)
-            if (err != null) return Reply(packet, isError = true, errorMessage = err)
-
-            if (action == expectedAction) {
-                // confirm the transaction id matches before accepting, mirroring on_receive
-                if (matchesTransaction(packet, transactionId)) {
-                    return Reply(packet, isError = false, errorMessage = null)
-                }
+            val packet = udp.receive()
+            if (packet.port != target.port) continue
+            if (target.address != null && canonicalAddress(packet.host) != target.address) continue
+            if (UdpTrackerCodec.peekTransaction(packet.data) != transactionId) continue
+            when (UdpTrackerCodec.peekAction(packet.data)) {
+                expectedAction -> return packet
+                UdpTrackerCodec.ACTION_ERROR -> throw TorrentException(LibtorrentError.TRACKER_FAILURE)
             }
-            // otherwise: a stray, late or spoofed datagram. Ignore it and keep waiting.
         }
-    }
-
-    /** True if [packet] carries [transactionId] in its 4..8 header slot. */
-    private fun matchesTransaction(packet: ByteArray, transactionId: Int): Boolean {
-        if (packet.size < 8) return false
-        val tid = ((packet[4].toInt() and 0xFF) shl 24) or
-            ((packet[5].toInt() and 0xFF) shl 16) or
-            ((packet[6].toInt() and 0xFF) shl 8) or
-            (packet[7].toInt() and 0xFF)
-        return tid == transactionId
     }
 
     /**
@@ -204,11 +191,8 @@ class UdpTracker(
         return id
     }
 
-    /**
-     * Whether [host] is an IPv6 literal, used to choose the BEP-15 compact-peer stride
-     * (18 bytes for v6, 6 for v4). An IPv6 literal is the only host form that contains a
-     * colon (IPv4 dotted-quads and DNS names never do), so a `:` is a sufficient test.
-     * A bracketed literal (`[2001:db8::1]`) also qualifies.
-     */
-    private fun isIpv6Host(host: String): Boolean = host.indexOf(':') >= 0
+    companion object {
+        /** Time for one announce or scrape, connect included: room for two retransmissions. */
+        const val DEFAULT_OPERATION_TIMEOUT_MS: Long = 60_000L
+    }
 }

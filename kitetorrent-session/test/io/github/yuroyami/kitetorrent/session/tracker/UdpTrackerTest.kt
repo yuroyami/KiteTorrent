@@ -1,0 +1,182 @@
+package io.github.yuroyami.kitetorrent.session.tracker
+
+import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
+import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.ScriptedTransport
+import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.UdpPacket
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
+
+/** [UdpTracker] against trackers, and people pretending to be trackers. */
+class UdpTrackerTest {
+
+    private val hash = Digest32.sha1(ByteArray(20) { it.toByte() })
+    private val request = AnnounceRequest(hash, hash, port = 6881, uploaded = 0, downloaded = 0, left = 0)
+
+    private fun int(v: Long) = ByteArray(4) { (v shr (24 - 8 * it)).toByte() }
+    private fun action(p: UdpPacket) = p.data[11].toInt()
+    private fun tid(p: UdpPacket) = p.data.copyOfRange(12, 16)
+
+    private fun connectReply(p: UdpPacket, id: Byte = 7) = int(0) + tid(p) + ByteArray(8) { id }
+    private fun announceReply(p: UdpPacket, interval: Long = 1800, peers: ByteArray = ByteArray(0)) =
+        int(1) + tid(p) + int(interval) + int(2) + int(3) + peers
+
+    /** Answers from the address that was asked. */
+    private fun tracker(interval: Long = 1800, peers: ByteArray = ByteArray(0)) = ScriptedTransport { p ->
+        deliver(if (action(p) == 0) connectReply(p) else announceReply(p, interval, peers), p.host, p.port)
+    }
+
+    /** [this], with every name resolving to [address]. */
+    private fun DatagramTransport.resolving(address: String?): DatagramTransport {
+        val inner = this
+        return object : DatagramTransport by inner {
+            override suspend fun resolve(host: String) = address
+        }
+    }
+
+    private fun announce(transport: DatagramTransport, host: String = "20.0.0.1") = runBlocking {
+        UdpTracker(transport, baseTimeoutMs = 200, maxAttempts = 2).announce(host, 80, request)
+    }
+
+    @Test
+    fun replies_from_elsewhere_are_ignored() {
+        val poison = byteArrayOf(66, 66, 66, 66, 0, 1)
+        val transport = ScriptedTransport { p ->
+            val error = int(3) + tid(p) + "forged".encodeToByteArray()
+            for ((host, port) in listOf("20.0.0.2" to 80, "20.0.0.1" to 81)) {
+                deliver(error, host, port)
+                deliver(if (action(p) == 0) connectReply(p, 66) else announceReply(p, peers = poison), host, port)
+            }
+            val good = byteArrayOf(20, 1, 1, 1, 0, 9)
+            deliver(if (action(p) == 0) connectReply(p) else announceReply(p, peers = good), "20.0.0.1", 80)
+        }
+        assertEquals(listOf(PeerEndpoint("20.1.1.1", 9)), announce(transport).peers)
+        assertEquals(7, transport.sent[1].data[0]) // the real connection id, not the forged one
+    }
+
+    @Test
+    fun the_address_family_comes_from_the_reply_and_not_from_the_url() {
+        val v6 = byteArrayOf(0x20, 1, 0x0d, 0xb8.toByte()) + ByteArray(11) + 5 + byteArrayOf(0, 9)
+        val peers = announce(tracker(peers = v6).resolving("2001:db8::1"), "tracker.example").peers
+        assertEquals(listOf(PeerEndpoint("2001:db8:0:0:0:0:0:5", 9)), peers)
+        // An IPv4 tracker on a dual-stack socket may show up as IPv6. It still sends IPv4 peers.
+        val mapped = ScriptedTransport { p ->
+            val good = byteArrayOf(20, 1, 1, 1, 0, 9)
+            deliver(if (action(p) == 0) connectReply(p) else announceReply(p, peers = good), "::ffff:20.0.0.1", 80)
+        }
+        assertEquals("20.1.1.1", announce(mapped).peers.single().host)
+    }
+
+    @Test
+    fun an_interval_is_held_to_the_policy_range() {
+        assertEquals(1800, announce(tracker(1800)).interval)
+        assertEquals(AnnounceInterval.MIN_SECONDS, announce(tracker(0)).interval)
+        assertEquals(AnnounceInterval.MAX_SECONDS, announce(tracker(0x7fffffff)).interval)
+        assertEquals(AnnounceInterval.MAX_SECONDS, announce(tracker(0xffffffff)).interval)
+    }
+
+    @Test
+    fun a_peer_list_of_the_wrong_length_or_with_port_zero_is_not_used() {
+        assertFailsWith<TorrentException> { announce(tracker(peers = ByteArray(7) { 1 })) }
+        assertEquals(1, announce(tracker(peers = byteArrayOf(20, 1, 1, 1, 0, 0, 20, 1, 1, 2, 0, 1))).peers.size)
+    }
+
+    @Test
+    fun a_silent_tracker_costs_the_retries_and_no_more_than_the_deadline() = runBlocking {
+        val silent = ScriptedTransport()
+        val e = assertFailsWith<TorrentException> {
+            UdpTracker(silent, baseTimeoutMs = 20, maxAttempts = 3).announce("20.0.0.1", 80, request)
+        }
+        assertEquals(LibtorrentError.TIMED_OUT, e.error)
+        assertEquals(3, silent.sent.size)
+
+        val started = TimeSource.Monotonic.markNow()
+        val late = assertFailsWith<TorrentException> {
+            UdpTracker(silent, operationTimeoutMs = 100).announce("20.0.0.1", 80, request)
+        }
+        assertEquals(LibtorrentError.TIMED_OUT, late.error)
+        assertTrue(started.elapsedNow() < 10.seconds)
+    }
+
+    @Test
+    fun cancelling_the_caller_ends_the_announce() = runBlocking {
+        val silent = ScriptedTransport()
+        val job = launch { UdpTracker(silent).announce("20.0.0.1", 80, request) }
+        while (silent.sent.isEmpty()) delay(5)
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(1, silent.sent.size)
+    }
+
+    @Test
+    fun a_connection_id_is_reused_for_a_minute_and_dropped_after_a_failure() = runBlocking {
+        val time = TestTimeSource()
+        var fail = false
+        val transport = ScriptedTransport { p ->
+            deliver(
+                when {
+                    action(p) == 0 -> connectReply(p)
+                    fail -> int(3) + tid(p)
+                    else -> announceReply(p)
+                },
+                p.host, p.port,
+            )
+        }
+        val tracker = UdpTracker(transport, timeSource = time)
+        suspend fun connects(): Int {
+            transport.sent.clear()
+            runCatching { tracker.announce("20.0.0.1", 80, request) }
+            return transport.sent.count { it.data.size == UdpTrackerCodec.CONNECT_PACKET_SIZE }
+        }
+        assertEquals(1, connects())
+        time += 59.seconds
+        assertEquals(0, connects())
+        time += 1.seconds
+        assertEquals(1, connects())
+        fail = true
+        assertEquals(0, connects())
+        assertEquals(1, connects())
+    }
+
+    // --- HTTP ----------------------------------------------------------------------
+
+    private fun http(body: String) = HttpTrackerCodec.parseAnnounceResponse(body.encodeToByteArray())
+
+    @Test
+    fun an_http_interval_and_count_survive_any_integer() {
+        for ((sent, used) in listOf(
+            Long.MAX_VALUE to AnnounceInterval.MAX_SECONDS,
+            4_294_967_297L to AnnounceInterval.MAX_SECONDS,
+            -5L to AnnounceInterval.MIN_SECONDS,
+            900L to 900,
+        )) assertEquals(used, http("d8:intervali${sent}e5:peers0:e").interval)
+        assertEquals(0, http("d12:min intervali-1e5:peers0:e").minInterval)
+        assertEquals(Int.MAX_VALUE, http("d8:completei4294967296e5:peers0:e").seeders)
+        assertEquals(-1, http("d8:completei-7e5:peers0:e").seeders)
+    }
+
+    @Test
+    fun an_http_peer_needs_a_real_port() {
+        fun peer(port: Long) = "d2:ip8:20.1.1.14:porti${port}ee"
+        val body = "d5:peersl" + listOf(0L, -1L, 65_536L, 4_294_967_297L, 7L).joinToString("") { peer(it) } + "ee"
+        assertEquals(listOf(PeerEndpoint("20.1.1.1", 7)), http(body).peers)
+    }
+
+    @Test
+    fun the_next_announce_waits_for_the_minimum_interval() {
+        val entry = AnnounceEntry("udp://t")
+        entry.markWorking(nowEpochSecs = 10, interval = 60, minInterval = 900)
+        assertEquals(910, entry.nextAnnounceEpochSecs)
+    }
+}

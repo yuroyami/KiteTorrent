@@ -188,14 +188,16 @@ internal object HttpTrackerCodec {
             if (failure.isValid) throw TrackerFailure(failure.stringValue())
         }
 
-        val interval = root.dictFindIntValue("interval", AnnounceResponse.DEFAULT_INTERVAL.toLong()).toInt()
+        val interval = AnnounceInterval.clamp(
+            root.dictFindIntValue("interval", AnnounceResponse.DEFAULT_INTERVAL.toLong()),
+        )
         // BEP-3 "min interval"; libtorrent defaults it to 30s when absent
         // (resp.min_interval = e.dict_find_int_value("min interval", 30)).
-        val minInterval = root.dictFindIntValue(
-            "min interval", AnnounceResponse.DEFAULT_MIN_INTERVAL.toLong(),
-        ).toInt()
-        val seeders = root.dictFindIntValue("complete", -1L).toInt()
-        val leechers = root.dictFindIntValue("incomplete", -1L).toInt()
+        val minInterval = AnnounceInterval.clampMinimum(
+            root.dictFindIntValue("min interval", AnnounceResponse.DEFAULT_MIN_INTERVAL.toLong()),
+        )
+        val seeders = count(root, "complete")
+        val leechers = count(root, "incomplete")
 
         // the optional "tracker id" we must echo on the next announce (resp.trackerid).
         val trackerIdNode = root.dictFindString("tracker id")
@@ -242,13 +244,19 @@ internal object HttpTrackerCodec {
         }
 
         return ScrapeResponse(
-            seeders = entry.dictFindIntValue("complete", -1L).toInt(),
-            completed = entry.dictFindIntValue("downloaded", -1L).toInt(),
-            leechers = entry.dictFindIntValue("incomplete", -1L).toInt(),
+            seeders = count(entry, "complete"),
+            completed = count(entry, "downloaded"),
+            leechers = count(entry, "incomplete"),
         )
     }
 
     // --- helpers -------------------------------------------------------------
+
+    /** A swarm count, or -1 when it is missing or makes no sense. */
+    private fun count(dict: BdecodeNode, key: String): Int {
+        val value = dict.dictFindIntValue(key, -1L)
+        return if (value < 0) -1 else value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 
     private fun decodeDict(bytes: ByteArray): BdecodeNode {
         val root = try {
@@ -287,7 +295,7 @@ internal object HttpTrackerCodec {
             val host = "${b[i].toInt() and 0xFF}.${b[i + 1].toInt() and 0xFF}." +
                 "${b[i + 2].toInt() and 0xFF}.${b[i + 3].toInt() and 0xFF}"
             val port = ((b[i + 4].toInt() and 0xFF) shl 8) or (b[i + 5].toInt() and 0xFF)
-            out.add(PeerEndpoint(host, port))
+            if (port != 0) out.add(PeerEndpoint(host, port))
             i += 6
         }
     }
@@ -306,7 +314,7 @@ internal object HttpTrackerCodec {
                 sb.append(((hi shl 8) or lo).toString(16))
             }
             val port = ((b[i + 16].toInt() and 0xFF) shl 8) or (b[i + 17].toInt() and 0xFF)
-            out.add(PeerEndpoint(sb.toString(), port))
+            if (port != 0) out.add(PeerEndpoint(sb.toString(), port))
             i += 18
         }
     }
@@ -320,7 +328,8 @@ internal object HttpTrackerCodec {
         if (node.type != BdecodeNode.Type.DICT) return null
         val ip = node.dictFindString("ip")
         val port = node.dictFindInt("port")
-        if (!ip.isValid || !port.isValid) return null
+        if (!ip.isValid || ip.stringLength() == 0 || !port.isValid) return null
+        if (port.intValue() !in 1L..0xffffL) return null
         return PeerEndpoint(ip.stringValue(), port.intValue().toInt())
     }
 

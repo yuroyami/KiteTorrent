@@ -32,6 +32,7 @@ import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
+import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
@@ -57,6 +58,7 @@ import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentFlags
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -619,9 +621,21 @@ class TorrentSession(
      * by `min_interval`). Tracker reply/error alerts are emitted at each attempt.
      */
     private suspend fun announceToAllTrackers(event: TrackerEvent): List<PeerEndpoint> {
+        // One UDP socket serves the whole round. It is bound on first use and never outlives it.
+        var socket: UdpSocket? = null
+        try {
+            var tracker: UdpTracker? = null
+            return announceRound(event) {
+                tracker ?: UdpTracker(network.bindUdp().also { socket = it }).also { tracker = it }
+            }
+        } finally {
+            socket?.close()
+        }
+    }
+
+    private suspend fun announceRound(event: TrackerEvent, udp: suspend () -> UdpTracker): List<PeerEndpoint> {
         val out = ArrayList<PeerEndpoint>()
-        var udp: UdpTracker? = null
-        val now = nowSecs()
+        val started = nowSecs()
         // group by tier, lowest tier first (BEP-12). `toSortedMap` is JVM-only, so sort the
         // entries explicitly to stay commonMain/Native-safe.
         val byTier = announceEntries.groupBy { it.tier }.entries.sortedBy { it.key }
@@ -629,12 +643,11 @@ class TorrentSession(
             var tierSatisfied = false
             for (entry in tier) {
                 // for periodic NONE re-announce, skip trackers not yet due
-                if (event == TrackerEvent.NONE && entry.nextAnnounceEpochSecs > now) continue
+                if (event == TrackerEvent.NONE && entry.nextAnnounceEpochSecs > started) continue
                 // BEP-12: once a tracker in this tier worked, don't hit the rest of the tier
                 if (tierSatisfied && event == TrackerEvent.NONE) break
-                val resp = announceOne(entry, event, udp)
-                udp = resp.second
-                val r = resp.first
+                val r = announceOne(entry, event, udp)
+                val now = nowSecs() // an announce can take a while
                 if (r != null) {
                     out.addAll(r.peers)
                     entry.markWorking(now, r.interval, r.minInterval, r.trackerId)
@@ -660,14 +673,14 @@ class TorrentSession(
     }
 
     /**
-     * Announce a single [entry]. Returns the response (or null on failure) and the UDP tracker
-     * to reuse (created lazily on first udp:// URL). HTTP and UDP are dispatched by scheme.
+     * Announce a single [entry] by the scheme of its URL. Returns null on failure. [udp] gives
+     * the round's UDP tracker.
      */
     private suspend fun announceOne(
         entry: AnnounceEntry,
         event: TrackerEvent,
-        existingUdp: UdpTracker?,
-    ): Pair<AnnounceResponse?, UdpTracker?> {
+        udp: suspend () -> UdpTracker,
+    ): AnnounceResponse? {
         val req = AnnounceRequest(
             infoHash = infoHash,
             peerId = peerId,
@@ -679,20 +692,19 @@ class TorrentSession(
             numWant = maxPeers,
             trackerId = entry.trackerId,
         )
-        var udp = existingUdp
         return try {
-            val resp = when {
+            when {
                 entry.url.startsWith("http") -> httpTracker?.announce(entry.url, req)
                 entry.url.startsWith("udp") -> {
-                    if (udp == null) udp = UdpTracker(network.bindUdp())
-                    val hp = parseHostPort(entry.url) ?: return null to udp
-                    udp.announce(hp.first, hp.second, req)
+                    val hp = parseHostPort(entry.url) ?: return null
+                    udp().announce(hp.first, hp.second, req)
                 }
                 else -> null
             }
-            resp to udp
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            null to udp
+            null
         }
     }
 
@@ -1025,7 +1037,7 @@ class TorrentSession(
                 ExtensionHandshake.build(metadataSize = torrent.infoBytes.size.toLong(), listenPort = listenPort),
             )
             pc.receiveLoop { msg -> handleMessage(ctx, msg) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             // structured-concurrency cancellation must propagate (rethrown after cleanup
             // in finally); never swallow it.
             throw e

@@ -135,6 +135,25 @@ data class AnnounceResponse(
 }
 
 /**
+ * The range an announce interval is held to. A tracker's number is a 64-bit integer that
+ * someone else chose: too small makes us hammer it, too large means never announcing again,
+ * and narrowing it unchecked can turn the second into the first.
+ */
+object AnnounceInterval {
+    /** The shortest wait between two regular announces, in seconds. */
+    const val MIN_SECONDS: Int = 60
+
+    /** The longest wait between two regular announces, in seconds. */
+    const val MAX_SECONDS: Int = 24 * 60 * 60
+
+    /** [seconds] within [MIN_SECONDS] and [MAX_SECONDS]. */
+    fun clamp(seconds: Long): Int = seconds.coerceIn(MIN_SECONDS.toLong(), MAX_SECONDS.toLong()).toInt()
+
+    /** A `min interval`, which may be as short as the tracker likes but not negative. */
+    fun clampMinimum(seconds: Long): Int = seconds.coerceIn(0L, MAX_SECONDS.toLong()).toInt()
+}
+
+/**
  * A tracker's response to a scrape: the per-info-hash swarm statistics. It ports the
  * arguments libtorrent passes to `request_callback::tracker_scrape_response`
  * (complete, incomplete, downloaded, downloaders).
@@ -205,7 +224,7 @@ class AnnounceEntry(
         fails = 0
         isWorking = true
         this.trackerId = trackerId
-        nextAnnounceEpochSecs = nowEpochSecs + interval.toLong().coerceAtLeast(0L)
+        nextAnnounceEpochSecs = nowEpochSecs + maxOf(interval, minInterval).toLong().coerceAtLeast(0L)
         minAnnounceEpochSecs = nowEpochSecs + minInterval.toLong().coerceAtLeast(0L)
     }
 
