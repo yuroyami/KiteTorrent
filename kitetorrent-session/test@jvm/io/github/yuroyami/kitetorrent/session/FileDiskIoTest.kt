@@ -5,12 +5,18 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.MissingDataException
+import io.github.yuroyami.kitetorrent.torrent.FileEntry
+import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** Proves [FileDiskIo] writes/reads real files and maps a piece across a file boundary. */
@@ -77,4 +83,55 @@ class FileDiskIoTest {
             dir.delete()
         }
     }
+
+    /** Three files of 10000 bytes in 16384 byte pieces; the middle one is as [middle] says. */
+    private fun withDisk(middle: FileEntry, priorities: IntArray? = null, body: suspend (File, FileDiskIo) -> Unit) {
+        val storage = FileStorage.of(
+            "d", 16384,
+            listOf(FileEntry("d/a", 10_000, 0), middle, FileEntry("d/c", 10_000, 20_000)),
+        )
+        val dir = Files.createTempDirectory("kitetorrent-disk").toFile()
+        try {
+            runBlocking {
+                val disk = FileDiskIo(storage, dir.absolutePath, Dispatchers.IO, priorities)
+                try { body(dir, disk) } finally { disk.close() }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aReadNeverPadsDataThatIsNotThere() = withDisk(FileEntry("d/b", 10_000, 10_000)) { dir, disk ->
+        assertFailsWith<MissingDataException> { disk.read(0, 0, 100) }
+        disk.write(0, 0, ByteArray(16384) { 1 })
+        assertEquals(16384, disk.read(0, 0, 16384).size)
+        disk.flush()
+        RandomAccessFile(File(dir, "d/b"), "rw").use { it.setLength(100) }
+        disk.read(0, 0, 10_100)
+        assertFailsWith<MissingDataException> { disk.read(0, 0, 10_101) }
+        assertFailsWith<MissingDataException> { disk.hashPiece(0) }
+        for ((offset, length) in listOf(Int.MAX_VALUE - 1024 to 16384, -1 to 1, 1 to 16384)) {
+            assertFailsWith<IllegalArgumentException> { disk.read(0, offset, length) }
+        }
+        Unit
+    }
+
+    @Test
+    fun excludedDataThatWasNeverWrittenIsMissingToo() =
+        withDisk(FileEntry("d/b", 10_000, 10_000), intArrayOf(4, 0, 4)) { dir, disk ->
+            disk.write(0, 0, ByteArray(10_000) { 1 })
+            assertFailsWith<MissingDataException> { disk.read(0, 0, 16384) }
+            disk.write(0, 10_000, ByteArray(6384) { 2 })
+            assertEquals(2, disk.read(0, 0, 16384)[16383])
+            assertTrue(!File(dir, "d/b").exists())
+        }
+
+    @Test
+    fun paddingIsZerosWithoutBeingWritten() =
+        withDisk(FileEntry("d/.pad", 10_000, 10_000, isPadFile = true)) { dir, disk ->
+            disk.write(0, 0, ByteArray(16384) { 1 })
+            assertTrue(disk.read(0, 0, 16384).contentEquals(ByteArray(16384) { if (it < 10_000) 1 else 0 }))
+            assertEquals(listOf("a"), File(dir, "d").list()!!.toList())
+        }
 }

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.protocol
 
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
+import io.github.yuroyami.kitetorrent.torrent.Merkle
 
 /**
  * One message of the BitTorrent peer wire protocol. This is the pure-Kotlin port of the
@@ -29,6 +30,12 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  * to a socket. Decoding is split: [PeerMessage.decode] parses ONE already-deframed
  * body (id byte + payload, the length prefix already stripped), while
  * [PeerMessage.tryReadMessage] does length-prefixed stream framing.
+ *
+ * Indices, offsets and lengths are unsigned on the wire. A value above [Int.MAX_VALUE]
+ * cannot name anything in a torrent, so decoding refuses it, and encoding refuses a
+ * negative one. The BEP-52 hash messages are the exception: they keep the raw bits so
+ * that a request with nonsense in it can still be answered with a matching reject. Check
+ * those with [HashRequestRules].
  */
 sealed class PeerMessage {
 
@@ -109,6 +116,8 @@ sealed class PeerMessage {
             val b = ByteArrayBuilder(13 + block.size)
             ByteIo.writeUInt32BE(b, (9 + block.size).toLong())
             b.append(id.toByte())
+            requireUnsigned(piece)
+            requireUnsigned(begin)
             ByteIo.writeUInt32BE(b, piece.toLong())
             ByteIo.writeUInt32BE(b, begin.toLong())
             b.append(block)
@@ -142,6 +151,10 @@ sealed class PeerMessage {
      * 16-bit big-endian value (`write_dht_port` emits `{0,0,0,3, 9, hi, lo}`).
      */
     data class Port(val port: Int) : PeerMessage() {
+        init {
+            require(port in 0..0xffff) { "port $port does not fit in 16 bits" }
+        }
+
         override val id: Int get() = MessageId.DHT_PORT
         override fun encode(): ByteArray {
             val b = ByteArrayBuilder(7)
@@ -189,12 +202,16 @@ sealed class PeerMessage {
      * `[len][20][uint8 extId][payload]`, len = `payload.size + 2`.
      */
     data class Extended(val extId: Int, val payload: ByteArray) : PeerMessage() {
+        init {
+            require(extId in 0..0xff) { "extended message id $extId does not fit in one byte" }
+        }
+
         override val id: Int get() = MessageId.EXTENDED
         override fun encode(): ByteArray {
             val b = ByteArrayBuilder(6 + payload.size)
             ByteIo.writeUInt32BE(b, (2 + payload.size).toLong())
             b.append(id.toByte())
-            b.append((extId and 0xff).toByte())
+            b.append(extId.toByte())
             b.append(payload)
             return b.toByteArray()
         }
@@ -226,6 +243,10 @@ sealed class PeerMessage {
         val length: Int,
         val proofLayers: Int,
     ) : PeerMessage() {
+        init {
+            requireRoot(piecesRoot)
+        }
+
         override val id: Int get() = MessageId.HASH_REQUEST
         override fun encode(): ByteArray = encodeHashHeader(id, piecesRoot, baseLayer, index, length, proofLayers, null)
 
@@ -264,6 +285,11 @@ sealed class PeerMessage {
         val proofLayers: Int,
         val hashes: List<ByteArray>,
     ) : PeerMessage() {
+        init {
+            requireRoot(piecesRoot)
+            require(hashes.all { it.size == Merkle.HASH_SIZE }) { "every merkle hash must be 32 bytes" }
+        }
+
         override val id: Int get() = MessageId.HASHES
         override fun encode(): ByteArray = encodeHashHeader(id, piecesRoot, baseLayer, index, length, proofLayers, hashes)
 
@@ -305,6 +331,10 @@ sealed class PeerMessage {
         val length: Int,
         val proofLayers: Int,
     ) : PeerMessage() {
+        init {
+            requireRoot(piecesRoot)
+        }
+
         override val id: Int get() = MessageId.HASH_REJECT
         override fun encode(): ByteArray = encodeHashHeader(id, piecesRoot, baseLayer, index, length, proofLayers, null)
 
@@ -355,6 +385,19 @@ sealed class PeerMessage {
     }
 
     companion object {
+        /**
+         * The largest message body [tryReadMessage] accepts unless told otherwise. A block
+         * needs 16 KiB and the largest hash reply 256 KiB, and 1 MiB of bitfield covers
+         * eight million pieces, so no honest peer comes near it.
+         */
+        const val DEFAULT_MAX_MESSAGE_LENGTH: Int = 1 shl 20
+
+        private fun requireUnsigned(value: Int) =
+            require(value >= 0) { "a peer message cannot carry the negative value $value" }
+
+        private fun requireRoot(root: ByteArray) =
+            require(root.size == Merkle.HASH_SIZE) { "pieces root must be 32 bytes, was ${root.size}" }
+
         /** Encode a body-less message: `[len=1][id]`. */
         private fun encodeEmpty(id: Int): ByteArray =
             byteArrayOf(0, 0, 0, 1, id.toByte())
@@ -371,6 +414,7 @@ sealed class PeerMessage {
             out[4] = id.toByte()
             var p = 5
             for (v in ints) {
+                requireUnsigned(v)
                 out[p++] = ((v ushr 24) and 0xff).toByte()
                 out[p++] = ((v ushr 16) and 0xff).toByte()
                 out[p++] = ((v ushr 8) and 0xff).toByte()
@@ -386,9 +430,8 @@ sealed class PeerMessage {
          * Encode a BEP-52 v2 hash message: `[len][id][pieces_root 32][int32 base]
          * [int32 index][int32 length][int32 proof_layers]( [hash 32]... )`. When
          * [hashes] is non-null its 32-byte entries are appended (the `hashes` message);
-         * for `hash_request`/`hash_reject` pass null. [piecesRoot] is written verbatim;
-         * libtorrent always emits exactly 32 bytes here, so callers should supply a
-         * 32-byte root.
+         * for `hash_request`/`hash_reject` pass null.
+         * The message constructors have already checked every width.
          */
         private fun encodeHashHeader(
             id: Int,
@@ -399,9 +442,7 @@ sealed class PeerMessage {
             proofLayers: Int,
             hashes: List<ByteArray>?,
         ): ByteArray {
-            var hashesBytes = 0
-            if (hashes != null) for (h in hashes) hashesBytes += h.size
-            val bodyLen = 1 + piecesRoot.size + 16 + hashesBytes // id + root + 4 int32 + hashes
+            val bodyLen = 1 + HASH_HEADER_SIZE + (hashes?.size ?: 0) * Merkle.HASH_SIZE
             val b = ByteArrayBuilder(4 + bodyLen)
             ByteIo.writeUInt32BE(b, bodyLen.toLong())
             b.append(id.toByte())
@@ -419,101 +460,130 @@ sealed class PeerMessage {
          * stripped, so [frame] is `[id][payload...]` (length >= 1 for a real message).
          * An empty [frame] is a keep-alive (the caller saw `length == 0`).
          *
-         * Mirrors the per-type `on_*` parsers and the `dispatch_message` switch. Frames
-         * that are too short for their declared type fall through to [Unknown] rather
-         * than throwing, so a caller looping over a buffer never crashes on a peer that
-         * sends a malformed body. The connection layer decides whether to disconnect.
+         * Mirrors the per-type `on_*` parsers and the `dispatch_message` switch. An id this
+         * codec does not know becomes [Unknown]. A known id whose body has the wrong width,
+         * or a value that cannot be right, throws [MalformedMessageException]: libtorrent
+         * disconnects such a peer, because nothing after it can be trusted either.
          */
+        @Throws(MalformedMessageException::class)
         fun decode(frame: ByteArray): PeerMessage {
             if (frame.isEmpty()) return KeepAlive
             val id = frame[0].toInt() and 0xff
             return when (id) {
-                MessageId.CHOKE -> Choke
-                MessageId.UNCHOKE -> Unchoke
-                MessageId.INTERESTED -> Interested
-                MessageId.NOT_INTERESTED -> NotInterested
-                MessageId.HAVE ->
-                    if (frame.size >= 5) Have(ByteIo.readUInt32BEAsInt(frame, 1))
-                    else Unknown(id, frame.copyOfRange(1, frame.size))
+                MessageId.CHOKE -> Choke.also { requireSize(id, frame, 1) }
+                MessageId.UNCHOKE -> Unchoke.also { requireSize(id, frame, 1) }
+                MessageId.INTERESTED -> Interested.also { requireSize(id, frame, 1) }
+                MessageId.NOT_INTERESTED -> NotInterested.also { requireSize(id, frame, 1) }
+                MessageId.HAVE_ALL -> HaveAll.also { requireSize(id, frame, 1) }
+                MessageId.HAVE_NONE -> HaveNone.also { requireSize(id, frame, 1) }
+                MessageId.HAVE -> {
+                    requireSize(id, frame, 5)
+                    Have(readIndex(id, frame, 1))
+                }
+                MessageId.SUGGEST -> {
+                    requireSize(id, frame, 5)
+                    Suggest(readIndex(id, frame, 1))
+                }
+                MessageId.ALLOWED_FAST -> {
+                    requireSize(id, frame, 5)
+                    AllowedFast(readIndex(id, frame, 1))
+                }
                 MessageId.BITFIELD -> {
                     val raw = frame.copyOfRange(1, frame.size)
+                    if (raw.size > Int.MAX_VALUE / 8) throw MalformedMessageException(id, "bitfield is too long")
                     Bitfield(io.github.yuroyami.kitetorrent.Bitfield.fromBytes(raw, raw.size * 8))
                 }
-                MessageId.REQUEST ->
-                    if (frame.size >= 13) Request(
-                        ByteIo.readUInt32BEAsInt(frame, 1),
-                        ByteIo.readUInt32BEAsInt(frame, 5),
-                        ByteIo.readUInt32BEAsInt(frame, 9),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.PIECE ->
-                    if (frame.size >= 9) Piece(
-                        ByteIo.readUInt32BEAsInt(frame, 1),
-                        ByteIo.readUInt32BEAsInt(frame, 5),
-                        frame.copyOfRange(9, frame.size),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.CANCEL ->
-                    if (frame.size >= 13) Cancel(
-                        ByteIo.readUInt32BEAsInt(frame, 1),
-                        ByteIo.readUInt32BEAsInt(frame, 5),
-                        ByteIo.readUInt32BEAsInt(frame, 9),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.DHT_PORT ->
-                    if (frame.size >= 3) Port(ByteIo.readUInt16BE(frame, 1))
-                    else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.SUGGEST ->
-                    if (frame.size >= 5) Suggest(ByteIo.readUInt32BEAsInt(frame, 1))
-                    else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.HAVE_ALL -> HaveAll
-                MessageId.HAVE_NONE -> HaveNone
-                MessageId.REJECT_REQUEST ->
-                    if (frame.size >= 13) RejectRequest(
-                        ByteIo.readUInt32BEAsInt(frame, 1),
-                        ByteIo.readUInt32BEAsInt(frame, 5),
-                        ByteIo.readUInt32BEAsInt(frame, 9),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.ALLOWED_FAST ->
-                    if (frame.size >= 5) AllowedFast(ByteIo.readUInt32BEAsInt(frame, 1))
-                    else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.EXTENDED ->
-                    if (frame.size >= 2) Extended(frame[1].toInt() and 0xff, frame.copyOfRange(2, frame.size))
-                    else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.HASH_REQUEST ->
-                    if (frame.size >= 1 + HASH_HEADER_SIZE) HashRequest(
+                MessageId.REQUEST -> {
+                    requireSize(id, frame, 13)
+                    Request(readIndex(id, frame, 1), readIndex(id, frame, 5), readIndex(id, frame, 9))
+                }
+                MessageId.CANCEL -> {
+                    requireSize(id, frame, 13)
+                    Cancel(readIndex(id, frame, 1), readIndex(id, frame, 5), readIndex(id, frame, 9))
+                }
+                MessageId.REJECT_REQUEST -> {
+                    requireSize(id, frame, 13)
+                    RejectRequest(readIndex(id, frame, 1), readIndex(id, frame, 5), readIndex(id, frame, 9))
+                }
+                MessageId.PIECE -> {
+                    requireAtLeast(id, frame, 9)
+                    Piece(readIndex(id, frame, 1), readIndex(id, frame, 5), frame.copyOfRange(9, frame.size))
+                }
+                MessageId.DHT_PORT -> {
+                    requireSize(id, frame, 3)
+                    Port(ByteIo.readUInt16BE(frame, 1))
+                }
+                MessageId.EXTENDED -> {
+                    requireAtLeast(id, frame, 2)
+                    Extended(frame[1].toInt() and 0xff, frame.copyOfRange(2, frame.size))
+                }
+                MessageId.HASH_REQUEST -> {
+                    requireSize(id, frame, 1 + HASH_HEADER_SIZE)
+                    HashRequest(
                         frame.copyOfRange(1, 33),
                         ByteIo.readUInt32BEAsInt(frame, 33),
                         ByteIo.readUInt32BEAsInt(frame, 37),
                         ByteIo.readUInt32BEAsInt(frame, 41),
                         ByteIo.readUInt32BEAsInt(frame, 45),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.HASHES ->
-                    // header (49 bytes incl. id) then a whole number of 32-byte hashes.
-                    if (frame.size >= 1 + HASH_HEADER_SIZE && (frame.size - (1 + HASH_HEADER_SIZE)) % 32 == 0) {
-                        val count = (frame.size - (1 + HASH_HEADER_SIZE)) / 32
-                        val hashes = ArrayList<ByteArray>(count)
-                        var p = 1 + HASH_HEADER_SIZE
-                        repeat(count) {
-                            hashes.add(frame.copyOfRange(p, p + 32))
-                            p += 32
-                        }
-                        Hashes(
-                            frame.copyOfRange(1, 33),
-                            ByteIo.readUInt32BEAsInt(frame, 33),
-                            ByteIo.readUInt32BEAsInt(frame, 37),
-                            ByteIo.readUInt32BEAsInt(frame, 41),
-                            ByteIo.readUInt32BEAsInt(frame, 45),
-                            hashes,
-                        )
-                    } else Unknown(id, frame.copyOfRange(1, frame.size))
-                MessageId.HASH_REJECT ->
-                    if (frame.size >= 1 + HASH_HEADER_SIZE) HashReject(
+                    )
+                }
+                MessageId.HASHES -> decodeHashes(frame)
+                MessageId.HASH_REJECT -> {
+                    requireSize(id, frame, 1 + HASH_HEADER_SIZE)
+                    HashReject(
                         frame.copyOfRange(1, 33),
                         ByteIo.readUInt32BEAsInt(frame, 33),
                         ByteIo.readUInt32BEAsInt(frame, 37),
                         ByteIo.readUInt32BEAsInt(frame, 41),
                         ByteIo.readUInt32BEAsInt(frame, 45),
-                    ) else Unknown(id, frame.copyOfRange(1, frame.size))
+                    )
+                }
                 else -> Unknown(id, frame.copyOfRange(1, frame.size))
             }
+        }
+
+        /**
+         * A `hashes` body: the header, then exactly the hashes the header promises. The
+         * count is checked before anything is copied, as libtorrent's `on_hashes` does.
+         */
+        private fun decodeHashes(frame: ByteArray): Hashes {
+            val id = MessageId.HASHES
+            requireAtLeast(id, frame, 1 + HASH_HEADER_SIZE)
+            val baseLayer = ByteIo.readUInt32BEAsInt(frame, 33)
+            val index = ByteIo.readUInt32BEAsInt(frame, 37)
+            val length = ByteIo.readUInt32BEAsInt(frame, 41)
+            val proofLayers = ByteIo.readUInt32BEAsInt(frame, 45)
+            if (!HashRequestRules.isWellFormed(baseLayer, index, length, proofLayers)) {
+                throw MalformedMessageException(id, "header is out of range")
+            }
+            val count = length.toLong() + HashRequestRules.proofHashCount(length, proofLayers)
+            if (frame.size.toLong() != 1 + HASH_HEADER_SIZE + count * Merkle.HASH_SIZE) {
+                throw MalformedMessageException(id, "header promises $count hashes, body is ${frame.size} bytes")
+            }
+            val hashes = ArrayList<ByteArray>(count.toInt())
+            for (p in 1 + HASH_HEADER_SIZE until frame.size step Merkle.HASH_SIZE) {
+                hashes.add(frame.copyOfRange(p, p + Merkle.HASH_SIZE))
+            }
+            return Hashes(frame.copyOfRange(1, 33), baseLayer, index, length, proofLayers, hashes)
+        }
+
+        private fun requireSize(id: Int, frame: ByteArray, size: Int) {
+            if (frame.size != size) {
+                throw MalformedMessageException(id, "body is ${frame.size} bytes, must be $size")
+            }
+        }
+
+        private fun requireAtLeast(id: Int, frame: ByteArray, size: Int) {
+            if (frame.size < size) {
+                throw MalformedMessageException(id, "body is ${frame.size} bytes, must be at least $size")
+            }
+        }
+
+        /** Read a piece index, an offset or a length. */
+        private fun readIndex(id: Int, frame: ByteArray, off: Int): Int {
+            val value = ByteIo.readUInt32BE(frame, off)
+            if (value > Int.MAX_VALUE) throw MalformedMessageException(id, "value $value is out of range")
+            return value.toInt()
         }
 
         /**
@@ -526,31 +596,55 @@ sealed class PeerMessage {
          * half of libtorrent's `m_recv_buffer` packet machinery: read a 4-byte length,
          * then wait for that many body bytes before dispatching.
          *
-         * A declared length of 0 is a keep-alive consuming 4 bytes. The length is read
-         * as unsigned; a peer announcing an absurd length (here, anything that would
-         * overflow a signed Int frame) yields a [BadFrameLengthException] so callers
-         * can disconnect rather than try to allocate it.
+         * A declared length of 0 is a keep-alive consuming 4 bytes. A declared length above
+         * [maxMessageLength] throws at once, so a caller never buffers towards a size that
+         * the peer made up.
+         *
+         * @throws PeerWireException if the peer broke the protocol; disconnect it.
+         * @throws IllegalArgumentException if [offset] is outside [buffer].
          */
-        fun tryReadMessage(buffer: ByteArray, offset: Int = 0): Pair<PeerMessage, Int>? {
+        @Throws(PeerWireException::class)
+        fun tryReadMessage(
+            buffer: ByteArray,
+            offset: Int = 0,
+            maxMessageLength: Int = DEFAULT_MAX_MESSAGE_LENGTH,
+        ): Pair<PeerMessage, Int>? {
+            require(offset in 0..buffer.size) { "offset $offset is outside a buffer of ${buffer.size} bytes" }
+            require(maxMessageLength >= 0) { "maxMessageLength must not be negative, was $maxMessageLength" }
             val available = buffer.size - offset
             if (available < 4) return null
             val len = ByteIo.readUInt32BE(buffer, offset) // unsigned, as Long
             if (len == 0L) return KeepAlive to 4
-            // A frame longer than Int.MAX_VALUE can't be addressed in a ByteArray and
-            // is certainly a malformed/hostile peer; surface it instead of looping forever.
-            if (len > Int.MAX_VALUE.toLong()) throw BadFrameLengthException(len)
-            val bodyLen = len.toInt()
-            val total = 4 + bodyLen
+            if (len > maxMessageLength) throw BadFrameLengthException(len, maxMessageLength)
+            val total = 4 + len
             if (available < total) return null // body not fully buffered yet
-            val body = buffer.copyOfRange(offset + 4, offset + total)
-            return decode(body) to total
+            // total is now at most the buffer size, so it fits an Int
+            val body = buffer.copyOfRange(offset + 4, offset + total.toInt())
+            return decode(body) to total.toInt()
         }
     }
 }
 
-/** Thrown by [PeerMessage.tryReadMessage] when a peer announces an unaddressable frame length. */
-class BadFrameLengthException(val declaredLength: Long) :
-    RuntimeException("peer announced frame length $declaredLength (exceeds Int.MAX_VALUE)")
+/**
+ * A peer broke the wire protocol. Its stream cannot be trusted any more, so the only
+ * answer is to close the connection.
+ */
+open class PeerWireException(message: String) : RuntimeException(message)
+
+/** A peer announced a message longer than the receiver accepts. */
+class BadFrameLengthException(
+    /** The announced body length, 0 to 2^32-1. */
+    val declaredLength: Long,
+    /** The limit it exceeds. */
+    val maxLength: Int,
+) : PeerWireException("peer announced a message of $declaredLength bytes, the limit is $maxLength")
+
+/** A message with a known id whose body does not have the shape that id requires. */
+class MalformedMessageException(
+    /** The id byte of the message. */
+    val messageId: Int,
+    reason: String,
+) : PeerWireException("malformed peer message $messageId: $reason")
 
 /**
  * The numeric BitTorrent peer-message ids. This is a faithful copy of the
@@ -580,8 +674,7 @@ object MessageId {
     /** Extension protocol (BEP-10). */
     const val EXTENDED: Int = 20
 
-    // BitTorrent v2 hash messages (BEP-52). Defined for completeness. They are not
-    // modelled as PeerMessage subtypes in v0.
+    // BitTorrent v2 hash messages (BEP-52). See HashRequestRules for their limits.
     const val HASH_REQUEST: Int = 21
     const val HASHES: Int = 22
     const val HASH_REJECT: Int = 23

@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.torrent.FileStorage
 
 /** A block within a piece: [piece] index, byte [offset] into the piece, and [length]. */
 data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
@@ -22,13 +23,23 @@ data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
  */
 interface DiskIo {
 
-    /** Read [length] bytes at [offset] within [piece]. */
+    /**
+     * Read [length] bytes at [offset] within [piece].
+     *
+     * The result is always exactly [length] bytes of real data. A range outside the piece
+     * throws [IllegalArgumentException], and data that was never written throws
+     * [MissingDataException]; an implementation must not fill the gap with zeros, because
+     * the caller would send them to a peer.
+     */
     suspend fun read(piece: Int, offset: Int, length: Int): ByteArray
 
     /** Write [data] at [offset] within [piece]. The bytes are owned by the callee after the call. */
     suspend fun write(piece: Int, offset: Int, data: ByteArray)
 
-    /** Hash a fully-downloaded [piece] for verification against the torrent's hashes. */
+    /**
+     * Hash a fully-downloaded [piece] for verification against the torrent's hashes.
+     * Throws [MissingDataException] if part of the piece was never written.
+     */
     suspend fun hashPiece(piece: Int): PieceHashes
 
     /** Which pieces do we already have on disk? Drives the initial resume/recheck. */
@@ -55,6 +66,18 @@ interface DiskIo {
      * default is a no-op for backends without on-disk file names.
      */
     suspend fun rename(fileIndex: Int, newName: String) {}
+}
+
+/** A read reached data that is not on disk, for example past the end of a file that was cut short. */
+class MissingDataException(message: String) : Exception(message)
+
+/** Throws unless [length] bytes at [offset] lie inside [piece]. Written so that no sum can wrap. */
+internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int) {
+    require(piece in 0 until numPieces) { "piece $piece is outside 0 until $numPieces" }
+    val size = pieceSize(piece)
+    require(offset in 0..size && length in 0..size - offset) {
+        "$length bytes at $offset are outside piece $piece of $size bytes"
+    }
 }
 
 /**

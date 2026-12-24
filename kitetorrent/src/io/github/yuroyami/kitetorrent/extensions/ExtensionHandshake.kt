@@ -25,6 +25,9 @@ object ExtensionHandshake {
     const val UT_METADATA_ID = 1
     const val UT_PEX_ID = 2
 
+    /** The ids a peer may assign to an extension. Id 0 is the handshake, and turns an extension off. */
+    val MESSAGE_IDS: IntRange = 1..255
+
     /** Build our handshake payload. [metadataSize] is included only when we know the info size. */
     fun build(
         metadataSize: Long? = null,
@@ -32,6 +35,8 @@ object ExtensionHandshake {
         listenPort: Int? = null,
         supportUtPex: Boolean = true,
     ): ByteArray {
+        require(metadataSize == null || metadataSize > 0) { "metadataSize must be positive, was $metadataSize" }
+        require(listenPort == null || listenPort in 0..0xffff) { "listenPort $listenPort does not fit in 16 bits" }
         val m = Entry.dict()
         m["ut_metadata"] = Entry.of(UT_METADATA_ID.toLong())
         if (supportUtPex) m["ut_pex"] = Entry.of(UT_PEX_ID.toLong())
@@ -50,17 +55,37 @@ object ExtensionHandshake {
         val metadataSize: Long?,
         val clientVersion: String?,
     ) {
-        val supportsMetadata: Boolean get() = utMetadataId != null && utMetadataId != 0
+        val supportsMetadata: Boolean get() = utMetadataId != null
     }
 
-    fun parse(payload: ByteArray): Parsed? {
+    /**
+     * Read a peer's handshake, or null if [payload] is not a bencoded dictionary.
+     *
+     * A field that cannot be right is reported as absent, because the rest of the handshake
+     * is still good: an extension id outside [MESSAGE_IDS], an id that the peer gave to more
+     * than one extension (a message sent under it would be ambiguous), and a metadata size
+     * that is not between 1 and [maxMetadataSize].
+     */
+    fun parse(payload: ByteArray, maxMetadataSize: Int = UtMetadata.MAX_METADATA_SIZE): Parsed? {
         val node = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (node.type != BdecodeNode.Type.DICT) return null
         val m = node.dictFindDict("m")
-        val utMetadata = if (m.isValid) m.dictFindIntValue("ut_metadata", 0L).toInt().takeIf { it != 0 } else null
-        val utPex = if (m.isValid) m.dictFindIntValue("ut_pex", 0L).toInt().takeIf { it != 0 } else null
-        val size = node.dictFindInt("metadata_size").takeIf { it.isValid }?.intValue()
+        val ids = if (m.isValid) usableIds(m) else emptyMap()
+        val size = node.dictFindIntValue("metadata_size", 0L).takeIf { it in 1..maxMetadataSize }
         val version = node.dictFindString("v").takeIf { it.isValid }?.stringValue()
-        return Parsed(utMetadata, utPex, size, version)
+        return Parsed(ids["ut_metadata"], ids["ut_pex"], size, version)
+    }
+
+    private fun usableIds(m: BdecodeNode): Map<String, Int> {
+        val byId = HashMap<Int, MutableSet<String>>()
+        for (i in 0 until m.dictSize()) {
+            val (name, value) = m.dictAt(i)
+            if (value.type != BdecodeNode.Type.INT) continue
+            val id = value.intValue()
+            if (id in MESSAGE_IDS.first..MESSAGE_IDS.last) {
+                byId.getOrPut(id.toInt()) { HashSet() }.add(name.decodeToString())
+            }
+        }
+        return byId.entries.filter { it.value.size == 1 }.associate { (id, names) -> names.single() to id }
     }
 }

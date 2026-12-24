@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.peer
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import kotlin.test.Test
@@ -182,7 +183,7 @@ class PeerConnectionTest {
 
     @Test
     fun receiveLoop_rejectsOversizedFrame() = runSuspendTest {
-        // A length prefix declaring a 2 MiB body, over the 1 MiB cap ⇒ ProtocolException
+        // A length prefix declaring a 2 MiB body, over the 1 MiB cap ⇒ BadFrameLengthException
         // before any body is read.
         val twoMiB = 2 * 1024 * 1024
         val header = byteArrayOf(
@@ -194,7 +195,7 @@ class PeerConnectionTest {
         val fake = FakeDuplex(inbound = header)
         val conn = PeerConnection(fake, infoHash, ourPeerId, numPieces)
 
-        assertFailsWith<ProtocolException> {
+        assertFailsWith<BadFrameLengthException> {
             conn.receiveLoop { /* ignore */ }
         }
     }

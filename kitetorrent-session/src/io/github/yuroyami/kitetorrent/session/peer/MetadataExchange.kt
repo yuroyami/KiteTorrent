@@ -39,7 +39,6 @@ class MetadataExchange(
      */
     suspend fun fetch(timeoutMillis: Long = 30_000): ByteArray? = coroutineScope {
         val result = CompletableDeferred<ByteArray?>()
-        var theirMetadataId = -1
         var transfer: MetadataTransfer? = null
 
         // 1. send our extension handshake (we advertise ut_metadata = id 1).
@@ -52,20 +51,17 @@ class MetadataExchange(
                     if (msg !is PeerMessage.Extended) return@receiveLoop
                     when (msg.extId) {
                         ExtensionHandshake.HANDSHAKE_ID -> {
-                            val hs = ExtensionHandshake.parse(msg.payload)
+                            // parse() drops a size that is missing, zero or above the cap
+                            // (libtorrent's `m_metadata_size` check), so the buffer below
+                            // can never be larger than MAX_METADATA_SIZE.
+                            val hs = ExtensionHandshake.parse(msg.payload, MAX_METADATA_SIZE)
                             val size = hs?.metadataSize
-                            // CAP the advertised metadata size BEFORE allocating any buffer: reject a
-                            // missing/zero/too-large size (libtorrent's `m_metadata_size` sanity gate),
-                            // and validate the implied piece count is sane too.
-                            if (hs?.supportsMetadata == true && size != null &&
-                                size in 1..MAX_METADATA_SIZE &&
-                                UtMetadata.pieceCount(size.toInt()) in 1..MAX_METADATA_PIECES
-                            ) {
-                                theirMetadataId = hs.utMetadataId!!
-                                val t = MetadataTransfer(size.toInt())
+                            val metadataId = hs?.utMetadataId
+                            if (metadataId != null && size != null) {
+                                val t = MetadataTransfer(size.toInt(), MAX_METADATA_SIZE)
                                 transfer = t
                                 for (piece in t.missingPieces()) {
-                                    pc.sendExtended(theirMetadataId, UtMetadata.encodeRequest(piece))
+                                    pc.sendExtended(metadataId, UtMetadata.encodeRequest(piece))
                                 }
                             } else {
                                 result.complete(null) // peer has no metadata to give (or an absurd size)
@@ -95,13 +91,6 @@ class MetadataExchange(
 
     companion object {
         /** Sanity cap on advertised metadata size (libtorrent's default is similar). */
-        const val MAX_METADATA_SIZE: Long = 8L * 1024 * 1024
-
-        /**
-         * Sanity cap on the number of 16 KiB metadata pieces implied by the advertised size
-         * (the `MAX_METADATA_SIZE` / 16 KiB ceiling). Guards the request fan-out before we
-         * allocate the assembly buffer.
-         */
-        const val MAX_METADATA_PIECES: Int = (MAX_METADATA_SIZE / (16L * 1024)).toInt()
+        const val MAX_METADATA_SIZE: Int = UtMetadata.MAX_METADATA_SIZE
     }
 }

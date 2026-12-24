@@ -28,8 +28,11 @@ import kotlinx.io.files.SystemFileSystem
  * therefore guarded by its own [Mutex] making each seek+transfer atomic, and the
  * handle map itself is guarded so lazy-open is race-free.
  *
- * Part-file: blocks that belong to excluded (priority-0) files or BEP-47 padding
- * files are not written to the real files. They are routed into a side `<name>.parts`
+ * Padding: the bytes of a BEP-47 pad file are zeros by definition, so they are never
+ * written and always read as zeros.
+ *
+ * Part-file: blocks that belong to excluded (priority-0) files
+ * are not written to the real files. They are routed into a side `<name>.parts`
  * file (libtorrent's `part_file`, part_file.cpp), keyed by piece index, so the data
  * is still readable for hashing/verification and is reclaimed when the file's
  * priority later rises. This mirrors libtorrent's behavior of never touching the
@@ -71,7 +74,7 @@ class FileDiskIo(
     /** Files preallocated already (only relevant in [StorageMode.ALLOCATE]). */
     private val allocated = HashSet<Int>()
 
-    // ---- part-file state (excluded / pad blocks) -------------------------------------
+    // ---- part-file state (excluded blocks) -------------------------------------
 
     private var partHandle: RandomAccessStorage? = null
     private val partLock = Mutex()
@@ -82,7 +85,7 @@ class FileDiskIo(
     private fun relPath(fileIndex: Int): String = renamedPaths[fileIndex] ?: storage.files[fileIndex].path
 
     private fun isExcluded(fileIndex: Int): Boolean {
-        if (storage.files[fileIndex].isPadFile) return true
+        if (storage.files[fileIndex].isPadFile) return true // no file on disk to open or move
         val p = filePriorities ?: return false
         return fileIndex < p.size && p[fileIndex] == 0
     }
@@ -145,11 +148,13 @@ class FileDiskIo(
     }
 
     override suspend fun read(piece: Int, offset: Int, length: Int): ByteArray = withContext(dispatcher) {
+        storage.requireBlockRange(piece, offset, length)
         val out = ByteArray(length)
         val absStart = piece.toLong() * pieceLength + offset
         for (seg in segments(absStart, length)) {
+            if (storage.files[seg.fileIndex].isPadFile) continue // zeros by definition (BEP 47)
             if (isExcluded(seg.fileIndex)) {
-                // data for excluded/pad files lives in the part-file at (piece, pieceOffset)
+                // data for excluded files lives in the part-file at (piece, pieceOffset)
                 readPart(piece, offset + seg.bufOffset, out, seg.bufOffset, seg.len)
             } else {
                 val h = handleFor(seg.fileIndex)
@@ -157,7 +162,7 @@ class FileDiskIo(
                     var done = 0
                     while (done < seg.len) {
                         val n = h.readAt(seg.fileOffset + done, out, seg.bufOffset + done, seg.len - done)
-                        if (n <= 0) break // hole (unwritten), so leave it as zero
+                        if (n <= 0) throw MissingDataException("${relPath(seg.fileIndex)} ends inside piece $piece")
                         done += n
                     }
                 }
@@ -167,8 +172,10 @@ class FileDiskIo(
     }
 
     override suspend fun write(piece: Int, offset: Int, data: ByteArray): Unit = withContext(dispatcher) {
+        storage.requireBlockRange(piece, offset, data.size)
         val absStart = piece.toLong() * pieceLength + offset
         for (seg in segments(absStart, data.size)) {
+            if (storage.files[seg.fileIndex].isPadFile) continue // nothing to keep, reads are always zeros
             if (isExcluded(seg.fileIndex)) {
                 writePart(piece, offset + seg.bufOffset, data, seg.bufOffset, seg.len)
             } else {
@@ -182,12 +189,12 @@ class FileDiskIo(
 
     private suspend fun readPart(piece: Int, offsetInPiece: Int, into: ByteArray, intoOff: Int, len: Int) {
         partLock.withLock {
-            val slot = partSlots[piece] ?: return@withLock // unwritten → leave zeros
+            val slot = partSlots[piece] ?: throw MissingDataException("piece $piece is not in the part file")
             val h = partFileLocked()
             var done = 0
             while (done < len) {
                 val n = h.readAt(slotOffset(slot, offsetInPiece) + done, into, intoOff + done, len - done)
-                if (n <= 0) break
+                if (n <= 0) throw MissingDataException("the part file ends inside piece $piece")
                 done += n
             }
         }

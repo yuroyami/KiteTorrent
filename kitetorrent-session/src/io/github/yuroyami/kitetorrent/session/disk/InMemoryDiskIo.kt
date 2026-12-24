@@ -24,11 +24,13 @@ class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
     private fun absolute(piece: Int, offset: Int): Int = piece.toLong().times(pieceLength).plus(offset).toInt()
 
     override suspend fun read(piece: Int, offset: Int, length: Int): ByteArray {
+        storage.requireBlockRange(piece, offset, length)
         val start = absolute(piece, offset)
         return data.copyOfRange(start, start + length)
     }
 
     override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+        storage.requireBlockRange(piece, offset, data.size)
         val start = absolute(piece, offset)
         data.copyInto(this.data, start)
         // mark the piece written once its final byte has been filled (best-effort)

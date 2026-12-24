@@ -2,8 +2,10 @@ package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
+import io.github.yuroyami.kitetorrent.protocol.PeerWireException
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -268,8 +270,8 @@ class PeerConnection(
      * orchestrator can react (e.g. pick blocks on unchoke).
      *
      * The loop ends normally when [ByteStream.readExactly] reports end-of-stream;
-     * frame-length sanity is enforced ([BadFrameLengthException] for an unaddressable
-     * length, [ProtocolException] for a length exceeding [maxMessageLength]).
+     * a frame longer than [maxMessageLength] throws [BadFrameLengthException] before any of
+     * it is read, and a malformed one throws another [PeerWireException].
      *
      * @param onMessage invoked for each decoded message after state is updated.
      * @param maxMessageLength reject any single message body larger than this (a
@@ -291,15 +293,9 @@ class PeerConnection(
                 onMessage(PeerMessage.KeepAlive)
                 continue
             }
-            if (len > Int.MAX_VALUE.toLong()) {
-                throw BadFrameLengthException(len)
-            }
-            val bodyLen = len.toInt()
-            if (bodyLen > maxMessageLength) {
-                throw ProtocolException("peer announced oversized message: $bodyLen > $maxMessageLength bytes")
-            }
+            if (len > maxMessageLength) throw BadFrameLengthException(len, maxMessageLength)
 
-            val body = conn.readExactly(bodyLen)
+            val body = conn.readExactly(len.toInt())
             val msg = PeerMessage.decode(body)
             applyIncoming(msg)
             onMessage(msg)
@@ -309,7 +305,7 @@ class PeerConnection(
     /**
      * Like [receiveLoop] but swallows the end-of-stream / cancellation exception so a
      * normal peer disconnect returns instead of throwing. Protocol violations
-     * ([ProtocolException], [BadFrameLengthException]) still propagate. A peer that
+     * ([PeerWireException]) still propagate. A peer that
      * breaks framing must be disconnected, which libtorrent does the same way.
      */
     suspend fun receiveLoopCatching(
@@ -323,9 +319,7 @@ class PeerConnection(
             // the parent scope is shutting us down. Mark the connection over and rethrow.
             disconnected = true
             throw e
-        } catch (e: ProtocolException) {
-            throw e
-        } catch (e: BadFrameLengthException) {
+        } catch (e: PeerWireException) {
             throw e
         } catch (_: Throwable) {
             // end-of-stream / socket closed: the connection is over normally.
@@ -544,7 +538,7 @@ class PeerConnection(
          * unusually large `bitfield` this 1 MiB cap is comfortably above anything a
          * conforming peer sends while bounding a hostile allocation.
          */
-        const val DEFAULT_MAX_MESSAGE_LENGTH: Int = 1 shl 20 // 1 MiB
+        const val DEFAULT_MAX_MESSAGE_LENGTH: Int = PeerMessage.DEFAULT_MAX_MESSAGE_LENGTH
 
         /** Read a 4-byte big-endian length prefix as an unsigned [Long] (0..2^32-1). */
         private fun readUInt32BE(b: ByteArray): Long =
@@ -583,15 +577,7 @@ class HandshakeException(message: String) : RuntimeException(message)
 
 /**
  * Thrown by [PeerConnection.receiveLoop] when a peer violates the wire protocol
- * (for example a wrong-sized bitfield, or an oversized frame). These match the family
+ * (for example with a wrong-sized bitfield). These match the family
  * of `peer_error` disconnects in libtorrent. The connection must be closed.
  */
-class ProtocolException(message: String) : RuntimeException(message)
-
-/**
- * Thrown by [PeerConnection.receiveLoop] when a peer announces a frame longer than
- * an addressable [ByteArray] (> `Int.MAX_VALUE`). Such a frame is malformed or hostile.
- * It is distinct from [ProtocolException] so callers can log the offending length.
- */
-class BadFrameLengthException(val declaredLength: Long) :
-    RuntimeException("peer announced frame length $declaredLength (exceeds Int.MAX_VALUE)")
+class ProtocolException(message: String) : PeerWireException(message)

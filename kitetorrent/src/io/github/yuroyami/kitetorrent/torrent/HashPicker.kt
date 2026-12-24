@@ -122,12 +122,9 @@ class HashPicker(
         // length: pad the real piece count up to a power of two. That is the count of nodes the
         // peer should send at the piece layer (libtorrent uses merkle_num_leafs here).
         val length = Merkle.numLeafs(numPieces)
-        // proof layers: number of tree levels from the piece layer up to (but excluding) the
-        // root. These uncle hashes anchor the run to the file root. For a request spanning
-        // the *entire* piece layer the subtree root already equals the file root, so no uncle
-        // hashes are strictly required; we still advertise the full path so a peer that only
-        // has a subset can answer. layers(pieceLayer) = numLayers(numLeafs(numPieces)).
-        val proofLayers = Merkle.numLayers(Merkle.numLeafs(numPieces))
+        // proof layers: the levels above the piece layer whose uncle hashes anchor the run,
+        // stopping below the root, which has no sibling (see HashRequestRules.fits).
+        val proofLayers = Merkle.numLayers(length) - 1
 
         outstanding.add(fidx)
         return PeerMessage.HashRequest(

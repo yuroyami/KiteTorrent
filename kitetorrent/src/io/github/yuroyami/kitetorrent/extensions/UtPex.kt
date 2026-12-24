@@ -145,6 +145,11 @@ object UtPex {
      * @property flags the [PexFlags] bits; `0` for dropped peers (which carry none).
      */
     data class PexPeer(val ip: ByteArray, val port: Int, val flags: Int = 0) {
+        init {
+            require(ip.size == 4 || ip.size == 16) { "an address is 4 or 16 bytes, was ${ip.size}" }
+            require(port in 0..0xffff) { "port $port does not fit in 16 bits" }
+            require(flags in 0..0xff) { "flags $flags do not fit in one byte" }
+        }
 
         /** True if this is an IPv4 (4-byte) address. */
         val isV4: Boolean get() = ip.size == 4
@@ -263,6 +268,7 @@ object UtPex {
         includeEmpty: Boolean = true,
         maxAdded: Int = MAX_ADDED_ENTRIES,
     ): ByteArray {
+        require(maxAdded >= 0) { "maxAdded must not be negative, was $maxAdded" }
         val added4 = ByteArrayBuilder(64)
         val flags4 = ByteArrayBuilder(16)
         val added6 = ByteArrayBuilder(64)
@@ -272,11 +278,11 @@ object UtPex {
             if (numAdded >= maxAdded) break
             if (p.isV4) {
                 writeEndpoint(added4, p)
-                flags4.append((p.flags and 0xFF).toByte())
+                flags4.append(p.flags.toByte())
                 numAdded++
-            } else if (p.isV6) {
+            } else {
                 writeEndpoint(added6, p)
-                flags6.append((p.flags and 0xFF).toByte())
+                flags6.append(p.flags.toByte())
                 numAdded++
             }
         }
@@ -284,8 +290,7 @@ object UtPex {
         val dropped4 = ByteArrayBuilder(64)
         val dropped6 = ByteArrayBuilder(64)
         for (p in dropped) {
-            if (p.isV4) writeEndpoint(dropped4, p)
-            else if (p.isV6) writeEndpoint(dropped6, p)
+            writeEndpoint(if (p.isV4) dropped4 else dropped6, p)
         }
 
         val dict = Entry.dict()
@@ -387,13 +392,14 @@ object UtPex {
 
     /**
      * Build a [PexPeer] from a literal IPv4 dotted-quad [host] (e.g. "1.2.3.4") and
-     * a [port]. Returns `null` if [host] is not four decimal octets. IPv6 literals
+     * a [port]. Returns `null` if [host] is not four decimal octets or [port] is not in
+     * 0..65535. IPv6 literals
      * are not parsed here; construct those from raw bytes. That keeps this codec free
      * of a full address parser (the peer layer's `PeerAddress` does that).
      */
     fun peerFromIpv4(host: String, port: Int, flags: Int = 0): PexPeer? {
         val parts = host.split('.')
-        if (parts.size != 4) return null
+        if (parts.size != 4 || port !in 0..0xffff) return null
         val ip = ByteArray(4)
         for (i in 0 until 4) {
             val p = parts[i]
@@ -452,6 +458,9 @@ object UtPex {
      * connection.
      */
     class Builder(val maxAdded: Int = MAX_ADDED_ENTRIES) {
+        init {
+            require(maxAdded >= 0) { "maxAdded must not be negative, was $maxAdded" }
+        }
 
         // endpoints we have already told the remote about, keyed by ip+port.
         private val old = HashMap<EndpointKey, PexPeer>()

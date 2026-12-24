@@ -27,8 +27,10 @@ import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
 import io.github.yuroyami.kitetorrent.picker.PiecePicker
 import io.github.yuroyami.kitetorrent.protocol.Handshake
+import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
+import io.github.yuroyami.kitetorrent.session.disk.MissingDataException
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
@@ -458,7 +460,12 @@ class TorrentSession(
         val candidates = if (full) BooleanArray(numPieces) { true } else disk.checkExistingFiles()
         for (i in 0 until numPieces) {
             if (i >= candidates.size || !candidates[i]) continue
-            if (pieceHashMatches(i)) {
+            val matches = try {
+                pieceHashMatches(i)
+            } catch (_: MissingDataException) {
+                false // not downloaded yet, which is what a recheck is here to find out
+            }
+            if (matches) {
                 lock.withLock {
                     if (!picker.havePiece(i)) {
                         picker.pieceFlushed(i)
@@ -1116,8 +1123,8 @@ class TorrentSession(
      * (so they verify against the known root); we never fabricate hashes.
      */
     private suspend fun serveHashRequest(ctx: PeerContext, msg: PeerMessage.HashRequest) {
-        val hashes = if (hasV2) extractHashesFor(msg) else null
-        runCatching {
+        try {
+            val hashes = if (hasV2) extractHashesFor(msg) else null
             if (hashes != null) {
                 ctx.pc.sendHashes(
                     PeerMessage.Hashes(
@@ -1130,6 +1137,10 @@ class TorrentSession(
                     PeerMessage.HashReject(msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // the peer is gone; its receive loop ends the connection
         }
     }
 
@@ -1140,7 +1151,8 @@ class TorrentSession(
      * (`base == blocksPerPieceLog`) are answerable, as in `hash_picker`/`on_hash_request`.
      */
     private fun extractHashesFor(msg: PeerMessage.HashRequest): List<Sha256Hash>? {
-        if (msg.piecesRoot.size != Merkle.HASH_SIZE) return null
+        // cheap checks first: nothing is looked up for a request that no file could satisfy
+        if (!HashRequestRules.isWellFormed(msg.baseLayer, msg.index, msg.length, msg.proofLayers)) return null
         val target = Digest32.sha256(msg.piecesRoot)
         var fidx = -1
         for (i in 0 until torrent.numFiles) {
@@ -1238,7 +1250,8 @@ class TorrentSession(
             return
         }
         val pieceSize = torrent.storage.pieceSize(request.piece)
-        if (request.begin + request.length > pieceSize) {
+        // subtraction, because begin + length can wrap; both are non-negative here
+        if (request.length > pieceSize - request.begin) {
             ctx.pc.disconnect()
             runCatching { ctx.close() }
             alert(PeerErrorAlert(torrent.name, endpointLabel(ctx), errorMessage = "request past end of piece"))
@@ -1448,7 +1461,20 @@ class TorrentSession(
     }
 
     private suspend fun verifyPiece(piece: Int) {
-        if (pieceHashMatches(piece)) {
+        val matches = try {
+            pieceHashMatches(piece)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // our disk failed, so no peer is to blame; free the piece to be fetched again
+            lock.withLock {
+                picker.weDontHave(piece)
+                pieceContributors.remove(piece)
+            }
+            alert(TorrentErrorAlert(torrent.name, errorMessage = "disk read failed: ${e.message}"))
+            return
+        }
+        if (matches) {
             val (notify, wasSeeding) = lock.withLock {
                 picker.piecePassed(piece)
                 have.setBit(piece)
@@ -1502,10 +1528,10 @@ class TorrentSession(
                 val m = UtMetadata.parse(msg.payload) ?: return
                 if (m.type != UtMetadata.Type.REQUEST) return
                 val info = torrent.infoBytes
-                val off = m.piece * METADATA_PIECE
-                if (off < 0 || off >= info.size) {
+                if (m.piece >= UtMetadata.pieceCount(info.size)) {
                     sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece)); return
                 }
+                val off = m.piece * UtMetadata.PIECE_SIZE
                 val len = UtMetadata.pieceLength(m.piece, info.size)
                 sendMetadataTo(ctx, UtMetadata.encodeData(m.piece, info.size.toLong(), info.copyOfRange(off, off + len)))
             }
@@ -1649,7 +1675,6 @@ class TorrentSession(
 
         /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
         private val ZERO256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
-        const val METADATA_PIECE = 16 * 1024
         const val DEFAULT_PRIORITY = 4
 
         /** `min_request_queue`: the dynamic queue never drops below this (except snub/end-game). */

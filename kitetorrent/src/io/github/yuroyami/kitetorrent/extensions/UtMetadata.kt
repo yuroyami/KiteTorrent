@@ -54,6 +54,12 @@ object UtMetadata {
     const val PIECE_SIZE: Int = 16 * 1024
 
     /**
+     * The largest metadata blob accepted by default: 8 MiB, about 400,000 v1 pieces.
+     * The size arrives from a peer before any of it can be checked.
+     */
+    const val MAX_METADATA_SIZE: Int = 8 * 1024 * 1024
+
+    /**
      * The `msg_type` field, the port of the anonymous `enum class msg_t : uint8_t`
      * in `ut_metadata.cpp`. The integer values are part of the wire format.
      */
@@ -98,6 +104,11 @@ object UtMetadata {
         val totalSize: Long = 0L,
         val data: ByteArray = EMPTY,
     ) {
+        init {
+            require(piece >= 0) { "metadata piece must not be negative, was $piece" }
+            require(totalSize >= 0) { "metadata total size must not be negative, was $totalSize" }
+        }
+
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Message) return false
@@ -171,6 +182,9 @@ object UtMetadata {
         pieceData: ByteArray = ByteArray(0),
         includeTotalSize: Boolean = (type == Type.DATA),
     ): ByteArray {
+        require(piece >= 0) { "metadata piece must not be negative, was $piece" }
+        require(totalSize >= 0) { "metadata total size must not be negative, was $totalSize" }
+        require(pieceData.size <= PIECE_SIZE) { "a metadata piece is at most $PIECE_SIZE bytes, was ${pieceData.size}" }
         val dict = Entry.dict()
         // Insert in canonical key order anyway; Bencode.encode re-sorts regardless.
         dict["msg_type"] = Entry.of(type.value.toLong())
@@ -201,9 +215,11 @@ object UtMetadata {
      * default of 0.
      *
      * @return the decoded [Message], or `null` if [payload] is not a well-formed
-     *   `ut_metadata` message (not a dict, missing keys, or an unknown `msg_type`).
+     *   `ut_metadata` message: not a dict, missing keys, an unknown `msg_type`, a piece
+     *   index that is negative or does not fit an `Int`, or a data message whose total
+     *   size exceeds [maxMetadataSize] or that carries more than one piece of data.
      */
-    fun parse(payload: ByteArray): Message? {
+    fun parse(payload: ByteArray, maxMetadataSize: Int = MAX_METADATA_SIZE): Message? {
         val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (root.type != BdecodeNode.Type.DICT) return null
 
@@ -211,9 +227,14 @@ object UtMetadata {
         val pieceNode = root.dictFindInt("piece")
         if (!typeNode.isValid || !pieceNode.isValid) return null
 
-        val type = Type.fromValue(typeNode.intValue().toInt()) ?: return null
-        val piece = pieceNode.intValue().toInt()
-        val totalSize = root.dictFindIntValue("total_size", 0L)
+        // compared as Long: narrowing first would turn 2^32 into a valid 0
+        val type = Type.entries.firstOrNull { it.value.toLong() == typeNode.intValue() } ?: return null
+        val piece = pieceNode.intValue().takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: return null
+        var totalSize = root.dictFindIntValue("total_size", 0L)
+        if (totalSize !in 0..maxMetadataSize) {
+            if (type == Type.DATA) return null
+            totalSize = 0 // means nothing on a request or a reject
+        }
 
         val data: ByteArray = if (type == Type.DATA) {
             // The raw piece bytes follow the bencoded dict.
@@ -223,17 +244,22 @@ object UtMetadata {
             ByteArray(0)
         }
 
+        if (data.size > PIECE_SIZE) return null
         return Message(type, piece, totalSize, data)
     }
 
     /** Number of 16 KiB pieces needed to carry a metadata blob of [totalSize] bytes. */
     fun pieceCount(totalSize: Int): Int =
-        if (totalSize <= 0) 0 else (totalSize + PIECE_SIZE - 1) / PIECE_SIZE
+        if (totalSize <= 0) 0 else (totalSize - 1) / PIECE_SIZE + 1
 
-    /** The length of metadata piece [piece] for a blob of [totalSize] bytes. */
+    /**
+     * The length of metadata piece [piece] for a blob of [totalSize] bytes. Throws
+     * [IllegalArgumentException] if the blob has no such piece.
+     */
     fun pieceLength(piece: Int, totalSize: Int): Int {
-        val offset = piece * PIECE_SIZE
-        return minOf(totalSize - offset, PIECE_SIZE)
+        require(piece in 0 until pieceCount(totalSize)) { "no metadata piece $piece in $totalSize bytes" }
+        // cannot overflow: the piece starts inside totalSize
+        return minOf(totalSize - piece * PIECE_SIZE, PIECE_SIZE)
     }
 }
 
@@ -255,11 +281,13 @@ object UtMetadata {
  * the buffer and the per-piece "have" bitfield.
  *
  * @param totalSize the full length of the metadata blob, in bytes (must be > 0).
+ * @param maxSize the largest [totalSize] to accept. The buffer is allocated up front and
+ *   the size usually comes from a peer, so raise it only for a torrent you expect to be larger.
  */
-class MetadataTransfer(val totalSize: Int) {
+class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADATA_SIZE) {
 
     init {
-        require(totalSize > 0) { "metadata totalSize must be positive, was $totalSize" }
+        require(totalSize in 1..maxSize) { "metadata totalSize must be in 1..$maxSize, was $totalSize" }
     }
 
     private val buffer = ByteArray(totalSize)

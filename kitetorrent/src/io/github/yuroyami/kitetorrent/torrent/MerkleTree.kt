@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.torrent
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 
 /**
  * In-memory BitTorrent v2 merkle tree for one file: a focused pure-computation
@@ -488,15 +489,13 @@ class MerkleTree(
      * @return the run hashes followed by the proof hashes, or `null` if we cannot fully answer.
      */
     fun getHashes(base: Int, index: Int, count: Int, proofLayers: Int): List<Sha256Hash>? {
-        if (base < 0 || index < 0 || count <= 0 || proofLayers < 0) return null
+        // checked before anything is allocated: every argument can come from a peer
+        if (!HashRequestRules.fits(numLeafs, base, index, count, proofLayers)) return null
 
         // the layer `base` levels above the block layer, in flat-tree layer numbering
         // (root == layer 0). num_leafs() padded leaf count gives the block-layer depth.
         val baseLayerIdx = Merkle.numLayers(numLeafs) - base
-        if (baseLayerIdx < 0) return null
         val layerStartIdx = Merkle.toFlatIndex(baseLayerIdx, index)
-        // the whole requested run must lie within the tree.
-        if (layerStartIdx + count > size) return null
 
         val ret = ArrayList<Sha256Hash>(count)
         if (base == 0) {
@@ -530,11 +529,9 @@ class MerkleTree(
 
         var proofIdx = layerStartIdx
         for (i in 0 until proofLayers) {
-            if (proofIdx <= 0) return null // requester set proof_layers too high
             proofIdx = Merkle.getParent(proofIdx)
             if (i >= baseTreeLayers) {
                 val sibling = Merkle.getSibling(proofIdx)
-                if (sibling !in 0 until size) return null
                 if (!hasNode(proofIdx) || !hasNode(sibling)) return null
                 ret.add(tree[sibling])
             }

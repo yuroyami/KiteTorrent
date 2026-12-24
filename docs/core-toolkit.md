@@ -347,6 +347,8 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 ```
 
+Both treat their input as hostile. `Handshake.of` checks every width and copies the reserved bytes. `PeerMessage.decode` throws `MalformedMessageException` when a known message has the wrong size, and `PeerMessage.tryReadMessage` throws `BadFrameLengthException` when a peer announces a message above the limit (1 MiB unless you pass your own). Both are `PeerWireException`: close the connection when you see one. An id that the codec does not know is not an error and arrives as `PeerMessage.Unknown`.
+
 Because these are pure encode/decode types, the session module ([`PeerConnection`](getting-started.md)) is a thin loop on top: read bytes, decode a `PeerMessage`, act, encode a reply. Round-tripping every message type is covered by the core test suite.
 
 ### Peer management and IP filtering
