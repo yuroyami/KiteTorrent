@@ -1,10 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Digest
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.PortmapAlert
+import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
+import io.github.yuroyami.kitetorrent.alert.PortmapTransport
 import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -19,7 +22,9 @@ import io.github.yuroyami.kitetorrent.generatePeerId
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.Handshake
+import io.github.yuroyami.kitetorrent.session.dht.DhtClosedException
 import io.github.yuroyami.kitetorrent.session.dht.DhtNode
+import io.github.yuroyami.kitetorrent.session.dht.DhtStats
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
@@ -53,8 +58,10 @@ import io.github.yuroyami.kitetorrent.session.net.urlRules
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.MetadataExchange
 import io.github.yuroyami.kitetorrent.session.peer.Mse
+import io.github.yuroyami.kitetorrent.session.peer.MseException
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.PrefixedByteStream
+import io.github.yuroyami.kitetorrent.session.peer.ProtocolException
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
@@ -75,6 +82,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import io.ktor.client.HttpClient
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -96,9 +104,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -141,6 +155,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The torrents are in an immutable [Registry], which is replaced under [registryLock]. Whoever
  * only reads takes the one that is there. The rest are independent flags.
  *
+ * ## When something fails
+ *
+ * What you asked for either works or throws. What the engine does by itself, such as asking a
+ * tracker or calling a peer, goes on without the part that failed. That is counted in [failures],
+ * once for each time, and where it matters for a user there is also an alert. [status] says which
+ * parts work.
+ *
  * @param timeSource measures elapsed time for DHT and tracker expiry. Only tests need to pass one.
  */
 class KiteTorrentEngine(
@@ -168,10 +189,8 @@ class KiteTorrentEngine(
      */
     httpClientUsesProxy: Boolean = false,
 ) {
-    private enum class Phase { NEW, RUNNING, CLOSED }
-
     @Volatile
-    private var phase = Phase.NEW
+    private var phase = EnginePhase.NEW
     private val lifecycle = Mutex()
 
     /** The parent of all that the engine runs. */
@@ -239,10 +258,32 @@ class KiteTorrentEngine(
 
     // --- alert delivery (port of session_impl's alert_manager queue) ----------------
     private val alertsDropped = MutableStateFlow(0L)
-    private val alerts = Channel<Alert>(ALERT_QUEUE_SIZE, BufferOverflow.DROP_OLDEST) { alertsDropped.update { it + 1 } }
+    private val alertsWaiting = MutableStateFlow(0)
+    private val alerts = Channel<Alert>(ALERT_QUEUE_SIZE, BufferOverflow.DROP_OLDEST) {
+        alertsDropped.update { it + 1 }
+        alertsWaiting.update { it - 1 }
+    }
 
     /** How many alerts were lost so far because nobody took them with [popAlerts] in time. */
     val droppedAlerts: Long get() = alertsDropped.value
+
+    private val log = FailureLog()
+
+    /**
+     * What has failed so far, for each [Area]: how often, and the last one. The keys of a map that is
+     * here never change. See [Failure] for what may be in it.
+     */
+    val failures: StateFlow<Map<Area, FailureRecord>> get() = log.all
+
+    /** Why each of these does not work, or null if it does or was not tried. */
+    @Volatile
+    private var listenFailure: Failure? = null
+
+    @Volatile
+    private var upnpFailure: Failure? = null
+
+    @Volatile
+    private var natPmpFailure: Failure? = null
 
     // --- NAT traversal bookkeeping --------------------------------------------------
     private var natJob: Job? = null
@@ -254,8 +295,12 @@ class KiteTorrentEngine(
     internal var dhtMaintainIntervalMs = DHT_MAINTAIN_INTERVAL_MS
 
     /** What the UPnP gateway has mapped for us, or may have, as long as it has not answered. */
+    @Volatile
     private var upnpMapping: UpnpMapping? = null
     private var natpmpSocket: UdpSocket? = null
+
+    /** The mapping that the application was told about. */
+    private var upnpReported: UpnpMapping? = null
 
     /** Whether each protocol (TCP or not) was asked for over NAT-PMP, answered or not. */
     private val natpmpAsked = HashSet<Boolean>()
@@ -298,9 +343,10 @@ class KiteTorrentEngine(
      * anonymous mode has no proxy. Null when all is well. Nothing is sent around the problem, and
      * [UdpErrorAlert] reports it as well.
      */
+    val proxyError: String? get() = proxyFailure?.message
+
     @Volatile
-    var proxyError: String? = null
-        private set
+    private var proxyFailure: Failure? = null
 
     /** Keeps announce keys of different installations and runs apart. See [TrackerKey.derive]. */
     private val keySecret = ByteArray(20).also(SystemRandom::nextBytes)
@@ -338,7 +384,7 @@ class KiteTorrentEngine(
             try {
                 awaitCancellation()
             } finally {
-                withContext(NonCancellable) { lifecycle.withLock { if (phase != Phase.CLOSED) endLocked(goodbye = false) } }
+                withContext(NonCancellable) { lifecycle.withLock { if (phase != EnginePhase.CLOSED) endLocked(goodbye = false) } }
             }
         }
     }
@@ -364,8 +410,8 @@ class KiteTorrentEngine(
      * @throws IllegalStateException if the engine is closed or its scope has ended.
      */
     suspend fun start(): Unit = lifecycle.withLock {
-        if (phase == Phase.RUNNING) return
-        check(phase != Phase.CLOSED && job.isActive) { "the engine is closed" }
+        if (phase == EnginePhase.RUNNING) return
+        check(phase != EnginePhase.CLOSED && job.isActive) { "the engine is closed" }
         try {
             bringUp()
             check(job.isActive) { "the scope of the engine has ended" }
@@ -374,7 +420,7 @@ class KiteTorrentEngine(
             withContext(NonCancellable) { takeDown() }
             throw e
         }
-        phase = Phase.RUNNING
+        phase = EnginePhase.RUNNING
         queueSignal.trySend(Unit)
         // NAT traversal (UPnP + NAT-PMP). Never in anonymous mode: it would reveal our presence.
         if (!isAnonymous) startNatTraversal()
@@ -424,7 +470,10 @@ class KiteTorrentEngine(
                 throw e
             } catch (e: Exception) {
                 // The system chose a port that is free for TCP and not for UDP. Another one may do.
-                if (--triesLeft <= 0) throw e
+                if (--triesLeft <= 0) {
+                    listenFailure = log.record(Area.LISTEN, e)
+                    throw e
+                }
                 stopListening()
             }
         }
@@ -460,7 +509,7 @@ class KiteTorrentEngine(
                 attempt.cancel()
                 currentCoroutineContext().ensureActive()
                 if (scope.isActive) throw e // a time limit of its own
-                check(phase != Phase.CLOSED && job.isActive) { "the engine is closed" }
+                check(phase != EnginePhase.CLOSED && job.isActive) { "the engine is closed" }
                 lifecycle.withLock { } // until the change is through
             }
         }
@@ -500,25 +549,25 @@ class KiteTorrentEngine(
                 val proxy = network.proxyFor(Traffic.PEER)
                 if (proxy == null) {
                     socket.goDirect()
-                    proxyError = null
+                    proxyFailure = null
                     return
                 }
                 val relay = network.openUdpRelay(proxy)
                 socket.goThrough(relay)
-                proxyError = null
+                proxyFailure = null
                 fails = 0
                 onSettled()
                 relay.awaitEnd()
-                "the proxy closed the UDP relay"
+                Failure(Area.PROXY, FailureKind.PROXY, proxyUrl(), "the proxy closed the UDP relay")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OutboundBlockedException) {
                 // Trying again will not help. A change of the settings starts this over.
                 socket.block()
-                proxyFailed(e.message ?: "UDP is blocked")
+                proxyFailed(failureOf(Area.PROXY, e, proxyUrl()))
                 return
             } catch (e: Exception) {
-                e.message ?: "the proxy failed"
+                failureOf(Area.PROXY, e, proxyUrl())
             }
             socket.block()
             proxyFailed(problem)
@@ -527,10 +576,18 @@ class KiteTorrentEngine(
         }
     }
 
-    private fun proxyFailed(message: String) {
-        proxyError = message
-        val proxy = network.proxy
-        postAlert(UdpErrorAlert(proxy?.let { "${it.host}:${it.port}" } ?: "", "proxy", message))
+    private fun proxyFailed(failure: Failure) {
+        proxyFailure = log.record(failure)
+        postAlert(UdpErrorAlert(proxyUrl()?.substringAfter("://").orEmpty(), "proxy", failure.message))
+    }
+
+    private fun proxyUrl(): String? = network.proxy?.let { proxy ->
+        val scheme = when (proxy) {
+            is Socks5Config -> "socks5"
+            is Socks4Config -> "socks4"
+            is HttpProxyConfig -> "http"
+        }
+        "$scheme://" + if (':' in proxy.host) "[${proxy.host}]:${proxy.port}" else "${proxy.host}:${proxy.port}"
     }
 
     /**
@@ -624,7 +681,7 @@ class KiteTorrentEngine(
         val next = SettingsPack().also { it.copyFrom(settings); it.copyFrom(change) }
         val proxy = proxyIn(next)
         val anonymous = next.getBool(BoolSetting.ANONYMOUS_MODE)
-        val running = phase == Phase.RUNNING
+        val running = phase == EnginePhase.RUNNING
         val switches = anonymous != isAnonymous
         suspend fun switch() {
             val before = listOf(network.requireProxy, network.proxyPeers, network.proxy)
@@ -651,7 +708,7 @@ class KiteTorrentEngine(
      * they are in use. If the port is taken, the next [applySettings] tries again. Hold [lifecycle].
      */
     private suspend fun listenAgain() {
-        if (phase != Phase.RUNNING || isAnonymous || server != null) return
+        if (phase != EnginePhase.RUNNING || isAnonymous || server != null) return
         val before = advertisedPort()
         startListening(services ?: return, if (sharedUdp != null) boundListenPort else listenPort)
         // The torrents have been running since before that, and may have told the trackers the old one.
@@ -758,7 +815,8 @@ class KiteTorrentEngine(
     fun postAlert(a: Alert) {
         val mask = settings.getInt(IntSetting.ALERT_MASK)
         if (mask != 0 && (a.category and mask) == 0) return // filtered out by alert_mask
-        alerts.trySend(a)
+        alertsWaiting.update { it + 1 }
+        if (!alerts.trySend(a).isSuccess) alertsWaiting.update { it - 1 } // the engine is closed
     }
 
     /**
@@ -767,7 +825,14 @@ class KiteTorrentEngine(
      */
     fun popAlerts(): List<Alert> = buildList {
         while (size < ALERT_QUEUE_SIZE) add(alerts.tryReceive().getOrNull() ?: break)
+        alertsWaiting.update { it - size }
     }
+
+    /**
+     * The alerts as they come, instead of [popAlerts]. Each alert goes to one taker only, so collect
+     * this in one place. It ends when the engine is closed and the last alert was taken.
+     */
+    val alertFlow: Flow<Alert> = alerts.receiveAsFlow().onEach { alertsWaiting.update { it - 1 } }
 
     // --- session control ------------------------------------------------------------
 
@@ -776,14 +841,22 @@ class KiteTorrentEngine(
         coroutineScope { for (t in torrents()) launch { t.pause() } }
     }
 
-    /** Resume every torrent (`session::resume`). */
+    /** Resume every torrent (`session::resume`). One that is closed at that moment stays so. */
     suspend fun resumeSession() {
-        coroutineScope { for (t in torrents()) launch { runCatching { t.resume() } } }
+        coroutineScope { for (t in torrents()) launch { log.quietly(Area.INTERNAL) { t.resume() } } }
     }
 
     /** Accept inbound TCP peers and route each to the matching torrent by info-hash. */
     private suspend fun startListening(services: CoroutineScope, port: Int) {
-        val listening = network.bindTcp(port, host = listenBindHost())
+        val listening = try {
+            network.bindTcp(port, host = listenBindHost())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            listenFailure = log.record(Area.LISTEN, e)
+            throw e
+        }
+        listenFailure = null
         server = listening
         boundListenPort = listening.localPort
         services.launch {
@@ -792,8 +865,9 @@ class KiteTorrentEngine(
                     listening.accept()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     if (server !== listening) break // closed by us
+                    log.record(Area.ACCEPT, e)
                     delay(ACCEPT_RETRY_MS) // out of file descriptors, for example
                     continue
                 }
@@ -851,15 +925,26 @@ class KiteTorrentEngine(
             val host = hostOf(stream.remoteAddress)
             if (host != null && runCatching { ipFilter.access(host) }.getOrDefault(0) == IpFilter.BLOCKED) return
             val timeoutMs = settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L
-            val (secured, hello) = withTimeoutOrNull(timeoutMs) { readHello(stream) } ?: return
+            val answer = withTimeoutOrNull(timeoutMs) { Hello(readHello(stream)) }
+            if (answer == null) {
+                log.record(Area.INBOUND, FailureKind.TIMEOUT, "no handshake")
+                return
+            }
+            val (secured, hello) = answer.of ?: run {
+                log.record(Area.INBOUND, FailureKind.PROTOCOL, "no usable handshake, or an encryption that is not allowed")
+                return
+            }
             // It stays in the gate until the torrent has admitted it or turned it away.
             registry.sessions[hello.infoHash]?.acceptInbound(secured, close, hello, onSettled)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            // it hung up, or does not speak our language
+        } catch (e: Exception) {
+            log.record(Area.INBOUND, e)
         }
     }
+
+    /** Tells an answer of null apart from none. */
+    private class Hello(val of: Pair<ByteStream, Handshake>?)
 
     /**
      * Read the opening bytes, tell a plaintext BitTorrent handshake from an MSE/PE DH key, and do
@@ -883,9 +968,14 @@ class KiteTorrentEngine(
         return Handshake.decode(secured.readExactly(Handshake.LENGTH))?.takeIf { it.infoHash == selected }?.let { secured to it }
     }
 
-    /** Join the DHT via well-known router nodes (e.g. `router.bittorrent.com:6881`). */
-    suspend fun bootstrapDht(routers: List<Pair<String, Int>>) {
-        dht?.bootstrap(routers)
+    /**
+     * Join the DHT via well-known router nodes (e.g. `router.bittorrent.com:6881`). Returns how many
+     * of them have answered, which is 0 when the DHT is off. One is enough.
+     */
+    suspend fun bootstrapDht(routers: List<Pair<String, Int>>): Int {
+        val answered = (dht ?: return 0).bootstrap(routers)
+        if (answered == 0 && routers.isNotEmpty()) log.record(Area.DHT, FailureKind.TIMEOUT, "none of the ${routers.size} routers has answered")
+        return answered
     }
 
     /**
@@ -912,7 +1002,7 @@ class KiteTorrentEngine(
     ): TorrentSession {
         val infoHash = torrent.wireInfoHash()
         val session = registryLock.withLock {
-            check(phase == Phase.RUNNING) { "the engine is not running" }
+            check(phase == EnginePhase.RUNNING) { "the engine is not running" }
             val others = registry.sessions
             if (infoHash in others) throw TorrentException(LibtorrentError.DUPLICATE_TORRENT)
             val limit = activeLimit
@@ -960,11 +1050,12 @@ class KiteTorrentEngine(
             trackerKey = TrackerKey.derive(keySecret, torrent.wireInfoHash()),
             halfOpen = halfOpen,
             ipFilter = { ipFilter },
+            failures = log,
         )
         // funnel per-torrent events into the session-wide alert queue.
         session.onAlert = { a -> postAlert(a) }
         // feed a BEP-5 `port` peer's advertised UDP node to the DHT, if any.
-        session.onDhtPort = { host, port -> work.launch { bestEffort { feedDhtNode(host, port) } } }
+        session.onDhtPort = { host, port -> work.launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } }
         session.onStateChangedInternal = { state ->
             queueSignal.trySend(Unit)
             // the application may have closed it by itself
@@ -989,12 +1080,12 @@ class KiteTorrentEngine(
     private suspend fun findOnDht(session: TorrentSession) {
         val node = dht ?: return
         val infoHash = session.torrent.wireInfoHash()
-        bestEffort {
+        log.quietly(Area.DHT) {
             val result = node.getPeers(infoHash)
             session.connectDiscovered(result.peers.map { PeerEndpoint(it.addressLiteral(), it.port) })
         }
         // a failure there must not lose the announce
-        bestEffort { if (!anonymousMode()) node.announce(infoHash, advertisedPort()) }
+        log.quietly(Area.DHT) { if (!anonymousMode()) node.announce(infoHash, advertisedPort()) }
     }
 
     /**
@@ -1024,50 +1115,60 @@ class KiteTorrentEngine(
      * trackers or the DHT, since discovery is the caller's or the engine's job), fetches the
      * metadata from the first cooperative peer via BEP-9 `ut_metadata`, builds a
      * [TorrentInfo], then begins a normal download with the disk [diskFactory] produces.
-     * Returns null if no peer could supply the metadata. Several are asked at a time, and it gives up
-     * after five minutes.
+     * Several are asked at a time, and it gives up after five minutes.
+     *
+     * @throws EngineException with [EngineException.Reason.NO_METADATA] if no peer could supply the
+     *   metadata, or with [EngineException.Reason.NO_PEERS] if [peers] is empty.
+     * @throws IllegalArgumentException if [magnet] has no info-hash.
+     * @throws TorrentException if the metadata makes no usable torrent, or the torrent is there already.
      */
     suspend fun addMagnet(
         magnet: MagnetLink,
         peers: List<PeerEndpoint>,
         diskFactory: (TorrentInfo) -> DiskIo,
-    ): TorrentSession? = addMagnet(magnet, peers, peersIfPrivate = peers, diskFactory)
+    ): TorrentSession = addMagnet(magnet, peers, peersIfPrivate = peers, Attempt(log), diskFactory)
 
     /** Whether a torrent is private shows only in its metadata. Then just [peersIfPrivate] are used for it. */
     private suspend fun addMagnet(
         magnet: MagnetLink,
         peers: List<PeerEndpoint>,
         peersIfPrivate: List<PeerEndpoint>,
+        attempt: Attempt,
         diskFactory: (TorrentInfo) -> DiskIo,
-    ): TorrentSession? {
+    ): TorrentSession {
         // v1-or-v2: a btmh-only (v2) magnet has no v1 hash, so fetch and verify against the v2 SHA-256.
         // For a hybrid magnet prefer v1 (the metadata verifies against either; v1 is the wire hash).
-        val verifyHash: Digest = magnet.infoHashV1 ?: magnet.infoHashV2 ?: return null
-        // the hash we present to the wire/peer-connection is always the 20-byte form.
-        val wireHash: Sha1Hash = magnet.infoHashV1 ?: magnet.infoHashV2!!.truncated()
-        val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash) } ?: return null
+        val wireHash = wireHashOf(magnet)
+        val verifyHash: Digest = magnet.infoHashV1 ?: magnet.infoHashV2!!
+        if (peers.isEmpty()) throw EngineException(EngineException.Reason.NO_PEERS, attempt.failures)
+        val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash, attempt) }
+            ?: throw EngineException(EngineException.Reason.NO_METADATA, attempt.failures)
         val torrent = TorrentInfo.fromInfoDict(infoBytes, magnet.trackers.map(::listOf))
         val disk = diskFactory(torrent)
         val session = try {
             addTorrent(torrent, disk)
         } catch (e: Exception) {
             // Nobody else knows of the disk. If it was closed already, this does nothing.
-            withContext(NonCancellable) { runCatching { disk.close() } }
+            withContext(NonCancellable) { log.quietly(Area.STORAGE) { disk.close() } }
             throw e
         }
         session.connect(if (torrent.isPrivate) peersIfPrivate else peers) // now download the data from the same peers
         return session
     }
 
+    /** The 20 bytes by which peers and trackers know the torrent, also when it has only a v2 hash. */
+    private fun wireHashOf(magnet: MagnetLink): Sha1Hash =
+        requireNotNull(magnet.infoHashV1 ?: magnet.infoHashV2?.truncated()) { "the magnet link has no info-hash" }
+
     /** Ask [peers] for the metadata, a few at a time, until one has it. */
-    private suspend fun fetchMetadata(peers: List<PeerEndpoint>, wireHash: Sha1Hash, verifyHash: Digest): ByteArray? =
+    private suspend fun fetchMetadata(peers: List<PeerEndpoint>, wireHash: Sha1Hash, verifyHash: Digest, attempt: Attempt): ByteArray? =
         withTimeoutOrNull(MAGNET_TIMEOUT_MS) {
             channelFlow {
                 val rest = Channel<PeerEndpoint>(Channel.UNLIMITED)
                 for (peer in peers) rest.trySend(peer)
                 rest.close()
                 repeat(minOf(peers.size, MAX_METADATA_PEERS)) {
-                    launch { for (peer in rest) fetchMetadataFrom(peer, wireHash, verifyHash)?.let { send(it) } }
+                    launch { for (peer in rest) fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it) } }
                 }
             }.firstOrNull()
         }
@@ -1076,52 +1177,61 @@ class KiteTorrentEngine(
      * Convenience magnet add with built-in peer discovery. Pools peers for the magnet's
      * info-hash from the DHT (when [enableDht]) and from the magnet's trackers, then
      * delegates to the peer-list [addMagnet] overload, which fetches the metadata via
-     * BEP-9 `ut_metadata` and starts the download. Returns null if no peer was reachable
-     * or none could supply the metadata.
+     * BEP-9 `ut_metadata` and starts the download.
+     *
+     * @throws EngineException with [EngineException.Reason.NO_PEERS] if nobody was found, or with
+     *   [EngineException.Reason.NO_METADATA] if none of them could supply the metadata. Its
+     *   failures say what went wrong with the trackers and the peers.
+     * @throws IllegalArgumentException if [magnet] has no info-hash.
+     * @throws TorrentException if the metadata makes no usable torrent, or the torrent is there already.
      */
     suspend fun addMagnet(
         magnet: MagnetLink,
         diskFactory: (TorrentInfo) -> DiskIo,
-    ): TorrentSession? {
-        // accept a btmh-only (v2) magnet: discover against the 20-byte wire hash (v1, or truncated v2).
-        if (magnet.infoHashV1 == null && magnet.infoHashV2 == null) return null
-        val wireHash: Sha1Hash = magnet.infoHashV1 ?: magnet.infoHashV2!!.truncated()
-        val found = onThisRoute { discover(wireHash, magnet.trackers) }
-        if (found.all.isEmpty()) return null
-        return addMagnet(magnet, found.all, peersIfPrivate = found.fromTrackers, diskFactory)
+    ): TorrentSession {
+        val attempt = Attempt(log)
+        val found = onThisRoute { discover(wireHashOf(magnet), magnet.trackers, attempt) }
+        return addMagnet(magnet, found.all, peersIfPrivate = found.fromTrackers, attempt, diskFactory)
     }
 
     /**
      * Best-effort peer discovery for [infoHash]: a DHT `get_peers` lookup (when the DHT
      * is up) unioned with announces to [trackers] (http/https via the injected
-     * [HttpTracker], udp via an ephemeral [UdpTracker]). Any single source failing is
-     * swallowed; the deduplicated union is returned.
+     * [HttpTracker], udp via an ephemeral [UdpTracker]). The result is the union without
+     * duplicates, and what went wrong with single sources. This only throws when it is cancelled
+     * or the engine is closed.
      */
     suspend fun discoverPeers(
         infoHash: Sha1Hash,
         trackers: List<String> = emptyList(),
-    ): List<PeerEndpoint> = onThisRoute { discover(infoHash, trackers) }.all
+    ): DiscoveredPeers {
+        val attempt = Attempt(log)
+        val found = onThisRoute { discover(infoHash, trackers, attempt) }
+        return DiscoveredPeers(found.all, attempt.failures)
+    }
 
     private class Discovered(val fromTrackers: List<PeerEndpoint>, val fromDht: List<PeerEndpoint>) {
         val all: List<PeerEndpoint> get() = (fromDht + fromTrackers).distinct()
     }
 
-    private suspend fun discover(infoHash: Sha1Hash, trackers: List<String>): Discovered = coroutineScope {
+    private suspend fun discover(infoHash: Sha1Hash, trackers: List<String>, attempt: Attempt): Discovered = coroutineScope {
         val node = dht
         val fromDht = async {
-            if (node == null) emptyList() else orEmpty { node.getPeers(infoHash).peers.map { PeerEndpoint(it.addressLiteral(), it.port) } }
+            if (node == null) emptyList()
+            else orEmpty({ attempt.failed(Area.DHT, it) }) { node.getPeers(infoHash).peers.map { PeerEndpoint(it.addressLiteral(), it.port) } }
         }
         // metadata not yet known, so announce as a leecher
         val request = requestFor(infoHash, left = Long.MAX_VALUE, event = TrackerEvent.STARTED)
-        val fromTrackers = trackers.distinct().map { url -> async { orEmpty { announceForPeers(url, request).peers } } }
+        val fromTrackers = trackers.distinct().map { url -> async { orEmpty({ attempt.failed(Area.TRACKER, it, url) }) { announceForPeers(url, request).peers } } }
         Discovered(usable(fromTrackers.awaitAll().flatten()), usable(fromDht.await()))
     }
 
-    private suspend fun orEmpty(block: suspend () -> List<PeerEndpoint>): List<PeerEndpoint> = try {
+    private suspend fun orEmpty(onFailure: (Exception) -> Unit, block: suspend () -> List<PeerEndpoint>): List<PeerEndpoint> = try {
         block()
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        onFailure(e)
         emptyList()
     }
 
@@ -1151,7 +1261,8 @@ class KiteTorrentEngine(
             peer.copy(host = network.resolveChecked(peer.host, Traffic.PEER, Destinations::isPeer))
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            log.record(Area.PEER_CONNECT, e)
             null
         }
     }
@@ -1171,12 +1282,18 @@ class KiteTorrentEngine(
     /**
      * Scrape swarm statistics (seeders / completed / leechers) for [infoHash] from the first
      * responsive entry in [trackers]: UDP via an ephemeral socket (BEP-15), HTTP via the
-     * injected client (BEP-48). Returns null if no tracker answered. The counterpart of
-     * libtorrent's `tracker_manager` scrape path.
+     * injected client (BEP-48). The counterpart of libtorrent's `tracker_manager` scrape path.
+     *
+     * @throws EngineException with [EngineException.Reason.NO_TRACKER] if none has answered. Its
+     *   failures say why, one for each tracker.
      */
-    suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? = onThisRoute { scrapeAny(infoHash, trackers) }
+    suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse {
+        val attempt = Attempt(log)
+        return onThisRoute { scrapeAny(infoHash, trackers, attempt) }
+            ?: throw EngineException(EngineException.Reason.NO_TRACKER, attempt.failures)
+    }
 
-    private suspend fun scrapeAny(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? {
+    private suspend fun scrapeAny(infoHash: Sha1Hash, trackers: List<String>, attempt: Attempt): ScrapeResponse? {
         val req = requestFor(infoHash, left = 0L)
         for (url in trackers) {
             val resp = try {
@@ -1184,10 +1301,12 @@ class KiteTorrentEngine(
                     withUdpTracker(url) { tracker, host, port -> tracker.scrape(host, port, req) }
                 } else {
                     httpTracker.scrape(url, listOf(infoHash))[infoHash]
+                        .also { if (it == null) attempt.failed(Area.SCRAPE, FailureKind.REFUSED, "it cannot be scraped, or does not know the torrent", url) }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                attempt.failed(Area.SCRAPE, e, url)
                 null // the next one may answer
             }
             if (resp != null) return resp
@@ -1220,33 +1339,48 @@ class KiteTorrentEngine(
      * Fetch the `info` dict from [peer] via BEP-9: handshake under the 20-byte [wireHash] (what the
      * peer expects on the wire), then verify the assembled metadata against [verifyHash]. That is
      * the v1 SHA-1 for a v1 or hybrid magnet, and the v2 SHA-256 for a btmh-only magnet ([MetadataExchange]
-     * dispatches on digest width). Defaults [verifyHash] to [wireHash] for the v1 callers.
+     * dispatches on digest width).
      */
     private suspend fun fetchMetadataFrom(
         peer: PeerEndpoint,
         wireHash: Sha1Hash,
-        verifyHash: Digest = wireHash,
-    ): ByteArray? = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
+        verifyHash: Digest,
+        attempt: Attempt,
+    ): ByteArray? {
+        try {
+            val bytes = withTimeoutOrNull(METADATA_TIMEOUT_MS) { fetchMetadataFrom(peer, wireHash, verifyHash) }
+            if (bytes == null) attempt.failed(Area.METADATA, FailureKind.TIMEOUT, "no metadata in time")
+            return bytes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            attempt.failed(Area.METADATA, e)
+            return null
+        }
+    }
+
+    private suspend fun fetchMetadataFrom(peer: PeerEndpoint, wireHash: Sha1Hash, verifyHash: Digest): ByteArray {
         // The same rules as for the peers of a torrent, see TorrentSession.runPeer.
         val policy = settings.getInt(IntSetting.OUT_ENC_POLICY)
         if (policy != EncPolicy.PE_DISABLED) {
-            val conn = dialForMetadata(peer) ?: return@withTimeoutOrNull null
+            val conn = dialForMetadata(peer)
             try {
                 val secured = encryptForMetadata(conn.asByteStream(), wireHash)
-                if (secured != null) return@withTimeoutOrNull fetchMetadataOver(secured, wireHash, verifyHash)
+                if (secured != null) return fetchMetadataOver(secured, wireHash, verifyHash)
             } finally {
                 conn.close()
             }
-            if (policy == EncPolicy.PE_FORCED) return@withTimeoutOrNull null
+            if (policy == EncPolicy.PE_FORCED) throw MseException("the peer does not do the encryption that we need")
         }
-        val conn = dialForMetadata(peer) ?: return@withTimeoutOrNull null
+        val conn = dialForMetadata(peer)
         try {
-            fetchMetadataOver(conn.asByteStream(), wireHash, verifyHash)
+            return fetchMetadataOver(conn.asByteStream(), wireHash, verifyHash)
         } finally {
             conn.close()
         }
     }
 
+    /** Null if the peer does not manage it, and then it may be asked in the clear. */
     private suspend fun encryptForMetadata(stream: ByteStream, wireHash: Sha1Hash): ByteStream? =
         withTimeoutOrNull(settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L) {
             try {
@@ -1258,28 +1392,22 @@ class KiteTorrentEngine(
             }
         }
 
-    private suspend fun dialForMetadata(peer: PeerEndpoint): TcpConnection? = try {
+    private suspend fun dialForMetadata(peer: PeerEndpoint): TcpConnection = try {
         network.connectTcp(peer.host, peer.port, settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L)
     } catch (_: TimeoutCancellationException) {
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
+        currentCoroutineContext().ensureActive()
+        throw TorrentException(LibtorrentError.TIMED_OUT)
     }
 
-    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHash: Digest): ByteArray? = try {
+    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHash: Digest): ByteArray {
         // The torrent connects to the same peer right after this, which may not have noticed yet that
         // this connection is gone. With one id for both it would refuse the second as a duplicate.
         val ourId = if (anonymousMode()) randomPeerId() else generatePeerId()
         val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
         pc.performHandshake()
         val version = if (anonymousMode()) "" else ExtensionHandshake.CLIENT_VERSION
-        MetadataExchange(pc, verifyHash, version).fetch(METADATA_TIMEOUT_MS)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
+        return MetadataExchange(pc, verifyHash, version).fetch(METADATA_TIMEOUT_MS)
+            ?: throw ProtocolException("the peer has no metadata, or it was wrong")
     }
 
     /** The active torrent for [infoHash], or null. */
@@ -1293,6 +1421,86 @@ class KiteTorrentEngine(
 
     /** Live µTP streams (0 when µTP is disabled). */
     suspend fun numUtpStreams(): Int = utpManager?.numStreams() ?: 0
+
+    /**
+     * What the engine is doing now, and which parts of it work. After [close] the phase is
+     * [EnginePhase.CLOSED], everything else is off, and it stays that way.
+     */
+    suspend fun status(): EngineStatus {
+        val isUp = phase == EnginePhase.RUNNING
+        val sessions = torrents()
+        val dhtStats = if (isUp) dht?.let { statsOf(it) } else null
+        val waiting = rateLimiter.waiting()
+        return EngineStatus(
+            phase = phase,
+            tcp = part(isUp && !isAnonymous, server != null, listenFailure),
+            udp = part(isUp && sharedUdp != null, works = proxyFailure == null, proxyFailure),
+            dht = part(dhtStats != null, works = dhtStats != null && dhtStats.nodes > 0 && proxyFailure == null, proxyFailure),
+            upnp = part(isUp && natJob != null && wantsUpnp(), upnpReported != null && upnpFailure == null, upnpFailure),
+            natPmp = part(isUp && natJob != null && natPmpGateway() != null, natpmpTcp != null && natPmpFailure == null, natPmpFailure),
+            https = httpsStatus(isUp),
+            peerRoute = routeOf(Traffic.PEER),
+            trackerRoute = routeOf(Traffic.TRACKER),
+            torrents = sessions.size,
+            connections = connections.inUse(),
+            dialing = EngineLinks.MAX_HALF_OPEN - halfOpen.availablePermits,
+            inboundHandshakes = inboundGate.size,
+            blocksRequested = sessions.sumOf { it.numRequested() },
+            openSockets = network.openSockets,
+            openFiles = sessions.sumOf { it.disk.openFiles() },
+            utp = if (isUp) utpStats() else null,
+            dhtStats = dhtStats,
+            uploadsWaiting = waiting.first,
+            downloadsWaiting = waiting.second,
+            alertsWaiting = alertsWaiting.value,
+            alertsDropped = droppedAlerts,
+            failures = failures.value,
+        )
+    }
+
+    /**
+     * [status] again and again, every [interval], but only when it has changed. It ends after the
+     * engine is closed, and [EnginePhase.CLOSED] is in the last one. Nothing is measured while nobody
+     * collects this.
+     */
+    fun statusUpdates(interval: Duration = 1.seconds): Flow<EngineStatus> = flow {
+        while (true) {
+            val now = status()
+            emit(now)
+            if (now.phase == EnginePhase.CLOSED) break
+            delay(interval)
+        }
+    }.distinctUntilChanged()
+
+    private fun part(wanted: Boolean, works: Boolean, failure: Failure?): PartStatus = when {
+        !wanted -> PartStatus(PartState.OFF)
+        works -> PartStatus(PartState.WORKING)
+        failure != null -> PartStatus(PartState.FAILED, failure)
+        else -> PartStatus(PartState.WAITING)
+    }
+
+    private suspend fun statsOf(node: DhtNode): DhtStats? = try {
+        node.stats()
+    } catch (_: DhtClosedException) {
+        null // the engine is being closed
+    }
+
+    private fun httpsStatus(isUp: Boolean): PartStatus {
+        if (!isUp || httpTracker.client == null) return PartStatus(PartState.OFF)
+        val problem = try {
+            if (network.proxyFor(Traffic.TRACKER) == null || httpTracker.clientUsesProxy) return PartStatus(PartState.WORKING)
+            "the HttpClient does not go through the proxy"
+        } catch (e: OutboundBlockedException) {
+            e.message.orEmpty()
+        }
+        return PartStatus(PartState.FAILED, Failure(Area.TRACKER, FailureKind.BLOCKED, null, problem))
+    }
+
+    private fun routeOf(traffic: Traffic): Route = try {
+        if (network.proxyFor(traffic) == null) Route.DIRECT else Route.PROXY
+    } catch (_: OutboundBlockedException) {
+        Route.BLOCKED
+    }
 
     // --- DHT-port feed --------------------------------------------------------------
 
@@ -1321,7 +1529,7 @@ class KiteTorrentEngine(
             first
         }
         // re-derive a BEP-42 secure node id around the new external address.
-        bestEffort { dht?.enableSecureId(winner, enforce = false) }
+        log.quietly(Area.DHT) { dht?.enableSecureId(winner, enforce = false) }
     }
 
     // --- NAT traversal: UPnP + NAT-PMP (session_impl start_natpmp/start_upnp) -------
@@ -1332,27 +1540,46 @@ class KiteTorrentEngine(
      * mappings never lapse. Best-effort: a gateway that does not play along changes nothing.
      */
     private fun startNatTraversal() {
-        val wantUpnp = settings.getBool(BoolSetting.ENABLE_UPNP) && httpClient != null
-        val natpmpGateway = gateway?.takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
+        val wantUpnp = wantsUpnp()
+        val natpmpGateway = natPmpGateway()
         if ((!wantUpnp && natpmpGateway == null) || natJob?.isActive == true) return
         natJob = work.launch {
             while (true) {
                 var leaseSeconds = Upnp.DEFAULT_LEASE_SECONDS.toLong()
-                if (wantUpnp) bestEffort { leaseSeconds = minOf(leaseSeconds, mapOverUpnp()) }
-                if (natpmpGateway != null) bestEffort { leaseSeconds = minOf(leaseSeconds, mapOverNatPmp(natpmpGateway)) }
+                if (wantUpnp) {
+                    upnpFailure = mapping(PortmapTransport.UPNP, { leaseSeconds = minOf(leaseSeconds, it) }) { mapOverUpnp() }
+                }
+                if (natpmpGateway != null) {
+                    natPmpFailure = mapping(PortmapTransport.NATPMP, { leaseSeconds = minOf(leaseSeconds, it) }) { mapOverNatPmp(natpmpGateway) }
+                }
                 delay(maxOf(minLeaseRefreshMs, leaseSeconds * 1000 / 2))
             }
         }
     }
 
-    private suspend fun bestEffort(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // there is a next time, or somebody else to ask
-        }
+    private fun wantsUpnp(): Boolean = settings.getBool(BoolSetting.ENABLE_UPNP) && httpClient != null
+
+    private fun natPmpGateway(): String? = gateway?.takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
+
+    /**
+     * Run [block], and report it if the router does not do all that it asks for. The result is why.
+     * [onLease] gets the seconds that what is mapped lasts.
+     */
+    private suspend fun mapping(transport: PortmapTransport, onLease: (Long) -> Unit, block: suspend () -> Long): Failure? = try {
+        onLease(block())
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val failure = log.record(if (e is NotMappedException) e.failure else failureOf(Area.PORT_MAPPING, e))
+        if (e is NotMappedException && e.leaseSeconds != null) onLease(e.leaseSeconds)
+        postAlert(PortmapErrorAlert(transport, failure.message))
+        failure
+    }
+
+    /** [leaseSeconds] is for the other port, if that one is mapped. */
+    private class NotMappedException(kind: FailureKind, message: String, val leaseSeconds: Long? = null) : Exception(message) {
+        val failure = Failure(Area.PORT_MAPPING, kind, null, message)
     }
 
     /** Create or renew the UPnP mappings. Returns the lease in seconds. */
@@ -1362,21 +1589,37 @@ class KiteTorrentEngine(
         if (known != null) {
             val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known, boundListenPort, lease)
             if (renewed.tcpMapped || renewed.udpMapped) {
-                upnpMapping = renewed
+                upnpMapped(renewed)
                 return lease.toLong()
             }
         }
         // The first time, or the gateway or our address has changed since.
         val socket = network.openUdp(Traffic.GATEWAY)
         try {
-            val igd = Upnp.discoverIgd(gatewayFetcher, socket) ?: return lease.toLong()
+            val igd = Upnp.discoverIgd(gatewayFetcher, socket)
+                ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered")
             // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
             upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpMapped = true, udpMapped = true)
-            upnpMapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease)
+            upnpMapped(Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease))
         } finally {
             socket.close()
         }
         return lease.toLong()
+    }
+
+    private fun upnpMapped(now: UpnpMapping) {
+        val before = upnpReported
+        upnpMapping = now
+        upnpReported = now
+        for ((tcp, mapped) in listOf(true to now.tcpMapped, false to now.udpMapped)) {
+            if (mapped && (before?.port != now.port || !(if (tcp) before.tcpMapped else before.udpMapped))) {
+                postAlert(PortmapAlert(PortmapTransport.UPNP, now.port, tcp))
+            }
+        }
+        if (!now.tcpMapped || !now.udpMapped) {
+            val what = listOfNotNull("TCP".takeUnless { now.tcpMapped }, "UDP".takeUnless { now.udpMapped }).joinToString(" and ")
+            throw NotMappedException(FailureKind.REFUSED, "the router did not map the $what port", now.leaseSeconds.toLong())
+        }
     }
 
     /** Create or renew the NAT-PMP mappings and learn our public address. Returns the lease in seconds. */
@@ -1390,6 +1633,9 @@ class KiteTorrentEngine(
         val tcp = natpmp.map(boundListenPort, natpmpTcp?.grant?.externalPort ?: boundListenPort, tcp = true)
         natpmpAsked += false
         val udp = natpmp.map(boundListenPort, natpmpUdp?.grant?.externalPort ?: boundListenPort, tcp = false)
+        for ((old, new) in listOf(natpmpTcp to tcp, natpmpUdp to udp)) {
+            if (new != null && new.externalPort != old?.grant?.externalPort) postAlert(PortmapAlert(PortmapTransport.NATPMP, new.externalPort, new.tcp))
+        }
         natpmpTcp = renewed(natpmpTcp, tcp)
         natpmpUdp = renewed(natpmpUdp, udp)
         if (advertisedPort() != before) {
@@ -1400,6 +1646,10 @@ class KiteTorrentEngine(
         }
         // One answer was lost and we still have the port: ask again soon, before the lease ends.
         if ((tcp == null && natpmpTcp != null) || (udp == null && natpmpUdp != null)) return 0
+        if (tcp == null || udp == null) {
+            val what = listOfNotNull("TCP".takeIf { tcp == null }, "UDP".takeIf { udp == null }).joinToString(" and ")
+            throw NotMappedException(FailureKind.REFUSED, "the router did not map the $what port, or has not answered", (tcp ?: udp)?.lifetimeSeconds)
+        }
         return listOfNotNull(tcp?.lifetimeSeconds, udp?.lifetimeSeconds).minOrNull() ?: Upnp.DEFAULT_LEASE_SECONDS.toLong()
     }
 
@@ -1413,6 +1663,9 @@ class KiteTorrentEngine(
         natJob?.cancelAndJoin()
         natJob = null
         upnpMapping = null
+        upnpReported = null
+        upnpFailure = null
+        natPmpFailure = null
         natpmpTcp = null
         natpmpUdp = null
         natpmpAsked.clear()
@@ -1432,11 +1685,11 @@ class KiteTorrentEngine(
         // Those that were not answered may be granted all the same. Nobody waits to hear about them.
         val open = natpmpAsked - granted.map { it.tcp }.toSet()
         withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
-            if (mapping != null) bestEffort { Upnp.removeMapping(gatewayFetcher, mapping) }
+            if (mapping != null) log.quietly(Area.PORT_MAPPING) { Upnp.removeMapping(gatewayFetcher, mapping) }
             if (socket != null && gateway != null) {
-                for (tcp in open) bestEffort { NatPmp(socket, gateway).unmap(boundListenPort, tcp) }
+                for (tcp in open) log.quietly(Area.PORT_MAPPING) { NatPmp(socket, gateway).unmap(boundListenPort, tcp) }
                 // A mapping is removed by asking for it with no lifetime, and port 0 as RFC 6886 wants.
-                for (grant in granted) bestEffort {
+                for (grant in granted) log.quietly(Area.PORT_MAPPING) {
                     NatPmp(socket, gateway).map(grant.internalPort, 0, grant.tcp, lifetimeSeconds = 0)
                 }
             }
@@ -1455,11 +1708,11 @@ class KiteTorrentEngine(
         var sinceAnnounce = 0
         while (true) {
             delay(dhtMaintainIntervalMs)
-            bestEffort { node.maintain() }
+            log.quietly(Area.DHT) { node.maintain() }
             if (++sinceAnnounce < DHT_REANNOUNCE_EVERY_TICKS) continue
             sinceAnnounce = 0
             val hashes = torrents().filter { it.isActive && !it.torrent.isPrivate }.map { it.torrent.wireInfoHash() }
-            if (hashes.isNotEmpty() && !anonymousMode()) bestEffort { node.reannounce(hashes, advertisedPort()) }
+            if (hashes.isNotEmpty() && !anonymousMode()) log.quietly(Area.DHT) { node.reannounce(hashes, advertisedPort()) }
         }
     }
 
@@ -1487,7 +1740,7 @@ class KiteTorrentEngine(
         closing = true
         routeJob?.cancel()
         withContext(NonCancellable) {
-            lifecycle.withLock { if (phase != Phase.CLOSED) endLocked(goodbye = true) }
+            lifecycle.withLock { if (phase != EnginePhase.CLOSED) endLocked(goodbye = true) }
         }
         job.cancelAndJoin()
         return finalDhtState
@@ -1506,12 +1759,12 @@ class KiteTorrentEngine(
 
     /** Hold [lifecycle]. */
     private suspend fun endLocked(goodbye: Boolean) {
-        phase = Phase.CLOSED
+        phase = EnginePhase.CLOSED
         if (goodbye) stopListeningFully() else stopListening()
         // nothing is added after this, because the phase is looked at under the same lock
         val sessions = registryLock.withLock { torrents().also { registry = Registry() } }
         if (goodbye) {
-            finalDhtState = runCatching { dht?.serialize() }.getOrNull()
+            log.quietly(Area.DHT) { finalDhtState = dht?.serialize() }
             coroutineScope {
                 launch { stopNatTraversal() }
                 for (session in sessions) launch { session.close() }
@@ -1526,6 +1779,7 @@ class KiteTorrentEngine(
         forgetNatTraversal()
         rateLimiter.close()
         network.close()
+        alerts.close() // those that are in it can still be taken
     }
 
     companion object {

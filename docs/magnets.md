@@ -59,6 +59,7 @@ if (result.isSuccess) {
 The convenience overload discovers peers itself:
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
@@ -77,28 +78,27 @@ engine.start()
 
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
 
-val session = engine.addMagnet(magnet) { torrent ->
-    FileDiskIo(torrent.storage, basePath = "/downloads")
+val session = try {
+    engine.addMagnet(magnet) { torrent -> FileDiskIo(torrent.storage, basePath = "/downloads") }
+} catch (e: EngineException) {
+    println("${e.reason}: ${e.failures}")
+    return
 }
 
-if (session == null) {
-    println("no peer could supply the metadata")
-} else {
-    // onPieceVerified is a plain callback, so it cannot call the suspending progress().
-    session.onPieceVerified = { piece -> println("piece $piece verified") }
-    session.onStateChanged = { state -> println("state: $state") }
+// onPieceVerified is a plain callback, so it cannot call the suspending progress().
+session.onPieceVerified = { piece -> println("piece $piece verified") }
+session.onStateChanged = { state -> println("state: $state") }
 
-    // progress() suspends, so read it from a coroutine.
-    scope.launch {
-        while (!session.isFinished()) {
-            println("${(session.progress() * 100).toInt()}%")
-            delay(1_000)
-        }
+// progress() suspends, so read it from a coroutine.
+scope.launch {
+    while (!session.isFinished()) {
+        println("${(session.progress() * 100).toInt()}%")
+        delay(1_000)
     }
 }
 ```
 
-`addMagnet` returns `TorrentSession?`. It is `null` when no peer was reachable or no peer would serve the metadata. Up to eight peers are asked at the same time, and it gives up after five minutes. Once you have a non-null session, it behaves exactly like one created from a `.torrent`: see [Downloading](downloading.md) for progress, piece verification, and resume data.
+`addMagnet` throws an `EngineException` when it does not work out. Its `reason` is `NO_PEERS` when neither the trackers nor the DHT know anyone, and `NO_METADATA` when no peer would serve the metadata. Its `failures` say what went wrong on the way, such as an `https://` tracker without a client. Up to eight peers are asked at the same time, and it gives up after five minutes. The session behaves exactly like one created from a `.torrent`: see [Downloading](downloading.md) for progress, piece verification, and resume data.
 
 !!! note "HTTPS trackers need a client"
     `udp://` and `http://` trackers and the DHT work without one. For `https://` trackers, pass `httpTracker = HttpTracker(HttpClient(CIO))` as shown above, or just `httpClient = HttpClient(CIO)`. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. Ktor version 3.6.3.
@@ -169,11 +169,11 @@ With `enableDht = true` and a successful bootstrap, the convenience `addMagnet` 
 If you need the peer list directly, for example to inspect it or feed it to the explicit `addMagnet` overload, call `discoverPeers`:
 
 ```kotlin
-val peers = engine.discoverPeers(magnet.infoHashV1!!, magnet.trackers)
-println("found ${peers.size} peers")
+val found = engine.discoverPeers(magnet.infoHashV1!!, magnet.trackers)
+println("found ${found.peers.size} peers")
 ```
 
-`discoverPeers(infoHash, trackers)` returns a deduplicated `List<PeerEndpoint>` from the DHT and the given trackers. A failure in any single source is ignored, so you get the union of whatever responded.
+`discoverPeers(infoHash, trackers)` returns the `peers` that the DHT and the given trackers know, without duplicates, and the `failures` of those that did not answer.
 
 !!! warning "Bootstrap before you discover"
     A freshly constructed DHT node knows no other nodes, so a lookup against it returns nothing. Always `bootstrapDht(...)` (and give it a moment to populate its routing table) before relying on the DHT for discovery. Without `enableDht = true`, the engine has no DHT at all and peer discovery falls back to trackers only.
@@ -191,6 +191,7 @@ if (state != null) engine.restoreDhtState(state)
 A complete magnet download, from URI to verified pieces, using the DHT for discovery:
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
@@ -211,11 +212,13 @@ suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
 
     val magnet = MagnetUri.parseMagnetUri(uri)
 
-    val session = engine.addMagnet(magnet) { torrent ->
-        println("metadata in: ${torrent.name}, ${torrent.numFiles} files, ${torrent.totalSize} bytes")
-        FileDiskIo(torrent.storage, saveDir)
-    } ?: run {
-        println("could not fetch metadata for ${magnet.infoHashHex()}")
+    val session = try {
+        engine.addMagnet(magnet) { torrent ->
+            println("metadata in: ${torrent.name}, ${torrent.numFiles} files, ${torrent.totalSize} bytes")
+            FileDiskIo(torrent.storage, saveDir)
+        }
+    } catch (e: EngineException) {
+        println("could not fetch the metadata: ${e.message}")
         return
     }
 

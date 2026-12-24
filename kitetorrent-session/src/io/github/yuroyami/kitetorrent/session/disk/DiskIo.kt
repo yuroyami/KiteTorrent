@@ -59,6 +59,9 @@ interface DiskIo {
      */
     suspend fun fingerprints(): List<String>? = null
 
+    /** How many files are open now. 0 in backends without files. */
+    suspend fun openFiles(): Int = 0
+
     /** Flush any buffered writes to durable storage. */
     suspend fun flush()
 

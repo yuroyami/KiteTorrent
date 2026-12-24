@@ -55,9 +55,10 @@ abstract class PeerAlert : TorrentAlert() {
  * [TorrentAlert] because a tracker is always tied to a torrent.
  *
  * libtorrent renders `torrent_alert::message() + " (" + tracker_url() + ")" + "["
- * + print_endpoint(local_endpoint) + "]"`.
+ * + print_endpoint(local_endpoint) + "]"`. The URL often has the user's passkey in it, and messages
+ * end up in logs, so [message] and [toString] show only its host. See [redactUrl].
  *
- * @property trackerUrl the tracker URL being announced to.
+ * @property trackerUrl the whole tracker URL being announced to. Do not log it.
  * @property localEndpoint the local listen interface endpoint, already formatted.
  */
 abstract class TrackerAlert : TorrentAlert() {
@@ -67,7 +68,9 @@ abstract class TrackerAlert : TorrentAlert() {
 
     /** The text `tracker_alert::message()` produces. Concrete subclasses append to this. */
     protected fun trackerPrefix(): String =
-        torrentPrefix() + " (" + trackerUrl + ")" + "[" + localEndpoint + "]"
+        torrentPrefix() + " (" + redactUrl(trackerUrl) + ")" + "[" + localEndpoint + "]"
 
     override fun message(): String = trackerPrefix()
+
+    final override fun toString(): String = message()
 }

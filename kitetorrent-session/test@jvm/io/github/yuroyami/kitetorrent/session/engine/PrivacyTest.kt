@@ -418,7 +418,7 @@ class PrivacyTest {
                     until("the good peer of the gossip") { "5.6.7.3:99" in proxy.connects }
                     peer.cancel()
 
-                    val found = engine.discoverPeers(torrent.infoHashV1!!, listOf("http://t.example/announce"))
+                    val found = engine.discoverPeers(torrent.infoHashV1!!, listOf("http://t.example/announce")).peers
                     assertEquals(setOf("5.6.7.1", "5.6.7.2"), found.map { it.host }.toSet())
                     assertTrue(proxy.connects.none { it.startsWith("127.") || it.startsWith("169.") }, "${proxy.connects}")
                     engine.close()

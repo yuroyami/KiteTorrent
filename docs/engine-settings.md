@@ -243,15 +243,51 @@ For most flows you do not touch the tracker classes directly; you add a torrent 
 
 ```kotlin
 // Announce and collect peers (DHT + the given trackers)
-val peers: List<PeerEndpoint> =
+val found: DiscoveredPeers =
     engine.discoverPeers(infoHash, trackers = listOf("udp://tracker.example:1337"))
+println("${found.peers.size} peers, ${found.failures.size} sources failed")
 
 // Scrape seeder/leecher counts without announcing
-val counts: ScrapeResponse? =
+val counts: ScrapeResponse =
     engine.scrape(infoHash, trackers = listOf("https://tracker.example/announce"))
 ```
 
-Both are `suspend` functions. `ScrapeResponse` carries `seeders`, `leechers`, and `completed`.
+Both are `suspend` functions. `ScrapeResponse` carries `seeders`, `leechers`, and `completed`. When no tracker answers, `scrape` throws an `EngineException` with a list of `failures`, one for each tracker.
+
+## When something does not work
+
+What you ask for either works or throws. What the engine does by itself goes on without the part that failed, and each failure is counted once under its `Area`:
+
+```kotlin
+val status = engine.status()
+println("DHT: ${status.dht.state}, peers go ${status.peerRoute}")
+if (status.udp.state == PartState.FAILED) println(status.udp.failure)
+
+for ((area, record) in engine.failures.value) println("$area: ${record.count} times, last ${record.last}")
+```
+
+`status()` says which parts work (`tcp`, `udp`, `dht`, `upnp`, `natPmp`, `https`), whether traffic goes direct or through the proxy, and how much is going on: connections, sockets, files, requests, waiting transfers and alerts. `statusUpdates()` is the same as a flow. It ends after the engine is closed, and `EnginePhase.CLOSED` is final. `engine.failures` is a `StateFlow`, and so is `session.states`.
+
+| What fails | `Area` | What else you see |
+|---|---|---|
+| The listen port is taken | `LISTEN` | `start()` or `applySettings()` throws |
+| Accepting a connection | `ACCEPT` | nothing, it is tried again |
+| Someone calls and does not get through the handshake | `INBOUND` | nothing |
+| A peer cannot be reached, or fails the handshake | `PEER_CONNECT`, `PEER_HANDSHAKE` | nothing |
+| A peer breaks the rules | `PEER` | `PeerDisconnectedAlert` with the reason |
+| An announce | `TRACKER` | `TrackerErrorAlert` |
+| A scrape | `SCRAPE` | in the `EngineException`, if none answers |
+| A web seed | `WEB_SEED` | `UrlSeedAlert` |
+| The DHT | `DHT` | `status().dht`, and `bootstrapDht()` returns 0 if no router answers |
+| Metadata of a magnet link | `METADATA` | in the `EngineException`, if no peer has it |
+| The router does not map a port | `PORT_MAPPING` | `PortmapErrorAlert`, `status().upnp` and `natPmp` |
+| UDP through the proxy | `PROXY` | `UdpErrorAlert`, `engine.proxyError`, `status().udp` |
+| Files | `STORAGE` | `TorrentErrorAlert` and `session.storageError`, if the torrent has to stop |
+| Your callback throws | `CALLBACK` | `CallbackErrorAlert` |
+
+`FailureKind` says why: a name that does not resolve, TLS, a time limit, a refusal, and so on. `BLOCKED` means that your settings forbid it, and nothing was sent. A coroutine that you cancel has not failed, and is not counted.
+
+A `Failure` can go into a log as it is. It names trackers and proxies by host only, and neither peers nor torrents. The `message()` of an alert does not show the path of a tracker URL either, because private trackers put your passkey there. The fields of the alert have the whole URL.
 
 ## Proxies
 

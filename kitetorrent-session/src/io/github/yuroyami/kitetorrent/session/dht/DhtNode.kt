@@ -43,6 +43,24 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
+ * What a [DhtNode] is doing.
+ *
+ * @property nodes how many nodes it knows.
+ * @property pendingQueries queries that wait for an answer.
+ * @property answered queries that got one, since the start.
+ * @property unanswered queries that got none, or an error, since the start. In a DHT that is normal
+ *   for many of them.
+ * @property badDatagrams what arrived and could not be handled.
+ */
+data class DhtStats(
+    val nodes: Int,
+    val pendingQueries: Int,
+    val answered: Long,
+    val unanswered: Long,
+    val badDatagrams: Long,
+)
+
+/**
  * A live Kademlia DHT node (BEP-5). This is the networked half of the DHT. It wires the
  * pure [RoutingTable], [DhtMessage], [DhtStorage] and [DhtItem] types to a UDP socket via
  * [DhtRpc] and [TraversalState]. Port of `dht::node`, `dht_tracker` and the
@@ -126,6 +144,14 @@ class DhtNode(
     private var sample: List<Sha1Hash> = emptyList()
     private var sampledAt = 0L
 
+    /** Queries of ours that nobody has helped with, see [DhtStats.unanswered]. */
+    private var unanswered = 0L
+    private var badDatagrams = 0L
+
+    /** What the node is doing. */
+    suspend fun stats(): DhtStats =
+        onNode { DhtStats(routingTable.size().first, rpc.outstanding(), answers, unanswered, badDatagrams) }
+
     /** Run [block] on the node's own dispatcher, ending with the node or with the caller. */
     private suspend fun <T> onNode(block: suspend CoroutineScope.() -> T): T {
         if (!job.isActive) throw DhtClosedException()
@@ -192,6 +218,7 @@ class DhtNode(
                 handleDatagram(packet)
             } catch (_: Throwable) {
                 ensureActive()
+                badDatagrams++
             }
         }
     }.also { receiving = it }
@@ -210,16 +237,21 @@ class DhtNode(
 
     // --- client side -------------------------------------------------------------
 
-    /** Ask the router nodes for their neighbours, then look ourselves up to fill the table. */
-    suspend fun bootstrap(routers: List<Pair<String, Int>>): Unit = onNode {
-        routers.map { (host, port) ->
+    /**
+     * Ask the router nodes for their neighbours, then look ourselves up to fill the table. Returns
+     * how many of [routers] have answered.
+     */
+    suspend fun bootstrap(routers: List<Pair<String, Int>>): Int = onNode {
+        val answered = routers.map { (host, port) ->
             async {
-                val address = resolve(host) ?: return@async
+                val address = resolve(host) ?: return@async false
                 val response = ask(address, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
                 if (response != null) absorbNodes(response, address, port)
+                response != null
             }
         }.awaitAll()
         lookup(nodeId) // populate the routing table around our own id
+        answered.count { it }
     }
 
     /** Ping the node at [host]:[port], and remember it if it answers. */
@@ -345,9 +377,10 @@ class DhtNode(
         try {
             rpc.query(host, port) { tid ->
                 query(tid).also { if (readOnly) it["ro"] = Entry.of(1L) }
-            }.also { if (it != null) answers++ }
+            }.also { if (it != null) answers++ else unanswered++ }
         } catch (_: Throwable) {
             currentCoroutineContext().ensureActive()
+            unanswered++
             null
         }
 

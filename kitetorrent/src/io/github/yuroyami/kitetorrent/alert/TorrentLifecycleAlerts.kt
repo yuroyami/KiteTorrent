@@ -232,7 +232,9 @@ data class FastresumeRejectedAlert(
  *
  * libtorrent renders `<name> url seed (<serverUrl>) failed: <errorMessage>`.
  *
- * @property serverUrl the web-seed URL the error is associated with.
+ * [message] and [toString] show only the host of it.
+ *
+ * @property serverUrl the web-seed URL the error is associated with. It can hold a secret.
  * @property errorMessage the error description (possibly from the server).
  */
 data class UrlSeedAlert(
@@ -245,7 +247,9 @@ data class UrlSeedAlert(
     override val category: Int get() = AlertCategory.peer or AlertCategory.error
 
     override fun message(): String =
-        torrentPrefix() + " url seed (" + serverUrl + ") failed: " + errorMessage
+        torrentPrefix() + " url seed (" + redactUrl(serverUrl) + ") failed: " + errorMessage
+
+    override fun toString(): String = message()
 
     companion object { const val ALERT_TYPE: Int = 42 }
 }

@@ -2,9 +2,11 @@ package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.ASocket
 import io.ktor.network.sockets.BoundDatagramSocket
 import io.ktor.network.sockets.Datagram
 import io.ktor.network.sockets.InetSocketAddress
+import io.ktor.network.sockets.ServerSocket
 import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
@@ -12,15 +14,17 @@ import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
-import kotlin.concurrent.Volatile
-import kotlin.coroutines.CoroutineContext
 
 /**
  * The socket runtime. One [SelectorManager] drives all non-blocking I/O, the way a
@@ -32,6 +36,17 @@ import kotlin.coroutines.CoroutineContext
  */
 class NetworkRuntime(context: CoroutineContext) {
     val selector = SelectorManager(context + blockingCalls)
+
+    private val open = MutableStateFlow(0)
+
+    /** How many sockets there are that this has opened and nobody has closed yet. */
+    val openSockets: Int get() = open.value
+
+    internal fun <S : ASocket> counted(socket: S): S {
+        open.update { it + 1 }
+        socket.socketContext.invokeOnCompletion { open.update { it - 1 } }
+        return socket
+    }
 
     /** When set, outbound connections are tunnelled through this proxy, as [proxyFor] decides. */
     @Volatile
@@ -150,10 +165,10 @@ suspend fun NetworkRuntime.connectTcp(
 
     suspend fun dial(): TcpConnection {
         if (proxy == null) {
-            if (allow == null) return TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port)))
+            if (allow == null) return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(host, port))))
             val address = lookUp(host)
             if (!allow(address)) throw Destinations.blocked(host)
-            return TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)))
+            return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port))))
         }
         var target = host
         if (allow != null) Destinations.requireAllowedName(host, allow)
@@ -162,7 +177,7 @@ suspend fun NetworkRuntime.connectTcp(
             if (allow != null && !allow(address)) throw Destinations.blocked(host)
             target = addressLiteral(address)
         }
-        val conn = TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port)))
+        val conn = TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port))))
         try {
             when (proxy) {
                 is Socks5Config -> socks5Connect(conn, target, port, proxy)
@@ -191,7 +206,7 @@ suspend fun NetworkRuntime.connectTcp(
  * `listen_socket_t`). Used by the engine to receive connections and by tests to
  * stand up a loopback seeder.
  */
-class TcpServer(private val serverSocket: io.ktor.network.sockets.ServerSocket) {
+class TcpServer internal constructor(private val serverSocket: ServerSocket, private val network: NetworkRuntime) {
     /** The actually-bound port (useful when binding to port 0 for an ephemeral port). */
     val localPort: Int = (serverSocket.localAddress as InetSocketAddress).port
 
@@ -199,7 +214,7 @@ class TcpServer(private val serverSocket: io.ktor.network.sockets.ServerSocket) 
     internal val localHost: String? = (serverSocket.localAddress as InetSocketAddress).resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
     /** Suspend until a peer connects, then return the connection. */
-    suspend fun accept(): TcpConnection = TcpConnection(serverSocket.accept())
+    suspend fun accept(): TcpConnection = TcpConnection(network.counted(serverSocket.accept()))
 
     fun close() = serverSocket.close()
 }
@@ -235,7 +250,7 @@ private const val CLOSE_TIMEOUT_MS = 2_000L
 
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
 suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
-    TcpServer(aSocket(selector).tcp().bind(InetSocketAddress(host, port)))
+    TcpServer(counted(aSocket(selector).tcp().bind(InetSocketAddress(host, port))), this)
 
 /**
  * A datagram (host, port) source and sink. This is the seam consumers (DHT, UDP
@@ -367,7 +382,7 @@ class UdpPacket(val data: ByteArray, val host: String, val port: Int)
  * `udp_socket::bind` honours the listen interface's address family.
  */
 suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
-    UdpSocket(aSocket(selector).udp().bind(InetSocketAddress(host, port)))
+    UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(host, port))))
 
 /**
  * Bind a UDP socket for [traffic], routed through the proxy if it has to be.

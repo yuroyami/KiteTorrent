@@ -67,7 +67,8 @@ data class TrackerReplyAlert(
  *
  * @property timesInRow how many times in a row this tracker has failed.
  * @property errorMessage the description of why the announce failed.
- * @property failureReason the tracker's "failure reason" string, if any (may be empty).
+ * @property failureReason the tracker's own "failure reason" string, if any (may be empty). It is
+ *   not known what is in it, but [message] leaves out what looks like a passkey.
  * @property version the BitTorrent protocol version announced.
  */
 data class TrackerErrorAlert(
@@ -84,8 +85,8 @@ data class TrackerErrorAlert(
     override val category: Int get() = AlertCategory.tracker or AlertCategory.error
 
     override fun message(): String =
-        trackerPrefix() + " " + version.label + " " + errorMessage +
-            " \"" + failureReason + "\" (" + timesInRow + ")"
+        trackerPrefix() + " " + version.label + " " + redactUrls(errorMessage, trackerUrl) +
+            " \"" + redactUrls(failureReason, trackerUrl) + "\" (" + timesInRow + ")"
 
     companion object { const val ALERT_TYPE: Int = 11 }
 }

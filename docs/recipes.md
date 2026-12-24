@@ -58,13 +58,13 @@ val session = engine.addMagnet(magnet) { ti ->
     FileDiskIo(ti.storage, "/downloads")
 }
 
-session?.onPieceVerified = { piece -> println("piece $piece") }
+session.onPieceVerified = { piece -> println("piece $piece") }
 ```
 
 !!! tip "Already know some peers?"
     Pass them explicitly with the three-argument overload: `engine.addMagnet(magnet, peers, diskFactory)`, where `peers` is a `List<PeerEndpoint>`. The engine fetches the metadata from those peers instead of discovering peers itself. Once the download starts, the session still announces to the torrent's trackers and asks the DHT for more peers.
 
-`addMagnet` returns `null` when the magnet carries no usable info-hash, when no peer is reachable, or when no peer supplies the metadata.
+`addMagnet` throws an `EngineException` when no peer is found, or when none supplies the metadata. Its `failures` say why.
 
 ## Create a torrent, then seed it
 

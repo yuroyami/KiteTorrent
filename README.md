@@ -113,8 +113,8 @@ the Android SDK in `ANDROID_HOME`.
 ### Download from a magnet link
 
 `addMagnet` pools peers from the DHT and the magnet's trackers. It fetches the metadata
-over `ut_metadata` (BEP-9/10), then starts a normal download. It returns `null` when no
-peer will supply the metadata.
+over `ut_metadata` (BEP-9/10), then starts a normal download. It throws an `EngineException`
+that says why when no peer will supply the metadata.
 
 ```kotlin
 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")

@@ -33,6 +33,9 @@ enum class Traffic {
  */
 class OutboundBlockedException(message: String) : IOException(message)
 
+/** Nobody knows the address of a host. */
+class NameNotFoundException(message: String) : IOException(message)
+
 /**
  * Where addresses and names from untrusted places may point. Torrent files, trackers and other
  * peers all hand us addresses, and none of them should be able to aim this process at the
@@ -129,14 +132,14 @@ internal fun requirePort(port: Int) {
 /**
  * The address [host] stands for, as 4 or 16 bytes.
  *
- * @throws IOException if the name does not resolve.
+ * @throws NameNotFoundException if the name does not resolve.
  */
 internal suspend fun lookUp(host: String): ByteArray {
     canonicalAddress(host)?.let { return PeerAddress.parseOrNull(it)!!.bytes }
     // The resolver call blocks and cannot be interrupted. It runs outside the caller's job, so
     // that a caller which is cancelled or out of time can leave without waiting for it.
     val address = CoroutineScope(blockingCalls).async { InetSocketAddress(host, 0).resolveAddress() }.await()
-    val literal = addressLiteral(address ?: throw IOException("cannot resolve $host"))
+    val literal = addressLiteral(address ?: throw NameNotFoundException("cannot resolve $host"))
     return PeerAddress.parseOrNull(literal)!!.bytes
 }
 

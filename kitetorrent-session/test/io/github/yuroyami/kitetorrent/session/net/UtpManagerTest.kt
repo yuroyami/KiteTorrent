@@ -293,7 +293,7 @@ class UtpManagerTest {
     fun aFailedConnectLeavesNothing() = test { manager ->
         assertNull(withTimeoutOrNull(200) { manager.connect(FakeNetwork.address(99), 1) })
         assertEquals(0, manager.numStreams())
-        assertEquals(UtpStats(0, 0, 0, 0), manager.stats())
+        assertEquals(UtpStats(0, 0, 0, 0, 0, 0), manager.stats())
     }
 
     @Test

@@ -157,9 +157,9 @@ val session = engine.addMagnet(magnet) { torrent ->
 }
 ```
 
-`MagnetUri.parseMagnetUri(String)` returns a `MagnetLink` holding the info-hash, display name, trackers, and any embedded peers. The single-argument-plus-factory overload of `addMagnet` lets the engine discover peers itself from the magnet's trackers and the DHT, then fetch the metadata and start the download. It returns `TorrentSession?`: `null` if no peer could supply the metadata.
+`MagnetUri.parseMagnetUri(String)` returns a `MagnetLink` holding the info-hash, display name, trackers, and any embedded peers. The single-argument-plus-factory overload of `addMagnet` lets the engine discover peers itself from the magnet's trackers and the DHT, then fetch the metadata and start the download. It throws an `EngineException` if no peer could supply the metadata.
 
-Once it returns non-null, the same `TorrentSession` API applies: attach `onPieceVerified` for per-piece notifications, and poll `progress()` from a coroutine, exactly as in Step 3.
+Once it returns, the same `TorrentSession` API applies: attach `onPieceVerified` for per-piece notifications, and poll `progress()` from a coroutine, exactly as in Step 3.
 
 !!! note "Supplying your own peers"
 

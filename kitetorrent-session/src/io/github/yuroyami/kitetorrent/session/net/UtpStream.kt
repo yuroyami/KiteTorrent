@@ -834,6 +834,9 @@ class UtpStream(
     /** The current discovered maximum payload per packet (MSS), for tests and observability. */
     suspend fun currentMss(): Int = lock.withLock { mss }
 
+    /** How much has arrived and was not read, and how much more waits for what comes before it. */
+    internal suspend fun heldBytes(): Pair<Int, Int> = lock.withLock { inbound.size to reorderBytes }
+
     /**
      * Reduce the packet size by a step, as far as [MIN_MSS], when timeouts repeat: larger packets
      * may not fit the path. The first timeout counts as ordinary loss. Hold [lock].

@@ -250,3 +250,54 @@ data class SessionStatsAlert(
  */
 internal fun formatEndpoint(address: String, port: Int): String =
     if (address.contains(':')) "[$address]:$port" else "$address:$port"
+
+/**
+ * Posted when a router did not map a port. Ported from `libtorrent::portmap_error_alert`
+ * (alert_type 50). Others may not be able to connect to us then. It is tried again.
+ *
+ * libtorrent renders `could not map port using <UPnP|NAT-PMP>: <errorMessage>`.
+ *
+ * @property transport the protocol that was used to ask.
+ */
+data class PortmapErrorAlert(
+    val transport: PortmapTransport,
+    val errorMessage: String,
+) : Alert() {
+    override val type: Int get() = ALERT_TYPE
+    override val what: String get() = "portmap_error"
+    override val category: Int get() = AlertCategory.portMapping or AlertCategory.error
+
+    override fun message(): String = "could not map port using " + transport.label + ": " + errorMessage
+
+    companion object { const val ALERT_TYPE: Int = 50 }
+}
+
+/**
+ * Posted when a router has mapped a port for the first time, or another one than before. Ported
+ * from `libtorrent::portmap_alert` (alert_type 51).
+ *
+ * libtorrent renders `successfully mapped port using <UPnP|NAT-PMP>. external port: <TCP|UDP>/<port>`.
+ *
+ * @property externalPort the port under which others reach us.
+ * @property isTcp whether it is a TCP port. If not, it is a UDP port.
+ */
+data class PortmapAlert(
+    val transport: PortmapTransport,
+    val externalPort: Int,
+    val isTcp: Boolean,
+) : Alert() {
+    override val type: Int get() = ALERT_TYPE
+    override val what: String get() = "portmap"
+    override val category: Int get() = AlertCategory.portMapping
+
+    override fun message(): String =
+        "successfully mapped port using " + transport.label + ". external port: " + (if (isTcp) "TCP" else "UDP") + "/" + externalPort
+
+    companion object { const val ALERT_TYPE: Int = 51 }
+}
+
+/** How a router is asked to map a port (`libtorrent::portmap_transport`). */
+enum class PortmapTransport(val label: String) {
+    NATPMP("NAT-PMP"),
+    UPNP("UPnP"),
+}

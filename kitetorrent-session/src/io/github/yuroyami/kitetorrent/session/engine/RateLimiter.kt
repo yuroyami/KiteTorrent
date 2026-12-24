@@ -108,6 +108,9 @@ class RateLimiter(
         }
     }
 
+    /** How many wait for the upload limit now, and how many for the download limit. */
+    suspend fun waiting(): Pair<Int, Int> = lock.withLock { uploadManager.queueSize() to downloadManager.queueSize() }
+
     /** Suspend until [bytes] of upload quota are granted. */
     suspend fun acquireUpload(bytes: Int, torrent: TorrentBandwidth? = null) =
         acquire(uploadManager, uploadChannel, torrent?.upload, bytes)

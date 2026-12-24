@@ -300,6 +300,8 @@ class FileDiskIo internal constructor(
         }
     }
 
+    override suspend fun openFiles(): Int = pool.size()
+
     override suspend fun flush(): Unit = shared {
         pool.flush()
         partLock.withLock { part.flush(root) }
@@ -425,8 +427,6 @@ class FileDiskIo internal constructor(
         }
     }
 
-    /** How many files are open, for tests. */
-    internal suspend fun openFiles(): Int = pool.size()
 
     companion object {
         /** The `file_pool_size` of libtorrent. */

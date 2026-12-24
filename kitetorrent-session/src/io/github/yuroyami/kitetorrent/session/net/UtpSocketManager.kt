@@ -49,8 +49,17 @@ class UtpLimits(
  * @property smallestPacket the most payload that one packet carries (`mss`), on the stream where
  *   that is least. 0 without streams.
  * @property largestPacket the same where it is most.
+ * @property bufferedBytes what has arrived and nobody has read yet, over all streams.
+ * @property reorderedBytes what has arrived too early, and waits for a packet that is missing.
  */
-data class UtpStats(val streams: Int, val halfOpen: Int, val smallestPacket: Int, val largestPacket: Int)
+data class UtpStats(
+    val streams: Int,
+    val halfOpen: Int,
+    val smallestPacket: Int,
+    val largestPacket: Int,
+    val bufferedBytes: Long,
+    val reorderedBytes: Long,
+)
 
 /**
  * Shares one UDP socket between many [UtpStream]s and the DHT: the port of libtorrent's
@@ -115,7 +124,11 @@ class UtpSocketManager(
     suspend fun stats(): UtpStats {
         val (all, open) = lock.withLock { streams.values.toList() to halfOpen.size }
         val sizes = all.map { it.currentMss() }
-        return UtpStats(all.size, open, sizes.minOrNull() ?: 0, sizes.maxOrNull() ?: 0)
+        val held = all.map { it.heldBytes() }
+        return UtpStats(
+            all.size, open, sizes.minOrNull() ?: 0, sizes.maxOrNull() ?: 0,
+            bufferedBytes = held.sumOf { it.first.toLong() }, reorderedBytes = held.sumOf { it.second.toLong() },
+        )
     }
 
     /** Start to receive. */

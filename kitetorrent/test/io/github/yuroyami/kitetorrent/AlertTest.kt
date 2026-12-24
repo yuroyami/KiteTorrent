@@ -143,7 +143,7 @@ class AlertTest {
             version = ProtocolVersion.V1,
         )
         assertEquals(
-            "T (http://tr/announce)[0.0.0.0:0] v1 sending announce (started)",
+            "T (http://tr/...)[0.0.0.0:0] v1 sending announce (started)",
             a.message(),
         )
     }

@@ -18,6 +18,7 @@ import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerReplyAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
+import io.github.yuroyami.kitetorrent.alert.redactUrls
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
@@ -88,9 +89,14 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -102,6 +108,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 
 /** What a [TorrentSession] gets from the engine that runs it. */
 internal class EngineLinks(
@@ -119,6 +126,8 @@ internal class EngineLinks(
     val halfOpen: Semaphore = Semaphore(MAX_HALF_OPEN),
     /** The one that the engine uses now. */
     val ipFilter: () -> IpFilter? = { null },
+    /** Where to count what goes wrong. */
+    val failures: FailureLog = FailureLog(),
 ) {
     companion object {
         /** How many connections may be on their way at a time, from the first packet to the end of the handshakes. */
@@ -499,10 +508,13 @@ class TorrentSession(
     /** Maintenance ticks spent FINISHED or SEEDING (drives the seed-time limit). */
     private var seedingTicks = 0
 
+    private val stateNow = MutableStateFlow(TorrentState.CHECKING)
+
     /** Current lifecycle state. */
-    @Volatile
-    var state: TorrentState = TorrentState.CHECKING
-        private set
+    val state: TorrentState get() = stateNow.value
+
+    /** [state] as a flow. [TorrentState.CLOSED] is the last one. */
+    val states: StateFlow<TorrentState> = stateNow.asStateFlow()
 
     /** Invoked (off-lock) whenever [state] changes. */
     @Volatile
@@ -599,6 +611,9 @@ class TorrentSession(
         else minOf(ALMOST_ONE, (picker.numWant() - picker.numWantLeft()).toFloat() / picker.numWant())
     }
     suspend fun numPeers(): Int = lock.withLock { peers.size }
+
+    /** Blocks that peers have been asked for and have not sent yet. */
+    suspend fun numRequested(): Int = lock.withLock { peers.values.sumOf { it.inflight.size } }
 
     /** For every piece, how many connected peers have it (`torrent::piece_availability`). */
     suspend fun pieceAvailability(): IntArray = lock.withLock { picker.availability() }
@@ -791,7 +806,8 @@ class TorrentSession(
             disk.fingerprints().orEmpty().toMutableList()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            links.failures.record(Area.STORAGE, e)
             mutableListOf() // without them everything is hashed
         }
         // Everything else waits for the lock, so what is copied here is small, and the rest comes after it.
@@ -906,7 +922,7 @@ class TorrentSession(
             checking = false
             throw e
         } catch (e: Exception) {
-            storageFailed("the check of the files failed: ${e.message}")
+            storageFailed("the check of the files failed: ${e.message}", e)
         }
         if (storageError != null) {
             checking = false
@@ -966,7 +982,7 @@ class TorrentSession(
             verified = verified.copy().also { for (piece in new) it.setBit(piece) }
             new to peers.keys.toList()
         }
-        for (piece in new) for (pc in notify) runCatching { pc.sendHave(piece) }
+        for (piece in new) for (pc in notify) tell { pc.sendHave(piece) }
     }
 
     /**
@@ -1109,7 +1125,7 @@ class TorrentSession(
     internal fun startInQueue() {
         isQueued = true
         paused = true
-        state = TorrentState.PAUSED
+        stateNow.value = TorrentState.PAUSED
     }
 
     /** Once begun this goes on to the end, so that the torrent is never half paused. Hold [transitions]. */
@@ -1122,7 +1138,7 @@ class TorrentSession(
             deactivateLocked()
             publishState() // a check may just have begun, and then it has said so
             checkDone?.complete(Unit)
-            runCatching { disk.flush() }
+            links.failures.quietly(Area.STORAGE) { disk.flush() }
             announceStopped()
         }
     }
@@ -1209,8 +1225,8 @@ class TorrentSession(
         lock.withLock { paused = true }
         deactivateLocked()
         if (goodbye) announceStopped()
-        runCatching { disk.flush() }
-        runCatching { disk.close() }
+        links.failures.quietly(Area.STORAGE) { disk.flush() }
+        links.failures.quietly(Area.STORAGE) { disk.close() }
         waiting.value = emptyList()
         ended = true
         publishState()
@@ -1487,10 +1503,11 @@ class TorrentSession(
             e
         }
         entry.markFailed(nowSecs()) // now, because an announce can take a while
+        links.failures.record(Area.TRACKER, failure, entry.url)
         alert(
             TrackerErrorAlert(
                 torrent.name, entry.url, "", entry.fails,
-                errorMessage = failure.message ?: failure::class.simpleName ?: "announce failed",
+                errorMessage = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url),
                 failureReason = (failure as? TrackerFailure)?.reason.orEmpty(),
             ),
         )
@@ -1567,7 +1584,9 @@ class TorrentSession(
                         releaseSoloLocked(source)
                     }
                     fails++
-                    alert(UrlSeedAlert(torrent.name, seed.url, e.message ?: e::class.simpleName ?: "request failed"))
+                    links.failures.record(Area.WEB_SEED, e, seed.url)
+                    val message = redactUrls(e.message ?: e::class.simpleName ?: "request failed", seed.url)
+                    alert(UrlSeedAlert(torrent.name, seed.url, message))
                     val wait = TrackerBackoff.nextDelaySecs(
                         fails, retryIntervalSecs = settings.getInt(IntSetting.URLSEED_WAIT_RETRY),
                     )
@@ -1702,16 +1721,16 @@ class TorrentSession(
             }
         }
         for ((ctx, blocks) in sends) sendRequests(ctx, blocks)
-        for ((pc, b, len) in cancels) runCatching { pc.sendCancel(b.pieceIndex, b.blockIndex * blockSize, len) }
+        for ((pc, b, len) in cancels) tell { pc.sendCancel(b.pieceIndex, b.blockIndex * blockSize, len) }
         // Blocks can become free without anybody noticing, as when a peer leaves. So whoever has
         // nothing to do is asked again, and everybody is when requests were given up just now.
         val idle = lock.withLock { peers.values.filter { cancels.isNotEmpty() || it.inflight.isEmpty() } }
         for (ctx in idle) maybeRequest(ctx)
         requestMissingHashes()
-        if (sendKeepAlives) snapshotPeers().forEach { runCatching { it.pc.sendKeepAlive() } }
+        if (sendKeepAlives) snapshotPeers().forEach { tell { it.pc.sendKeepAlive() } }
         // never let a throw here kill the maintenance tick (the loop would exit permanently)
-        if (runChoke) runCatching { runChokeRound() }
-        if (runPex) runCatching { runPexRound() }
+        if (runChoke) links.failures.quietly(Area.INTERNAL) { runChokeRound() }
+        if (runPex) links.failures.quietly(Area.INTERNAL) { runPexRound() }
         // periodic tracker re-announce: any tracker whose interval has elapsed, plus the
         // once-only event=completed when this torrent first finishes.
         maybeReannounce()
@@ -1798,10 +1817,10 @@ class TorrentSession(
                 val shouldUnchoke = ctx in unchokeSet
                 if (shouldUnchoke && ctx.amChoking) {
                     ctx.amChoking = false
-                    runCatching { ctx.pc.sendUnchoke() }
+                    tell { ctx.pc.sendUnchoke() }
                 } else if (!shouldUnchoke && !ctx.amChoking) {
                     ctx.amChoking = true
-                    runCatching { ctx.pc.sendChoke() }
+                    tell { ctx.pc.sendChoke() }
                     ctx.requests.mapTo(refused) { ctx to it }
                     ctx.requests.clear()
                 }
@@ -1819,10 +1838,15 @@ class TorrentSession(
         if (dial.discovered && settings.getBool(BoolSetting.SSRF_MITIGATION) && PeerAddress.parseOrNull(peer.host) == null) {
             // A name from someone else: find out where it leads before anything is sent there.
             val host = try {
-                withTimeoutOrNull(connectTimeoutMs) { network.resolveChecked(peer.host, Traffic.PEER, Destinations::isPeer) } ?: return
+                withTimeoutOrNull(connectTimeoutMs) { network.resolveChecked(peer.host, Traffic.PEER, Destinations::isPeer) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                links.failures.record(Area.PEER_CONNECT, e)
+                return
+            }
+            if (host == null) {
+                links.failures.record(Area.PEER_CONNECT, FailureKind.NAME_LOOKUP, "the lookup took too long")
                 return
             }
             peer = PeerEndpoint(host, peer.port)
@@ -1860,7 +1884,7 @@ class TorrentSession(
             return false
         } finally {
             permit.release()
-            withContext(NonCancellable) { transport?.let { runCatching { it.close() } } }
+            withContext(NonCancellable) { transport?.let { links.failures.quietly(Area.PEER) { it.close() } } }
         }
     }
 
@@ -1882,14 +1906,16 @@ class TorrentSession(
     private class Transport(val stream: ByteStream, val close: suspend () -> Unit)
 
     /** Null if the peer does not manage the encryption handshake in time. */
-    private suspend fun encrypt(stream: ByteStream): ByteStream? = withTimeoutOrNull(handshakeTimeoutMs) {
+    private suspend fun encrypt(stream: ByteStream): ByteStream? {
         try {
-            Mse.initiate(stream, infoHash, allowedEncLevel = allowedEncLevel)
+            withTimeoutOrNull(handshakeTimeoutMs) { Mse.initiate(stream, infoHash, allowedEncLevel = allowedEncLevel) }?.let { return it }
+            links.failures.record(Area.PEER_HANDSHAKE, FailureKind.TIMEOUT, "no answer to the encryption handshake")
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            links.failures.record(Area.PEER_HANDSHAKE, e)
         }
+        return null
     }
 
     private fun newConnection(stream: ByteStream) = PeerConnection(
@@ -1906,17 +1932,19 @@ class TorrentSession(
                 stream?.let { withContext(NonCancellable) { utp.disconnect(it) } }
                 throw e
             } catch (_: Exception) {
-                // it may still answer over TCP
+                // It may still answer over TCP. If not, that is what is counted.
             }
             stream?.let { return Transport(it) { utp.disconnect(it) } }
         }
         val conn = try {
             network.connectTcp(peer.host, peer.port, connectTimeoutMs)
-        } catch (_: TimeoutCancellationException) {
+        } catch (e: TimeoutCancellationException) {
+            links.failures.record(Area.PEER_CONNECT, e)
             return null
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            links.failures.record(Area.PEER_CONNECT, e)
             return null
         }
         return Transport(conn.asByteStream()) { conn.close() }
@@ -1949,22 +1977,31 @@ class TorrentSession(
             )
         } finally {
             onSettled()
-            withContext(NonCancellable) { runCatching { close() } }
+            withContext(NonCancellable) { links.failures.quietly(Area.PEER) { close() } }
         }
     }
 
     /** Whoever calls this closes the transport afterwards. */
     private suspend fun runConnectedPeer(ctx: PeerContext, onSettled: () -> Unit, handshake: suspend () -> Unit) {
         val pc = ctx.pc
+        var isKnown = false
+        var reason = "connection closed"
         try {
-            withTimeoutOrNull(handshakeTimeoutMs) { handshake() } ?: return
+            if (withTimeoutOrNull(handshakeTimeoutMs) { handshake() } == null) {
+                links.failures.record(Area.PEER_HANDSHAKE, FailureKind.TIMEOUT, "no answer to the handshake")
+                return
+            }
+            isKnown = true
             pc.withWriter { runAdmittedPeer(ctx, onSettled) }
         } catch (e: CancellationException) {
             // structured-concurrency cancellation must propagate (rethrown after cleanup
             // in finally); never swallow it.
             throw e
-        } catch (_: Exception) {
-            // disconnect / protocol error
+        } catch (e: Exception) {
+            // It may have hung up while we were sending to it, and that is no failure.
+            if (!isKnown || (e !is IOException && e !is ClosedSendChannelException)) {
+                reason = links.failures.record(if (isKnown) Area.PEER else Area.PEER_HANDSHAKE, e).message
+            }
         } finally {
             // per-peer cleanup runs even on cancellation/exception: drop the peer from every
             // index and release the picker refcounts it held.
@@ -1986,7 +2023,7 @@ class TorrentSession(
             pc.disconnect()
             if (wasMember) {
                 roomSignal.trySend(Unit)
-                alert(PeerDisconnectedAlert(torrent.name, endpointLabel(ctx), errorMessage = "connection closed"))
+                alert(PeerDisconnectedAlert(torrent.name, endpointLabel(ctx), errorMessage = reason))
             }
         }
     }
@@ -2108,7 +2145,7 @@ class TorrentSession(
     private suspend fun drop(ctx: PeerContext) {
         ctx.dropped = true
         ctx.pc.disconnect()
-        runCatching { ctx.close() }
+        links.failures.quietly(Area.PEER) { ctx.close() }
     }
 
     /** The UDP port of our DHT node, or 0 when this torrent has nothing to do with the DHT. */
@@ -2148,7 +2185,7 @@ class TorrentSession(
                 // super-seeding: the peer got the piece we gave it → hand out the next one
                 if (superSeeding && msg.piece == ctx.superSeedPiece) {
                     val give = lock.withLock { pickSuperSeedLocked(ctx) }
-                    if (give >= 0) runCatching { ctx.pc.sendHave(give) }
+                    if (give >= 0) tell { ctx.pc.sendHave(give) }
                 }
                 maybeRequest(ctx)
             }
@@ -2202,7 +2239,7 @@ class TorrentSession(
      */
     private suspend fun serveHashRequest(ctx: PeerContext, msg: PeerMessage.HashRequest) {
         val hashes = roots?.let { hashesFor(ctx, it, msg) }
-        runCatching { // if it fails the peer is gone, and its receive loop ends the connection
+        tell {
             if (hashes != null) {
                 ctx.pc.sendHashes(
                     PeerMessage.Hashes(
@@ -2215,7 +2252,7 @@ class TorrentSession(
                     PeerMessage.HashReject(msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers),
                 )
             }
-        }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private suspend fun hashesFor(ctx: PeerContext, roots: PieceRoots, msg: PeerMessage.HashRequest): List<Sha256Hash>? {
@@ -2227,7 +2264,8 @@ class TorrentSession(
             hashingForPeers.withLock { disk.hashPiece(piece) }.v2Leaves
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            links.failures.record(Area.STORAGE, e)
             return null
         }
         return treeLock.withLock { roots.answer(msg, blocks) }
@@ -2254,7 +2292,7 @@ class TorrentSession(
                 ctx.pc.sendHashRequest(request)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Exception) { // the peer is gone, see [tell]
                 treeLock.withLock { roots.picker.onPeerGone(ctx.pc) }
                 return
             }
@@ -2323,7 +2361,7 @@ class TorrentSession(
         lock.withLock {
             if (!ctx.amChoking || (uploadSlots >= 0 && peers.values.count { !it.amChoking } >= uploadSlots)) return
             ctx.amChoking = false
-            runCatching { ctx.pc.sendUnchoke() }
+            tell { ctx.pc.sendUnchoke() }
         }
     }
 
@@ -2410,7 +2448,7 @@ class TorrentSession(
             throw e
         } catch (e: Exception) {
             rejectRequest(ctx, request)
-            storageFailed("disk read failed: ${e.message}") // the peers would only ask again
+            storageFailed("disk read failed: ${e.message}", e) // the peers would only ask again
             return
         }
         if (stillWanted()) limiter?.acquireUpload(block.size, torrentBandwidth) // upload rate limit
@@ -2428,7 +2466,7 @@ class TorrentSession(
     /** Refuse [request]. BEP 3 has no message for that, so without BEP 6 it is silently dropped. */
     private suspend fun rejectRequest(ctx: PeerContext, request: PeerMessage.Request) {
         if (!ctx.pc.supportsFast) return
-        runCatching { ctx.pc.sendRejectRequest(request.piece, request.begin, request.length) }
+        tell { ctx.pc.sendRejectRequest(request.piece, request.begin, request.length) }
     }
 
     /** A short endpoint label for alerts; the dialed endpoint when known, else the wire address. */
@@ -2495,7 +2533,7 @@ class TorrentSession(
     }
 
     private suspend fun sendCancels(block: PieceBlock, to: List<PeerContext>) {
-        for (other in to) runCatching {
+        for (other in to) tell {
             other.pc.sendCancel(block.pieceIndex, block.blockIndex * blockSize, blockLength(block))
         }
     }
@@ -2533,7 +2571,7 @@ class TorrentSession(
                 unstored?.remove(block)
                 picker.markAsCanceled(block)
             }
-            storageFailed("disk write failed: ${e.message}")
+            storageFailed("disk write failed: ${e.message}", e)
             return@withContext
         }
         val complete = lock.withLock {
@@ -2696,14 +2734,15 @@ class TorrentSession(
     }
 
     private suspend fun sendRequests(ctx: PeerContext, blocks: List<PieceBlock>) {
-        for (b in blocks) runCatching {
+        for (b in blocks) tell {
             ctx.pc.sendRequest(b.pieceIndex, b.blockIndex * blockSize, blockLength(b))
         }
     }
 
     /** Stop the torrent, because nothing more can be stored. [resume] starts it again. */
-    private suspend fun storageFailed(message: String) {
+    private suspend fun storageFailed(message: String, cause: Exception) {
         val first = lock.withLock { (storageError == null).also { if (it) storageError = message } }
+        links.failures.record(Area.STORAGE, cause)
         if (!first) return
         alert(TorrentErrorAlert(torrent.name, errorMessage = message))
         // Not from here: pausing closes the connection that this coroutine is reading from.
@@ -2727,8 +2766,11 @@ class TorrentSession(
             // A file cut short under us is worth one more download. Anything else would only
             // repeat, and each round costs the whole piece.
             val message = if (e is InconsistentHashesException) e.message!! else "disk read failed: ${e.message}"
-            if (e is MissingDataException && !lostBefore) alert(TorrentErrorAlert(torrent.name, errorMessage = message))
-            else storageFailed(message)
+            if (e is MissingDataException && !lostBefore) {
+                links.failures.record(Area.STORAGE, e)
+                alert(TorrentErrorAlert(torrent.name, errorMessage = message))
+            }
+            else storageFailed(message, e)
             return
         }
         if (matches) {
@@ -2739,8 +2781,8 @@ class TorrentSession(
                 peers.keys.toList()
             }
             convictSuspects(piece)
-            runCatching { disk.flush() } // persist the completed piece (piece_finished → flush)
-            for (p in notify) runCatching { p.sendHave(piece) }
+            links.failures.quietly(Area.STORAGE) { disk.flush() } // persist the completed piece (piece_finished → flush)
+            for (p in notify) tell { p.sendHave(piece) }
             alert(PieceFinishedAlert(torrent.name, piece))
             call("onPieceVerified") { onPieceVerified?.invoke(piece) }
             updateIdleState()
@@ -2777,7 +2819,8 @@ class TorrentSession(
         Hasher.hash(disk.read(block.pieceIndex, block.blockIndex * blockSize, blockLength(block)))
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        links.failures.record(Area.STORAGE, e)
         null
     }
 
@@ -2897,7 +2940,7 @@ class TorrentSession(
                 sends.add(Triple(ctx, pid, UtPex.encode(add.values.toList(), includeEmpty = false)))
             }
         }
-        for ((ctx, pid, bytes) in sends) runCatching { ctx.pc.sendExtended(pid, bytes) }
+        for ((ctx, pid, bytes) in sends) tell { ctx.pc.sendExtended(pid, bytes) }
     }
 
     // --- helpers ------------------------------------------------------------------
@@ -2905,7 +2948,23 @@ class TorrentSession(
     /** Emit an alert through [onAlert] if set; never throws (a bad sink can't break the engine). */
     private fun alert(a: Alert) {
         val sink = onAlert ?: return
-        runCatching { sink(a) }
+        try {
+            sink(a)
+        } catch (e: Exception) {
+            links.failures.record(Area.CALLBACK, e)
+        }
+    }
+
+    /**
+     * Send something to a peer. If that fails the peer is gone, and the loop that reads from it ends
+     * the connection and says why, so there is nothing to do about it here.
+     */
+    private suspend inline fun tell(send: () -> Unit) {
+        try {
+            send()
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     private suspend fun snapshotPeers(): List<PeerContext> = lock.withLock { peers.values.toList() }
@@ -2915,6 +2974,7 @@ class TorrentSession(
         try {
             block()
         } catch (e: Exception) {
+            links.failures.record(Area.CALLBACK, e)
             alert(CallbackErrorAlert(torrent.name, name, e.message ?: e::class.simpleName ?: "it failed"))
         }
     }
@@ -2938,7 +2998,7 @@ class TorrentSession(
             else -> idleState
         }
         if (now == state) return
-        state = now
+        stateNow.value = now
         onStateChangedInternal?.invoke(now)
         call("onStateChanged") { onStateChanged?.invoke(now) }
         // finishing or pausing makes the on-disk resume data stale, so ask to re-save

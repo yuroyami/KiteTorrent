@@ -42,14 +42,14 @@ A fresh session has metadata but no peers yet. If you enabled DHT and the torren
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 
-val peers: List<PeerEndpoint> = engine.discoverPeers(
+val found = engine.discoverPeers(
     infoHash = torrent.infoHashV1!!,
     trackers = torrent.allTrackers(),
 )
-session.connect(peers)
+session.connect(found.peers)
 ```
 
-`discoverPeers` combines tracker announces and DHT lookups. You can also feed `connect` a peer list you obtained elsewhere (a known seed, a `peers` entry from a magnet, etc.). `PeerEndpoint` is just a `host` plus a `port`.
+`discoverPeers` combines tracker announces and DHT lookups. `found.failures` says which of them did not work. You can also feed `connect` a peer list you obtained elsewhere (a known seed, a `peers` entry from a magnet, etc.). `PeerEndpoint` is just a `host` plus a `port`.
 
 ## The session lifecycle
 
@@ -135,6 +135,9 @@ session.onAlert = { alert ->
 
 // or pull the whole session-wide queue:
 val pending = engine.popAlerts()
+
+// or collect them as they come, until the engine is closed. Do one or the other:
+scope.launch { engine.alertFlow.collect { println(it.message()) } }
 ```
 
 The engine keeps the last 4096 alerts for you. `engine.droppedAlerts` counts those that were lost because nobody took them in time. Callbacks come from the threads of the engine, `onStateChanged` one after the other and in the order of the changes. To act on the torrent from one, launch a coroutine, and do not block in it until that is through. When a callback such as `onPieceVerified` throws, the download goes on, and a `CallbackErrorAlert` says so.
