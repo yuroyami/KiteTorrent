@@ -290,7 +290,7 @@ A configured proxy is never gone around:
 
 `engine.proxyError` says why UDP does not work, and is null when it does. A `UdpErrorAlert` reports it too.
 
-`BoolSetting.PROXY_PEER_CONNECTIONS` and `PROXY_TRACKER_CONNECTIONS` choose what uses the proxy, and web seeds count as trackers. `PROXY_HOSTNAMES` (on by default) leaves name lookups to the proxy. Changing the proxy does not affect connections that are already open.
+`BoolSetting.PROXY_PEER_CONNECTIONS` and `PROXY_TRACKER_CONNECTIONS` choose what uses the proxy, and web seeds count as trackers. `PROXY_HOSTNAMES` (on by default) leaves name lookups to the proxy. Changing the proxy does not affect TCP connections that are already open. Those over uTP end, and the peers are called again.
 
 ### anonymous_mode
 

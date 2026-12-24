@@ -151,7 +151,10 @@ class Sha256Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparab
  * The 20 bytes with which a client names itself to peers and trackers. It is made up and not a
  * hash: the first bytes tell which client it is, and the rest is random. See [generatePeerId].
  */
-class PeerId private constructor(bytes: ByteArray) : Digest(bytes) {
+class PeerId private constructor(bytes: ByteArray) : Digest(bytes), Comparable<PeerId> {
+    /** As one unsigned number, with the first byte as the highest one. */
+    override fun compareTo(other: PeerId): Int = compareBytes(other)
+
     companion object {
         const val SIZE = 20
 

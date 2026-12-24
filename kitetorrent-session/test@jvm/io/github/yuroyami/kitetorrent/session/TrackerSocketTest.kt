@@ -76,15 +76,25 @@ class TrackerSocketTest {
         false
     }
 
-    private suspend fun assertAllClosed(tracker: Tracker, atLeast: Int) = withTimeout(20_000) {
-        assertTrue(tracker.clientPorts.size >= atLeast, "only ${tracker.clientPorts.size} sockets seen")
-        while (!tracker.clientPorts.all { isFree(it) }) delay(20) // ktor closes in the background
+    /**
+     * A selector with nothing to do keeps a closed socket until something else happens. It has to end
+     * first, and that does not close a socket which nobody has closed.
+     */
+    private suspend fun assertAllClosed(tracker: Tracker, network: NetworkRuntime, atLeast: Int) = withTimeout(20_000) {
+        network.close()
+        val left = tracker.clientPorts.toMutableSet()
+        assertTrue(left.size >= atLeast, "only ${left.size} sockets seen")
+        while (true) {
+            left.removeAll(::isFree) // once is enough, since another program may take the port after that
+            if (left.isEmpty()) break
+            delay(20)
+        }
     }
 
-    private fun session(tracker: Tracker, scope: CoroutineScope): TorrentSession {
+    private fun session(tracker: Tracker, network: NetworkRuntime, scope: CoroutineScope): TorrentSession {
         val torrent = torrent(tracker.url)
         return TorrentSession(
-            torrent, InMemoryDiskIo(torrent.storage), NetworkRuntime(scope.coroutineContext), scope,
+            torrent, InMemoryDiskIo(torrent.storage), network, scope,
             settings = SettingsPack().apply { setBool(BoolSetting.SSRF_MITIGATION, false) }, // a tracker on loopback
         )
     }
@@ -93,11 +103,12 @@ class TrackerSocketTest {
     fun answered_rounds_close_their_socket() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Tracker(answers = true).use { tracker ->
-            val session = session(tracker, scope)
+            val network = NetworkRuntime(scope.coroutineContext)
+            val session = session(tracker, network, scope)
             session.start()
             repeat(5) { session.pause(); session.resume() }
             session.close()
-            assertAllClosed(tracker, atLeast = 5)
+            assertAllClosed(tracker, network, atLeast = 5)
         }
         scope.coroutineContext.job.cancelAndJoin()
     }
@@ -106,12 +117,13 @@ class TrackerSocketTest {
     fun a_cancelled_round_closes_its_socket() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Tracker(answers = false).use { tracker ->
-            val session = session(tracker, scope)
+            val network = NetworkRuntime(scope.coroutineContext)
+            val session = session(tracker, network, scope)
             val start = scope.launch { session.start() }
             while (tracker.clientPorts.isEmpty()) delay(10)
             session.cancel()
             start.join()
-            assertAllClosed(tracker, atLeast = 1)
+            assertAllClosed(tracker, network, atLeast = 1)
         }
         scope.coroutineContext.job.cancelAndJoin()
     }

@@ -40,6 +40,7 @@ import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
@@ -431,7 +432,7 @@ class KiteTorrentEngine(
 
     /** Undo [bringUp], however far it got. */
     private suspend fun takeDown() {
-        stopListening()
+        stopListeningFully()
         dht?.close()
         dht = null
         utpManager?.close()
@@ -627,6 +628,9 @@ class KiteTorrentEngine(
         val switches = anonymous != isAnonymous
         suspend fun switch() {
             val before = listOf(network.requireProxy, network.proxyPeers, network.proxy)
+            val reroutes = before != listOf(anonymous, next.getBool(BoolSetting.PROXY_PEER_CONNECTIONS), proxy)
+            // To the peers we have another address afterwards, and they would not know what the packets belong to.
+            if (reroutes) utpManager?.closeAll(GOODBYE_MS)
             if (anonymous) network.requireProxy = true
             settings.copyFrom(change)
             network.proxyPeers = settings.getBool(BoolSetting.PROXY_PEER_CONNECTIONS)
@@ -635,7 +639,7 @@ class KiteTorrentEngine(
             network.proxy = proxy
             network.requireProxy = anonymous
             isAnonymous = anonymous
-            if (before != listOf(network.requireProxy, network.proxyPeers, network.proxy)) rerouteUdp(asSomebodyElse = switches)
+            if (reroutes) rerouteUdp(asSomebodyElse = switches)
         }
         withContext(NonCancellable) {
             if (switches && running) startOverWith(anonymous, ::switch) else switch()
@@ -648,7 +652,10 @@ class KiteTorrentEngine(
      */
     private suspend fun listenAgain() {
         if (phase != Phase.RUNNING || isAnonymous || server != null) return
+        val before = advertisedPort()
         startListening(services ?: return, if (sharedUdp != null) boundListenPort else listenPort)
+        // The torrents have been running since before that, and may have told the trackers the old one.
+        if (advertisedPort() != before) for (session in torrents()) if (session.isActive) session.announceAgain()
         startNatTraversal()
     }
 
@@ -658,7 +665,7 @@ class KiteTorrentEngine(
      * is added meanwhile waits, so that it cannot begin with what was true before. Hold [lifecycle].
      */
     private suspend fun startOverWith(anonymous: Boolean, switch: suspend () -> Unit) = registryLock.withLock {
-        if (anonymous) stopListening()
+        if (anonymous) stopListeningFully()
         val known = strangers // those that come from now on do not even begin
         known.coroutineContext.job.cancelAndJoin()
         val switched = CompletableDeferred<Unit>()
@@ -678,8 +685,6 @@ class KiteTorrentEngine(
                 // The router can only be told while we may still talk to it directly.
                 try {
                     if (anonymous) stopNatTraversal()
-                    // It is the last chance for a goodbye. Nothing of them may take the new way.
-                    utpManager?.closeAll(GOODBYE_MS)
                     switch()
                 } finally {
                     switched.complete(Unit)
@@ -721,8 +726,9 @@ class KiteTorrentEngine(
      * proxy_*, anonymous_mode and per-torrent unchoke slots. Knobs read once at construction time
      * (request/choke timeouts) take effect for torrents added afterwards.
      *
-     * Open connections stay as they are when only the proxy changes, as in libtorrent. When
-     * anonymous mode is switched on or off, all of them end, and the torrents start over.
+     * When only the proxy changes, open TCP connections stay as they are, as in libtorrent. Those
+     * over µTP end, because their packets would come from another address, and the peers are called
+     * again. When anonymous mode is switched on or off, all of them end, and the torrents start over.
      *
      * @throws IllegalArgumentException if a proxy type is set that has no host or is not supported.
      *   Nothing has changed then, so a mistake here does not expose anything.
@@ -808,6 +814,13 @@ class KiteTorrentEngine(
         val listening = server
         server = null
         listening?.close()
+    }
+
+    /** Like [stopListening], but when it returns, nobody can connect any more and the port is free. */
+    private suspend fun stopListeningFully() {
+        val listening = server ?: return
+        stopListening()
+        network.awaitClosed(listening)
     }
 
     /** Accept one inbound µTP peer: detect plaintext/MSE and route by info-hash. */
@@ -1494,7 +1507,7 @@ class KiteTorrentEngine(
     /** Hold [lifecycle]. */
     private suspend fun endLocked(goodbye: Boolean) {
         phase = Phase.CLOSED
-        stopListening()
+        if (goodbye) stopListeningFully() else stopListening()
         // nothing is added after this, because the phase is looked at under the same lock
         val sessions = registryLock.withLock { torrents().also { registry = Registry() } }
         if (goodbye) {

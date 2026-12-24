@@ -627,6 +627,7 @@ class TorrentSession(
             if (closed || started) return
             // Half a start would be the end of it, because it is not begun a second time.
             withContext(NonCancellable) {
+                deactivateLocked() // somebody may have asked for a check before
                 started = true
                 resumeData?.let { adoptResumeData(it, resumeCheck) }
                 if (paused) null else activateLocked()
@@ -858,12 +859,12 @@ class TorrentSession(
             withContext(NonCancellable) {
                 deactivateLocked()
                 checked = false
-                checkAll = full
+                checkAll = checkAll || full // one that has not come to its end is still owed
                 unchecked = null
                 claimed = emptyList()
                 // whoever still waits for an earlier one gets this one
                 val done = checkDone?.takeIf { it.isActive } ?: CompletableDeferred<Unit>().also { checkDone = it }
-                if (started && !paused) activateLocked() else checkWhilePausedLocked()
+                continueLocked()
                 done
             }
         }
@@ -911,7 +912,10 @@ class TorrentSession(
         unchecked = null
         claimed = emptyList()
         checkAll = false
-        lock.withLock { idleState = idleStateLocked() }
+        lock.withLock {
+            idleState = idleStateLocked()
+            recallSpareLocked()
+        }
         checking = false
         publishState()
         checkDone?.complete(Unit)
@@ -1145,8 +1149,18 @@ class TorrentSession(
             deactivateLocked()
             isQueued = false
             paused = false
-            if (started) activateLocked() else null
+            continueLocked()
         }
+    }
+
+    /** Whoever called [recheck] waits for a check that has not come to its end. */
+    private val checkOwed: Boolean get() = checkDone?.isActive == true
+
+    /** Begin again what [deactivateLocked] has ended. Hold [transitions]. */
+    private suspend fun continueLocked(): Job? {
+        if (started && !paused) return activateLocked()
+        if (checkOwed) checkWhilePausedLocked()
+        return null
     }
 
     /**
@@ -1156,15 +1170,13 @@ class TorrentSession(
      */
     internal suspend fun startOver(newPeerId: PeerId, change: suspend () -> Unit) = transitions.withLock {
         withContext(NonCancellable) {
-            val active = activity != null
-            val wasChecking = checking
             deactivateLocked()
             change()
             if (closed) return@withContext
             peerId = newPeerId
             trackerKey = 0
             forgetAnnounces()
-            if (active && !paused) activateLocked() else if (wasChecking) checkWhilePausedLocked()
+            continueLocked()
         }
     }
 
@@ -1241,14 +1253,17 @@ class TorrentSession(
         }
     }
 
+    /** Call the peers again that we left alone while there was nothing to download. Hold [lock]. */
+    private fun recallSpareLocked() {
+        if (picker.isFinished()) return
+        await(spare.values.toList())
+        spare.clear()
+    }
+
     /** There may be more to download now, or nothing any more. */
     private suspend fun wantedChanged() {
         updateIdleState()
-        lock.withLock {
-            if (picker.isFinished()) return@withLock
-            await(spare.values.toList())
-            spare.clear()
-        }
+        lock.withLock { recallSpareLocked() }
         // Peers that had nothing left to be asked for do not have to wait for the next tick.
         if (checked) for (ctx in snapshotPeers()) if (lock.withLock { ctx.inflight.isEmpty() }) maybeRequest(ctx)
     }
@@ -1973,14 +1988,25 @@ class TorrentSession(
     /** Admit [ctx] if there is room, introduce ourselves, and handle what it sends until it is gone. */
     private suspend fun runAdmittedPeer(ctx: PeerContext, onSettled: () -> Unit) {
         val pc = ctx.pc
+        var replaced: PeerContext? = null
         val added = lock.withLock {
-            // per-torrent connection cap (max_connections): reject once we're full
-            if (paused || peers.size >= maxPeers || ctx.host in bannedHosts) return@withLock false
             // errors::self_connection and errors::duplicate_peer_id
-            if (pc.isSelfConnect || peers.values.any { !it.leaving && it.pc.remotePeerId == pc.remotePeerId }) return@withLock false
-            // connections_limit: only a peer that has shown who it is takes one of these
-            if (connections?.tryAcquire() == false) return@withLock false
-            ctx.countsAsConnection = connections != null
+            if (paused || ctx.host in bannedHosts || pc.isSelfConnect) return@withLock false
+            val other = peers.values.firstOrNull { !it.leaving && it.pc.remotePeerId == pc.remotePeerId }
+            if (other != null && !takesPrecedence(ctx, other)) return@withLock false
+            // per-torrent connection cap (max_connections): reject once we're full
+            if (other == null && peers.size >= maxPeers) return@withLock false
+            if (other != null) {
+                ctx.countsAsConnection = other.countsAsConnection
+                other.countsAsConnection = false
+                other.leaving = true
+                releaseInflightLocked(other)
+                replaced = other
+            } else {
+                // connections_limit: only a peer that has shown who it is takes one of these
+                if (connections?.tryAcquire() == false) return@withLock false
+                ctx.countsAsConnection = connections != null
+            }
             peers[pc] = ctx
             ctx.offered?.let(dialing::remove)
             // What we have comes before any other message, so nobody else may send to it first.
@@ -1995,6 +2021,7 @@ class TorrentSession(
             true
         }
         onSettled()
+        replaced?.let { drop(it) }
         if (!added) return
         alert(
             PeerConnectAlert(
@@ -2056,6 +2083,19 @@ class TorrentSession(
     private fun releaseInflightLocked(ctx: PeerContext) {
         for (block in ctx.inflight.keys) picker.abortDownload(block, ctx.pc)
         ctx.inflight.clear()
+    }
+
+    /**
+     * Whether [new] takes the place of [old], a connection to the same peer. If two peers call each
+     * other at the same moment, both have to keep the same one of the two connections, or none is
+     * left. That is the one that was begun by the peer with the greater id. A stranger may give
+     * itself the id of another peer, but it cannot take that one's place from a different address.
+     */
+    private fun takesPrecedence(new: PeerContext, old: PeerContext): Boolean {
+        val theirs = new.pc.remotePeerId ?: return false
+        val oursIsNew = new.reachable != null
+        if (oursIsNew == (old.reachable != null) || hostOf(new.pc.remoteAddress) != hostOf(old.pc.remoteAddress)) return false
+        return oursIsNew == peerId > theirs
     }
 
     /** Close the connection from our side. */
@@ -2674,6 +2714,7 @@ class TorrentSession(
             // our disk failed, so no peer is to blame; free the piece to be fetched again
             val lostBefore = lock.withLock {
                 picker.weDontHave(piece)
+                recallSpareLocked()
                 pieceContributors.remove(piece)
                 !lostPieces.add(piece)
             }
@@ -2706,6 +2747,7 @@ class TorrentSession(
             val suspects = if (certain) emptyList() else suspectsIn(piece, contributors)
             val toBan = lock.withLock {
                 picker.weDontHave(piece)
+                recallSpareLocked()
                 if (certain) {
                     strikeLocked(hosts.associateWith { 1 })
                 } else {

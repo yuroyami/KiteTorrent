@@ -3,8 +3,10 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
@@ -13,6 +15,7 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -27,18 +30,23 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Pauses, checks and new settings that come at a bad moment. */
 class SwitchesTest {
@@ -327,6 +335,177 @@ class SwitchesTest {
             until("another one") { tracker.requests.size == 2 }
             engine.close()
         }
+    }
+
+    @Test
+    fun aCheckThatHasBarelyBegunSurvivesASwitch() = engineTest { scope ->
+        FakeSocks5().use { proxy ->
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+            engine.start()
+            val session = engine.addTorrent(torrent, complete())
+            session.pause()
+            repeat(200) { round ->
+                val check = scope.launch { session.recheck() }
+                repeat(round * 20) { Thread.onSpinWait() }
+                engine.applySettings(if (round % 2 == 0) anonymousOver(proxy.port) else openAgain())
+                assertNotNull(withTimeoutOrNull(5_000) { check.join() }, "round $round")
+            }
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aFullCheckIsNotForgottenForAQuickOne() = engineTest { scope ->
+        val inner = complete()
+        val asked = CompletableDeferred<Unit>()
+        val disk = object : DiskIo by inner {
+            override suspend fun checkExistingFiles() = BooleanArray(torrent.numPieces)
+            override suspend fun hashPiece(piece: Int): PieceHashes {
+                if (asked.complete(Unit)) awaitCancellation()
+                return inner.hashPiece(piece)
+            }
+        }
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(torrent, disk)
+        val full = scope.launch { session.recheck(full = true) }
+        asked.await()
+        session.recheck()
+        full.join()
+        assertTrue(session.isSeeding())
+        engine.close()
+    }
+
+    @Test
+    fun aCheckBeforeTheStartIsTheOnlyOne() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        val inner = complete()
+        val hashing = AtomicInteger()
+        val atOnce = AtomicInteger()
+        val disk = object : DiskIo by inner {
+            override suspend fun hashPiece(piece: Int): PieceHashes {
+                atOnce.accumulateAndGet(hashing.incrementAndGet(), ::maxOf)
+                try {
+                    delay(20)
+                    return inner.hashPiece(piece)
+                } finally {
+                    hashing.decrementAndGet()
+                }
+            }
+        }
+        val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
+        val check = scope.launch { session.recheck() }
+        until("the check") { hashing.get() == 1 }
+        session.start()
+        check.join()
+        assertEquals(1, atOnce.get())
+        assertTrue(session.isSeeding())
+        session.close()
+
+        val other = TorrentSession(torrent, disk, network, scope, listenPort = 0)
+        other.pause()
+        val paused = scope.launch { other.recheck() }
+        until("the other check") { hashing.get() == 1 }
+        other.resume()
+        assertNotNull(withTimeoutOrNull(5_000) { paused.join() }, "it never ends")
+        other.close()
+        network.close()
+    }
+
+    // --- ports, routes and calls -----------------------------------------------------------------
+
+    @Test
+    fun aClosedPortIsClosed() = engineTest { scope ->
+        FakeSocks5().use { proxy ->
+            repeat(20) { round ->
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+                engine.start()
+                val port = engine.boundListenPort
+                delay(50) // by now it waits for somebody to connect
+                if (round % 2 == 0) engine.applySettings(anonymousOver(proxy.port)) else engine.close()
+                assertFailsWith<ConnectException>("round $round") { Socket("127.0.0.1", port).close() }
+                engine.close()
+            }
+        }
+    }
+
+    @Test
+    fun theTrackersLearnThePortAfterAnonymousMode() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce() }.use { tracker -> FakeSocks5().use { proxy ->
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+            engine.start()
+            val torrent = testTorrent(data, listOf(listOf("http://127.0.0.1:${tracker.port}/announce")))
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            repeat(5) {
+                engine.applySettings(anonymousOver(proxy.port))
+                engine.applySettings(openAgain())
+                until("the new port") { tracker.requests.last().query("port") == engine.boundListenPort.toString() }
+            }
+            engine.close()
+        } }
+    }
+
+    @Test
+    fun peersThatCallEachOtherAtOnceStayConnected() = engineTest { scope ->
+        val once = localSettings { setInt(IntSetting.MAX_FAILCOUNT, 0) }
+        val engines = List(2) { KiteTorrentEngine(scope, listenPort = 0, settings = once).also { it.start() } }
+        repeat(100) { round ->
+            val torrent = testTorrent(data, name = "t$round")
+            val seeding = engines[0].addTorrent(torrent, complete(torrent, data))
+            val session = engines[1].addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            coroutineScope {
+                launch { seeding.connect(listOf(PeerEndpoint("127.0.0.1", engines[1].boundListenPort))) }
+                launch { session.connect(listOf(PeerEndpoint("127.0.0.1", engines[0].boundListenPort))) }
+            }
+            until("the download, round $round") { session.isSeeding() }
+            seeding.close()
+            session.close()
+        }
+        engines.forEach { it.close() }
+    }
+
+    @Test
+    fun aNewProxyDoesNotLeaveDeadConnectionsBehind() = engineTest { scope ->
+        val data = ScriptedPeer.data(4_000_000)
+        val torrent = testTorrent(data)
+        val seeder = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = localSettings())
+        seeder.start()
+        seeder.addTorrent(torrent, complete(torrent, data))
+        val target = "127.0.0.1:${seeder.boundListenPort}"
+        FakeSocks5(mapOf(target to seeder.boundListenPort)).use { proxy ->
+            val slow = localSettings { setInt(IntSetting.DOWNLOAD_RATE_LIMIT, 400_000) }
+            val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = slow)
+            engine.start()
+            val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+            until("the first pieces") { session.numHave() > 3 }
+            engine.applySettings(anonymousOver(proxy.port).apply { clear(BoolSetting.ANONYMOUS_MODE) })
+            engine.setDownloadRateLimit(0)
+            until("the rest") { session.isSeeding() }
+            engine.close()
+        }
+        seeder.close()
+    }
+
+    @Test
+    fun aPeerIsCalledAgainWhenPiecesTurnOutToBeGone() = engineTest { scope ->
+        val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        seeder.start()
+        val seeding = seeder.addTorrent(torrent, complete())
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.MIN_RECONNECT_TIME, 1) })
+        engine.start()
+        val disk = InMemoryDiskIo(torrent.storage)
+        val session = engine.addTorrent(torrent, disk)
+        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        until("the download") { session.isSeeding() }
+        seeding.pause()
+        delay(3_000) // now it is one of those that are left alone
+        seeding.resume()
+        disk.write(3, 0, ByteArray(16 * 1024))
+        session.recheck(full = true)
+        until("the lost piece") { session.isSeeding() }
+        engine.close()
+        seeder.close()
     }
 
     private companion object {

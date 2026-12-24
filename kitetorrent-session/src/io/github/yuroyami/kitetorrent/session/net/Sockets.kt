@@ -12,6 +12,8 @@ import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
@@ -191,13 +193,45 @@ suspend fun NetworkRuntime.connectTcp(
  */
 class TcpServer(private val serverSocket: io.ktor.network.sockets.ServerSocket) {
     /** The actually-bound port (useful when binding to port 0 for an ephemeral port). */
-    val localPort: Int get() = (serverSocket.localAddress as InetSocketAddress).port
+    val localPort: Int = (serverSocket.localAddress as InetSocketAddress).port
+
+    /** The address it is bound to. */
+    internal val localHost: String? = (serverSocket.localAddress as InetSocketAddress).resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
     /** Suspend until a peer connects, then return the connection. */
     suspend fun accept(): TcpConnection = TcpConnection(serverSocket.accept())
 
     fun close() = serverSocket.close()
 }
+
+/**
+ * Return when nobody can connect to [server] any more, which is closed already. On the JVM a socket
+ * that somebody waits for stays open until its selector has been round once more. Calling it wakes
+ * the selector, and tells whether it is over.
+ */
+internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
+    val port = server.localPort
+    val host = when (val bound = server.localHost) {
+        null, "0.0.0.0" -> "127.0.0.1"
+        "::" -> "::1"
+        else -> bound
+    }
+    withTimeoutOrNull(CLOSE_TIMEOUT_MS) {
+        while (true) {
+            try {
+                TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port))).close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                break
+            }
+            delay(1)
+        }
+    }
+}
+
+/** Longer than a selector waits. */
+private const val CLOSE_TIMEOUT_MS = 2_000L
 
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
 suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
