@@ -29,7 +29,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 
 /**
  * A live Kademlia DHT node (BEP-5). This is the networked half of the DHT. It wires the
@@ -67,7 +68,7 @@ class DhtNode(
      */
     private var readOnly: Boolean = false,
     /** RNG for secure-id construction and bucket-refresh target generation. */
-    private val random: Random = Random.Default,
+    private val random: SecureRandom = SystemRandom,
 ) {
     /** Our own node id (`m_id`). Mutable so [enableSecureId] can re-derive it from our IP. */
     var nodeId: Sha1Hash = nodeId

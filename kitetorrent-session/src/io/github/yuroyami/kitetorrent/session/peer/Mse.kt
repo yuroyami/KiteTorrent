@@ -6,7 +6,10 @@ import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.MseEncryption
 import io.github.yuroyami.kitetorrent.crypto.Rc4
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -109,7 +112,7 @@ object Mse {
     suspend fun initiate(
         raw: ByteStream,
         infoHash: Sha1Hash,
-        rng: Random = Random.Default,
+        rng: SecureRandom = SystemRandom,
         allowedEncLevel: Int = ALLOW_BOTH,
     ): ByteStream {
         val dh = DhKeyExchange.random(rng)
@@ -155,7 +158,7 @@ object Mse {
     suspend fun accept(
         raw: ByteStream,
         infoHash: Sha1Hash,
-        rng: Random = Random.Default,
+        rng: SecureRandom = SystemRandom,
         allowedEncLevel: Int = ALLOW_BOTH,
         preferRc4: Boolean = true,
     ): ByteStream =
@@ -171,7 +174,7 @@ object Mse {
     suspend fun accept(
         raw: ByteStream,
         infoHashes: List<Sha1Hash>,
-        rng: Random = Random.Default,
+        rng: SecureRandom = SystemRandom,
         allowedEncLevel: Int = ALLOW_BOTH,
         preferRc4: Boolean = false,
     ): Pair<ByteStream, Sha1Hash> {
@@ -260,7 +263,7 @@ object Mse {
         }
     }
 
-    private fun randomPad(rng: Random): ByteArray = ByteArray(rng.nextInt(MAX_PAD + 1)).also { rng.nextBytes(it) }
+    private fun randomPad(rng: SecureRandom): ByteArray = rng.nextBytes(rng.nextInt(MAX_PAD + 1))
 
     private fun u16(v: Int): ByteArray = byteArrayOf((v ushr 8).toByte(), v.toByte())
     private fun u32(v: Int): ByteArray =

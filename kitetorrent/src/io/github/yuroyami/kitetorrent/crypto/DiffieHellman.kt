@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.crypto
 
 import io.github.yuroyami.kitetorrent.math.BigInt
-import kotlin.random.Random
 
 /**
  * Diffie-Hellman key exchange for BitTorrent Message Stream Encryption (MSE/PE).
@@ -68,21 +67,30 @@ class DhKeyExchange private constructor(
         private val PRIME_MINUS_ONE: BigInt = PRIME - BigInt.ONE
 
         /**
-         * Create an exchange with a fresh random 96-byte secret (libtorrent's
-         * default constructor: `aux::random_bytes` then `import_bits`).
+         * Create an exchange with a fresh secret, uniform over `[2, P-2]`. A candidate outside that
+         * range is drawn again rather than reduced, so the distribution stays even.
          */
-        fun random(rng: Random = Random.Default): DhKeyExchange {
-            val bytes = ByteArray(KEY_LEN)
-            rng.nextBytes(bytes)
-            return fromSecret(bytes)
+        fun random(rng: SecureRandom = SystemRandom): DhKeyExchange {
+            while (true) {
+                val secret = BigInt.fromBytes(rng.nextBytes(KEY_LEN))
+                if (inPrivateRange(secret)) return DhKeyExchange(secret)
+            }
         }
 
         /**
-         * Create an exchange from an explicit secret (big-endian bytes, any
-         * length up to 96). Primarily for deterministic tests; the secret is
-         * reduced mod P implicitly by the exponentiation.
+         * Create an exchange from an explicit big-endian secret, at most [KEY_LEN] bytes. This exists
+         * for fixed test vectors; live connections use [random].
+         *
+         * @throws IllegalArgumentException if the secret is outside `[2, P-2]`. Zero and one publish
+         *   the keys 1 and 2, which give the secret away.
          */
-        fun fromSecret(secret: ByteArray): DhKeyExchange =
-            DhKeyExchange(BigInt.fromBytes(secret))
+        fun fromSecret(secret: ByteArray): DhKeyExchange {
+            require(secret.size in 1..KEY_LEN) { "secret must be 1 to $KEY_LEN bytes, was ${secret.size}" }
+            val value = BigInt.fromBytes(secret)
+            require(inPrivateRange(value)) { "secret is outside the private range" }
+            return DhKeyExchange(value)
+        }
+
+        private fun inPrivateRange(secret: BigInt): Boolean = secret >= BigInt.TWO && secret < PRIME_MINUS_ONE
     }
 }

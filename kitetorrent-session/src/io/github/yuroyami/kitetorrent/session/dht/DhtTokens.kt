@@ -2,7 +2,9 @@ package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
 
 /**
  * Write-token generation and verification for an inbound `get_peers` / `announce_peer`
@@ -36,7 +38,7 @@ import kotlin.random.Random
  *
  * The token width is fixed at [TOKEN_SIZE] (4 bytes), matching `write_token_size`.
  */
-class DhtTokens(random: Random = Random.Default) {
+class DhtTokens(random: SecureRandom = SystemRandom) {
 
     /**
      * The two rolling secrets: `m_secret[0]` (current) and `m_secret[1]` (previous).

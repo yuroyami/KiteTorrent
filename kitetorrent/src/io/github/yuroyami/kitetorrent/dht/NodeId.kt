@@ -4,7 +4,10 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.peer.Crc32c
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /**
  * A DHT node id. The pure-Kotlin port of libtorrent's `node_id`
@@ -112,12 +115,12 @@ private val V6_MASK = intArrayOf(0x01, 0x03, 0x07, 0x0f, 0x1f, 0x3f, 0x7f, 0xff)
  *
  * @param ip the node's external address (4-byte IPv4 or 16-byte IPv6).
  * @param r the 8-bit value placed in `id[19]`; only its low 3 bits affect the CRC.
- * @param random RNG for the random portion (defaults to [Random.Default]; pass a
- *        seeded instance for reproducible ids in tests). libtorrent uses
+ * @param random RNG for the random portion (defaults to [SystemRandom]; a
+ *        test can pass a deterministic one). libtorrent uses
  *        `random(max)` which is inclusive of `max`, so `rand(0..7)` and
- *        `rand(0..255)` are realised as `nextInt(0, 8)` / `nextInt(0, 256)`.
+ *        `rand(0..255)` are realised as `nextInt(8)` / `nextInt(256)`.
  */
-fun generateIdImpl(ip: PeerAddress, r: Int, random: Random = Random.Default): Sha1Hash {
+fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom): Sha1Hash {
     val numOctets = if (ip.isV6) 8 else 4
     val mask = if (ip.isV6) V6_MASK else V4_MASK
 
@@ -135,8 +138,8 @@ fun generateIdImpl(ip: PeerAddress, r: Int, random: Random = Random.Default): Sh
     id[0] = ((c ushr 24) and 0xff).toByte()
     id[1] = ((c ushr 16) and 0xff).toByte()
     // top 5 bits from the CRC, low 3 bits random
-    id[2] = ((((c ushr 8) and 0xf8) or random.nextInt(0, 8)) and 0xff).toByte()
-    for (i in 3..18) id[i] = (random.nextInt(0, 256) and 0xff).toByte()
+    id[2] = ((((c ushr 8) and 0xf8) or random.nextInt(8)) and 0xff).toByte()
+    for (i in 3..18) id[i] = (random.nextInt(256) and 0xff).toByte()
     id[19] = (r and 0xff).toByte()
 
     return Digest32.sha1(id)
@@ -148,8 +151,8 @@ fun generateIdImpl(ip: PeerAddress, r: Int, random: Random = Random.Default): Sh
  * `return generate_id_impl(ip, random(0xffffffff));`. Only the low byte of `r`
  * (and its low 3 bits, via the CRC) matter, so we draw a random 8-bit `r`.
  */
-fun generateId(ip: PeerAddress, random: Random = Random.Default): Sha1Hash =
-    generateIdImpl(ip, random.nextInt(0, 256), random)
+fun generateId(ip: PeerAddress, random: SecureRandom = SystemRandom): Sha1Hash =
+    generateIdImpl(ip, random.nextInt(256), random)
 
 /**
  * A fully random 160-bit node id, with no IP binding. Port of
@@ -157,7 +160,7 @@ fun generateId(ip: PeerAddress, random: Random = Random.Default): Sha1Hash =
  * is just a whitening step over an already-random buffer, so 20 fresh random
  * bytes are an equivalent uniform 160-bit value).
  */
-fun generateRandomId(random: Random = Random.Default): Sha1Hash =
+fun generateRandomId(random: SecureRandom = SystemRandom): Sha1Hash =
     Digest32.sha1(random.nextBytes(NODE_ID_SIZE))
 
 /**

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent
 
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SeededRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -75,7 +75,7 @@ class PeerIdFingerprintTest {
     @Test
     fun peerIdStartsWithFingerprintBytes() {
         val fp = "-KT0010-"
-        val id = generatePeerId(fingerprint = fp, random = Random(12345))
+        val id = generatePeerId(fingerprint = fp, random = SeededRandom(12345))
         val bytes = id.toByteArray()
         val fpBytes = fp.encodeToByteArray()
         for (i in fpBytes.indices) {
@@ -91,7 +91,7 @@ class PeerIdFingerprintTest {
         // After the 8-char fingerprint, the remaining 12 bytes must all be drawn
         // from the URL-safe printable alphabet libtorrent's url_random uses.
         val urlSafe = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_.!~*()"
-        val id = generatePeerId(fingerprint = "-KT0010-", random = Random(99))
+        val id = generatePeerId(fingerprint = "-KT0010-", random = SeededRandom(99))
         val bytes = id.toByteArray()
         for (i in 8 until 20) {
             val c = bytes[i].toInt().toChar()
@@ -123,8 +123,8 @@ class PeerIdFingerprintTest {
 
     @Test
     fun seededRandomIsReproducible() {
-        val a = generatePeerId(random = Random(2026))
-        val b = generatePeerId(random = Random(2026))
+        val a = generatePeerId(random = SeededRandom(2026))
+        val b = generatePeerId(random = SeededRandom(2026))
         assertEquals(a.toHex(), b.toHex())
     }
 
@@ -132,7 +132,7 @@ class PeerIdFingerprintTest {
     fun longFingerprintIsTruncatedToTwentyBytes() {
         // A 25-char "fingerprint" -> truncated to 20 bytes, leaving a zero-length tail.
         val long = "ABCDEFGHIJKLMNOPQRSTUVWXY" // 25 chars
-        val id = generatePeerId(fingerprint = long, random = Random(1))
+        val id = generatePeerId(fingerprint = long, random = SeededRandom(1))
         assertEquals(20, id.size)
         // First 20 chars of the string land verbatim in the id.
         assertEquals("ABCDEFGHIJKLMNOPQRST", id.toByteArray().decodeToString())

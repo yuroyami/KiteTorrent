@@ -13,7 +13,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -60,8 +59,8 @@ class MseHandshakeTest {
         val numPieces = 8
 
         // negotiate MSE concurrently (initiator dials, receiver accepts)
-        val secureA = async { Mse.initiate(rawA, infoHash, Random(1)) }
-        val secureB = async { Mse.accept(rawB, infoHash, Random(2)) }
+        val secureA = async { Mse.initiate(rawA, infoHash, SeededRandom(1)) }
+        val secureB = async { Mse.accept(rawB, infoHash, SeededRandom(2)) }
         val sa = secureA.await()
         val sb = secureB.await()
 

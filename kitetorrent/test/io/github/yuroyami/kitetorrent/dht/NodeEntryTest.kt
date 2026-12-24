@@ -2,7 +2,7 @@ package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SeededRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -116,7 +116,7 @@ class NodeEntryTest {
         // build a BEP 42 valid id for a public IP, then an entry for it.
         val ip = "124.31.75.21"
         val pa = io.github.yuroyami.kitetorrent.peer.PeerAddress.parseOrNull(ip)!!
-        val secure = generateIdImpl(pa, 1, Random(3))
+        val secure = generateIdImpl(pa, 1, SeededRandom(3))
         val good = NodeEntry(secure, ip, 6881, pinged = true)
         assertTrue(good.verified)
 

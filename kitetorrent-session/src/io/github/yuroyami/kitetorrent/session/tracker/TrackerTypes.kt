@@ -2,7 +2,9 @@ package io.github.yuroyami.kitetorrent.session.tracker
 
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /**
  * The transport-neutral tracker request/response contract shared by the HTTP
@@ -276,5 +278,5 @@ object TrackerBackoff {
  */
 object TrackerKey {
     /** Draw a fresh random 32-bit announce key for a torrent. */
-    fun generate(random: Random = Random.Default): Int = random.nextInt()
+    fun generate(random: SecureRandom = SystemRandom): Int = random.nextInt()
 }

@@ -3,7 +3,7 @@ package io.github.yuroyami.kitetorrent.dht
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SeededRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -96,7 +96,7 @@ class NodeIdTest {
         for (v in vectors) {
             val ip = PeerAddress.parseOrNull(v.ip)!!
             // fixed RNG so the run is reproducible; only the fixed bits are asserted
-            val id = generateIdImpl(ip, v.r, Random(0))
+            val id = generateIdImpl(ip, v.r, SeededRandom(0))
             assertEquals(v.b0, id[0], "byte0 for ${v.ip}")
             assertEquals(v.b1, id[1], "byte1 for ${v.ip}")
             assertEquals(v.b2 and 0xf8, id[2] and 0xf8, "byte2 top5 for ${v.ip}")
@@ -111,7 +111,7 @@ class NodeIdTest {
         // the upstream RNG, but we *can* assert that the fixed bits match the
         // documented full id from test_dht.cpp.
         val ip = PeerAddress.parseOrNull("124.31.75.21")!!
-        val id = generateIdImpl(ip, 1, Random(12345))
+        val id = generateIdImpl(ip, 1, SeededRandom(12345))
         val expected = hash("5fbfbff10c5d6a4ec8a88e4c6ab4c28b95eee401")
         assertEquals(expected[0], id[0])
         assertEquals(expected[1], id[1])
@@ -121,8 +121,8 @@ class NodeIdTest {
     @Test
     fun generateIdImplIsDeterministicGivenRng() {
         val ip = PeerAddress.parseOrNull("8.8.8.8")!!
-        val a = generateIdImpl(ip, 42, Random(99))
-        val b = generateIdImpl(ip, 42, Random(99))
+        val a = generateIdImpl(ip, 42, SeededRandom(99))
+        val b = generateIdImpl(ip, 42, SeededRandom(99))
         assertEquals(a, b)
         // byte[19] always carries r
         assertEquals(42, a[19])
@@ -132,12 +132,12 @@ class NodeIdTest {
     fun verifyIdAcceptsGeneratedAndRejectsForeign() {
         // a genuinely public IP so isLocal == false and verification runs.
         val ip = PeerAddress.parseOrNull("124.31.75.21")!!
-        val good = generateIdImpl(ip, 1, Random(7))
+        val good = generateIdImpl(ip, 1, SeededRandom(7))
         assertTrue(verifyId(good, ip))
 
         // an id from a different IP must not verify against this one.
         val otherIp = PeerAddress.parseOrNull("8.8.8.8")!!
-        val foreign = generateIdImpl(otherIp, 1, Random(7))
+        val foreign = generateIdImpl(otherIp, 1, SeededRandom(7))
         // overwhelmingly likely to differ in the fixed prefix bits
         assertFalse(verifyId(foreign, ip))
     }
@@ -155,7 +155,7 @@ class NodeIdTest {
         // Smoke test the IPv6 path: it must not throw and must place r at byte 19.
         val ip = PeerAddress.parseOrNull("2001:1111:1111:1111:1111:1111:1111:1111")!!
         assertTrue(ip.isV6)
-        val id = generateIdImpl(ip, 3, Random(1))
+        val id = generateIdImpl(ip, 3, SeededRandom(1))
         assertEquals(3, id[19])
         // and it should verify against its own source IP
         assertTrue(verifyId(id, ip))
@@ -197,7 +197,7 @@ class NodeIdTest {
 
     @Test
     fun generateRandomIdHasRightSize() {
-        val r = generateRandomId(Random(0))
+        val r = generateRandomId(SeededRandom(0))
         assertEquals(NODE_ID_SIZE, r.size)
     }
 }

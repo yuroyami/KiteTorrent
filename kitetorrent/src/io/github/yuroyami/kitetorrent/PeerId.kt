@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitetorrent
 
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /**
  * A 20-byte BitTorrent peer id. This is the pure-Kotlin port of libtorrent's
@@ -42,7 +44,7 @@ private const val URL_RANDOM_ALPHABET: String =
  *
  * Each byte is an independently chosen character from [URL_RANDOM_ALPHABET].
  */
-private fun urlRandom(dest: ByteArray, fromIndex: Int, random: Random) {
+private fun urlRandom(dest: ByteArray, fromIndex: Int, random: SecureRandom) {
     val alphabet = URL_RANDOM_ALPHABET
     for (i in fromIndex until dest.size) {
         dest[i] = alphabet[random.nextInt(alphabet.length)].code.toByte()
@@ -68,12 +70,12 @@ private fun urlRandom(dest: ByteArray, fromIndex: Int, random: Random) {
  * @param fingerprint the client prefix, defaulting to KiteTorrent's
  *        [defaultFingerprint] (`"-KT0010-"`). Strings longer than [PEER_ID_SIZE]
  *        are truncated to 20 bytes, matching `print.resize(ret.size())`.
- * @param random the [Random] source for the tail. Defaults to [Random.Default];
- *        pass a seeded `Random` for reproducible ids in tests.
+ * @param random the source for the tail. Defaults to [SystemRandom];
+ *        a test passes its own [SecureRandom] for reproducible ids.
  */
 fun generatePeerId(
     fingerprint: String = defaultFingerprint(),
-    random: Random = Random.Default,
+    random: SecureRandom = SystemRandom,
 ): PeerId {
     val out = ByteArray(PEER_ID_SIZE)
 

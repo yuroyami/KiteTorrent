@@ -9,7 +9,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /**
  * The live KRPC request and response manager. This is the coroutine port of libtorrent's
@@ -64,8 +66,8 @@ import kotlin.random.Random
  */
 class DhtRpc(
     private val socket: DatagramTransport,
-    /** RNG for transaction ids; inject a seeded one for deterministic tests. */
-    private val random: Random = Random.Default,
+    /** Source of transaction ids. A test can pass a deterministic one. */
+    private val random: SecureRandom = SystemRandom,
     /** Per-query reply timeout in ms. Default 15 000, libtorrent's `rpc_manager` `timeout`. */
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
@@ -174,7 +176,7 @@ class DhtRpc(
      */
     private fun allocateTransaction(): Pair<ByteArray, Int> {
         repeat(MAX_TID_ATTEMPTS) {
-            val key = random.nextInt(0, 0x1_0000)
+            val key = random.nextInt(0x1_0000)
             if (!pending.containsKey(key)) {
                 val bytes = byteArrayOf(((key ushr 8) and 0xff).toByte(), (key and 0xff).toByte())
                 return bytes to key

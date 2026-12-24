@@ -6,7 +6,9 @@ import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
-import kotlin.random.Random
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /**
  * A BEP-15 UDP tracker client: the live half of libtorrent's
@@ -32,11 +34,11 @@ import kotlin.random.Random
  * @property udp the bound UDP socket to send from and receive on. Ownership stays
  *   with the caller. This class never closes it.
  * @property random the source of transaction ids (and so, indirectly, of the
- *   anti-spoofing guarantee). Inject a seeded [Random] in tests.
+ *   anti-spoofing guarantee). A test can pass a deterministic one.
  */
 class UdpTracker(
     private val udp: UdpSocket,
-    private val random: Random = Random.Default,
+    private val random: SecureRandom = SystemRandom,
     private val maxAttempts: Int = 4,
     private val baseTimeoutMs: Long = 15_000L,
     private val connectionIdTtlMs: Long = 60_000L,
