@@ -42,6 +42,7 @@ object ExtensionHandshake {
         clientVersion: String = CLIENT_VERSION,
         listenPort: Int? = null,
         supportUtPex: Boolean = true,
+        requestQueue: Int? = null,
     ): ByteArray {
         require(metadataSize == null || metadataSize > 0) { "metadataSize must be positive, was $metadataSize" }
         require(listenPort == null || listenPort in 0..0xffff) { "listenPort $listenPort does not fit in 16 bits" }
@@ -53,6 +54,7 @@ object ExtensionHandshake {
         if (metadataSize != null) d["metadata_size"] = Entry.of(metadataSize)
         if (clientVersion.isNotEmpty()) d["v"] = Entry.of(clientVersion)
         if (listenPort != null) d["p"] = Entry.of(listenPort.toLong())
+        if (requestQueue != null) d["reqq"] = Entry.of(requestQueue.toLong())
         return Bencode.encode(d)
     }
 
@@ -67,6 +69,8 @@ object ExtensionHandshake {
          * may leave names out, which changes nothing, or give one the id 0, which turns it off.
          */
         val named: Set<String> = emptySet(),
+        /** How many requests the peer lets wait (`reqq`). */
+        val requestQueue: Int? = null,
     ) {
         val supportsMetadata: Boolean get() = utMetadataId != null
     }
@@ -87,7 +91,8 @@ object ExtensionHandshake {
         val named = if (m.isValid) (0 until m.dictSize()).mapTo(HashSet()) { m.dictAt(it).first.decodeToString() } else emptySet()
         val size = node.dictFindIntValue("metadata_size", 0L).takeIf { it in 1..maxMetadataSize }
         val version = node.dictFindString("v").takeIf { it.isValid }?.stringValue()
-        return Parsed(ids[UT_METADATA], ids[UT_PEX], size, version, named)
+        val queue = node.dictFindIntValue("reqq", 0L).takeIf { it > 0 }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+        return Parsed(ids[UT_METADATA], ids[UT_PEX], size, version, named, queue)
     }
 
     private fun usableIds(m: BdecodeNode): Map<String, Int> {

@@ -42,6 +42,16 @@ class HostileExtensionTest {
     }
 
     @Test
+    fun theRequestQueueIsAPositiveNumberOrAbsent() {
+        fun queue(value: String) = assertNotNull(handshake("d1:mde4:reqq${value}e")).requestQueue
+        assertEquals(250, queue("i250e"))
+        assertEquals(Int.MAX_VALUE, queue("i${Long.MAX_VALUE}e"))
+        for (bad in listOf("i0e", "i-5e", "2:10", "le")) assertNull(queue(bad), bad)
+        assertEquals(7, ExtensionHandshake.parse(ExtensionHandshake.build(requestQueue = 7))?.requestQueue)
+        assertNull(ExtensionHandshake.parse(ExtensionHandshake.build())?.requestQueue)
+    }
+
+    @Test
     fun theHandshakeBuilderChecksItsArguments() {
         for (port in listOf(-1, 65536)) {
             assertFailsWith<IllegalArgumentException> { ExtensionHandshake.build(listenPort = port) }

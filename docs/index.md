@@ -122,7 +122,7 @@ No workflow runs these tests. `.github/workflows/` builds the docs only.
 - **Encryption.** MSE in both directions, with plaintext sniffing on inbound connections, selected by `out_enc_policy` and `in_enc_policy`.
 - **Proxies.** SOCKS5 (including UDP ASSOCIATE, so the DHT and µTP are relayed too), SOCKS4/4a and HTTP CONNECT.
 - **BitTorrent v2.** `hash_request` / `hashes` / `hash_reject` are served and consumed, with received leaves folded into per-file merkle trees.
-- **Rate limiting.** Session-wide and per-torrent upload/download caps, enforced on the send path and via receive back-pressure.
+- **Rate limiting.** Session-wide and per-torrent upload/download caps, enforced on the send path and by how much peers are asked for.
 - **Discovery.** HTTP and UDP trackers, a live DHT node, web seeds (BEP-19: plain HTTP servers that host the same files), and UPnP plus NAT-PMP port mapping.
 
 See **[About and status](about.md)** for the known defects and the current limits.

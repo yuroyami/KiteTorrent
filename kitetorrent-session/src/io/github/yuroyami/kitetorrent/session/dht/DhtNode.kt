@@ -823,17 +823,18 @@ class DhtNode(
     // --- state persistence -------------------------------------------------------
 
     /**
-     * Serialize the node id and the live routing-table nodes into a bencoded blob the
+     * Serialize the node id and the routing-table nodes into a bencoded blob the
      * platform can persist and pass back to [restore] on the next start. This is the
      * KiteTorrent analogue of libtorrent's `dht_state` save (`save_state`, `dht_settings`).
-     * Only the id and `(host, port)` of every live node is kept; ids are re-confirmed on the next
-     * bootstrap, so a stale node simply fails to answer and is dropped.
+     * Only the id and `(host, port)` of a node is kept; ids are re-confirmed on the next
+     * bootstrap, so a stale node simply fails to answer and is dropped. Nodes that have not
+     * answered yet are kept too. After a start without a network there are no others.
      */
     suspend fun serialize(): ByteArray = onNode {
         val root = Entry.dict()
         root["node_id"] = Entry.of(nodeId.toByteArray())
         val list = Entry.list()
-        routingTable.forEachNode { e ->
+        routingTable.forEachNode(includeReplacements = true) { e ->
             DhtEndpoint.of(e.host, e.port)?.let { ep ->
                 val n = Entry.dict()
                 n["id"] = Entry.of(e.id.toByteArray())

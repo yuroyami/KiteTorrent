@@ -116,10 +116,12 @@ class BusyDiskTest {
         val settings = SettingsPack().also { it.setInt(IntSetting.MAX_ALLOWED_IN_REQUEST_QUEUE, 10) }
         connected(have = 1, settings) { session, disk, peer, alerts ->
             peer.feed(PeerMessage.Interested.encode())
-            repeat(11) {
+            // one is being read, ten wait, and ten more are refused
+            repeat(21) {
                 peer.feed(PeerMessage.Request(0, it % 4 * block, block).encode())
                 until { disk.inside == 1 } // the first one is out of the queue
             }
+            until { ScriptedPeer.sent(peer).count { it is PeerMessage.RejectRequest } == 10 }
             delay(50)
             assertEquals(1, session.numPeers())
             peer.feed(PeerMessage.Request(0, 0, block).encode())

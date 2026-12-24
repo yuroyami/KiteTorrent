@@ -7,23 +7,15 @@ import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
+import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.io.IOException
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import kotlin.test.Test
@@ -31,6 +23,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 
 /** Downloads that hit a bad moment and have to go on, with peers that stay connected. */
 class SwarmRecoveryTest {
@@ -309,5 +314,169 @@ class SwarmRecoveryTest {
         gate.complete(Unit)
         job.join()
         assertEquals(0, session.numPeers())
+    }
+
+    // ---- blocks between their arrival and the disk ------------------------------------------
+
+    @Test
+    fun noBlockIsAskedForTwiceBecauseTheDiskIsSlow() = swarm(16, disk = { _, memory ->
+        object : DiskIo by memory {
+            override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+                delay(5)
+                memory.write(piece, offset, data)
+            }
+        }
+    }) { session, scope, data ->
+        val peers = List(4) { Peer(session, "10.0.0.$it:5000", scope, *seedScript, answer = good(data)) }
+        until { session.isSeeding() }
+        // At the very end a block may be asked for twice, while the first answer is on its way.
+        val asked = peers.sumOf { it.requests().size }
+        assertTrue(asked <= 64 + 4, "$asked requests for 64 blocks")
+        assertTrue(session.bytesDownloaded <= data.size + 4 * 16384L, "${session.bytesDownloaded}")
+    }
+
+    @Test
+    fun aRefusingPeerDoesNotKeepAPieceFromTheOthers() {
+        val settings = SettingsPack().also {
+            it.setInt(IntSetting.PIECE_TIMEOUT, 2)
+            it.setInt(IntSetting.REQUEST_TIMEOUT, 3)
+        }
+        swarm(1, settings = settings) { session, scope, data ->
+            var failed = false
+            session.onAlert = { if (it is HashFailedAlert) failed = true }
+            session.start()
+            // Two peers spoil the piece together. Then one is slow once and good after that.
+            var stalled = false
+            val slow = Peer(session, "10.1.1.1:1", scope, *seedScript) { r ->
+                when {
+                    !failed -> if (r.begin == 0) null else PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length) { 1 })
+                    !stalled -> null.also { stalled = true }
+                    else -> good(data)(r)
+                }
+            }
+            until { slow.requests().size == 4 }
+            Peer(session, "10.2.2.2:1", scope, *seedScript) { r ->
+                if (failed) PeerMessage.RejectRequest(r.piece, r.begin, r.length) else good(data)(r).takeIf { r.begin == 0 }
+            }
+            until { session.isSeeding() }
+        }
+    }
+
+    @Test
+    fun nothingOfABannedPeerIsStoredAfterTheBan() {
+        var writes = 0
+        swarm(64, disk = { _, memory ->
+            object : DiskIo by memory {
+                override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+                    delay(5)
+                    writes++
+                    memory.write(piece, offset, data)
+                }
+            }
+        }) { session, scope, _ ->
+            var atBan = -1
+            session.onAlert = { if (it is PeerBanAlert) atBan = writes }
+            Peer(session, "10.6.6.6:1", scope, *seedScript) { r -> PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length)) }
+            until { atBan >= 0 }
+            until { session.numPeers() == 0 }
+            delay(300)
+            assertEquals(atBan, writes)
+        }
+    }
+
+    @Test
+    fun whatAPeerSentBeforeItHungUpIsStored() {
+        val gate = CompletableDeferred<Unit>()
+        swarm(16, disk = { _, memory ->
+            object : DiskIo by memory {
+                override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+                    gate.await()
+                    memory.write(piece, offset, data)
+                }
+            }
+        }) { session, scope, data ->
+            val peer = Peer(session, "10.0.0.1:1", scope, *seedScript, answer = good(data))
+            until { session.bytesDownloaded >= 4 * 16384 }
+            delay(100)
+            val sent = session.bytesDownloaded
+            peer.duplex.end()
+            delay(2_500) // the disk takes longer than any farewell
+            // It comes back, and may, although its old blocks still wait.
+            val again = Peer(session, "10.0.0.1:1", scope, PeerMessage.HaveNone) { null }
+            until { ScriptedPeer.sent(again.duplex).isNotEmpty() }
+            gate.complete(Unit)
+            until { data.size - session.bytesLeft() >= sent || session.numHave() * 4 * 16384L >= sent }
+        }
+    }
+
+    @Test
+    fun aStuckDiskHoldsUpNoOtherMessage() {
+        val gate = CompletableDeferred<Unit>()
+        swarm(64, disk = { _, memory ->
+            object : DiskIo by memory {
+                override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+                    gate.await()
+                    memory.write(piece, offset, data)
+                }
+            }
+        }) { session, scope, data ->
+            val peer = Peer(session, "10.0.0.1:1", scope, *seedScript, answer = good(data))
+            until { session.bytesDownloaded > 0 }
+            delay(1_500)
+            assertTrue(session.bytesDownloaded <= 64 * 16384, "${session.bytesDownloaded}")
+            peer.duplex.feed(PeerMessage.Request(0, 0, 16384).encode())
+            until { ScriptedPeer.sent(peer.duplex).any { it is PeerMessage.RejectRequest } }
+            gate.complete(Unit)
+            until { session.isSeeding() }
+        }
+    }
+
+    @Test
+    fun aLimitHoldsForWhatPeersSend() = runBlocking {
+        val data = ScriptedPeer.data(16 * ScriptedPeer.PIECE)
+        val torrent = ScriptedPeer.v1(data)
+        val workers = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val network = NetworkRuntime(workers.coroutineContext)
+        val limiter = RateLimiter(workers).also { it.setDownloadLimit(128 * 1024); it.start() }
+        try {
+            val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), network, workers, listenPort = 0, limiter = limiter)
+            repeat(3) { Peer(session, "10.0.0.$it:1", workers, *seedScript, answer = good(data)) }
+            val begin = TimeSource.Monotonic.markNow()
+            var most = 0L
+            withTimeout(40_000) {
+                until {
+                    val allowed = begin.elapsedNow().inWholeMilliseconds * 128 * 1024 / 1000
+                    most = maxOf(most, session.bytesDownloaded - allowed)
+                    session.isSeeding()
+                }
+            }
+            // the first requests of three peers, and what waits for its share after that
+            assertTrue(most <= 512 * 1024, "$most bytes above the limit")
+            assertTrue(session.bytesDownloaded <= data.size + 3 * 16384, "${session.bytesDownloaded}")
+        } finally {
+            workers.cancel()
+            network.close()
+        }
+    }
+
+    @Test
+    fun aPeerIsAskedForNoMoreThanItTakes() = swarm(64) { session, scope, data ->
+        val hello = PeerMessage.Extended(0, "d1:md11:ut_metadatai1ee4:reqqi3ee".encodeToByteArray())
+        var waiting = 0
+        var most = 0
+        val peer = Peer(session, "10.0.0.1:1", scope, hello, *seedScript) { r ->
+            good(data)(r)
+        }
+        scope.launch {
+            while (true) {
+                waiting = peer.requests().size - (session.bytesDownloaded / 16384).toInt()
+                most = maxOf(most, waiting)
+                delay(1)
+            }
+        }
+        until { session.isSeeding() }
+        assertTrue(most <= 4, "$most at once") // four go out before its handshake is handled
+        val ours = ScriptedPeer.sent(peer.duplex).filterIsInstance<PeerMessage.Extended>().first { it.extId == 0 }
+        assertEquals(2000, ExtensionHandshake.parse(ours.payload)?.requestQueue)
     }
 }

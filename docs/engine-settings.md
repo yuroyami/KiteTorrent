@@ -127,7 +127,7 @@ The engine runs a live bandwidth manager. There are two scopes:
 - **Session-wide**: one global cap shared across every torrent.
 - **Per-torrent**: each torrent draws from its own channel under the global one.
 
-Enforcement happens on both sides of the wire. Uploads are gated before the send; downloads apply back-pressure on the receive loop, so a capped download actually slows the peer rather than buffering without bound.
+Enforcement happens on both sides of the wire. Uploads are gated before the send; a peer is asked for more blocks only as earlier ones get their share of the limit, so a capped download actually slows the peer rather than buffering without bound. A connection starts with a few requests at once, so the first second can be above the limit.
 
 Set the session-wide caps directly on the engine, in bytes per second:
 

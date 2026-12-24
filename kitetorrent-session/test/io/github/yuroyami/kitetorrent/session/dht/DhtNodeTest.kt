@@ -145,6 +145,10 @@ class DhtNodeTest {
         repeat(3) { me.getPeers(hash) }
         me.maintain()
         assertEquals(before, me.routingTable.size())
+        // and neither does saving it in that state
+        val later = node(scope, 61)
+        later.restore(me.serialize())
+        assertEquals(before, later.routingTable.size())
     }
 
     @Test
