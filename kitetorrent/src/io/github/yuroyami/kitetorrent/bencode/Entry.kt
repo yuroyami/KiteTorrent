@@ -14,6 +14,10 @@ package io.github.yuroyami.kitetorrent.bencode
  * ASCII, so everything that takes a key also takes a [String]. [Bencode.encode] sorts
  * keys by raw byte order (required by the spec, and required for info-hashes to match
  * other clients).
+ *
+ * ### Ownership
+ * One owner at a time: lists and dictionaries can be changed, and take no lock. An entry that
+ * nobody changes any more can be read from any thread.
  */
 sealed class Entry {
 

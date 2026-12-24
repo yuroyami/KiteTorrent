@@ -25,6 +25,10 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  * `infohashes_sample` for BEP-51, the popularity-based eviction
  * (`pick_least_important_item`) and the `dht_max_*` capacity caps. [maxPeersPerTorrent] and
  * [maxItems] provide the same drop-when-full behaviour the settings drive upstream.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * `DhtNode`, which uses it only on its own dispatcher, one call after the other.
  */
 class DhtStorage(
     /** Cap on stored peers per torrent (`dht_max_peers`, default 2000). */

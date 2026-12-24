@@ -90,7 +90,7 @@ class TorrentState {
  * [setConnected] / [onConnectionClosed], which maintain exactly the same
  * candidate bookkeeping the upstream functions do.
  *
- * ### Threading
+ * ### Ownership
  * libtorrent's `peer_list` is `single_threaded`; so is this. It is not safe for
  * concurrent use and assumes a single owning torrent task.
  */

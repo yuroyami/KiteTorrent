@@ -187,6 +187,11 @@ object MseCrypto {
  *
  * Construct via [MseCrypto.rc4]; the public constructor takes the already-derived
  * 20-byte encrypt/decrypt keys directly (useful for tests).
+ *
+ * ### Ownership
+ * The two directions are independent. Each of them has one owner at a time, because every call
+ * moves its key stream on. In the session module those are the reader and the writer of a
+ * connection.
  */
 class MseEncryption(encryptKey: Sha1Hash, decryptKey: Sha1Hash) {
 

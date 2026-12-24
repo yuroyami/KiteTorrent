@@ -34,6 +34,9 @@ import kotlin.math.ln
  * `from_string`, so a filter can be serialised into a DHT message and parsed back
  * with [toBytes] / [fromBytes].
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap.
+ *
  * @param numBytes the filter width in bytes (`N` in `bloom_filter<N>`). The DHT
  *   uses 256; the constructor accepts any positive size.
  */

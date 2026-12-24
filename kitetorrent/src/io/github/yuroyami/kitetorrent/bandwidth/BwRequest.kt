@@ -10,6 +10,9 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * torrent's, the global one, …). The [BandwidthManager] accumulates [assigned]
  * bytes across rounds until it reaches [requestSize] or [ttl] runs out, then fires
  * the consumer's `assignBandwidth` callback.
+ *
+ * ### Ownership
+ * It belongs to the [BandwidthManager] that it is queued in.
  */
 class BwRequest(
     /** The consumer awaiting bandwidth. */

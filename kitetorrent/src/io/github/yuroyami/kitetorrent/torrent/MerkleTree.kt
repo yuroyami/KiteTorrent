@@ -32,6 +32,10 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  *
  * Index arithmetic and the standalone root computation live in [Merkle].
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * `TorrentSession`, which has a lock for the hashes.
+ *
  * @param numBlocks number of real (non-padding) block hashes in the file. Must be
  *   `>= 1`.
  * @param blocksPerPiece blocks contained in one piece, always a power of two. This

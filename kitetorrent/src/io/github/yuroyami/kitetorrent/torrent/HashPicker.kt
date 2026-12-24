@@ -40,6 +40,11 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
  * The picker needs each file's own [MerkleTree] (constructed with the file's known root). It
  * does not own them (the session does), so they are passed in keyed by file index.
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. That includes calls to the
+ * [MerkleTree]s it was given. In the session module the owner of all of them is `TorrentSession`,
+ * which has a lock for the hashes.
+ *
  * @param info the parsed torrent (provides the file→piece mapping and known file roots).
  * @param trees per-file merkle trees, keyed by file index. A file's tree must have been
  *   constructed with that file's `pieces root` as its expected root for verification to work.

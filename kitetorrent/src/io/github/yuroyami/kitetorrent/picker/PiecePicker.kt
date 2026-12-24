@@ -47,6 +47,10 @@ import kotlin.random.Random
  * the same, with far less machinery. Equal-priority ties are broken by piece
  * index (the swap list randomizes them); pass a [Random] to [pickPieces] to
  * restore randomized tie-breaking.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * `TorrentSession`, which uses it under its lock.
  */
 class PiecePicker(
     numPieces: Int,

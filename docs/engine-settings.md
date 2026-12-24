@@ -367,6 +367,18 @@ session.uploadSlots = 8
 
 A torrent never exceeds its own `maxPeers`, and the whole session never exceeds `connections_limit`.
 
+## Blocking addresses
+
+`engine.ipFilter` holds the addresses that the engine neither connects to nor accepts connections from. Fill a filter first, and then set it:
+
+```kotlin
+engine.ipFilter = IpFilter().apply {
+    addRule("10.0.0.0", "10.255.255.255", IpFilter.BLOCKED)
+}
+```
+
+It applies to new connections. Do not add rules to a filter that is in use; make a new one instead.
+
 ## Putting it together
 
 A fully configured engine, start to finish:

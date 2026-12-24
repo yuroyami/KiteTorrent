@@ -14,6 +14,10 @@ import io.github.yuroyami.kitetorrent.Hex
  * 768-bit group and an unauthenticated exchange do not replace TLS.
  *
  * Call [destroy] when the handshake is over, so the secret does not stay in memory.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * the handshake it is made for.
  */
 class DhKeyExchange private constructor(private val secret: ByteArray) {
 

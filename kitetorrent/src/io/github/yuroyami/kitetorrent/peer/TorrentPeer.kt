@@ -34,6 +34,9 @@ import io.github.yuroyami.kitetorrent.PeerId
  * while counters and flags change over the peer's lifetime. The [port] can be
  * updated when a peer advertises its real listen port, exactly as
  * `peer_list::update_peer_port` does.
+ *
+ * ### Ownership
+ * Once it is in a [PeerList] it belongs to that, and so to the owner of the list.
  */
 class TorrentPeer(
     /** The peer's host, as a literal IP string (e.g. `"192.168.0.4"`). Immutable identity. */

@@ -12,6 +12,10 @@ package io.github.yuroyami.kitetorrent.stat
  *
  * `second_tick` must be driven once per second (passing the real elapsed
  * milliseconds) so each channel's smoothed rate stays in bytes/second.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * `TorrentSession`, which has one for each peer and uses it under its lock.
  */
 class Stat {
 

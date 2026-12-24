@@ -32,6 +32,9 @@ enum class BlockState {
  *
  * In C++ this is a packed bit-field struct (14-bit [numPeers] + 2-bit state) to
  * fit 8 bytes; we don't need the packing in Kotlin, so the fields are plain.
+ *
+ * ### Ownership
+ * It belongs to its [PiecePicker], and is only valid until the next call to that.
  */
 class BlockInfo {
     /**
@@ -67,6 +70,9 @@ class BlockInfo {
  * The [finished] / [writing] / [requested] counters are redundant caches of the
  * states in [blocks] (kept in sync on every mutation) so the picker can classify
  * the piece's download-queue bucket in O(1).
+ *
+ * ### Ownership
+ * It belongs to its [PiecePicker], and is only valid until the next call to that.
  */
 class DownloadingPiece(
     /** The piece index this entry describes. */

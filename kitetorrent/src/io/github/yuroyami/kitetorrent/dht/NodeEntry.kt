@@ -26,6 +26,9 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  *
  * This is a mutable value object (libtorrent mutates entries in place inside the
  * buckets), so it is a plain class with `var` fields rather than a `data class`.
+ *
+ * ### Ownership
+ * Once it is in a [RoutingTable] it belongs to that, and so to the owner of the table.
  */
 class NodeEntry {
 

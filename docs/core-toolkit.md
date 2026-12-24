@@ -7,6 +7,14 @@ This page covers what the core gives you: bencoding, hashing and crypto, `.torre
 !!! note "Two modules, one boundary"
     `:kitetorrent` is pure and portable. The networking session lives in a separate artifact, `:kitetorrent-session`, because there is no stdlib-only way to open a socket. The split is deliberate: the core never pretends to do I/O. See [Platform support](platforms.md) for what runs where.
 
+## Threads
+
+Everything in this module that can change has one owner at a time. `PiecePicker`, `MerkleTree`, `RoutingTable`, `Bitfield` and the like take no lock, so calls from two coroutines must not overlap. You choose the owner: one coroutine, or a lock that you hold around each call. The KDoc of each such class has a section *Ownership* that says so, and names the class in `kitetorrent-session` that owns it there.
+
+What cannot change can be shared freely: `TorrentInfo`, `Digest32`, `BdecodeNode`, the messages, and all functions of objects such as `Bdecode` and `Merkle`. `SettingsPack` is special. Any number of threads can read it while one writes.
+
+The classes of `kitetorrent-session` that you use directly, `KiteTorrentEngine` and `TorrentSession`, can be called from any thread.
+
 ## Bencoding
 
 BitTorrent's serialization format is bencode. KiteTorrent gives you three layers: `Entry` (an in-memory tree you build and mutate), `Bencode` (the canonical encoder), and `Bdecode` (a parser that produces a queryable `BdecodeNode`).

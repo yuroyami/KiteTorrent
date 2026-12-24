@@ -137,7 +137,7 @@ session.onAlert = { alert ->
 val pending = engine.popAlerts()
 ```
 
-The engine keeps the last 4096 alerts for you. `engine.droppedAlerts` counts those that were lost because nobody took them in time. When a callback such as `onPieceVerified` throws, the download goes on, and a `CallbackErrorAlert` says so.
+The engine keeps the last 4096 alerts for you. `engine.droppedAlerts` counts those that were lost because nobody took them in time. Callbacks come from the threads of the engine, `onStateChanged` one after the other and in the order of the changes. To act on the torrent from one, launch a coroutine, and do not block in it until that is through. When a callback such as `onPieceVerified` throws, the download goes on, and a `CallbackErrorAlert` says so.
 
 See [Engine & settings](engine-settings.md) for the full alert catalogue and categories.
 

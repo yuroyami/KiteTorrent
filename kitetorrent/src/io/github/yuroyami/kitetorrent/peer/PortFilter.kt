@@ -12,6 +12,10 @@ package io.github.yuroyami.kitetorrent.peer
  * a 2-byte **big-endian** key per port, so a port's coalescing and lookup are
  * identical to the IP case.
  *
+ * ### Ownership
+ * One owner at a time while rules are added. After that any thread may read it, as long as nobody
+ * adds another one.
+ *
  * @see IpFilter for the address-range analogue.
  */
 class PortFilter {

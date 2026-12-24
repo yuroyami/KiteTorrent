@@ -12,6 +12,9 @@ import kotlin.concurrent.Volatile
  * A node is a small view into a token table shared by the whole document. Holding any
  * node therefore keeps the entire parsed buffer in memory; use [detached] to keep a
  * small part of a large document.
+ *
+ * ### Ownership
+ * It does not change, so any thread may use it.
  */
 class BdecodeNode internal constructor(
     private val buffer: ByteArray,

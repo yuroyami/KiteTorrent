@@ -9,6 +9,10 @@ package io.github.yuroyami.kitetorrent
  * sent, and [assign] can read a received bitfield, with no reordering. libtorrent
  * reaches the same layout via network-byte-order 32-bit words; a byte array is the
  * simpler equivalent on the JVM/Native/JS, where we have no raw-pointer aliasing.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module each one
+ * belongs to a torrent or to one of its peers, and what an application gets is a copy.
  */
 class Bitfield private constructor(
     private var bits: Int,

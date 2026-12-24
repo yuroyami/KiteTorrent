@@ -14,6 +14,9 @@ package io.github.yuroyami.kitetorrent.stat
  * overhead); [Stat] bundles six of them. Where the C++ asserts that nothing overflows,
  * the numbers here saturate: they feed scheduling decisions, and one that is too large
  * is harmless there while one that wrapped to negative is not.
+ *
+ * ### Ownership
+ * It belongs to its [Stat].
  */
 class StatChannel {
 

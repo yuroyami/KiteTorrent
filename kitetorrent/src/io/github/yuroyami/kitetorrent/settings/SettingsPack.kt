@@ -20,6 +20,7 @@ import kotlin.concurrent.Volatile
  * uses hash maps. The semantics (override-or-default, last-write-wins) are
  * identical; only the storage layout differs.
  *
+ * ### Ownership
  * The maps are replaced and never changed, so a pack can be read while it is written to: a
  * reader sees each setting as it was before or as it is after. Two writers at the same time have
  * to take turns, or one of them may be lost.

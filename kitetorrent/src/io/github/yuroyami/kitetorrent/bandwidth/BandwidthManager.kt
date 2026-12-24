@@ -17,9 +17,11 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * [BandwidthSocket] callback, so it ports without any I/O or timers. The driver
  * decides when to call [updateQuotas] and with what elapsed time.
  *
- * It has a single owner and takes no lock: calls must not overlap, and a peer has at most one
- * request waiting at a time. A callback may request again from inside [updateQuotas], because
- * its own request has left the queue by then.
+ * ### Ownership
+ * It has a single owner and takes no lock. In the session module that is `RateLimiter`, which has
+ * two of them under one lock. Calls must not overlap, and a peer has at most one request waiting
+ * at a time. A callback may request again from inside [updateQuotas], because its own request has
+ * left the queue by then.
  *
  * @param channel which direction this manager assigns (upload or download); passed
  *   straight back to [BandwidthSocket.assignBandwidth].

@@ -47,6 +47,10 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  * `settings_pack` booleans/int the routing table reads, with libtorrent's exact
  * defaults.
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
+ * `DhtNode`, which uses it only on its own dispatcher, one call after the other.
+ *
  * @param id our own node id (`m_id`).
  * @param bucketSize the constant `k` from the Kademlia paper (`m_bucket_size`);
  *   must be a power of two.

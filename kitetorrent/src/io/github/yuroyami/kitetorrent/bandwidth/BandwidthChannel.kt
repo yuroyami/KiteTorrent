@@ -22,6 +22,10 @@ import kotlin.concurrent.Volatile
  *
  * The fields [tmp] and [distributeQuota] are scratch space owned by the manager
  * during a distribution round; see [BandwidthManager.updateQuotas].
+ *
+ * ### Ownership
+ * It belongs to the owner of the [BandwidthManager], and calls must not overlap. Only [throttle]
+ * can be called from any thread at any time.
  */
 class BandwidthChannel {
 

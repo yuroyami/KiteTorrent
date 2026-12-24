@@ -17,6 +17,10 @@ package io.github.yuroyami.kitetorrent.crypto
  * is provided as a convenience for that.
  *
  * Validated against the canonical RFC 6229 / Wikipedia RC4 test vectors.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap. Every call moves the key
+ * stream on. In the session module there is one for each direction of a connection.
  */
 class Rc4(key: ByteArray) {
 

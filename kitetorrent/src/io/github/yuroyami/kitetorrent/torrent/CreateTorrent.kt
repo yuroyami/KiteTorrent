@@ -51,6 +51,9 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  * list the leading (root) component is deliberately dropped, exactly like
  * libtorrent.
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap.
+ *
  * @param storage the files and piece geometry to encode. Must contain at least one
  *   file and a non-zero total size.
  * @param v1Only force a v1-only torrent (reject v2 hashes). Mutually exclusive with

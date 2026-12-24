@@ -5,6 +5,9 @@ package io.github.yuroyami.kitetorrent.io
  * in commonMain across every target, and it stores into a contiguous primitive
  * array rather than boxing into a `MutableList<Byte>`. The bencode encoder and the
  * peer wire-protocol codec both build their output through this.
+ *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap.
  */
 class ByteArrayBuilder(initialCapacity: Int = 64) {
     private var buf: ByteArray = ByteArray(initialCapacity.coerceAtLeast(16))

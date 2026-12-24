@@ -20,6 +20,11 @@ package io.github.yuroyami.kitetorrent.peer
  * underlying engine compares (4 bytes for v4, 16 for v6).
  *
  * Like libtorrent's, [access] is O(log n) in the number of distinct ranges.
+ *
+ * ### Ownership
+ * One owner at a time while rules are added. After that any thread may read it, as long as nobody
+ * adds another one. To change the filter of a running `KiteTorrentEngine`, fill a new one and set
+ * that.
  */
 class IpFilter {
 
