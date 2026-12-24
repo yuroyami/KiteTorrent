@@ -17,6 +17,7 @@ import io.github.yuroyami.kitetorrent.picker.DownloadPriority
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.RelativePath
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 
 /**
  * Fast-resume (de)serialisation: the pure-Kotlin port of libtorrent's
@@ -28,18 +29,17 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
  * the info-hash(es), the embedded `info` dictionary (when metadata is present), the
  * `pieces` bitmask, partially-downloaded pieces, trackers, web seeds, peers,
  * priorities, accumulated stats and the torrent flags. [write] produces those bytes
- * from an [AddTorrentParams]; [read] parses them back into one.
+ * from an [ResumeSnapshot]; [read] parses them back into one.
  *
  * The field names and value encodings are byte-for-byte those libtorrent uses, so a
  * file written here can be loaded by libtorrent and vice versa. For example, the
  * `pieces` string is one byte per piece with bit 0 = "have" and bit 1 = "verified",
  * and a peer list is the concatenation of `address-bytes ++ big-endian-uint16-port`.
  *
- * Three keys are our own, and libtorrent ignores them: `complete_sent`, `file_fingerprints`, and the
- * `piece layers` of a torrent file. The last one is there in place of the `trees` of libtorrent, which
- * take one character for every node of a merkle tree. They are neither written nor read. All else in
- * the C++ functions for the non-deprecated build (`TORRENT_ABI_VERSION != 1`, share-mode and
- * super-seeding enabled, i2p disabled) is reproduced.
+ * These keys are our own, and libtorrent ignores them: `complete_sent`, `tracker_key`,
+ * `file_fingerprints`, `share_ratio_limit`, `seed_time_limit`, `snapshot_version`, and the `piece layers`
+ * of a torrent file. The last one is there in place of the `trees` of libtorrent, which take one
+ * character for every node of a merkle tree. They are neither written nor read.
  */
 object ResumeData {
 
@@ -49,103 +49,108 @@ object ResumeData {
     /** The `file-version` this writer emits (libtorrent's current value). */
     const val FILE_VERSION: Long = 1
 
+    /**
+     * The version of what KiteTorrent puts into a file, in `snapshot_version`. Files without one are
+     * from libtorrent, or from KiteTorrent before there was one. In both `paused` says nothing about
+     * what the user wants: libtorrent says so of every torrent that waits, and the old KiteTorrent said
+     * it always. So these are read as not paused. The old KiteTorrent also said that there are no web
+     * seeds when it meant that it does not know.
+     */
+    const val SNAPSHOT_VERSION: Long = 1
+
+    /** What libtorrent writes for no limit on the number of connections or uploads. */
+    private const val UNLIMITED: Int = (1 shl 24) - 1
+
     /** The most files that params without metadata can speak of. */
     private const val MAX_FILES: Int = 500_000
 
     // ---- write ---------------------------------------------------------------
 
     /**
-     * Serialise [atp] to fast-resume bytes: the port of `write_resume_data_buf`
-     * (`bencode(write_resume_data(atp))`).
+     * Serialise [snapshot] to fast-resume bytes: the port of `write_resume_data_buf`
+     * (`bencode(write_resume_data(snapshot))`).
      */
-    fun write(atp: AddTorrentParams): ByteArray = Bencode.encode(writeEntry(atp))
+    fun write(snapshot: ResumeSnapshot): ByteArray = Bencode.encode(writeEntry(snapshot))
 
     /**
-     * Build the resume-data [Entry] dictionary for [atp]: the port of
+     * Build the resume-data [Entry] dictionary for [snapshot]: the port of
      * `write_resume_data(add_torrent_params const&)`. Throws [IllegalArgumentException] for what [read]
      * would refuse, so that it is noticed while the progress is not lost yet.
      */
-    fun writeEntry(atp: AddTorrentParams): Entry {
-        problemOf(atp)?.let { throw IllegalArgumentException(it) }
+    fun writeEntry(snapshot: ResumeSnapshot): Entry {
+        problemOf(snapshot)?.let { throw IllegalArgumentException(it) }
         val ret = Entry.dict()
         val d = ret.dict()
 
         d["file-format"] = Entry.of(FILE_FORMAT)
         d["file-version"] = Entry.of(FILE_VERSION)
         d["libtorrent-version"] = Entry.of(Version.LIBTORRENT_VERSION)
-        d["allocation"] = Entry.of(if (atp.storageModeAllocate) "allocate" else "sparse")
+        d["snapshot_version"] = Entry.of(SNAPSHOT_VERSION)
 
-        d["total_uploaded"] = Entry.of(atp.totalUploaded)
-        d["total_downloaded"] = Entry.of(atp.totalDownloaded)
+        val history = snapshot.history
+        d["total_uploaded"] = Entry.of(history.totalUploaded)
+        d["total_downloaded"] = Entry.of(history.totalDownloaded)
 
-        d["active_time"] = Entry.of(atp.activeTime.toLong())
-        d["finished_time"] = Entry.of(atp.finishedTime.toLong())
-        d["seeding_time"] = Entry.of(atp.seedingTime.toLong())
-        d["last_seen_complete"] = Entry.of(atp.lastSeenComplete)
-        d["last_download"] = Entry.of(atp.lastDownload)
-        d["last_upload"] = Entry.of(atp.lastUpload)
+        d["active_time"] = Entry.of(history.activeSeconds.toLong())
+        d["finished_time"] = Entry.of(history.finishedSeconds.toLong())
+        d["seeding_time"] = Entry.of(history.seedingSeconds.toLong())
+        d["last_seen_complete"] = Entry.of(history.lastSeenCompleteAt)
+        d["last_download"] = Entry.of(history.lastDownloadAt)
+        d["last_upload"] = Entry.of(history.lastUploadAt)
+        d["added_time"] = Entry.of(history.addedAt)
+        d["completed_time"] = Entry.of(history.completedAt)
 
-        d["num_complete"] = Entry.of(atp.numComplete.toLong())
-        d["num_incomplete"] = Entry.of(atp.numIncomplete.toLong())
-        d["num_downloaded"] = Entry.of(atp.numDownloaded.toLong())
+        d["num_complete"] = Entry.of(history.seeds.toLong())
+        d["num_incomplete"] = Entry.of(history.leechers.toLong())
 
         // flags written as 0/1 integers (bencode has no bool; libtorrent's entry(bool)
         // stores an int).
-        d["seed_mode"] = boolEntry(atp.hasFlag(TorrentFlags.SEED_MODE))
-        d["upload_mode"] = boolEntry(atp.hasFlag(TorrentFlags.UPLOAD_MODE))
-        d["share_mode"] = boolEntry(atp.hasFlag(TorrentFlags.SHARE_MODE))
-        d["apply_ip_filter"] = boolEntry(atp.hasFlag(TorrentFlags.APPLY_IP_FILTER))
-        d["paused"] = boolEntry(atp.hasFlag(TorrentFlags.PAUSED))
-        d["auto_managed"] = boolEntry(atp.hasFlag(TorrentFlags.AUTO_MANAGED))
-        d["super_seeding"] = boolEntry(atp.hasFlag(TorrentFlags.SUPER_SEEDING))
-        d["sequential_download"] = boolEntry(atp.hasFlag(TorrentFlags.SEQUENTIAL_DOWNLOAD))
-        d["stop_when_ready"] = boolEntry(atp.hasFlag(TorrentFlags.STOP_WHEN_READY))
-        d["disable_dht"] = boolEntry(atp.hasFlag(TorrentFlags.DISABLE_DHT))
-        d["disable_lsd"] = boolEntry(atp.hasFlag(TorrentFlags.DISABLE_LSD))
-        d["disable_pex"] = boolEntry(atp.hasFlag(TorrentFlags.DISABLE_PEX))
+        val options = snapshot.options
+        d["paused"] = boolEntry(snapshot.isPaused)
+        d["auto_managed"] = boolEntry(options.isAutoManaged)
+        d["super_seeding"] = boolEntry(options.superSeeding)
+        d["sequential_download"] = boolEntry(options.sequentialDownload)
+        d["disable_dht"] = boolEntry(!options.useDht)
+        d["disable_pex"] = boolEntry(!options.usePeerExchange)
+        if (options.shareRatioLimit != 0) d["share_ratio_limit"] = Entry.of(options.shareRatioLimit.toLong())
+        if (options.seedTimeLimitSeconds != 0) d["seed_time_limit"] = Entry.of(options.seedTimeLimitSeconds.toLong())
 
         // whether a `completed` tracker announce was already sent (per-endpoint
         // complete_sent / torrent::m_complete_sent). Not a libtorrent resume key, but an
         // additive 0/1 flag libtorrent harmlessly ignores; preserved for lossless resume.
-        d["complete_sent"] = boolEntry(atp.completeSent)
-        if (atp.trackerKey != 0) d["tracker_key"] = Entry.of(atp.trackerKey.toLong())
+        d["complete_sent"] = boolEntry(snapshot.completeSent)
+        if (snapshot.trackerKey != 0) d["tracker_key"] = Entry.of(snapshot.trackerKey.toLong())
 
-        d["added_time"] = Entry.of(atp.addedTime)
-        d["completed_time"] = Entry.of(atp.completedTime)
+        d["save_path"] = Entry.of(snapshot.savePath)
 
-        d["save_path"] = Entry.of(atp.savePath)
-
-        if (atp.name.isNotEmpty()) d["name"] = Entry.of(atp.name)
+        if (snapshot.name.isNotEmpty()) d["name"] = Entry.of(snapshot.name)
 
         // info-hash(es): the raw 20-/32-byte digests. libtorrent always writes the
         // value-typed v1/v2 hashes; we write whichever we actually know (from the
         // explicit fields or the parsed [ti]) and omit an unknown one rather than
         // emitting an all-zero digest that read() would mistake for a real hash.
-        val v1 = atp.infoHashV1 ?: atp.ti?.infoHashV1
-        val v2 = atp.infoHashV2 ?: atp.ti?.infoHashV2
+        val v1 = snapshot.infoHashV1 ?: snapshot.torrent?.infoHashV1
+        val v2 = snapshot.infoHashV2 ?: snapshot.torrent?.infoHashV2
         if (v1 != null) d["info-hash"] = Entry.of(v1.toByteArray())
         if (v2 != null) d["info-hash2"] = Entry.of(v2.toByteArray())
 
         // embed the info dictionary verbatim when we have its raw bytes.
-        val info = atp.infoSection
-        if (info != null) {
-            d["info"] = Entry.Preformatted(info)
-            atp.ti?.let { ti ->
-                ti.comment?.takeIf { it.isNotEmpty() }?.let { d["comment"] = Entry.of(it) }
-                ti.creationDate?.takeIf { it != 0L }?.let { d["creation date"] = Entry.of(it) }
-                ti.createdBy?.takeIf { it.isNotEmpty() }?.let { d["created by"] = Entry.of(it) }
-            }
+        val torrent = snapshot.torrent
+        if (torrent != null) {
+            d["info"] = Entry.Preformatted(torrent.infoBytes)
+            torrent.comment?.takeIf { it.isNotEmpty() }?.let { d["comment"] = Entry.of(it) }
+            torrent.creationDate?.takeIf { it != 0L }?.let { d["creation date"] = Entry.of(it) }
+            torrent.createdBy?.takeIf { it.isNotEmpty() }?.let { d["created by"] = Entry.of(it) }
+            // The same key as in a torrent file. Without it a magnet link would have to ask peers again.
+            torrent.pieceLayersEntry()?.let { d["piece layers"] = it }
         }
-
-        // The same key as in a torrent file. Without it a magnet link would have to ask peers again.
-        if (info != null) atp.ti?.pieceLayersEntry()?.let { d["piece layers"] = it }
 
         // unfinished pieces: a list of {piece, bitmask} dicts, in ascending piece order
         // (a std::map is ordered; we sort to match).
-        if (atp.unfinishedPieces.isNotEmpty()) {
+        if (snapshot.unfinishedPieces.isNotEmpty()) {
             val up = Entry.list()
-            for (pieceIdx in atp.unfinishedPieces.keys.sorted()) {
-                val bf = atp.unfinishedPieces.getValue(pieceIdx)
+            for (pieceIdx in snapshot.unfinishedPieces.keys.sorted()) {
+                val bf = snapshot.unfinishedPieces.getValue(pieceIdx)
                 val pieceStruct = Entry.dict()
                 pieceStruct.dict()["piece"] = Entry.of(pieceIdx.toLong())
                 // bitmask is rounded up to whole bytes: (bits + 7) / 8.
@@ -155,24 +160,15 @@ object ResumeData {
             d["unfinished"] = up
         }
 
-        // trackers: tiered list-of-lists (BEP 12 layout), via the same builder as C++.
-        d["trackers"] = buildTrackerList(atp.trackers, atp.trackerTiers)
-
-        // web seeds. These keys are always present (possibly empty) so that an explicit
-        // removal of web seeds is recorded in the resume data.
-        val urlList = Entry.list()
-        for (u in atp.urlSeeds) urlList.items.add(Entry.of(u))
-        d["url-list"] = urlList
-
-        val httpSeeds = Entry.list()
-        for (u in atp.httpSeeds) httpSeeds.items.add(Entry.of(u))
-        d["httpseeds"] = httpSeeds
+        // Both are only there if they are known. An empty list says that there are none.
+        snapshot.trackers?.let { tiers -> d["trackers"] = Entry.ListEntry(tiers.mapTo(ArrayList(), ::textList)) }
+        snapshot.webSeeds?.let { d["url-list"] = textList(it) }
 
         // DHT bootstrap nodes: a list of [host, port] pairs (the `nodes` key, as in
         // write_torrent_file). Emitted only when present so old/empty data is unaffected.
-        if (atp.dhtNodes.isNotEmpty()) {
+        if (snapshot.dhtNodes.isNotEmpty()) {
             val nodes = Entry.list()
-            for ((host, port) in atp.dhtNodes) {
+            for ((host, port) in snapshot.dhtNodes) {
                 val node = Entry.list()
                 node.items.add(Entry.of(host))
                 node.items.add(Entry.of(port.toLong()))
@@ -181,60 +177,46 @@ object ResumeData {
             d["nodes"] = nodes
         }
 
-        // pieces bitmask: one byte per piece, bit0 = have, bit1 = verified.
-        val pieceCount = maxOf(atp.havePieces.size(), atp.verifiedPieces.size())
-        if (pieceCount > 0) {
-            val pieces = ByteArray(pieceCount)
-            var i = 0
-            while (i < atp.havePieces.size()) {
-                if (atp.havePieces.getBit(i)) pieces[i] = (pieces[i].toInt() or 1).toByte()
-                i++
-            }
-            i = 0
-            while (i < atp.verifiedPieces.size()) {
-                if (atp.verifiedPieces.getBit(i)) pieces[i] = (pieces[i].toInt() or 2).toByte()
-                i++
-            }
-            d["pieces"] = Entry.of(pieces)
-        } else {
-            d["pieces"] = Entry.of(ByteArray(0))
-        }
+        // one byte for each piece, in which the first bit says that we have it
+        d["pieces"] = Entry.of(ByteArray(snapshot.havePieces.size()) { if (snapshot.havePieces.getBit(it)) 1 else 0 })
 
-        if (atp.fileFingerprints.isNotEmpty()) {
-            d["file_fingerprints"] = Entry.ListEntry(atp.fileFingerprints.mapTo(ArrayList()) { Entry.of(it) })
+        if (snapshot.fileFingerprints.isNotEmpty()) {
+            d["file_fingerprints"] = textList(snapshot.fileFingerprints)
         }
 
         // renamed (mapped) files: a list indexed by file index; gaps are empty strings.
-        if (atp.renamedFiles.isNotEmpty()) {
-            val maxIdx = atp.renamedFiles.keys.max()
+        if (snapshot.renamedFiles.isNotEmpty()) {
+            val maxIdx = snapshot.renamedFiles.keys.max()
             val fl = Entry.list()
-            for (idx in 0..maxIdx) fl.items.add(Entry.of(atp.renamedFiles[idx] ?: ""))
+            for (idx in 0..maxIdx) fl.items.add(Entry.of(snapshot.renamedFiles[idx] ?: ""))
             d["mapped_files"] = fl
         }
 
         // peers / banned peers, split by address family into the *6 variants.
-        encodePeers(atp.peers)?.let { (v4, v6) ->
+        encodePeers(snapshot.peers)?.let { (v4, v6) ->
             if (v4 != null) d["peers"] = Entry.of(v4)
             if (v6 != null) d["peers6"] = Entry.of(v6)
         }
-        encodePeers(atp.bannedPeers)?.let { (v4, v6) ->
+        encodePeers(snapshot.bannedPeers)?.let { (v4, v6) ->
             if (v4 != null) d["banned_peers"] = Entry.of(v4)
             if (v6 != null) d["banned_peers6"] = Entry.of(v6)
         }
 
-        d["upload_rate_limit"] = Entry.of(atp.uploadLimit.toLong())
-        d["download_rate_limit"] = Entry.of(atp.downloadLimit.toLong())
-        d["max_connections"] = Entry.of(atp.maxConnections.toLong())
-        d["max_uploads"] = Entry.of(atp.maxUploads.toLong())
+        // -1 is what libtorrent writes for no limit on a rate, and what we write for a number that is left open
+        fun rate(limit: Int) = Entry.of(if (limit == 0) -1L else limit.toLong())
+        d["upload_rate_limit"] = rate(options.uploadLimit)
+        d["download_rate_limit"] = rate(options.downloadLimit)
+        d["max_connections"] = Entry.of(options.maxConnections?.toLong() ?: -1L)
+        d["max_uploads"] = Entry.of(options.maxUploads?.let { if (it < 0) UNLIMITED.toLong() else it.toLong() } ?: -1L)
 
-        if (atp.filePriorities.isNotEmpty()) {
+        if (snapshot.filePriorities.isNotEmpty()) {
             val prio = Entry.list()
-            for (p in atp.filePriorities) prio.items.add(Entry.of(p.toLong()))
+            for (p in snapshot.filePriorities) prio.items.add(Entry.of(p.toLong()))
             d["file_priority"] = prio
         }
 
-        if (atp.piecePriorities.isNotEmpty()) {
-            val prio = ByteArray(atp.piecePriorities.size) { atp.piecePriorities[it].toByte() }
+        if (snapshot.piecePriorities.isNotEmpty()) {
+            val prio = ByteArray(snapshot.piecePriorities.size) { snapshot.piecePriorities[it].toByte() }
             d["piece_priority"] = Entry.of(prio)
         }
 
@@ -244,7 +226,7 @@ object ResumeData {
     // ---- read ----------------------------------------------------------------
 
     /**
-     * Parse fast-resume [buffer] into an [AddTorrentParams]: the port of the throwing
+     * Parse fast-resume [buffer] into an [ResumeSnapshot]: the port of the throwing
      * `read_resume_data(span<char const>, ...)` overload. Throws [TorrentException] on a
      * malformed or non-resume buffer (wrong/absent `file-format` tag, missing info-hash,
      * or a mismatching embedded info dict).
@@ -257,7 +239,7 @@ object ResumeData {
      * That the data is plausible does not make it true. Whoever could have changed it can claim any
      * piece. If it comes from somewhere else, authenticate it first or have all pieces checked.
      */
-    fun read(buffer: ByteArray): AddTorrentParams {
+    fun read(buffer: ByteArray): ResumeSnapshot {
         val rd = Bdecode.decodePrefixOrNull(buffer, BdecodeLimits.RESUME)?.node
             ?: throw TorrentException(LibtorrentError.PARSE_FAILED)
         return readNode(rd)
@@ -267,12 +249,8 @@ object ResumeData {
      * Parse an already-decoded resume-data node: the port of
      * `read_resume_data(bdecode_node const&, ...)`.
      */
-    fun readNode(rd: BdecodeNode): AddTorrentParams {
+    fun readNode(rd: BdecodeNode): ResumeSnapshot {
         if (rd.type != BdecodeNode.Type.DICT) throw TorrentException(LibtorrentError.NOT_A_DICTIONARY)
-
-        val allocNode = rd.dictFindString("allocation")
-        val storageAllocate = allocNode.isValid &&
-            (allocNode.stringValue() == "allocate" || allocNode.stringValue() == "full")
 
         if (rd.dictFindStringValue("file-format") != FILE_FORMAT) {
             throw TorrentException(LibtorrentError.INVALID_FILE_TAG)
@@ -282,6 +260,9 @@ object ResumeData {
         if (fileVersion != 1L && fileVersion != 2L) {
             throw TorrentException(LibtorrentError.INVALID_FILE_TAG)
         }
+
+        val snapshotVersion = rd.dictFindIntValue("snapshot_version", 0)
+        if (snapshotVersion !in 0..SNAPSHOT_VERSION) invalid("this was saved by a newer version of KiteTorrent")
 
         val infoHashBytes = rd.dictFindStringBytes("info-hash")
         val infoHash2Bytes = rd.dictFindStringBytes("info-hash2")
@@ -298,7 +279,6 @@ object ResumeData {
 
         // an embedded info dict: verify it matches the declared hash(es) before adopting
         // it, exactly like read_resume_data.
-        var infoSection: ByteArray? = null
         var ti: TorrentInfo? = null
         val infoNode = rd.dictFindDict("info")
         if (infoNode.isValid) {
@@ -307,7 +287,6 @@ object ResumeData {
             val matchesV1 = infoHashV1 == null || parsed.infoHashV1 == infoHashV1
             val matchesV2 = infoHashV2 == null || parsed.infoHashV2 == infoHashV2
             if (matchesV1 && matchesV2) {
-                infoSection = raw
                 ti = parsed
                 // adopt the hashes the metadata actually carries when we didn't have them.
                 if (infoHashV1 == null) infoHashV1 = parsed.infoHashV1
@@ -333,41 +312,43 @@ object ResumeData {
         val completeSent = rd.dictFindIntValue("complete_sent", 0) != 0L
         val trackerKey = rd.dictFindIntValue("tracker_key", 0).let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else 0 }
 
-        val totalUploaded = rd.longFrom0("total_uploaded")
-        val totalDownloaded = rd.longFrom0("total_downloaded")
+        val history = TorrentHistory(
+            totalUploaded = rd.longFrom0("total_uploaded"),
+            totalDownloaded = rd.longFrom0("total_downloaded"),
+            activeSeconds = rd.intFrom("active_time", 0),
+            finishedSeconds = rd.intFrom("finished_time", 0),
+            seedingSeconds = rd.intFrom("seeding_time", 0),
+            addedAt = rd.longFrom0("added_time"),
+            completedAt = rd.longFrom0("completed_time"),
+            lastDownloadAt = rd.longFrom0("last_download"),
+            lastUploadAt = rd.longFrom0("last_upload"),
+            lastSeenCompleteAt = rd.longFrom0("last_seen_complete"),
+            seeds = rd.intFrom("num_complete", TorrentHistory.UNKNOWN),
+            leechers = rd.intFrom("num_incomplete", TorrentHistory.UNKNOWN),
+        )
 
-        val activeTime = rd.intFrom("active_time", 0)
-        val finishedTime = rd.intFrom("finished_time", 0)
-        val seedingTime = rd.intFrom("seeding_time", 0)
+        fun isSet(key: String, default: Boolean = false) = rd.dictFindIntValue(key, if (default) 1 else 0) != 0L
+        val options = TorrentRuntimeOptions(
+            maxConnections = rd.intFrom("max_connections", 0).takeIf { it > 0 },
+            maxUploads = rd.intFrom("max_uploads", 0).let { if (it == 0) null else if (it >= UNLIMITED) TorrentRuntimeOptions.NO_LIMIT else it },
+            uploadLimit = rd.intFrom("upload_rate_limit", 0),
+            downloadLimit = rd.intFrom("download_rate_limit", 0),
+            sequentialDownload = isSet("sequential_download"),
+            superSeeding = isSet("super_seeding"),
+            useDht = !isSet("disable_dht"),
+            usePeerExchange = !isSet("disable_pex"),
+            isAutoManaged = isSet("auto_managed", default = true),
+            shareRatioLimit = rd.intFrom("share_ratio_limit", 0),
+            seedTimeLimitSeconds = rd.intFrom("seed_time_limit", 0),
+        )
+        val isPaused = snapshotVersion > 0 && isSet("paused")
 
-        val lastSeenComplete = rd.longFrom0("last_seen_complete")
-        val lastDownload = rd.longFrom0("last_download")
-        val lastUpload = rd.longFrom0("last_upload")
-
-        val numComplete = rd.intFrom("num_complete", -1)
-        val numIncomplete = rd.intFrom("num_incomplete", -1)
-        val numDownloaded = rd.intFrom("num_downloaded", -1)
-
-        val maxUploads = rd.intFrom("max_uploads", -1)
-        val maxConnections = rd.intFrom("max_connections", -1)
-        val uploadLimit = rd.intFrom("upload_rate_limit", -1)
-        val downloadLimit = rd.intFrom("download_rate_limit", -1)
-
-        // torrent flags: start from the defaults and apply each saved bool the way
-        // apply_flag does (absent ⇒ keep the default for that bit).
-        var flags = TorrentFlags.DEFAULT_FLAGS
-        flags = applyFlag(flags, rd, "seed_mode", TorrentFlags.SEED_MODE)
-        flags = applyFlag(flags, rd, "upload_mode", TorrentFlags.UPLOAD_MODE)
-        flags = applyFlag(flags, rd, "share_mode", TorrentFlags.SHARE_MODE)
-        flags = applyFlag(flags, rd, "apply_ip_filter", TorrentFlags.APPLY_IP_FILTER)
-        flags = applyFlag(flags, rd, "paused", TorrentFlags.PAUSED)
-        flags = applyFlag(flags, rd, "auto_managed", TorrentFlags.AUTO_MANAGED)
-        flags = applyFlag(flags, rd, "super_seeding", TorrentFlags.SUPER_SEEDING)
-        flags = applyFlag(flags, rd, "sequential_download", TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        flags = applyFlag(flags, rd, "stop_when_ready", TorrentFlags.STOP_WHEN_READY)
-        flags = applyFlag(flags, rd, "disable_dht", TorrentFlags.DISABLE_DHT)
-        flags = applyFlag(flags, rd, "disable_lsd", TorrentFlags.DISABLE_LSD)
-        flags = applyFlag(flags, rd, "disable_pex", TorrentFlags.DISABLE_PEX)
+        // What would change what the torrent does, and what nobody here would do.
+        val unsupported = ArrayList<String>()
+        for (key in listOf("seed_mode", "upload_mode", "share_mode", "stop_when_ready", "i2p")) if (isSet(key)) unsupported += key
+        if (!isSet("apply_ip_filter", default = true)) unsupported += "apply_ip_filter"
+        if (rd.dictFindStringValue("allocation") in listOf("allocate", "full")) unsupported += "allocation"
+        if (rd.dictFindList("httpseeds").let { it.isValid && it.listSize() > 0 }) unsupported += "httpseeds"
 
         val savePath = rd.dictFindStringValue("save_path")
 
@@ -382,63 +363,21 @@ object ResumeData {
             }
         }
 
-        val addedTime = rd.longFrom0("added_time")
-        val completedTime = rd.longFrom0("completed_time")
-
-        // file priorities; clear seed mode if any file is set to dont_download.
         val filePriorities = ArrayList<Int>()
         val filePriorityNode = rd.dictFindList("file_priority")
         if (filePriorityNode.isValid) {
             for (i in 0 until filePriorityNode.listSize()) {
                 val raw = filePriorityNode.listIntValueAt(i, DownloadPriority.DEFAULT_PRIORITY.toLong())
-                val p = clampPriority(raw)
-                filePriorities.add(p)
-                if (p == DownloadPriority.DONT_DOWNLOAD) flags = flags and TorrentFlags.SEED_MODE.inv()
+                filePriorities.add(clampPriority(raw))
             }
         }
 
-        // trackers: a present list means it overrides the .torrent's trackers.
-        val trackers = ArrayList<String>()
-        val trackerTiers = ArrayList<Int>()
         val trackersNode = rd.dictFindList("trackers")
-        if (trackersNode.isValid) {
-            flags = flags or TorrentFlags.OVERRIDE_TRACKERS
-            var tier = 0
-            for (i in 0 until trackersNode.listSize()) {
-                val tierList = trackersNode.listAt(i)
-                if (tierList.type != BdecodeNode.Type.LIST) continue
-                for (j in 0 until tierList.listSize()) {
-                    trackers.add(tierList.listStringValueAt(j))
-                    trackerTiers.add(tier)
-                }
-                tier++
-            }
-        }
-
-        // web seeds: a present url-list/httpseeds means they override the .torrent's.
-        val urlListNode = rd.dictFindList("url-list")
-        val httpSeedsNode = rd.dictFindList("httpseeds")
-        if (urlListNode.isValid || httpSeedsNode.isValid) {
-            flags = flags or TorrentFlags.OVERRIDE_WEB_SEEDS
-        }
-        val urlSeeds = ArrayList<String>()
-        if (urlListNode.isValid) {
-            for (i in 0 until urlListNode.listSize()) {
-                val u = urlListNode.listStringValueAt(i)
-                if (u.isNotEmpty()) urlSeeds.add(u)
-            }
-        }
-        val httpSeeds = ArrayList<String>()
-        if (httpSeedsNode.isValid) {
-            for (i in 0 until httpSeedsNode.listSize()) {
-                val u = httpSeedsNode.listStringValueAt(i)
-                if (u.isNotEmpty()) httpSeeds.add(u)
-            }
-        }
+        val trackers = if (!trackersNode.isValid) null else List(trackersNode.listSize()) { textsOf(trackersNode.listAt(it)) }.filter { it.isNotEmpty() }
+        val webSeeds = rd.dictFindList("url-list").takeIf { it.isValid }?.let(::textsOf)?.takeIf { snapshotVersion > 0 || it.isNotEmpty() }
 
         // pieces bitmask
         var havePieces = Bitfield()
-        var verifiedPieces = Bitfield()
         val piecesNode = rd.dictFindString("pieces")
         if (piecesNode.isValid) {
             val bytes = piecesNode.stringBytes()
@@ -446,29 +385,11 @@ object ResumeData {
                 val len = bytes.size
                 if (len > FileStorage.MAX_PIECES) invalid("a piece map has $len pieces")
                 havePieces.resize(len)
-                verifiedPieces.resize(len)
-                var anyVerified = false
-                for (i in 0 until len) {
-                    if ((bytes[i].toInt() and 1) != 0) havePieces.setBit(i) else havePieces.clearBit(i)
-                    if ((bytes[i].toInt() and 2) != 0) {
-                        verifiedPieces.setBit(i)
-                        anyVerified = true
-                    } else {
-                        verifiedPieces.clearBit(i)
-                    }
-                }
-                if (!anyVerified) verifiedPieces.clear()
+                for (i in 0 until len) if ((bytes[i].toInt() and 1) != 0) havePieces.setBit(i)
             } else {
                 // file-version 2: a packed have-bitfield, 8 pieces per byte.
                 havePieces = bitsOf(bytes, ti?.numPieces) ?: invalid("a piece map has ${bytes.size} bytes")
             }
-        }
-
-        // a standalone "verified" packed bitfield (file-version 2 style)
-        val verifiedNode = rd.dictFindString("verified")
-        if (verifiedNode.isValid) {
-            val bytes = verifiedNode.stringBytes()
-            verifiedPieces = bitsOf(bytes, ti?.numPieces) ?: invalid("a piece map has ${bytes.size} bytes")
         }
 
         // piece priorities
@@ -510,55 +431,39 @@ object ResumeData {
         val fingerprintNode = rd.dictFindList("file_fingerprints")
         val fileFingerprints = List(if (fingerprintNode.isValid) fingerprintNode.listSize() else 0) { fingerprintNode.listStringValueAt(it) }
 
-        // loading from resume data implies no immediate re-save is needed.
-        flags = flags and TorrentFlags.NEED_SAVE_RESUME.inv()
-
-        return AddTorrentParams(
-            ti = ti,
-            infoSection = infoSection,
+        return ResumeSnapshot(
+            torrent = ti,
             infoHashV1 = infoHashV1,
             infoHashV2 = infoHashV2,
             name = name,
             savePath = savePath,
             trackers = trackers,
-            trackerTiers = trackerTiers,
-            urlSeeds = urlSeeds,
-            httpSeeds = httpSeeds,
+            webSeeds = webSeeds,
+            dhtNodes = dhtNodes,
             peers = peers,
             bannedPeers = bannedPeers,
             filePriorities = filePriorities,
             piecePriorities = piecePriorities,
             havePieces = havePieces,
-            verifiedPieces = verifiedPieces,
             unfinishedPieces = unfinishedPieces,
             renamedFiles = renamedFiles,
             fileFingerprints = fileFingerprints,
-            dhtNodes = dhtNodes,
+            options = options,
+            isPaused = isPaused,
+            history = history,
             completeSent = completeSent,
             trackerKey = trackerKey,
-            flags = flags,
-            storageModeAllocate = storageAllocate,
-            maxUploads = maxUploads,
-            maxConnections = maxConnections,
-            uploadLimit = uploadLimit,
-            downloadLimit = downloadLimit,
-            totalUploaded = totalUploaded,
-            totalDownloaded = totalDownloaded,
-            activeTime = activeTime,
-            finishedTime = finishedTime,
-            seedingTime = seedingTime,
-            addedTime = addedTime,
-            completedTime = completedTime,
-            lastSeenComplete = lastSeenComplete,
-            lastDownload = lastDownload,
-            lastUpload = lastUpload,
-            numComplete = numComplete,
-            numIncomplete = numIncomplete,
-            numDownloaded = numDownloaded,
-        ).also { atp -> problemOf(atp)?.let(::invalid) }
+            unsupported = unsupported,
+        ).also { snapshot -> problemOf(snapshot)?.let(::invalid) }
     }
 
     // ---- helpers -------------------------------------------------------------
+
+    private fun textList(texts: List<String>): Entry = Entry.ListEntry(texts.mapTo(ArrayList()) { Entry.of(it) })
+
+    /** The texts in a list, without what is empty or something else. */
+    private fun textsOf(list: BdecodeNode): List<String> =
+        if (list.type != BdecodeNode.Type.LIST) emptyList() else List(list.listSize(), list::listStringValueAt).filter { it.isNotEmpty() }
 
     private fun boolEntry(b: Boolean): Entry = Entry.of(if (b) 1L else 0L)
 
@@ -567,31 +472,30 @@ object ResumeData {
 
     private fun BdecodeNode.longFrom0(key: String): Long = dictFindIntValue(key, 0).coerceAtLeast(0)
 
-    /** What in [atp] cannot be, or null. Without metadata only the limits of any torrent count. */
-    private fun problemOf(atp: AddTorrentParams): String? {
-        val storage = atp.ti?.storage
+    /** What in [snapshot] cannot be, or null. Without metadata only the limits of any torrent count. */
+    private fun problemOf(snapshot: ResumeSnapshot): String? {
+        val storage = snapshot.torrent?.storage
         val pieces = storage?.numPieces
         val maxPieces = pieces ?: FileStorage.MAX_PIECES
         val maxFiles = storage?.numFiles ?: MAX_FILES
-        for (bits in listOf(atp.havePieces, atp.verifiedPieces)) {
-            if (bits.size() > maxPieces || pieces != null && bits.size() != 0 && bits.size() != pieces) return "a piece map has ${bits.size()} pieces"
-        }
-        if (atp.piecePriorities.size > maxPieces) return "there are priorities for ${atp.piecePriorities.size} pieces"
-        if (atp.filePriorities.size > maxFiles) return "there are priorities for ${atp.filePriorities.size} files"
-        for (priority in atp.filePriorities + atp.piecePriorities) {
+        val have = snapshot.havePieces.size()
+        if (have > maxPieces || pieces != null && have != 0 && have != pieces) return "a piece map has $have pieces"
+        if (snapshot.piecePriorities.size > maxPieces) return "there are priorities for ${snapshot.piecePriorities.size} pieces"
+        if (snapshot.filePriorities.size > maxFiles) return "there are priorities for ${snapshot.filePriorities.size} files"
+        for (priority in snapshot.filePriorities + snapshot.piecePriorities) {
             if (priority !in DownloadPriority.DONT_DOWNLOAD..DownloadPriority.TOP_PRIORITY) return "a priority cannot be $priority"
         }
-        for ((piece, blocks) in atp.unfinishedPieces) {
+        for ((piece, blocks) in snapshot.unfinishedPieces) {
             if (piece !in 0 until maxPieces) return "there is no piece $piece"
             val length = storage?.pieceSize(piece) ?: FileStorage.MAX_PIECE_LENGTH
             val most = bytesFor((length + FileStorage.DEFAULT_BLOCK_SIZE - 1) / FileStorage.DEFAULT_BLOCK_SIZE)
             if (blocks.numBytes() > most || storage != null && blocks.numBytes() != most) return "piece $piece does not have ${blocks.size()} blocks"
         }
-        for ((file, name) in atp.renamedFiles) {
+        for ((file, name) in snapshot.renamedFiles) {
             if (file !in 0 until maxFiles) return "there is no file $file"
             RelativePath.problemOf(name)?.let { return it }
         }
-        val fingerprints = atp.fileFingerprints
+        val fingerprints = snapshot.fileFingerprints
         if (fingerprints.size > maxFiles || storage != null && fingerprints.isNotEmpty() && fingerprints.size != maxFiles) {
             return "there are fingerprints for ${fingerprints.size} files"
         }
@@ -612,38 +516,6 @@ object ResumeData {
     /** Clamp a raw priority into libtorrent's `[dont_download, top_priority]` range. */
     private fun clampPriority(v: Long): Int =
         v.coerceIn(DownloadPriority.DONT_DOWNLOAD.toLong(), DownloadPriority.TOP_PRIORITY.toLong()).toInt()
-
-    /**
-     * `apply_flag`: if the saved value is absent, keep the bit's default; if present and
-     * 0, clear the bit; otherwise set it.
-     */
-    private fun applyFlag(current: Long, rd: BdecodeNode, name: String, flag: Long): Long {
-        val default = if ((flag and TorrentFlags.DEFAULT_FLAGS) != 0L) 1L else 0L
-        return if (rd.dictFindIntValue(name, default) == 0L) current and flag.inv() else current or flag
-    }
-
-    /**
-     * `build_tracker_list`: turn the flat (url, tier) pair-arrays into the BEP-12
-     * list-of-tiers, each tier a list of URLs. Tiers are clamped to `[0, 1024]` and the
-     * outer list is grown to hold the highest tier seen.
-     */
-    private fun buildTrackerList(trackers: List<String>, tiers: List<Int>): Entry {
-        val ret = Entry.list()
-        if (trackers.isEmpty()) return ret
-        // start with one (empty) tier, matching the C++ seed of tr_list.
-        ret.items.add(Entry.list())
-        var tier = 0
-        for (i in trackers.indices) {
-            if (i < tiers.size) {
-                tier = tiers[i]
-                if (tier < 0) tier = 0
-                if (tier > 1024) tier = 1024
-            }
-            while (ret.items.size <= tier) ret.items.add(Entry.list())
-            (ret.items[tier] as Entry.ListEntry).items.add(Entry.of(trackers[i]))
-        }
-        return ret
-    }
 
     /**
      * Encode a peer list into the (v4, v6) wire blobs. Returns null when [list] is empty
@@ -731,7 +603,7 @@ object ResumeData {
      * The surrounding `announce` / `announce-list` / `url-list` / `nodes` keys are copied
      * across from the resume node [rd] when present, so the resulting [TorrentInfo] also
      * carries the torrent-file-level trackers, web seeds and DHT nodes (resume-level
-     * trackers/web-seeds are applied separately to the atp fields).
+     * trackers/web-seeds are applied separately to the snapshot fields).
      */
     private fun synthRoot(infoRaw: ByteArray, rd: BdecodeNode): Entry {
         val root = Entry.dict()

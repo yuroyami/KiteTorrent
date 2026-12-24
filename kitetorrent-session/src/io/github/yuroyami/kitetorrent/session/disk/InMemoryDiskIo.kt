@@ -84,6 +84,8 @@ class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
 
     private val renamed = HashMap<Int, String>()
 
+    override suspend fun renamedFiles(): Map<Int, String> = lock.withLock { renamed.toMap() }
+
     /** The name of [fileIndex] after any [rename]. */
     suspend fun fileName(fileIndex: Int): String = lock.withLock { renamed[fileIndex] } ?: storage.files[fileIndex].path
 

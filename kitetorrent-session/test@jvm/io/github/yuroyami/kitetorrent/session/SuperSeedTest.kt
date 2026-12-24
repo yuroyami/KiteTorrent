@@ -76,7 +76,7 @@ class SuperSeedTest {
         seeder.start()
         val seederSession = seeder.addTorrent(torrent, seederDisk)
         assertTrue(seederSession.isSeeding())
-        seederSession.superSeeding = true // enable BEFORE the leecher connects
+        seederSession.updateOptions { it.copy(superSeeding = true) } // enable BEFORE the leecher connects
 
         val leecherDisk = InMemoryDiskIo(torrent.storage)
         val leecher = KiteTorrentEngine(workers, peerId = peerId("KT-leecher"), listenPort = 0, settings = plaintext())

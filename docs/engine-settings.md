@@ -393,15 +393,14 @@ engine.setConnectionsLimit(300)
 
 Lowering it disconnects nobody. New connections are made again once enough peers have left.
 
-Per-torrent limits sit underneath the session cap. Each `TorrentSession` carries its own `maxPeers` and `uploadSlots`:
+Per-torrent limits sit underneath the session cap. Each torrent has its own, in its `TorrentRuntimeOptions`:
 
 ```kotlin
 val session = engine.addTorrent(torrent, disk)
-session.maxPeers    = 60
-session.uploadSlots = 8
+session.updateOptions { it.copy(maxConnections = 60, maxUploads = 8, uploadLimit = 100_000) }
 ```
 
-A torrent never exceeds its own `maxPeers`, and the whole session never exceeds `connections_limit`.
+A torrent never exceeds its own `maxConnections`, and the whole session never exceeds `connections_limit`.
 
 ## Blocking addresses
 

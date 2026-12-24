@@ -91,10 +91,22 @@ interface DiskIo {
     /**
      * Give the file at [fileIndex] the name [newName], a path below the save directory with '/'
      * between its parts. Like [move], this replaces nothing. The storage does not remember it, so
-     * after a restart it has to be told again, before anything is read or written. A file that is
-     * already at the new place then counts as the renamed one. Nothing happens in backends without files.
+     * after a restart it has to be told with [restoreNames]. Nothing happens in backends without files.
      */
     suspend fun rename(fileIndex: Int, newName: String) {}
+
+    /**
+     * Take the file names of an earlier run, as [renamedFiles] has returned them. Before the first use
+     * this only says where the files are, and moves nothing. After that it renames each of them. It is
+     * called before anything else, because the storage does not remember the names. Files that are not
+     * in [names] have the name they had. If this throws before the first use, nothing has changed.
+     */
+    suspend fun restoreNames(names: Map<Int, String>) {
+        for ((file, name) in names) rename(file, name)
+    }
+
+    /** The files that are not called what the torrent calls them. Empty in backends that keep no names. */
+    suspend fun renamedFiles(): Map<Int, String> = emptyMap()
 }
 
 /** A read reached data that is not on disk, for example past the end of a file that was cut short. */

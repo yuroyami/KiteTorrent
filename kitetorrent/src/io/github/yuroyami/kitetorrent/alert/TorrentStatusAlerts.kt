@@ -2,7 +2,7 @@ package io.github.yuroyami.kitetorrent.alert
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.TorrentId
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 
 /**
  * Concrete torrent status/storage/error alerts ported from
@@ -290,18 +290,15 @@ data class MetadataFailedAlert(
  * Generated as a response to `save_resume_data()` once the resume state has been
  * written. Ported from `libtorrent::save_resume_data_alert` (alert_type 37).
  *
- * In libtorrent this carries the populated `add_torrent_params` (the `params`
- * member); KiteTorrent reproduces that with [params], the resume-data
- * [AddTorrentParams] from which `write_resume_data()` round-trips. Clients hand
- * this object (or its serialised form) back to `add_torrent()` to restore the
- * torrent. This alert is non-discardable.
+ * The application saves [params], and passes them on when it adds the torrent again. This alert is
+ * non-discardable.
  *
  * @property params the resume payload describing how to re-add this torrent.
  */
 data class SaveResumeDataAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
-    val params: AddTorrentParams = AddTorrentParams(),
+    val params: ResumeSnapshot = ResumeSnapshot(),
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "save_resume_data"

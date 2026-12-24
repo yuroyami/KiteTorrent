@@ -22,7 +22,7 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import java.io.IOException
 import java.net.ConnectException
 import java.net.DatagramPacket
@@ -468,10 +468,10 @@ class SwitchesTest {
         for (i in 0 until torrent.numPieces) padded.setBit(i)
         assertTrue(padded.size() > torrent.numPieces)
         val session = TorrentSession(torrent, complete(), network, scope, listenPort = 0)
-        session.applyResumeData(AddTorrentParams(havePieces = padded))
+        session.applyResumeData(ResumeSnapshot(havePieces = padded))
         assertEquals(torrent.numPieces, session.numHave())
         padded.setBit(torrent.numPieces)
-        assertFailsWith<IllegalArgumentException> { session.applyResumeData(AddTorrentParams(havePieces = padded)) }
+        assertFailsWith<IllegalArgumentException> { session.applyResumeData(ResumeSnapshot(havePieces = padded)) }
         session.close()
         network.close()
     }
@@ -483,7 +483,7 @@ class SwitchesTest {
         val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
         val check = scope.launch { session.recheck() }
         until("the check") { disk.hashing.get() == 1 }
-        session.applyResumeData(AddTorrentParams(ti = torrent))
+        session.applyResumeData(ResumeSnapshot(torrent))
         check.join()
         assertEquals(1, disk.atOnce.get())
         assertTrue(session.isSeeding()) // the check was not forgotten either
@@ -593,7 +593,7 @@ class SwitchesTest {
             val network = NetworkRuntime(Dispatchers.IO)
             val session = TorrentSession(torrent, complete(), network, scope, peerId = id(9), listenPort = 0, settings = localSettings())
             session.start()
-            session.superSeeding = true // it sends two messages at first
+            session.updateOptions { it.copy(superSeeding = true) } // it sends two messages at first
             ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
                 answerHandshake(server, id(10))
                 session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))

@@ -127,15 +127,17 @@ for (file in torrent.files) {
 
 ## Resume an interrupted download
 
-Before you close the engine, pause the session, ask it for its resume data and persist the bytes. Data that arrives after the save would make the next start hash those files again. Next launch, read them back into an `AddTorrentParams` and pass it as the `resume` argument. The session adopts the saved piece bitfield and continues from there.
+Before you close the engine, remove the torrent, ask for its resume data while doing so, and persist the bytes. Nothing is written after that, so the next start does not have to hash anything. Next launch, read them back into a `ResumeSnapshot` and pass it as the `resume` argument. The session continues from there.
 
 === "Save before closing"
 
     ```kotlin
+    import io.github.yuroyami.kitetorrent.session.engine.RemoveTorrentOptions
+    import io.github.yuroyami.kitetorrent.session.engine.RemoveTorrentResult
     import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 
-    session.pause()
-    writeFile("download.resume", ResumeData.write(session.saveResumeData()))
+    val removed = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true))
+    if (removed is RemoveTorrentResult.Removed) writeFile("download.resume", ResumeData.write(removed.resumeData!!))
     ```
 
 === "Restore on next launch"

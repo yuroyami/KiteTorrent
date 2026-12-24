@@ -10,7 +10,7 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +44,7 @@ class ResumeAutosaveTest {
         return TorrentInfo.parse(Bencode.encode(Entry.dict().apply { this["info"] = info }))
     }
 
-    private fun session(torrent: TorrentInfo, scope: CoroutineScope, resume: AddTorrentParams? = null) =
+    private fun session(torrent: TorrentInfo, scope: CoroutineScope, resume: ResumeSnapshot? = null) =
         TorrentSession(
             torrent = torrent,
             disk = InMemoryDiskIo(torrent.storage),
@@ -72,7 +72,7 @@ class ResumeAutosaveTest {
         var saves = 0
         // resume data with every piece present → start() goes straight to SEEDING
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
-        val resume = AddTorrentParams(havePieces = allHave, verifiedPieces = allHave)
+        val resume = ResumeSnapshot(havePieces = allHave)
         val s = session(torrent, scope, resume).apply { onNeedSaveResume = { saves++ } }
         s.start()
         assertTrue(saves >= 1, "finishing (reaching SEEDING) must request a resume-data save")

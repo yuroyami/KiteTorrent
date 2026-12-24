@@ -72,7 +72,7 @@ class MaxUploadsTest {
         val seeder = KiteTorrentEngine(workers, peerId = peerId("seeder"), listenPort = 0)
         seeder.start()
         val session = seeder.addTorrent(torrent, seederDisk)
-        session.uploadSlots = 1 // one upload slot for this torrent
+        session.updateOptions { it.copy(maxUploads = 1) } // one upload slot for this torrent
 
         // two leechers connect and declare interest
         repeat(2) { i ->

@@ -20,7 +20,7 @@ class UploadSlotsTest {
         var served = 0
         ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage)) { session ->
             coroutineScope {
-                session.uploadSlots = slots
+                session.updateOptions { it.copy(maxUploads = slots) }
                 session.start()
                 val peers = List(6) { n ->
                     FakeDuplex(waitForMore = true, remoteAddress = "10.0.0.$n:1").also {

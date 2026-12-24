@@ -12,6 +12,7 @@ import io.github.yuroyami.kitetorrent.session.tracker.TrackerKey
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -104,7 +105,7 @@ class DiscoveryRulesTest {
             session.saveResumeData().copy(
                 havePieces = Bitfield(5).also { it.setBit(0) },
                 unfinishedPieces = mapOf(1 to Bitfield(4).also { it.setBit(2) }),
-                totalDownloaded = 100L * data.size,
+                history = TorrentHistory(totalDownloaded = 100L * data.size),
             ),
         )
         assertEquals(3 * piece - 16384 + 1000, session.bytesLeft())

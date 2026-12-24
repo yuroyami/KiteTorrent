@@ -81,7 +81,7 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetLink
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.ktor.client.HttpClient
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -817,10 +817,6 @@ class KiteTorrentEngine(
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         connections.limit = settings.getInt(IntSetting.CONNECTIONS_LIMIT)
-        // per-torrent live knob: unchoke slots (max_uploads)
-        if (pack.hasVal(IntSetting.UNCHOKE_SLOTS_LIMIT)) {
-            for (t in torrents()) t.uploadSlots = settings.getInt(IntSetting.UNCHOKE_SLOTS_LIMIT)
-        }
         listenAgain()
     }
 
@@ -1009,31 +1005,30 @@ class KiteTorrentEngine(
     }
 
     /**
-     * Add a torrent and begin downloading it. Announces to trackers immediately. When the
-     * DHT is running it also starts a `get_peers` lookup and feeds those results in.
+     * Add a torrent as [spec] says, and begin with it unless it is to be paused. Everything in [spec] is
+     * in force before anybody hears of the torrent. This returns after the first round of announces, or at
+     * once if it is paused or has to wait for its turn, see [activeLimit].
      *
-     * Pass [resume] (from [TorrentSession.saveResumeData] / `ResumeData.read`) to restore a
-     * previous run's progress without re-hashing the data on disk. This is the fast-resume path. Files that
-     * changed since then are hashed even so, and [resumeCheck] can ask for all of them.
-     *
-     * The torrent owns [disk] from the moment it is added, and closes it in the end. If it is not
-     * added, because this threw one of the exceptions below, [disk] is still yours. If the caller
-     * is cancelled meanwhile, the torrent is taken out again and closed. If the same torrent is just
-     * being removed, this waits until that is over, so that they do not share the files.
+     * If the caller is cancelled meanwhile, the torrent is taken out again and closed. If the same torrent
+     * is just being removed, this waits until that is over, so that they do not share the files.
      *
      * @throws IllegalStateException if the engine is not running.
      * @throws TorrentRemovedException if somebody removes it before it has started.
-     * @throws TorrentException with [LibtorrentError.DUPLICATE_TORRENT] if it is there already.
-     * @throws IllegalArgumentException if [resume] belongs to another torrent.
+     * @throws TorrentException with [LibtorrentError.DUPLICATE_TORRENT] if it is there already, and
+     *   [TorrentAddSpec.ifPresent] does not say to take that one.
+     * @throws IllegalArgumentException if the resume data belongs to another torrent.
+     * @throws UnsupportedResumeException if the resume data asks for something that we cannot do.
      */
-    suspend fun addTorrent(
-        torrent: TorrentInfo,
-        disk: DiskIo,
-        resume: AddTorrentParams? = null,
-        resumeCheck: ResumeCheck = ResumeCheck.CHANGED_FILES,
-    ): TorrentSession {
-        val session = register(torrent) { newSession(torrent, disk, resume, resumeCheck) }
+    suspend fun addTorrent(spec: TorrentAddSpec): TorrentSession {
+        val snapshot = spec.snapshot()
+        requireOurs(spec.torrent, snapshot) // before there is a storage that somebody would have to close
+        var isNew = false
+        val session = register(spec.torrent, spec.ifPresent) {
+            newSession(spec.torrent, spec.storage(spec.torrent), snapshot, spec.resumeCheck).also { isNew = true }
+        }
+        if (!isNew) return session
         try {
+            session.connect(spec.peers) // they wait until it has started
             session.start()
         } catch (e: Throwable) {
             removeTorrent(session)
@@ -1042,8 +1037,20 @@ class KiteTorrentEngine(
         return session
     }
 
+    /**
+     * Add a torrent with its [disk], and begin downloading it. This is short for a [TorrentAddSpec] with
+     * nothing else in it. If it is not added, because this threw one of the exceptions of the other
+     * [addTorrent] and not because of the storage, [disk] is still yours.
+     */
+    suspend fun addTorrent(
+        torrent: TorrentInfo,
+        disk: DiskIo,
+        resume: ResumeSnapshot? = null,
+        resumeCheck: ResumeCheck = ResumeCheck.CHANGED_FILES,
+    ): TorrentSession = addTorrent(TorrentAddSpec(torrent, { disk }, resume, resumeCheck))
+
     /** Put the torrent that [create] makes into the [registry], if it is not there yet. */
-    private suspend fun register(torrent: TorrentInfo, create: () -> TorrentSession): TorrentSession {
+    private suspend fun register(torrent: TorrentInfo, ifPresent: IfPresent, create: () -> TorrentSession): TorrentSession {
         val infoHash = torrent.id.wire
         while (true) {
             val old = registryLock.withLock {
@@ -1054,12 +1061,14 @@ class KiteTorrentEngine(
                     val limit = activeLimit
                     return create().also {
                         // It is decided here whether it has to wait, before it has done anything.
-                        if (limit >= 0 && others.values.count(TorrentSession::isActive) >= limit) it.startInQueue()
+                        if (limit >= 0 && it.takesTurns && others.values.count { other -> other.takesTurns } >= limit) it.startInQueue()
                         registry = Registry(others + (infoHash to it))
                         postAlert(AddTorrentAlert(torrent.name, torrent.id))
                     }
                 }
-                old.takeIf { it.isClosed || infoHash in leaving }
+                val isLeaving = old.isClosed || infoHash in leaving
+                if (!isLeaving && ifPresent == IfPresent.RETURN_EXISTING) return old
+                old.takeIf { isLeaving }
             }
             if (old == null) {
                 val problem = TorrentException(LibtorrentError.DUPLICATE_TORRENT)
@@ -1070,7 +1079,7 @@ class KiteTorrentEngine(
         }
     }
 
-    private fun newSession(torrent: TorrentInfo, disk: DiskIo, resume: AddTorrentParams?, resumeCheck: ResumeCheck): TorrentSession {
+    private fun newSession(torrent: TorrentInfo, disk: DiskIo, resume: ResumeSnapshot?, resumeCheck: ResumeCheck): TorrentSession {
         val session = TorrentSession(
             torrent = torrent,
             disk = disk,
@@ -1093,6 +1102,8 @@ class KiteTorrentEngine(
             advertisedPort = ::advertisedPort,
             dhtPort = { if (dht == null || anonymousMode()) 0 else natpmpUdp?.grant?.externalPort ?: sharedUdp?.localPort ?: 0 },
             searchDht = { findOnDht(session) },
+            addDhtNodes = { nodes -> if (dht != null) for ((host, port) in nodes) log.quietly(Area.DHT) { feedDhtNode(host, port) } },
+            queueChanged = { queueSignal.trySend(Unit) },
             trackerKey = TrackerKey.derive(keySecret, torrent.wireInfoHash()),
             halfOpen = halfOpen,
             ipFilter = { ipFilter },
@@ -1185,13 +1196,14 @@ class KiteTorrentEngine(
     private suspend fun reconcileQueue() {
         val limit = activeLimit
         val all = torrents()
-        val active = all.filter(TorrentSession::isActive)
+        val active = all.filter(TorrentSession::takesTurns)
         coroutineScope {
+            for (session in all) if (session.isQueued && !session.options.isAutoManaged) launch { session.resumeFromQueue() }
             if (limit >= 0 && active.size > limit) {
                 for (session in active.drop(limit)) launch { session.pauseForQueue() }
             } else {
                 val room = if (limit < 0) all.size else limit - active.size
-                for (session in all.filter(TorrentSession::isQueued).take(room)) launch { session.resumeFromQueue() }
+                for (session in all.filter { it.isQueued && it.options.isAutoManaged }.take(room)) launch { session.resumeFromQueue() }
             }
         }
     }
@@ -1733,7 +1745,7 @@ class KiteTorrentEngine(
         if (advertisedPort() != before) {
             for (session in torrents()) if (session.isActive) {
                 session.announceAgain()
-                if (!session.torrent.isPrivate) work.launch { findOnDht(session) }
+                if (session.usesDht) work.launch { findOnDht(session) }
             }
         }
         // One answer was lost and we still have the port: ask again soon, before the lease ends.
@@ -1807,7 +1819,7 @@ class KiteTorrentEngine(
             log.quietly(Area.DHT) { node.maintain() }
             if (++sinceAnnounce < DHT_REANNOUNCE_EVERY_TICKS) continue
             sinceAnnounce = 0
-            for (session in torrents()) if (session.isActive && !session.torrent.isPrivate) {
+            for (session in torrents()) if (session.isActive && session.usesDht) {
                 // as a part of the torrent, so that it is over when that is removed or paused
                 session.whileActive {
                     log.quietly(Area.DHT) { if (!anonymousMode()) node.announce(session.id.wire, advertisedPort()) }

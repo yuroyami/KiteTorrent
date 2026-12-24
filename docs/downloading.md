@@ -30,7 +30,34 @@ val session = engine.addTorrent(torrent, disk, resume = null)
 
 The `httpTracker` argument is there for `https://` trackers. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the ktor dependencies it needs.
 
-`addTorrent` returns a `TorrentSession`: the live handle for one torrent. Pass `resume = null` for a fresh download, or an `AddTorrentParams` to resume an existing one (see [Resuming a download](#resuming-a-download) below).
+`addTorrent` returns a `TorrentSession`: the live handle for one torrent. Pass `resume = null` for a fresh download, or a `ResumeSnapshot` to resume an existing one (see [Resuming a download](#resuming-a-download) below).
+
+### Saying more about it
+
+A `TorrentAddSpec` holds everything that can be said about a torrent when it is added. All of it is in force before a tracker, the DHT or a peer hears of the torrent:
+
+```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec
+import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
+
+val session = engine.addTorrent(
+    TorrentAddSpec(
+        torrent = torrent,
+        storage = { FileDiskIo(it.storage, "/downloads") },
+        isPaused = true,                       // wait for session.resume()
+        filePriorities = listOf(4, 0, 4),      // the second file is never created
+        options = TorrentRuntimeOptions(downloadLimit = 1_000_000, useDht = false),
+    ),
+)
+```
+
+It can also replace the trackers and web seeds, name peers and DHT nodes, give files another name, and say what to do when the engine has the torrent already. The storage is made by a function, and only once the torrent is really added, so there is never one left over to close.
+
+`TorrentRuntimeOptions` has what can also be changed later: the limits on rates, connections and uploads, sequential download, super-seeding, the DHT, peer exchange, the limits on seeding, and whether the torrent takes part in the queue. While the torrent is there, use `updateOptions`:
+
+```kotlin
+session.updateOptions { it.copy(uploadLimit = 50_000) }
+```
 
 !!! note "Choosing a disk backend"
     `FileDiskIo(storage, basePath, ...)` writes to real files under `basePath`. `InMemoryDiskIo(storage)` keeps everything in RAM and is meant for tests. Both implement the same `DiskIo` interface, so the session does not care which one it gets. See [Resuming a download](#resuming-a-download), and [Disk backends](#disk-backends) for a comparison.
@@ -173,7 +200,7 @@ The priority integers correspond to `DownloadPriority`: `IGNORE` (0), `LOW`, `NO
 
 The storage follows the priorities. An ignored file is not written: what has to be downloaded of it, because it shares a piece with a file you do want, is kept in a hidden `.parts` file in the save directory. When you want the file after all, that data moves into it. A file that exists already when you ignore it is left as it is.
 
-To have a file ignored from the start, so that it is never created, put `filePriorities` into the `AddTorrentParams` that you pass to `addTorrent` as `resume`.
+To have a file ignored from the start, so that it is never created, put `filePriorities` into the [`TorrentAddSpec`](#saying-more-about-it).
 
 ### Piece priorities
 
@@ -184,7 +211,7 @@ Priorities can also be set at piece granularity through the session's piece-prio
 By default the picker is **rarest-first**: it grabs the least-available pieces first, which is best for swarm health and overall speed. When you would rather stream a file in order (video, a large archive you unpack as it lands), flip the session to sequential:
 
 ```kotlin
-session.sequentialDownload = true
+session.updateOptions { it.copy(sequentialDownload = true) }
 ```
 
 Pieces then arrive in index order instead of rarest-first. `onPieceVerified` reports them in roughly ascending order, so a consumer can start reading the front of the file while the rest is still downloading.
@@ -198,7 +225,7 @@ There are two ways to pick a torrent back up, and they behave differently.
 
 ### Fast resume, from saved resume data
 
-Pass an `AddTorrentParams` as `resume`, and the session takes over the pieces that were there when it was saved. It does not read them again, which is the point of a fast resume.
+Pass a `ResumeSnapshot` as `resume`, and the session takes over the pieces that were there when it was saved. It does not read them again, which is the point of a fast resume.
 
 The resume data remembers the size, the time of the last change and the identity of each file. Pieces of a file where one of these is different now are hashed before anybody hears of them. That also happens after a crash, for the files that were written since the last save.
 
@@ -232,13 +259,19 @@ To persist and restore progress, save the session's resume data and feed it back
 session.pause()
 val bytes = ResumeData.write(session.saveResumeData())   // store these yourself
 
-// next launch: rebuild the params and resume
+// next launch: read them and resume
 val restored = ResumeData.read(bytes)
-val torrent = restored.ti!!   // the torrent is in there too
+val torrent = restored.torrent!!   // the torrent is in there too
 val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/downloads"), resume = restored)
 ```
 
-`AddTorrentParams` carries the `havePieces` bitfield, the per-piece block progress in `unfinishedPieces`, file and piece priorities, byte counters, and known peers. For a v2 magnet link it also has the piece hashes that came from peers.
+A `ResumeSnapshot` is everything a torrent needs to go on as if it had never stopped: its pieces and the blocks of unfinished ones, priorities, renamed files, trackers, web seeds, DHT nodes, known and banned peers, the options, whether it was paused, and its totals and times. For a v2 magnet link it also has the piece hashes that came from peers. What a `TorrentAddSpec` says itself counts more than what is in its `resume`.
+
+The bytes are in libtorrent's format, and files of libtorrent can be read too. Three things about them:
+
+- libtorrent has features that KiteTorrent has not, such as `seed_mode`, `upload_mode` or a full allocation. If a file asks for one of these, its name is in `unsupported`, and `addTorrent` throws an `UnsupportedResumeException`. To go on without it, pass `resume.copy(unsupported = emptyList())`.
+- Files that KiteTorrent has written have a `snapshot_version`. In files without one, from libtorrent or from KiteTorrent before this, `paused` is ignored, because it says so of nearly every torrent. All other options in them count. Older versions of KiteTorrent ignored the rate limits, the trackers, the web seeds, the peers, the renamed files and the switches for the DHT and peer exchange in a file.
+- A file from a newer version is refused.
 
 `ResumeData.read` throws a `TorrentException` if the progress, priorities or names cannot belong to the torrent, and a `BdecodeException` or `TorrentException` if the bytes are damaged. Then add the torrent without resume data, and the files are checked.
 

@@ -137,7 +137,7 @@ session.onStateChanged = { state -> println(state) }   // reaches TorrentState.S
 ```
 
 Uploads run on periodic choke rounds. Each round ranks the interested peers by transfer
-rate and fills `uploadSlots` with the fastest ones. One of the slots rotates between the
+rate and fills the upload slots with the fastest ones. One of the slots rotates between the
 remaining peers, so a new peer can show what speed it offers.
 
 ### Encrypt peer connections

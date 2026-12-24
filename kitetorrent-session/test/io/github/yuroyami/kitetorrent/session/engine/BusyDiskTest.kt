@@ -138,7 +138,7 @@ class BusyDiskTest {
             repeat(3) { peer.feed(PeerMessage.Request(0, it * block, block).encode()) }
             until { disk.inside == 1 }
             delay(50)
-            session.uploadSlots = 0
+            session.updateOptions { it.copy(maxUploads = 0) }
             session.runChokeRound()
             assertEquals(0, session.numUnchoked())
             disk.gate.complete(Unit)

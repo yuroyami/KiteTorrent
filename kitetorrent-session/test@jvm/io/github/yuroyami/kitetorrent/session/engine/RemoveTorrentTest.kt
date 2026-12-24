@@ -22,7 +22,7 @@ import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import java.io.IOException
 import java.net.Socket
 import java.nio.file.Files
@@ -141,7 +141,7 @@ class RemoveTorrentTest {
         refused("piece priority") { session.setPiecePriority(0, 1) }
         refused("file priority") { session.setFilePriority(0, 1) }
         refused("saveResumeData") { session.saveResumeData() }
-        refused("applyResumeData") { session.applyResumeData(AddTorrentParams()) }
+        refused("applyResumeData") { session.applyResumeData(ResumeSnapshot()) }
         session.pause()
         session.close()
         assertEquals(torrent.numPieces, session.numHave()) // what it was

@@ -11,7 +11,7 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +60,8 @@ class SeedTimeLimitTest {
             scope = scope,
             peerId = PeerId.of(ByteArray(20) { 2 }),
             tickIntervalMs = 50, // fast ticks so a 1s seed-time cap is reached quickly
-            resumeData = AddTorrentParams(havePieces = allHave, verifiedPieces = allHave),
-        ).apply { seedTimeLimitSeconds = 1 }
+            resumeData = ResumeSnapshot(havePieces = allHave),
+        ).apply { updateOptions { it.copy(seedTimeLimitSeconds = 1) } }
 
         session.start()
         assertEquals(TorrentState.SEEDING, session.state, "starts complete → seeding")

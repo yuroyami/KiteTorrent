@@ -234,7 +234,7 @@ class Wave6RobustnessTest {
             val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
             val verified = CopyOnWriteArrayList<Int>()
             session.onPieceVerified = { verified.add(it) }
-            session.sequentialDownload = true
+            session.updateOptions { it.copy(sequentialDownload = true) }
             session.start()
             session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
 

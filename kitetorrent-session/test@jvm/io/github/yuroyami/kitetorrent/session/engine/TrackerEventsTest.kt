@@ -4,7 +4,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.IntSetting
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,7 +69,7 @@ class TrackerEventsTest {
                 )
                 val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
                 engine.start()
-                val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage), AddTorrentParams(filePriorities = mutableListOf(4, 0)))
+                val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage), ResumeSnapshot(filePriorities = mutableListOf(4, 0)))
                 until("completed") { "completed" in tracker.events() }
                 assertEquals("0", tracker.requests.last { it.query("event") == "completed" }.query("left"))
                 assertEquals(TorrentState.FINISHED, session.state)

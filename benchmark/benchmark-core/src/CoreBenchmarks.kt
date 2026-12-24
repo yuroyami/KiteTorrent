@@ -24,7 +24,7 @@ import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.Merkle
 import io.github.yuroyami.kitetorrent.torrent.MerkleTree
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlin.random.Random
 
@@ -104,7 +104,7 @@ private fun bencode() = listOf(1 to 10_000, 10_000 to 10_000).flatMap { (files, 
     Benchmark("resume/read/files=10000/pieces=100000") { val bytes = ResumeData.write(resumeData()); op { ResumeData.read(bytes) } },
 )
 
-private fun resumeData() = AddTorrentParams(
+private fun resumeData() = ResumeSnapshot(
     infoHashV1 = Sha1Hash.of(ByteArray(20)),
     havePieces = Bitfield(100_000).also { for (i in 0 until 100_000 step 2) it.setBit(i) },
     filePriorities = List(10_000) { it % 8 },

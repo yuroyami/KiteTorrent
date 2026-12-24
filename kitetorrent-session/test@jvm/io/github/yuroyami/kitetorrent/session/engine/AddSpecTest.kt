@@ -1,0 +1,317 @@
+package io.github.yuroyami.kitetorrent.session.engine
+
+import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
+import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import io.github.yuroyami.kitetorrent.protocol.PeerMessage
+import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
+import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
+import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
+import java.io.File
+import java.lang.reflect.Modifier
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+
+/** Everything that can be said about a torrent when it is added has an effect, or is refused. */
+class AddSpecTest {
+    private val dir = Files.createTempDirectory("kite-add").toFile()
+    private val data = ScriptedPeer.data(200_000)
+
+    /** Two files. The second one begins with the third piece of 32 KiB. */
+    private fun torrent(trackers: List<String> = emptyList(), webSeeds: List<String> = emptyList(), private: Boolean = false): TorrentInfo {
+        fun file(name: String, size: Int) = Entry.dict().apply {
+            this["length"] = Entry.of(size.toLong())
+            this["path"] = Entry.list().apply { items.add(Entry.of(name)) }
+        }
+        return testTorrent(data, trackers.map(::listOf), webSeeds, private, listOf(file("a", 65536), file("b", data.size - 65536)), name = "t")
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        dir.deleteRecursively()
+    }
+
+    private suspend fun engine(scope: CoroutineScope, dht: Boolean = false) =
+        KiteTorrentEngine(scope, listenPort = 0, enableDht = dht, settings = localSettings()).also { it.start() }
+
+    private fun HttpOrigin.url() = "http://127.0.0.1:$port/announce"
+    private fun memory(torrent: TorrentInfo) = InMemoryDiskIo(torrent.storage)
+
+    /** The names of the properties in which [one] and [other] are the same. */
+    private fun <T : Any> sameIn(one: T, other: T): Set<String> =
+        one.javaClass.declaredFields.filter { !Modifier.isStatic(it.modifiers) }.onEach { it.isAccessible = true }.filter { it.get(one) == it.get(other) }.map { it.name }.toSet()
+
+    // Every property has another value here than usual. sameIn makes sure of that when one is added.
+    private val options = TorrentRuntimeOptions(
+        maxConnections = 7, maxUploads = 3, uploadLimit = 11_000, downloadLimit = 12_000, sequentialDownload = true, superSeeding = true,
+        useDht = false, usePeerExchange = false, isAutoManaged = false, shareRatioLimit = 1500, seedTimeLimitSeconds = 3600,
+    )
+    private val history = TorrentHistory(
+        totalUploaded = 1, totalDownloaded = 2, activeSeconds = 3, finishedSeconds = 4, seedingSeconds = 5, addedAt = 6, completedAt = 7,
+        lastDownloadAt = 8, lastUploadAt = 9, lastSeenCompleteAt = 10, seeds = 11, leechers = 12,
+    )
+
+    @Test
+    fun everythingInASnapshotIsTakenOver() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        fun storage(t: TorrentInfo) = FileDiskIo(t.storage, dir.path)
+        val first = engine.addTorrent(TorrentAddSpec(torrent, ::storage, isPaused = true, renamedFiles = mapOf(1 to "other/name")))
+        for (piece in listOf(0, 3)) first.disk.write(piece, 0, data.copyOfRange(piece * 32768, (piece + 1) * 32768))
+        first.recheck()
+        val saved = first.saveResumeData()
+        engine.removeTorrent(first)
+        assertTrue(File(dir, "other/name").exists())
+
+        val full = saved.copy(
+            name = "mine", savePath = "/somewhere", trackers = listOf(listOf("http://127.0.0.1:1/a", "http://127.0.0.1:1/b"), listOf("http://127.0.0.1:1/c")),
+            webSeeds = listOf("http://127.0.0.1:1/seed"), dhtNodes = listOf("127.0.0.1" to 1), peers = listOf(Endpoint(PeerAddress.parseOrNull("127.0.0.1")!!, 1)),
+            bannedPeers = listOf(Endpoint(PeerAddress.parseOrNull("9.9.9.9")!!, 0)), filePriorities = listOf(4, 1), piecePriorities = listOf(4, 7, 0, 1, 1, 1, 1),
+            unfinishedPieces = mapOf(4 to Bitfield(2).also { it.setBit(1) }), options = options, isPaused = true, history = history, completeSent = true, trackerKey = -5,
+        )
+        // the v2 hash is not there in this torrent, and what is not supported cannot be taken over
+        assertEquals(setOf("torrent", "infoHashV1", "infoHashV2", "unsupported"), sameIn(full, ResumeSnapshot(torrent)))
+        assertEquals(emptySet(), sameIn(options, TorrentRuntimeOptions()))
+        assertEquals(emptySet(), sameIn(history, TorrentHistory()))
+        assertEquals(2, full.havePieces.count())
+
+        val read = ResumeData.read(ResumeData.write(full))
+        val session = engine.addTorrent(torrent, storage(torrent), read)
+        assertEquals(TorrentState.PAUSED, session.state)
+        val again = session.saveResumeData()
+        assertSame(torrent, again.torrent)
+        assertEquals(full, again)
+        assertEquals("/else", session.saveResumeData("/else").savePath)
+
+        // and also while it is there already
+        engine.removeTorrent(session)
+        val other = engine.addTorrent(TorrentAddSpec(torrent, ::storage, isPaused = true, renamedFiles = full.renamedFiles))
+        assertNotEquals(full, other.saveResumeData())
+        other.applyResumeData(read)
+        assertEquals(full, other.saveResumeData())
+        engine.close()
+    }
+
+    @Test
+    fun nothingHappensBeforeAllOfItIsInForce() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce() }.use { theirs -> HttpOrigin { HttpOrigin.announce() }.use { ours -> UdpSink.dhtNode().use { node ->
+            HttpOrigin { HttpOrigin.range(it, data) }.use { seed ->
+                val torrent = torrent(listOf(theirs.url()), listOf("http://127.0.0.1:${seed.port}/"))
+                val engine = engine(scope, dht = true)
+                engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+                val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
+                fun lookups() = node.received.count { hash in String(it.data, Charsets.ISO_8859_1) }
+
+                val spec = TorrentAddSpec(
+                    torrent, ::memory, isPaused = true, trackers = listOf(listOf(ours.url())), webSeeds = emptyList(), filePriorities = listOf(0, 4),
+                    options = TorrentRuntimeOptions(useDht = false, maxConnections = 3),
+                )
+                val session = engine.addTorrent(spec)
+                delay(300)
+                assertEquals(0, ours.requests.size + theirs.requests.size + seed.requests.size + lookups())
+
+                session.resume()
+                val first = ours.requests.first()
+                assertEquals("started", first.query("event"))
+                assertEquals("${data.size - 65536}", first.query("left"))
+                assertEquals("3", first.query("numwant"))
+                delay(300)
+                assertEquals(0, theirs.requests.size + seed.requests.size + lookups())
+                session.updateOptions { it.copy(useDht = true) }
+                until("a look at the DHT") { lookups() > 0 }
+
+                // The same without the pause. The torrent is private to nobody, so all is on unless it is switched off.
+                engine.removeTorrent(session)
+                node.received.clear()
+                val running = engine.addTorrent(spec.copy(isPaused = false))
+                delay(300)
+                assertEquals(TorrentState.DOWNLOADING, running.state)
+                assertEquals(0, theirs.requests.size + seed.requests.size + lookups())
+                engine.close()
+            }
+        } } }
+    }
+
+    @Test
+    fun theDhtNodesOfATorrentAreAsked() = engineTest { scope ->
+        for (private in listOf(false, true)) UdpSink.dhtNode().use { node ->
+            val engine = engine(scope, dht = true)
+            val torrent = torrent(private = private)
+            engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = listOf("127.0.0.1" to node.port)))
+            if (private) delay(500) else until("the node") { node.received.isNotEmpty() }
+            assertEquals(private, node.received.isEmpty())
+            engine.close()
+        }
+    }
+
+    @Test
+    fun peersOfEitherKindAreCalledUnlessTheyAreBanned() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val address = PeerAddress.parseOrNull("127.0.0.1")!!
+        val saved = ResumeSnapshot(torrent, peers = listOf(Endpoint(address, seeder.boundListenPort)))
+        val given = TorrentAddSpec(torrent, ::memory, peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        for (spec in listOf(given, given.copy(peers = emptyList(), resume = saved))) {
+            val engine = engine(scope)
+            val session = engine.addTorrent(spec)
+            until("all of it") { session.isSeeding() }
+            engine.close()
+
+            val other = engine(scope)
+            val banned = other.addTorrent(spec.copy(resume = (spec.resume ?: ResumeSnapshot(torrent)).copy(bannedPeers = listOf(Endpoint(address, 0)))))
+            delay(500)
+            assertEquals(0, banned.numHave())
+            other.close()
+        }
+        seeder.close()
+    }
+
+    @Test
+    fun theRateLimitOfATorrentHolds() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        val seeding = seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))
+        val engine = engine(scope)
+        suspend fun download(options: TorrentRuntimeOptions): Long {
+            val start = System.nanoTime()
+            val session = engine.addTorrent(TorrentAddSpec(torrent, ::memory, peers = peers, options = options))
+            until("all of it") { session.isSeeding() }
+            engine.removeTorrent(session)
+            return (System.nanoTime() - start) / 1_000_000
+        }
+        val limited = download(TorrentRuntimeOptions(downloadLimit = 100_000))
+        assertTrue(limited > 900, "200 kB at 100 kB/s took $limited ms")
+        seeding.updateOptions { it.copy(uploadLimit = 100_000) }
+        val behind = download(TorrentRuntimeOptions())
+        assertTrue(behind > 900, "200 kB from a seed with 100 kB/s took $behind ms")
+        engine.close()
+        seeder.close()
+    }
+
+    @Test
+    fun peerExchangeCanBeOff() = engineTest { _ ->
+        for (on in listOf(true, false)) ScriptedPeer.withSession(torrent(), memory(torrent())) { session ->
+            session.updateOptions { it.copy(usePeerExchange = on) }
+            val hello = ScriptedPeer.run(session).filterIsInstance<PeerMessage.Extended>().first { it.extId == ExtensionHandshake.HANDSHAKE_ID }
+            assertEquals(on, ExtensionHandshake.parse(hello.payload)!!.utPexId != null)
+            session.close()
+        }
+    }
+
+    @Test
+    fun aTorrentThatIsNotAutoManagedDoesNotWait() = engineTest { scope ->
+        val engine = engine(scope)
+        engine.activeLimit = 1
+        suspend fun add(name: String, auto: Boolean): TorrentSession {
+            val torrent = testTorrent(data, name = name)
+            return engine.addTorrent(TorrentAddSpec(torrent, ::memory, options = TorrentRuntimeOptions(isAutoManaged = auto)))
+        }
+        val free = add("free", auto = false)
+        val first = add("first", auto = true)
+        val second = add("second", auto = true)
+        assertEquals(listOf(true, true, false), listOf(free, first, second).map { it.isActive })
+        delay(300)
+        assertEquals(listOf(true, true, false), listOf(free, first, second).map { it.isActive })
+        second.updateOptions { it.copy(isAutoManaged = false) }
+        until("the second one") { second.isActive }
+        second.updateOptions { it.copy(isAutoManaged = true) }
+        until("its end") { second.isQueued && !second.isActive }
+        engine.close()
+    }
+
+    @Test
+    fun whatIsNotSupportedIsRefused() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        var made = 0
+        val features = listOf("seed_mode", "upload_mode")
+        val resume = ResumeSnapshot(torrent, unsupported = features)
+        val spec = TorrentAddSpec(torrent, { made++; memory(it) }, resume)
+        assertEquals(features, assertFailsWith<UnsupportedResumeException> { engine.addTorrent(spec) }.features)
+        assertEquals(0, made)
+        assertEquals(0, engine.torrents().size)
+        val session = engine.addTorrent(spec.copy(resume = resume.copy(unsupported = emptyList())))
+        assertFailsWith<UnsupportedResumeException> { session.applyResumeData(resume) }
+
+        assertFailsWith<IllegalArgumentException> { spec.copy(filePriorities = listOf(1)) }
+        assertFailsWith<IllegalArgumentException> { spec.copy(filePriorities = listOf(1, 8)) }
+        assertFailsWith<IllegalArgumentException> { spec.copy(renamedFiles = mapOf(2 to "x")) }
+        engine.close()
+    }
+
+    @Test
+    fun aDuplicateIsRefusedOrReturned() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        val session = engine.addTorrent(TorrentAddSpec(torrent, ::memory))
+        val second = TorrentAddSpec(torrent, { error("nobody needs a second storage") }, isPaused = true)
+        assertEquals(LibtorrentError.DUPLICATE_TORRENT, assertFailsWith<TorrentException> { engine.addTorrent(second) }.error)
+        assertSame(session, engine.addTorrent(second.copy(ifPresent = IfPresent.RETURN_EXISTING)))
+        assertTrue(session.isActive)
+        engine.close()
+    }
+
+    @Test
+    fun renamedFilesAreLookedForAndNotMoved() = engineTest { scope ->
+        val torrent = torrent()
+        // the two have changed places since the beginning
+        File(dir, "t").mkdirs()
+        File(dir, "t/b").writeBytes(data.copyOf(65536))
+        File(dir, "t/a").writeBytes(data.copyOfRange(65536, data.size))
+        val engine = engine(scope)
+        val session = engine.addTorrent(TorrentAddSpec(torrent, { FileDiskIo(it.storage, dir.path) }, renamedFiles = mapOf(0 to "t/b", 1 to "t/a")))
+        assertTrue(session.isSeeding())
+        assertEquals(mapOf(0 to "t/b", 1 to "t/a"), session.saveResumeData().renamedFiles)
+        assertContentEquals(data.copyOf(65536), File(dir, "t/b").readBytes())
+        engine.close()
+        for (names in listOf(mapOf(0 to "../x"), mapOf(0 to "t/b"))) {
+            val disk = FileDiskIo(torrent.storage, dir.path)
+            assertFailsWith<Exception> { disk.restoreNames(names) }
+            assertEquals(emptyMap(), disk.renamedFiles())
+        }
+    }
+
+    @Test
+    fun theTimesGoOn() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        val before = System.currentTimeMillis() / 1000
+        val full = memory(torrent).also { ScriptedPeer.fill(it, torrent, data) }
+        val session = engine.addTorrent(torrent, full, ResumeSnapshot(torrent, history = TorrentHistory(activeSeconds = 100, finishedSeconds = 50, seedingSeconds = 20)))
+        until("two ticks") { session.history().seedingSeconds >= 22 }
+        val now = session.history()
+        assertEquals(now.activeSeconds - 100, now.seedingSeconds - 20)
+        assertEquals(now.finishedSeconds - 50, now.seedingSeconds - 20)
+        assertTrue(now.addedAt >= before && now.completedAt >= before)
+        // the time of the earlier run counts for the limit
+        session.updateOptions { it.copy(seedTimeLimitSeconds = 60) }
+        assertTrue(session.isActive)
+        session.applyResumeData(session.saveResumeData().copy(history = now.copy(finishedSeconds = 60)))
+        until("the limit") { session.state == TorrentState.PAUSED }
+        assertFalse(session.isQueued)
+        engine.close()
+    }
+}

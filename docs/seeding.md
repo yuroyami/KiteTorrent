@@ -194,13 +194,13 @@ Seeding peers go through the same `PeerConnection` machinery as downloading. Whe
 
 Three pieces of state govern who gets served:
 
-- **`uploadSlots`** caps how many peers you upload to at once, the optimistic one included. Choked peers are not served. Its starting value comes from the `unchoke_slots_limit` setting. A negative value means no limit.
-- **`maxPeers`** caps total connections for this torrent.
+- **`maxUploads`** caps how many peers you upload to at once, the optimistic one included. Choked peers are not served. If it is null, the `unchoke_slots_limit` setting counts. `TorrentRuntimeOptions.NO_LIMIT` means no limit.
+- **`maxConnections`** caps total connections for this torrent.
 - The **choker** runs a periodic round (`unchoke_interval`) and decides which interested peers fill the upload slots.
 
 ```kotlin
-session.uploadSlots = 8    // unchoke up to 8 peers
-session.maxPeers = 80      // accept up to 80 connections for this torrent
+// unchoke up to 8 peers, and accept up to 80 connections for this torrent
+session.updateOptions { it.copy(maxUploads = 8, maxConnections = 80) }
 ```
 
 ### Tit-for-tat choking
@@ -209,7 +209,7 @@ You cannot upload to everyone at once, so BitTorrent picks who to serve. The rul
 
 1. Ranks interested peers by their recent transfer rate.
 2. Gives one slot, the **optimistic** one, to a peer chosen at random, so a new peer gets a chance to show its speed.
-3. Unchokes the fastest peers until `uploadSlots` of them are unchoked, the optimistic one included.
+3. Unchokes the fastest peers until `maxUploads` of them are unchoked, the optimistic one included.
 
 Every other peer stays choked. When you are seeding you have nothing to download, so "fastest" means the peers that download from you fastest. Your bandwidth then goes to the peers that spread the data best. The optimistic slot rotates on its own interval (`optimistic_unchoke_interval`).
 
@@ -320,7 +320,7 @@ suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) 
         FileDiskIo(torrent.storage, basePath = savePath),
         resume = null,
     )
-    session.uploadSlots = 8
+    session.updateOptions { it.copy(maxUploads = 8) }
 
 }
 ```

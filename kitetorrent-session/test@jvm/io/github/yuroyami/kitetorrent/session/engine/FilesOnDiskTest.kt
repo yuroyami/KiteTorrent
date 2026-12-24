@@ -12,7 +12,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -141,7 +141,7 @@ class FilesOnDiskTest {
 
     @Test
     fun theChoiceSurvivesARestartWithItsData() {
-        var resume = AddTorrentParams()
+        var resume = ResumeSnapshot()
         session { session ->
             session.setFilePriorities(intArrayOf(4, 0, 4))
             session.start()
@@ -233,7 +233,7 @@ class FilesOnDiskTest {
     @Test
     fun paramsThatDoNotKnowThePiecesLetTheFilesBeChecked() {
         for (i in 0..1) put(i)
-        var saved = AddTorrentParams()
+        var saved = ResumeSnapshot()
         // it never started, for example because it waited in the queue
         session { session -> saved = session.saveResumeData() }
         assertEquals(0, saved.havePieces.size())
@@ -246,7 +246,7 @@ class FilesOnDiskTest {
 
     @Test
     fun aFinishedTorrentIsFinishedAfterARestart() {
-        var resume = AddTorrentParams()
+        var resume = ResumeSnapshot()
         session { session ->
             session.setFilePriorities(intArrayOf(0, 0, 4))
             session.start()
@@ -282,7 +282,7 @@ class FilesOnDiskTest {
     @Test
     fun aFinishedTorrentStopsAtItsLimitToo() {
         session { session ->
-            session.seedTimeLimitSeconds = 1
+            session.updateOptions { it.copy(seedTimeLimitSeconds = 1) }
             session.setFilePriorities(intArrayOf(0, 0, 0))
             session.start()
             assertEquals(TorrentState.FINISHED, session.state)
@@ -293,9 +293,9 @@ class FilesOnDiskTest {
     // ---- files that changed after the resume data was saved (#139) ------------------------------
 
     /** The resume data of a complete torrent, after a trip through its bytes. */
-    private fun savedComplete(): AddTorrentParams {
+    private fun savedComplete(): ResumeSnapshot {
         for (i in sizes.indices) put(i)
-        var saved = AddTorrentParams()
+        var saved = ResumeSnapshot()
         session { session ->
             session.start()
             assertTrue(session.isSeeding())
@@ -305,7 +305,7 @@ class FilesOnDiskTest {
     }
 
     /** Which pieces are hashed on the way to be restored from [saved], and which are had in the end. */
-    private fun restore(saved: AddTorrentParams, check: ResumeCheck = ResumeCheck.CHANGED_FILES): Pair<Set<Int>, Set<Int>> {
+    private fun restore(saved: ResumeSnapshot, check: ResumeCheck = ResumeCheck.CHANGED_FILES): Pair<Set<Int>, Set<Int>> {
         val hashed = HashSet<Int>()
         val files = FileDiskIo(torrent.storage, dir.path)
         val disk = object : DiskIo by files {
@@ -356,7 +356,7 @@ class FilesOnDiskTest {
     @Test
     fun whatWasSavedWhileWritingIsHashedAgain() {
         for (i in 0..1) put(i)
-        var saved = AddTorrentParams()
+        var saved = ResumeSnapshot()
         session { session ->
             session.start()
             saved = session.saveResumeData()
@@ -369,7 +369,7 @@ class FilesOnDiskTest {
 
     @Test
     fun bytesOfUnwantedFilesAreWatchedToo() {
-        var saved = AddTorrentParams()
+        var saved = ResumeSnapshot()
         session { session ->
             session.setFilePriorities(intArrayOf(4, 0, 0))
             session.start()
@@ -389,7 +389,7 @@ class FilesOnDiskTest {
     fun aDoubtfulPieceIsNotSavedAsCertain() {
         val saved = savedComplete()
         put(0, bytesOf(0).also { it[5]++ })
-        var again = AddTorrentParams()
+        var again = ResumeSnapshot()
         val disk = FileDiskIo(torrent.storage, dir.path)
         val begun = CompletableDeferred<Unit>()
         val blocked = object : DiskIo by disk {

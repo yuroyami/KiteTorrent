@@ -12,7 +12,7 @@ import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,7 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 
 /**
- * Fast-resume proof: a [TorrentSession] started with saved [AddTorrentParams] adopts the
+ * Fast-resume proof: a [TorrentSession] started with saved [ResumeSnapshot] adopts the
  * previous run's piece state *without hashing the disk*. That is the libtorrent fast-resume
  * path, versus the full-rehash [TorrentSession.recheck]. Also proves the state survives a full
  * round-trip through `ResumeData.write`/`read` (the bytes an app persists across a hard kill),
@@ -133,12 +133,9 @@ class FastResumeTest {
         // craft a mid-download state: piece 0 complete, piece 1 has block 0 only, piece 2 untouched
         val have = Bitfield(numPieces).apply { setBit(0) }
         val partial = linkedMapOf(1 to Bitfield(2).apply { setBit(0) })
-        val crafted = AddTorrentParams(
-            ti = torrent,
-            infoSection = torrent.infoBytes,
-            infoHashV1 = torrent.infoHashV1,
+        val crafted = ResumeSnapshot(
+            torrent,
             havePieces = have,
-            verifiedPieces = have,
             unfinishedPieces = partial,
             savePath = "/downloads",
         )

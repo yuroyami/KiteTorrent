@@ -5,28 +5,13 @@ import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 
 /**
- * The add-a-torrent payload produced by [LoadTorrent]. This is the pure-Kotlin analogue of the
- * fields libtorrent's `load_torrent_*` functions populate in an `add_torrent_params`
- * (src/load_torrent.cpp, `update_atp`).
- *
- * In libtorrent, `load_torrent_buffer` / `load_torrent_file` build a `torrent_info` and
- * then *drain* the non-info-dictionary metadata (trackers, web seeds, DHT nodes) out of
- * it into the surrounding `add_torrent_params`, so the session sees a single object with
- * both the torrent and its session-level hints. KiteTorrent has no session type yet, so
- * the same drained view is bundled here alongside the [ti] it came from.
- *
- * The fields are the ones `update_atp` moves across:
- *  - [trackers] / [trackerTiers] ← the announce URLs and their tiers,
- *  - [urlSeeds] ← `web_seed_entry::url_seed` entries (BEP 19),
- *  - [dhtNodes] ← the `nodes` bootstrap list,
- *  - [infoHashes] convenience pair ← `ti->info_hashes()`.
- *
- * Per-file merkle tree reconstruction and piece-layer verification (the second half of
- * `update_atp`) are **not** reproduced here. See the note in [LoadTorrent].
+ * A torrent file as it was read: the [torrent], and the hints next to its info dictionary for whoever
+ * adds it to an engine. An engine takes them from the [torrent] by itself, unless its add
+ * specification says something else.
  */
-class AddTorrentParams internal constructor(
+class LoadedTorrent internal constructor(
     /** The parsed torrent metadata. */
-    val ti: TorrentInfo,
+    val torrent: TorrentInfo,
     /** Flat list of announce URLs (all tiers), in tier order. */
     val trackers: List<String>,
     /** Tier index for each entry of [trackers], aligned 1:1. */
@@ -37,14 +22,14 @@ class AddTorrentParams internal constructor(
     val dhtNodes: List<Pair<String, Int>>,
 ) {
     /** v1 info-hash (SHA-1), or null for a pure-v2 torrent. */
-    val infoHashV1: Sha1Hash? get() = ti.infoHashV1
+    val infoHashV1: Sha1Hash? get() = torrent.infoHashV1
     /** v2 info-hash (SHA-256), or null for a v1-only torrent. */
-    val infoHashV2: Sha256Hash? get() = ti.infoHashV2
+    val infoHashV2: Sha256Hash? get() = torrent.infoHashV2
     /** Convenience pair of (v1, v2) info-hashes, mirroring `info_hashes_t`. */
-    val infoHashes: Pair<Sha1Hash?, Sha256Hash?> get() = ti.infoHashV1 to ti.infoHashV2
+    val infoHashes: Pair<Sha1Hash?, Sha256Hash?> get() = torrent.infoHashV1 to torrent.infoHashV2
 
     /** The torrent's display name (`name` from the info dict). */
-    val name: String get() = ti.name
+    val name: String get() = torrent.name
 }
 
 /**
@@ -57,7 +42,7 @@ class AddTorrentParams internal constructor(
  * list) lives in `torrent_info`, which KiteTorrent already implements as [TorrentInfo].
  * So [loadTorrent] is simply `TorrentInfo.parse`, and [loadTorrentParsed] /
  * [loadTorrentBuffer] add the `update_atp` step: lifting the announce list, web seeds and
- * DHT nodes out of the parsed torrent into an [AddTorrentParams].
+ * DHT nodes out of the parsed torrent into an [LoadedTorrent].
  *
  * **Scope note (faithful omission):** the second half of `update_atp` rebuilds the v2
  * per-file merkle trees from the torrent's piece layers and verifies each computed root
@@ -81,30 +66,30 @@ object LoadTorrent {
 
     /**
      * Full `load_torrent_buffer`: parse [buffer] and drain its session-level metadata
-     * into an [AddTorrentParams] (see [AddTorrentParams] and the scope note on
+     * into an [LoadedTorrent] (see [LoadedTorrent] and the scope note on
      * [LoadTorrent] for what is and isn't carried across).
      */
-    fun loadTorrentBuffer(buffer: ByteArray): AddTorrentParams =
+    fun loadTorrentBuffer(buffer: ByteArray): LoadedTorrent =
         updateAtp(TorrentInfo.parse(buffer))
 
     /**
-     * `load_torrent_parsed`: build an [AddTorrentParams] from an already-decoded root
+     * `load_torrent_parsed`: build an [LoadedTorrent] from an already-decoded root
      * torrent dictionary [node], avoiding a re-decode when the caller already has one.
      */
-    fun loadTorrentParsed(node: BdecodeNode): AddTorrentParams =
+    fun loadTorrentParsed(node: BdecodeNode): LoadedTorrent =
         updateAtp(TorrentInfo.fromRoot(node))
 
     /**
      * The drain step of libtorrent's `update_atp`: copy the announce list (with tiers),
      * the url-seed web seeds and the DHT nodes out of [ti] into a fresh
-     * [AddTorrentParams].
+     * [LoadedTorrent].
      *
      * [TorrentInfo] already exposes trackers as a list of tiers (each inner list a tier);
      * here they are flattened to the parallel `(url, tier)` representation libtorrent's
      * `add_torrent_params` uses. The tier index is the position of the inner list, exactly
      * as `torrent_info`'s announce parsing assigns it.
      */
-    private fun updateAtp(ti: TorrentInfo): AddTorrentParams {
+    private fun updateAtp(ti: TorrentInfo): LoadedTorrent {
         val trackers = ArrayList<String>()
         val tiers = ArrayList<Int>()
         ti.trackers.forEachIndexed { tier, group ->
@@ -113,8 +98,8 @@ object LoadTorrent {
                 tiers.add(tier)
             }
         }
-        return AddTorrentParams(
-            ti = ti,
+        return LoadedTorrent(
+            torrent = ti,
             trackers = trackers,
             trackerTiers = tiers,
             urlSeeds = ti.webSeeds,

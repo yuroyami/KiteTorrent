@@ -39,17 +39,17 @@ class ResumeRulesTest {
     }
 
     private val v1 = TorrentInfo.parse(torrent(TorrentFormat.V1))
-    private val params = AddTorrentParams(ti = v1, infoSection = v1.infoBytes, infoHashV1 = v1.infoHashV1)
-    private val withoutInfo = AddTorrentParams(infoHashV1 = v1.infoHashV1)
+    private val params = ResumeSnapshot(v1)
+    private val withoutInfo = ResumeSnapshot(infoHashV1 = v1.infoHashV1)
 
     /** The resume data of [from] with [value] at [key]. */
-    private fun edited(key: String, value: Entry, from: AddTorrentParams = params): ByteArray =
+    private fun edited(key: String, value: Entry, from: ResumeSnapshot = params): ByteArray =
         Bencode.encode(ResumeData.writeEntry(from).also { it.dict()[key] = value })
 
     private fun list(vararg items: Entry) = Entry.ListEntry(items.toMutableList())
     private fun dict(vararg items: Pair<String, Entry>) = Entry.dict().also { d -> for ((k, v) in items) d.dict()[k] = v }
 
-    private fun assertRefused(key: String, value: Entry, from: AddTorrentParams = params) {
+    private fun assertRefused(key: String, value: Entry, from: ResumeSnapshot = params) {
         val e = assertFailsWith<TorrentException>("$key $value") { ResumeData.read(edited(key, value, from)) }
         assertEquals(LibtorrentError.PARSE_FAILED, e.error)
     }
@@ -80,8 +80,6 @@ class ResumeRulesTest {
         for (size in listOf(1, 2, 4, 1000)) {
             assertRefused("pieces", Entry.of(ByteArray(size)))
             assertFailsWith<IllegalArgumentException> { ResumeData.write(params.copy(havePieces = Bitfield(size))) }
-            assertFailsWith<IllegalArgumentException> { ResumeData.write(params.copy(verifiedPieces = Bitfield(size))) }
-            if (size > 1) assertRefused("verified", Entry.of(ByteArray(size)))
         }
         assertRefused("pieces", Entry.of(ByteArray(FileStorage.MAX_PIECES + 1)), withoutInfo)
         assertEquals(3, ResumeData.read(edited("pieces", Entry.of(ByteArray(3) { 3 }))).havePieces.count())
@@ -114,19 +112,20 @@ class ResumeRulesTest {
         for (n in edges) {
             val most = if (n > 0) Int.MAX_VALUE else 0
             fun read(key: String) = ResumeData.read(edited(key, Entry.of(n)))
-            assertEquals(most, read("active_time").activeTime)
-            assertEquals(most, read("finished_time").finishedTime)
-            assertEquals(most, read("seeding_time").seedingTime)
+            assertEquals(most, read("active_time").history.activeSeconds)
+            assertEquals(most, read("finished_time").history.finishedSeconds)
+            assertEquals(most, read("seeding_time").history.seedingSeconds)
+            assertEquals(if (n > 0) -1 else null, read("max_uploads").options.maxUploads)
+            assertEquals(if (n > 0) most else null, read("max_connections").options.maxConnections)
+            assertEquals(most, read("upload_rate_limit").options.uploadLimit)
+            assertEquals(most, read("download_rate_limit").options.downloadLimit)
+            assertEquals(most, read("share_ratio_limit").options.shareRatioLimit)
+            assertEquals(most, read("seed_time_limit").options.seedTimeLimitSeconds)
             val limit = if (n > 0) Int.MAX_VALUE else -1
-            assertEquals(limit, read("max_uploads").maxUploads)
-            assertEquals(limit, read("max_connections").maxConnections)
-            assertEquals(limit, read("upload_rate_limit").uploadLimit)
-            assertEquals(limit, read("download_rate_limit").downloadLimit)
-            assertEquals(limit, read("num_complete").numComplete)
-            assertEquals(limit, read("num_incomplete").numIncomplete)
-            assertEquals(limit, read("num_downloaded").numDownloaded)
+            assertEquals(limit, read("num_complete").history.seeds)
+            assertEquals(limit, read("num_incomplete").history.leechers)
             assertEquals(0, read("tracker_key").trackerKey)
-            for (total in listOf(read("total_uploaded").totalUploaded, read("total_downloaded").totalDownloaded, read("added_time").addedTime)) {
+            for (total in listOf(read("total_uploaded").history.totalUploaded, read("total_downloaded").history.totalDownloaded, read("added_time").history.addedAt)) {
                 assertEquals(n.coerceAtLeast(0), total)
             }
             val priority = if (n > 0) 7 else 0
@@ -154,14 +153,14 @@ class ResumeRulesTest {
         for (format in listOf(TorrentFormat.V2, TorrentFormat.HYBRID)) {
             val full = TorrentInfo.parse(torrent(format))
             val bare = TorrentInfo.fromInfoDict(full.infoBytes)
-            fun saved(ti: TorrentInfo) = AddTorrentParams(ti = ti, infoSection = ti.infoBytes, infoHashV2 = ti.infoHashV2)
-            assertFalse(ResumeData.read(ResumeData.write(saved(bare))).ti!!.hasPieceLayers)
+            fun saved(ti: TorrentInfo) = ResumeSnapshot(ti)
+            assertFalse(ResumeData.read(ResumeData.write(saved(bare))).torrent!!.hasPieceLayers)
 
             val layer = assertNotNull(full.pieceLayer(0))
             val complete = bare.withPieceLayers(mapOf(0 to layer))
             assertFalse(bare.hasPieceLayers)
             assertTrue(complete.hasPieceLayers)
-            val back = ResumeData.read(ResumeData.write(saved(complete))).ti!!
+            val back = ResumeData.read(ResumeData.write(saved(complete))).torrent!!
             assertEquals(layer, back.pieceLayer(0))
             assertEquals(List(full.numPieces, full::pieceHashV2), List(back.numPieces, back::pieceHashV2))
 
@@ -179,8 +178,8 @@ class ResumeRulesTest {
     fun whatever_bytes_change_reading_ends_well() {
         val hybrid = TorrentInfo.parse(torrent(TorrentFormat.HYBRID))
         val good = ResumeData.write(
-            AddTorrentParams(
-                ti = hybrid, infoSection = hybrid.infoBytes, havePieces = Bitfield(hybrid.numPieces, true), filePriorities = List(hybrid.numFiles) { 4 },
+            ResumeSnapshot(
+                hybrid, havePieces = Bitfield(hybrid.numPieces, true), filePriorities = List(hybrid.numFiles) { 4 },
                 renamedFiles = mapOf(0 to "z"), unfinishedPieces = mapOf(1 to Bitfield(16, true)), peers = listOf(Endpoint(PeerAddress.parseOrNull("::1")!!, 1)),
             ),
         )

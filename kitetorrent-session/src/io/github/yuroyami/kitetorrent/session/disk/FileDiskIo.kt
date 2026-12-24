@@ -400,6 +400,29 @@ class FileDiskIo internal constructor(
         removeEmptyDirectories(root, listOf(old))
     }
 
+    override suspend fun restoreNames(names: Map<Int, String>) {
+        for (file in names.keys) require(file in storage.files.indices) { "file index $file out of range" }
+        val restored = exclusively {
+            if (closed) throw StorageClosedException()
+            if (ready) return@exclusively false
+            load()
+            val new = paths.copyOf()
+            for ((file, name) in names) new[file] = name
+            val taken = hashSetOf(part.name, part.indexName)
+            for (name in new) {
+                val at = root.locate(name)
+                if (!taken.add(name)) throw StorageCollisionException(at)
+            }
+            new.copyInto(paths)
+            true
+        }
+        if (!restored) for ((file, name) in names) rename(file, name)
+    }
+
+    override suspend fun renamedFiles(): Map<Int, String> = exclusively {
+        paths.indices.filter { paths[it] != storage.files[it].path }.associateWith { paths[it] }
+    }
+
     private fun isSameDirectory(one: String, other: String): Boolean {
         val paths = listOf(Path(one), Path(other))
         return paths.all(SystemFileSystem::exists) && SystemFileSystem.resolve(paths[0]) == SystemFileSystem.resolve(paths[1])

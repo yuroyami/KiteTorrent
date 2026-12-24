@@ -149,7 +149,7 @@ class NegotiatedMessagesTest {
         seeding { session ->
             assertEquals(PeerMessage.HaveAll, ScriptedPeer.run(session).first())
             assertEquals(PeerMessage.Bitfield(bits(0, 1, 2, 3, 4, 5, 6, 7)), ScriptedPeer.run(session, reserved = plain).first())
-            session.superSeeding = true
+            session.updateOptions { it.copy(superSeeding = true) }
             val answer = ScriptedPeer.run(session)
             assertEquals(PeerMessage.HaveNone, answer.first())
             assertEquals(1, answer.count { it is PeerMessage.Have })

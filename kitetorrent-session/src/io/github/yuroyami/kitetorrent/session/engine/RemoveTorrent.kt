@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.TorrentId
-import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 
 /**
  * How to take a torrent out of the engine, see [KiteTorrentEngine.removeTorrent].
@@ -29,7 +29,7 @@ sealed interface RemoveTorrentResult {
      */
     data class Removed(
         override val id: TorrentId,
-        val resumeData: AddTorrentParams?,
+        val resumeData: ResumeSnapshot?,
         val failures: List<Failure>,
     ) : RemoveTorrentResult
 

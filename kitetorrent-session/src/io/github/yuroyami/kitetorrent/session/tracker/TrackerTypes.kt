@@ -218,6 +218,8 @@ class AnnounceEntry(
     var completeSent: Boolean = false,
     var startSent: Boolean = false,
     var trackerId: String = "",
+    var seeds: Int = -1,
+    var leechers: Int = -1,
 ) {
     /**
      * Record a successful announce against this tracker at [nowEpochSecs]: clear the

@@ -76,7 +76,7 @@ class SharedStateStressTest {
                 assertTrue(resume.havePieces.size() == 0 || resume.havePieces.size() == session.have.size())
             }
             6 -> assertTrue(session.progress() in 0f..1f)
-            7 -> session.superSeeding = random.nextBoolean()
+            7 -> session.updateOptions { it.copy(superSeeding = random.nextBoolean()) }
             else -> session.numPeers()
         }
     }
