@@ -97,7 +97,7 @@ engine.start()
 
 !!! note "The scope is the engine's lifetime"
 
-    Everything the engine does runs in the scope you pass. Cancel that scope (or call `engine.shutdown()`) to tear it all down. There is no hidden global state.
+    Everything the engine does runs in the scope you pass. `engine.close()` ends it: it says goodbye to the trackers and the router, closes the torrents and their storage, and returns when nothing is running any more. Cancelling the scope closes the sockets and the storage too, but without the goodbyes. There is no hidden global state.
 
 The constructor has more knobs (`listenPort`, `enableUtp`, a `SettingsPack`, proxies). The arguments above are all you need to start. See [Engine settings](engine-settings.md) for the rest.
 

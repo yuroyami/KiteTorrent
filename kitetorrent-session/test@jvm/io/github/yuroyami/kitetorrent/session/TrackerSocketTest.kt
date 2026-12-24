@@ -96,7 +96,7 @@ class TrackerSocketTest {
             val session = session(tracker, scope)
             session.start()
             repeat(5) { session.pause(); session.resume() }
-            session.shutdown()
+            session.close()
             assertAllClosed(tracker, atLeast = 5)
         }
         scope.coroutineContext.job.cancelAndJoin()

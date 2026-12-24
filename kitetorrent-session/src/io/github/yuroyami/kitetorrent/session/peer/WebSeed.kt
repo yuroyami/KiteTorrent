@@ -170,7 +170,8 @@ class WebSeed internal constructor(
             range.url,
             Traffic.WEB_SEED,
             maxBytes = range.length.toInt(),
-            timeoutMs = timeoutMs,
+            timeoutMs = timeoutMs * MAX_IDLE_TIMES,
+            idleTimeoutMs = timeoutMs,
             headers = mapOf("Range" to range.rangeHeaderValue),
         )
         val matches = when (answer.status) {
@@ -185,8 +186,11 @@ class WebSeed internal constructor(
     }
 
     companion object {
-        /** The time for one request: `urlseed_timeout`'s default. */
+        /** How long a server may send nothing: `urlseed_timeout`'s default. */
         const val DEFAULT_TIMEOUT_MS = 20_000L
+
+        /** One that sends a little now and then gets this many times as long for a whole request. */
+        private const val MAX_IDLE_TIMES = 10
     }
 }
 

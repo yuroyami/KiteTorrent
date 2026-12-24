@@ -100,13 +100,16 @@ class UdpSink(port: Int = 0, private val answer: (ByteArray) -> ByteArray? = { n
     override fun close() = socket.close()
 
     companion object {
-        /** A DHT node that answers everything with its id alone. */
-        fun dhtNode(): UdpSink = UdpSink { query ->
+        /** A DHT node that answers everything with its id, and with [peers] in the form that trackers use. */
+        fun dhtNode(vararg peers: ByteArray): UdpSink = UdpSink { query ->
             val message = Bdecode.decodeExact(query).node
             Bencode.encode(Entry.dict().apply {
                 this["r"] = Entry.dict().apply {
                     this["id"] = Entry.of(ByteArray(20) { 5 })
                     this["token"] = Entry.of(byteArrayOf(1, 2, 3))
+                    if (peers.isNotEmpty() && message.dictFindStringBytes("q")?.decodeToString() == "get_peers") {
+                        this["values"] = Entry.list().apply { for (peer in peers) items.add(Entry.of(peer)) }
+                    }
                 }
                 this["t"] = Entry.of(message.dictFindStringBytes("t")!!)
                 this["y"] = Entry.of("r")

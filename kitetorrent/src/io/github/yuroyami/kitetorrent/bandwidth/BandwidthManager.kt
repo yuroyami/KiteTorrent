@@ -62,6 +62,18 @@ class BandwidthManager(private val channel: Int) {
     }
 
     /**
+     * Take back the request of [peer], which does not want it any more. What it had been assigned
+     * goes back to the channels, and it is not called. Does nothing if it has none.
+     */
+    fun cancel(peer: BandwidthSocket) {
+        val at = queue.indexOfFirst { it.peer === peer }
+        if (at < 0) return
+        val request = queue.removeAt(at)
+        queuedBytes -= request.requestSize - request.assigned
+        for (channel in request.channels) channel.returnQuota(request.assigned)
+    }
+
+    /**
      * Requests [blk] bytes for [peer] across the given [chans], at [priority]
      * (1 = normal). Faithful to `bandwidth_manager::request_bandwidth`:
      *

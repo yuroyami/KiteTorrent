@@ -76,7 +76,7 @@ internal class HttpFetcher(
      * @param body sent with a `POST` when there is one. Otherwise this is a `GET`.
      * @throws OutboundBlockedException if the URL, or one it redirects to, may not be opened.
      * @throws TorrentException if the answer is malformed, larger than [maxBytes], or not complete
-     *   within [timeoutMs].
+     *   within [timeoutMs], or if nothing at all arrives for [idleTimeoutMs].
      */
     suspend fun fetch(
         url: String,
@@ -86,11 +86,12 @@ internal class HttpFetcher(
         headers: Map<String, String> = emptyMap(),
         body: ByteArray? = null,
         redirects: Int = MAX_REDIRECTS,
+        idleTimeoutMs: Long = timeoutMs,
     ): HttpAnswer = withTimeoutOrNull(timeoutMs) {
         var current = parse(url)
         var left = redirects
         while (true) {
-            val answer = request(current, traffic, maxBytes, headers, body)
+            val answer = request(current, traffic, maxBytes, headers, body, idleTimeoutMs)
             if (answer.status !in REDIRECTS) return@withTimeoutOrNull answer
             if (left-- == 0) throw TorrentException(LibtorrentError.INVALID_REDIRECTION)
             val location = answer.headers["location"] ?: throw TorrentException(LibtorrentError.HTTP_MISSING_LOCATION)
@@ -116,10 +117,11 @@ internal class HttpFetcher(
         maxBytes: Int,
         headers: Map<String, String>,
         body: ByteArray?,
+        idleTimeoutMs: Long,
     ): HttpAnswer {
         val rules = rules()
         rules.check(url.host)
-        if (network != null && !url.secure) return overTcp(network, url, traffic, rules, maxBytes, headers, body)
+        if (network != null && !url.secure) return overTcp(network, url, traffic, rules, maxBytes, headers, body, idleTimeoutMs)
 
         val proxy = network?.proxyFor(traffic)
         if (proxy != null && !clientUsesProxy) {
@@ -129,7 +131,7 @@ internal class HttpFetcher(
         // Behind a proxy the name must not be looked up here. That would tell the resolver.
         val allow = rules.allow
         if (allow != null && !clientUsesProxy && !allow(lookUp(url.host))) throw Destinations.blocked(url.host)
-        return overClient(client, url, maxBytes, headers, body)
+        return overClient(client, url, maxBytes, headers, body, idleTimeoutMs)
     }
 
     private suspend fun overClient(
@@ -138,9 +140,11 @@ internal class HttpFetcher(
         maxBytes: Int,
         headers: Map<String, String>,
         body: ByteArray?,
+        idleTimeoutMs: Long,
     ): HttpAnswer = client.prepareRequest(url.toString()) {
         method = if (body == null) HttpMethod.Get else HttpMethod.Post
-        userAgent().ifEmpty { null }?.let { header("User-Agent", headerValue(it)) }
+        // Even an empty one has to be set, or ktor puts in its own name.
+        header("User-Agent", headerValue(userAgent()))
         for ((name, value) in headers) header(name, value)
         body?.let { setBody(it) }
     }.execute { response ->
@@ -154,7 +158,7 @@ internal class HttpFetcher(
             val channel = response.bodyAsChannel()
             val buffer = ByteArray(BUFFER)
             while (true) {
-                val n = channel.readAvailable(buffer, 0, buffer.size)
+                val n = notIdle(idleTimeoutMs) { channel.readAvailable(buffer, 0, buffer.size) }
                 if (n < 0) break
                 sink.append(buffer, 0, n)
             }
@@ -170,8 +174,9 @@ internal class HttpFetcher(
         maxBytes: Int,
         headers: Map<String, String>,
         body: ByteArray?,
+        idleTimeoutMs: Long,
     ): HttpAnswer {
-        val connection = network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow)
+        val connection = notIdle(idleTimeoutMs) { network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow) }
         try {
             val head = buildString {
                 append(if (body == null) "GET " else "POST ").append(url.target).append(" HTTP/1.1\r\n")
@@ -182,12 +187,15 @@ internal class HttpFetcher(
                 append("Accept-Encoding: identity\r\nConnection: close\r\n\r\n")
             }
             connection.write(head.encodeToByteArray() + (body ?: ByteArray(0)))
-            val answer = HttpReader(maxBytes, connection::readSome).read()
+            val answer = HttpReader(maxBytes) { into -> notIdle(idleTimeoutMs) { connection.readSome(into) } }.read()
             return HttpAnswer(answer.status, answer.headers, answer.body, connection.localAddress)
         } finally {
             connection.close()
         }
     }
+
+    private suspend fun <T : Any> notIdle(timeoutMs: Long, block: suspend () -> T): T =
+        withTimeoutOrNull(timeoutMs) { block() } ?: throw TorrentException(LibtorrentError.TIMED_OUT)
 
     private fun headerValue(value: String): String {
         require(value.none { it < ' ' || it == '\u007F' }) { "a header value cannot contain control characters" }

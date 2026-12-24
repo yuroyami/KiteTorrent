@@ -223,6 +223,26 @@ data class FileErrorAlert(
 }
 
 /**
+ * A callback of the application threw an exception. The engine goes on as if it had not. This one
+ * has no counterpart in libtorrent, which has no callbacks, so its type is far away from the others.
+ *
+ * @property callback the name of the callback, such as `onPieceVerified`.
+ */
+data class CallbackErrorAlert(
+    override val torrentName: String?,
+    val callback: String,
+    val errorMessage: String,
+) : TorrentAlert() {
+    override val type: Int get() = ALERT_TYPE
+    override val what: String get() = "callback_error"
+    override val category: Int get() = AlertCategory.error
+
+    override fun message(): String = torrentPrefix() + " $callback threw: $errorMessage"
+
+    companion object { const val ALERT_TYPE: Int = 1000 }
+}
+
+/**
  * Generated when metadata has been fully received and can start downloading.
  * Only fires for torrents that fetch metadata from peers. Ported from
  * `libtorrent::metadata_received_alert` (alert_type 45).

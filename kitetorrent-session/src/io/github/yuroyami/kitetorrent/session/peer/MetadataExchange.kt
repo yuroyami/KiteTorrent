@@ -31,6 +31,8 @@ class MetadataExchange(
      * ([MetadataTransfer.verify]), so a v2-only (btmh) magnet verifies via SHA-256.
      */
     private val infoHash: Digest32,
+    /** What we call ourselves. An anonymous client says nothing. */
+    private val clientVersion: String = ExtensionHandshake.CLIENT_VERSION,
 ) {
     /**
      * Run the exchange and return the raw, verified `info`-dict bytes (whose SHA-1, or SHA-256
@@ -43,7 +45,7 @@ class MetadataExchange(
         var transfer: MetadataTransfer? = null
 
         // 1. send our extension handshake (we advertise ut_metadata = id 1).
-        pc.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build(supportUtPex = false))
+        pc.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build(clientVersion = clientVersion, supportUtPex = false))
 
         // 2. drive the peer's messages; we only care about `extended` ones.
         val loop = launch {

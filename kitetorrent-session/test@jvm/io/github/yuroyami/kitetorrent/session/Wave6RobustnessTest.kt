@@ -149,7 +149,7 @@ class Wave6RobustnessTest {
             good.start(workers)
 
             val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
-            session.recheck()
+            session.start()
 
             // the staller connects FIRST and claims both blocks; it serves block 0 and
             // sits on block 1 forever
@@ -196,7 +196,7 @@ class Wave6RobustnessTest {
                 torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
                 listenPort = 0, settings = settings,
             )
-            session.recheck()
+            session.start()
             session.connect(listOf(PeerEndpoint("127.0.0.1", staller.port)))
 
             // block 0 arrives, block 1 never does → after piece_timeout the peer is
@@ -236,7 +236,7 @@ class Wave6RobustnessTest {
             val verified = CopyOnWriteArrayList<Int>()
             session.onPieceVerified = { verified.add(it) }
             session.sequentialDownload = true
-            session.recheck()
+            session.start()
             session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
 
             withTimeout(15_000) { while (!session.isSeeding()) delay(10) }
@@ -270,7 +270,7 @@ class Wave6RobustnessTest {
                 torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
                 listenPort = 0, limiter = limiter,
             )
-            session.recheck()
+            session.start()
 
             val started = TimeSource.Monotonic.markNow()
             session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
@@ -309,7 +309,7 @@ class Wave6RobustnessTest {
                 torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
                 listenPort = 0, connections = budget,
             )
-            session.recheck()
+            session.start()
             session.connect(
                 listOf(
                     PeerEndpoint("127.0.0.1", seederA.port),

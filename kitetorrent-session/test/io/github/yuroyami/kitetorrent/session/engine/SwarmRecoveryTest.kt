@@ -51,7 +51,10 @@ class SwarmRecoveryTest {
             for (message in script) duplex.feed(message.encode())
             val id = Digest32.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
             val hello = Handshake.of(session.torrent.wireInfoHash(), id, Handshake.defaultReserved())
-            job = scope.launch { session.acceptInbound(duplex, { duplex.end() }, hello) }
+            job = scope.launch {
+                session.start()
+                session.acceptInbound(duplex, { duplex.end() }, hello)
+            }
             scope.launch {
                 while (true) {
                     val all = requests()
@@ -87,7 +90,7 @@ class SwarmRecoveryTest {
                 withTimeout(40_000) { block(session, peers, data) }
             } finally {
                 peers.cancel()
-                session.stop()
+                session.cancel()
             }
         }
     }
@@ -289,7 +292,7 @@ class SwarmRecoveryTest {
     @Test
     fun aPeerThatFinishesItsHandshakeAfterThePauseIsNotServed() = swarm(4) { session, scope, data ->
         ScriptedPeer.fill(session.disk, session.torrent, data)
-        session.recheck(full = true)
+        session.start()
         val duplex = FakeDuplex(waitForMore = true)
         val gate = CompletableDeferred<Unit>()
         val slow = object : ByteStream by duplex {

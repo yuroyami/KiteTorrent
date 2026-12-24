@@ -4,13 +4,17 @@ import io.github.yuroyami.kitetorrent.bandwidth.BandwidthChannel
 import io.github.yuroyami.kitetorrent.bandwidth.BandwidthManager
 import io.github.yuroyami.kitetorrent.bandwidth.BandwidthSocket
 import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Session-wide upload/download rate limiting: the live driver for the pure
@@ -32,10 +36,17 @@ import kotlinx.coroutines.sync.withLock
  * Download limiting works by delaying the receive path *after* the bytes arrived
  * (back-pressure: a reader that stops draining stalls the sender's TCP window),
  * which is also how libtorrent's receive quota throttles a peer.
+ *
+ * Only payload is limited. Everything else a peer is sent goes out at once, so there is nothing
+ * for it to have priority over here. Whoever stops waiting leaves the queue at that moment, and
+ * what it had been given goes back.
+ *
+ * [scope] runs the ticker. When it is cancelled the limiter is closed, as with [close].
  */
 class RateLimiter(
     private val scope: CoroutineScope,
     private val updateIntervalMs: Long = 250,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val lock = Mutex()
     private val uploadManager = BandwidthManager(UPLOAD_CHANNEL)
@@ -65,12 +76,23 @@ class RateLimiter(
     fun newTorrentChannels(): TorrentBandwidth = TorrentBandwidth()
 
     /** Start the periodic refill ticker. Idempotent. */
-    fun start() {
-        if (ticker != null) return
-        ticker = scope.launch {
-            while (!closed) {
-                delay(updateIntervalMs)
-                update(updateIntervalMs)
+    suspend fun start() {
+        lock.withLock {
+            if (ticker != null || closed) return
+            ticker = scope.launch {
+                try {
+                    val begin = timeSource.markNow()
+                    var credited = 0L
+                    while (true) {
+                        delay(updateIntervalMs)
+                        // Not the interval: a tick that comes late has to make up for it.
+                        val now = begin.elapsedNow().inWholeMilliseconds
+                        update(now - credited)
+                        credited = now
+                    }
+                } finally {
+                    withContext(NonCancellable) { close() }
+                }
             }
         }
     }
@@ -95,21 +117,17 @@ class RateLimiter(
         acquire(downloadManager, downloadChannel, torrent?.download, bytes)
 
     /**
-     * Stop granting and release every parked waiter with what it has (the
-     * `bandwidth_manager::close` semantics). Safe to call from non-suspending
-     * teardown; pending dispatch runs on [scope].
+     * Stop limiting, and release everyone who waits (the `bandwidth_manager::close` semantics).
+     * When this returns, nobody waits any more. Idempotent.
      */
-    fun close() {
-        if (closed) return
-        closed = true
-        ticker?.cancel()
-        ticker = null
-        scope.launch {
-            lock.withLock {
-                uploadManager.close()
-                downloadManager.close()
-            }
+    suspend fun close() {
+        lock.withLock {
+            if (closed) return
+            closed = true
+            uploadManager.close()
+            downloadManager.close()
         }
+        ticker?.cancel()
     }
 
     private suspend fun acquire(
@@ -131,16 +149,36 @@ class RateLimiter(
                 manager.requestBandwidth(waiter, remaining, priority = 1, chans = channels)
             }
             if (granted > 0) return // banked quota covered it instantly
-            val assigned = waiter.done.await()
+            val assigned = try {
+                waiter.done.await()
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { lock.withLock { giveBack(manager, waiter, global, torrent) } }
+                throw e
+            }
             if (assigned <= 0) return // manager shut down
             remaining -= assigned
+        }
+    }
+
+    /** Hold [lock]. */
+    private fun giveBack(manager: BandwidthManager, waiter: Waiter, global: BandwidthChannel, torrent: BandwidthChannel?) {
+        manager.cancel(waiter)
+        // It may have been served just now, and not have got around to using it.
+        if (waiter.amount > 0) {
+            global.returnQuota(waiter.amount)
+            torrent?.returnQuota(waiter.amount)
         }
     }
 
     /** Bridges one suspended acquire to the manager's [BandwidthSocket] callback. */
     private class Waiter : BandwidthSocket {
         val done = CompletableDeferred<Int>()
+
+        /** What it was given in the end. Guarded by [lock]. */
+        var amount = 0
+
         override fun assignBandwidth(channel: Int, amount: Int) {
+            this.amount = amount
             done.complete(amount)
         }
         override fun isDisconnecting(): Boolean = false

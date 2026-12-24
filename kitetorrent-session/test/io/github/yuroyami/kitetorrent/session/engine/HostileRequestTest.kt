@@ -33,7 +33,7 @@ class HostileRequestTest {
         val spy = disk ?: SpyDisk(InMemoryDiskIo(torrent.storage))
         ScriptedPeer.fill(spy, torrent, data)
         ScriptedPeer.withSession(torrent, spy) { session ->
-            session.recheck()
+            session.start()
             assertTrue(session.isSeeding())
             body(session, spy)
         }

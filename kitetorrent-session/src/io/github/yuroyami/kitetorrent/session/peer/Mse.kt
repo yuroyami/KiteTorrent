@@ -190,6 +190,22 @@ object Mse {
         allowedEncLevel: Int = ALLOW_BOTH,
         preferRc4: Boolean = false,
     ): Pair<ByteStream, Sha1Hash> {
+        val byRequest = infoHashes.associateBy(MseCrypto::req2StreamKeyHash)
+        return accept(raw, rng, allowedEncLevel, preferRc4, byRequest::get)
+    }
+
+    /**
+     * Like the other, with a lookup in place of a list: [find] gives the info-hash for its
+     * [MseCrypto.req2StreamKeyHash]. The peer has proved nothing yet when that is called, so it
+     * should cost the same however many torrents there are.
+     */
+    internal suspend fun accept(
+        raw: ByteStream,
+        rng: SecureRandom = SystemRandom,
+        allowedEncLevel: Int = ALLOW_BOTH,
+        preferRc4: Boolean = false,
+        find: (Sha1Hash) -> Sha1Hash?,
+    ): Pair<ByteStream, Sha1Hash> {
         // A->B: Ya (PadA follows, skipped at the req1 sync)
         val ya = raw.readExactly(DhKeyExchange.KEY_LEN)
         val secret = withKeyExchange(rng) { dh ->
@@ -197,25 +213,23 @@ object Mse {
             dh.computeSecret(ya)
         }
         return try {
-            accept(raw, infoHashes, secret, allowedEncLevel, preferRc4)
+            acceptWith(raw, secret, allowedEncLevel, preferRc4, find)
         } finally {
             secret.fill(0)
         }
     }
 
-    private suspend fun accept(
+    private suspend fun acceptWith(
         raw: ByteStream,
-        infoHashes: List<Sha1Hash>,
         secret: ByteArray,
         allowedEncLevel: Int,
         preferRc4: Boolean,
+        find: (Sha1Hash) -> Sha1Hash?,
     ): Pair<ByteStream, Sha1Hash> {
         // sync to req1 hash (skipping PadA), then resolve the torrent from the obfuscated SKEY
         syncToPattern(raw, MseCrypto.reqSyncHash(secret).toByteArray(), MAX_PAD + SYNC_MARGIN)
-        val obf = raw.readExactly(Digest32.SHA1_SIZE)
-        val infoHash = infoHashes.firstOrNull {
-            obf.contentEquals(MseCrypto.obfuscatedStreamKeyHash(secret, it).toByteArray())
-        } ?: throw MseException("MSE: stream key (SKEY) matches no active torrent")
+        val obfuscated = Digest32.of(raw.readExactly(Digest32.SHA1_SIZE))
+        val infoHash = find(obfuscated xor MseCrypto.req3XorMask(secret)) ?: throw MseException("MSE: stream key (SKEY) matches no active torrent")
 
         // receiver encrypts with keyB, decrypts with keyA
         val enc = MseCrypto.rc4(secret, infoHash, outgoing = false)

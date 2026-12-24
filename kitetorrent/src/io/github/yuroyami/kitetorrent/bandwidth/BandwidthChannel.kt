@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.bandwidth
 
+import kotlin.concurrent.Volatile
+
 /**
  * A single token bucket. This is a pure-Kotlin port of libtorrent's `bandwidth_channel`
  * (aux_/bandwidth_limit.hpp, bandwidth_limit.cpp).
@@ -37,6 +39,7 @@ class BandwidthChannel {
     private var quotaLeft: Long = 0L
 
     /** Bytes/second cap; `0` means infinite. (`m_limit`) */
+    @Volatile
     private var limit: Int = 0
 
     /**

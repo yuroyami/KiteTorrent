@@ -196,7 +196,7 @@ engine.bootstrapDht(
 
 ### Persisting DHT state
 
-A warm routing table makes the next launch faster. Serialize it on shutdown and restore it on the next start:
+A warm routing table makes the next launch faster. Serialize it before you close the engine and restore it on the next start:
 
 ```kotlin
 val state: ByteArray? = engine.saveDhtState()
@@ -208,7 +208,7 @@ engine.restoreDhtState(state)
 
 The restored nodes are not trusted until they answer. The next lookup asks them first, so `bootstrapDht` is only needed when none of them is left.
 
-`shutdownGraceful()` returns the serialized DHT state as well, so a clean shutdown gives you the snapshot in one call. See [Magnet links](magnets.md) for how the DHT feeds peer discovery when you start from a magnet.
+`close()` returns the serialized DHT state as well, so closing the engine gives you the snapshot in one call. See [Magnet links](magnets.md) for how the DHT feeds peer discovery when you start from a magnet.
 
 ## Trackers
 
@@ -299,7 +299,9 @@ A configured proxy is never gone around:
 - Each torrent gets a random peer ID and announce key of its own.
 - Trackers, web seeds and peers are not told the client's name, its version or a listen port.
 
-Set it before you add torrents. One that was added earlier keeps its peer ID.
+You can switch it with `applySettings` while the engine runs. All connections end then, port mappings are removed, and every torrent starts over with a new peer ID.
+
+`applySettings` checks the proxy settings before it changes anything. If they make no sense it throws, and the old settings stay in force.
 
 ### Private torrents
 
@@ -337,7 +339,7 @@ val engine = KiteTorrentEngine(
 )
 ```
 
-The mappings are renewed at half their lease and removed by `shutdownGraceful()`. A NAT-PMP gateway may give out another port than the one asked for. Trackers, peers and the DHT are told the port that was given.
+The mappings are renewed at half their lease and removed by `close()`. A NAT-PMP gateway may give out another port than the one asked for. Trackers, peers and the DHT are told the port that was given.
 
 After `start()`, the actual bound port is available as `boundListenPort` (it may differ from the requested `listenPort` if that port was taken). The engine's discovered public address, when known, is `externalIp`.
 
@@ -350,6 +352,8 @@ Set it through the pack, or use the direct engine setter:
 ```kotlin
 engine.setConnectionsLimit(300)
 ```
+
+Lowering it disconnects nobody. New connections are made again once enough peers have left.
 
 Per-torrent limits sit underneath the session cap. Each `TorrentSession` carries its own `maxPeers` and `uploadSlots`:
 

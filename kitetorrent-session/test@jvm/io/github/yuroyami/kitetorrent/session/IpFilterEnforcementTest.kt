@@ -102,6 +102,7 @@ class IpFilterEnforcementTest {
             settings = SettingsPack().apply { setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED) },
             ipFilter = filter,
         )
+        session.start()
         session.connect(listOf(PeerEndpoint("127.0.0.1", port)))
 
         delay(1_500) // ample time for a dial to have happened, if it were allowed

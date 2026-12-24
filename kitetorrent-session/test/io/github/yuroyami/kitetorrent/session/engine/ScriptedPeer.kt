@@ -86,6 +86,7 @@ object ScriptedPeer {
         val duplex = FakeDuplex()
         for (msg in script) duplex.feed(msg.encode())
         val hello = Handshake.of(session.torrent.wireInfoHash(), peerId(id), reserved)
+        session.start()
         session.acceptInbound(duplex, {}, hello)
         return sent(duplex)
     }
@@ -103,6 +104,7 @@ object ScriptedPeer {
         val duplex = FakeDuplex(waitForMore = true, remoteAddress = address)
         val id = Digest32.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
         val hello = Handshake.of(session.torrent.wireInfoHash(), id, Handshake.defaultReserved())
+        session.start()
         val peer = launch { session.acceptInbound(duplex, { duplex.end() }, hello) }
         duplex.feed(PeerMessage.HaveAll.encode())
         duplex.feed(PeerMessage.Unchoke.encode())

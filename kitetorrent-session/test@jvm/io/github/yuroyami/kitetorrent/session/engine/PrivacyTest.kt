@@ -3,16 +3,26 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
+import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
+import io.github.yuroyami.kitetorrent.extensions.UtPex
+import io.github.yuroyami.kitetorrent.protocol.Handshake
+import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.net.bindUdp
+import io.github.yuroyami.kitetorrent.session.net.connectTcp
+import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
+import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import java.net.ConnectException
 import java.net.Socket
 import kotlin.test.Test
@@ -25,6 +35,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What leaves the machine, and which way, under a proxy, in anonymous mode and for private torrents. */
@@ -53,7 +64,7 @@ class PrivacyTest {
             assertEquals("started", request.query("event"))
             assertEquals(engine.boundListenPort.toString(), request.query("port"))
             assertEquals("KiteTorrent", request.headers["user-agent"])
-            engine.shutdownGraceful()
+            engine.close()
         }
     }
 
@@ -89,7 +100,7 @@ class PrivacyTest {
                         assertTrue("KT" !in tracker.requests.first().query("peer_id")!!)
                         // nobody can connect to us
                         assertFailsWith<ConnectException> { Socket("127.0.0.1", engine.boundListenPort).close() }
-                        engine.shutdown()
+                        engine.close()
                     }
                 }
             }
@@ -114,7 +125,7 @@ class PrivacyTest {
                 delay(500)
                 assertEquals(0, origin.requests.size)
                 assertEquals(0, udp.received.size)
-                engine.shutdown()
+                engine.close()
             }
         }
     }
@@ -130,7 +141,7 @@ class PrivacyTest {
             engine.awaitAlert<TrackerErrorAlert>()
             engine.bootstrapDht(listOf("127.0.0.1" to udp.port))
             assertEquals(0, udp.received.size)
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -145,7 +156,7 @@ class PrivacyTest {
             }
             assertNotNull(before)
             assertEquals(before, engine.network.proxy)
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -157,7 +168,7 @@ class PrivacyTest {
             engine.start()
             engine.applySettings(SettingsPack().apply { setInt(IntSetting.ACTIVE_LIMIT, 7) })
             assertEquals(proxy.port, engine.network.proxy?.port)
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -211,7 +222,7 @@ class PrivacyTest {
                     assertNull(engine.proxyError)
                     ask()
                     assertTrue(direct() > before)
-                    engine.shutdown()
+                    engine.close()
                 }
             }
         }
@@ -232,7 +243,7 @@ class PrivacyTest {
             until("the public torrent in the DHT") { mentions(public.infoHashV1!!.toByteArray()) }
             delay(300)
             assertTrue(!mentions(secret.infoHashV1!!.toByteArray()))
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -253,7 +264,7 @@ class PrivacyTest {
             assertEquals(listOf(1, 1), keys.map { it.size })
             assertNotEquals(keys[0], keys[1])
             assertTrue(keys.flatten().none { it.isNullOrEmpty() || it.trimStart('0').isEmpty() })
-            engine.shutdownGraceful()
+            engine.close()
         }
     }
 
@@ -282,9 +293,260 @@ class PrivacyTest {
                 // the gateway restarts and hands out another port
                 external = 7002
                 until("the new port") { origin.requests.last().query("port") == "7002" }
-                engine.shutdownGraceful()
+                engine.close()
                 // both mappings are taken back
                 assertEquals(2, gateway.received.count { it.data.size == 12 && it.data.copyOfRange(6, 12).all { b -> b == 0.toByte() } })
+            }
+        }
+    }
+
+    @Test
+    fun aRefusedChangeLeavesEverythingAsItWas() = engineTest { scope ->
+        val engine = engine(scope)
+        engine.start()
+        assertFailsWith<IllegalArgumentException> {
+            engine.applySettings(SettingsPack().apply {
+                setBool(BoolSetting.ANONYMOUS_MODE, true)
+                setInt(IntSetting.PROXY_TYPE, ProxyType.SOCKS5)
+            })
+        }
+        // We do not claim to be anonymous either.
+        assertTrue(!engine.settings.getBool(BoolSetting.ANONYMOUS_MODE))
+        assertTrue(!engine.network.requireProxy)
+        Socket("127.0.0.1", engine.boundListenPort).close()
+        engine.close()
+    }
+
+    @Test
+    fun nothingGoesOutDirectlyBeforeTheStartEither() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce() }.use { origin ->
+            for (change in listOf<SettingsPack.() -> Unit>({ setBool(BoolSetting.ANONYMOUS_MODE, true) }, { proxy(ProxyType.SOCKS5, 1) })) {
+                val engine = engine(scope, change = change)
+                engine.discoverPeers(testTorrent(data).infoHashV1!!, listOf("http://127.0.0.1:${origin.port}/announce"))
+                assertFailsWith<Exception> { engine.network.connectTcp("127.0.0.1", origin.port) }
+                assertEquals(0, origin.requests.size)
+                engine.close()
+            }
+        }
+    }
+
+    @Test
+    fun becomingAnonymousDropsPeersAndTheListenerAndGoingBackBringsItBack() = engineTest { scope ->
+        val other = engine(scope)
+        other.start()
+        FakeSocks5().use { proxy ->
+            UdpSink.dhtNode().use { node ->
+                for (dht in listOf(false, true)) {
+                    val torrent = testTorrent(data)
+                    val engine = engine(scope, dht = dht, utp = dht) { proxy(ProxyType.SOCKS5, proxy.port); setBool(BoolSetting.PROXY_PEER_CONNECTIONS, false) }
+                    engine.start()
+                    val port = engine.boundListenPort
+                    val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+                    val there = other.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+                    session.connect(listOf(PeerEndpoint("127.0.0.1", other.boundListenPort)))
+                    until("a direct peer") { session.numPeers() == 1 }
+                    val before = session.peerId
+
+                    engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ANONYMOUS_MODE, true) })
+                    assertEquals(0, session.numPeers())
+                    assertNotEquals(before, session.peerId)
+                    assertFailsWith<ConnectException> { Socket("127.0.0.1", port).close() }
+                    until("the other side to notice") { there.numPeers() == 0 }
+
+                    engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ANONYMOUS_MODE, false) })
+                    assertEquals(before, session.peerId)
+                    if (dht) assertEquals(port, engine.boundListenPort, "TCP and UDP share one port")
+                    there.connect(listOf(PeerEndpoint("127.0.0.1", engine.boundListenPort)))
+                    until("a peer that connects to us") { session.numPeers() == 1 }
+                    engine.close()
+                    there.close()
+                    until("room for the next round") { other.torrents().isEmpty() }
+                }
+            }
+        }
+        other.close()
+    }
+
+    @Test
+    fun anAnonymousEngineAcceptsNobodyOverUtp() = engineTest { scope ->
+        val engine = engine(scope, utp = true)
+        engine.start()
+        val torrent = testTorrent(data)
+        val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+        val network = NetworkRuntime(scope.coroutineContext)
+        val client = UtpSocketManager(network.bindUdp(0), scope).also { it.start() }
+        val hello = Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(3), Handshake.defaultReserved()).encode()
+        suspend fun answered() = withTimeoutOrNull(2_000) {
+            runCatching {
+                val stream = client.connect("127.0.0.1", engine.boundListenPort)
+                stream.write(hello)
+                stream.readExactly(Handshake.LENGTH)
+            }.isSuccess
+        } == true
+        assertTrue(answered())
+        // Going through applySettings would also block UDP, and hide whether this rule holds.
+        engine.settings.setBool(BoolSetting.ANONYMOUS_MODE, true)
+        assertTrue(!answered())
+        client.close()
+        network.close()
+        engine.close()
+    }
+
+    @Test
+    fun peersFromStrangersAreNotOnThisMachine() = engineTest { scope ->
+        val bad = byteArrayOf(127, 0, 0, 1, 0, 99)
+        val badToo = byteArrayOf(169.toByte(), 254.toByte(), 1, 1, 0, 99)
+        HttpOrigin { HttpOrigin.announce(bad, badToo, byteArrayOf(5, 6, 7, 1, 0, 99)) }.use { tracker ->
+            UdpSink.dhtNode(bad, badToo, byteArrayOf(5, 6, 7, 2, 0, 99)).use { node ->
+                FakeSocks5(mapOf("t.example:80" to tracker.port, "9.9.9.9:7" to node.port)).use { proxy ->
+                    val engine = engine(scope, dht = true) {
+                        setBool(BoolSetting.SSRF_MITIGATION, true)
+                        proxy(ProxyType.SOCKS5, proxy.port)
+                    }
+                    engine.start()
+                    engine.bootstrapDht(listOf("9.9.9.9" to 7))
+                    val torrent = testTorrent(data, listOf(listOf("http://t.example/announce")))
+                    val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+                    until("the good peer of the tracker") { "5.6.7.1:99" in proxy.connects }
+                    until("the good peer of the DHT") { "5.6.7.2:99" in proxy.connects }
+
+                    val gossip = FakeDuplex(waitForMore = true, remoteAddress = "9.9.9.8:1")
+                    val pex = UtPex.encode(listOf("127.0.0.1", "169.254.1.1", "5.6.7.3").map { UtPex.peerFromIpv4(it, 99)!! })
+                    gossip.feed(PeerMessage.Extended(ExtensionHandshake.UT_PEX_ID, pex).encode())
+                    val hello = Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(3), Handshake.defaultReserved())
+                    val peer = scope.launch { session.acceptInbound(gossip, { gossip.end() }, hello) }
+                    until("the good peer of the gossip") { "5.6.7.3:99" in proxy.connects }
+                    peer.cancel()
+
+                    val found = engine.discoverPeers(torrent.infoHashV1!!, listOf("http://t.example/announce"))
+                    assertEquals(setOf("5.6.7.1", "5.6.7.2"), found.map { it.host }.toSet())
+                    assertTrue(proxy.connects.none { it.startsWith("127.") || it.startsWith("169.") }, "${proxy.connects}")
+                    engine.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPrivateTorrentIgnoresGossip() = engineTest { scope ->
+        FakeSocks5().use { proxy ->
+            val engine = engine(scope) { proxy(ProxyType.SOCKS5, proxy.port) }
+            engine.start()
+            for (private in listOf(false, true)) {
+                val torrent = testTorrent(data, private = private)
+                val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+                val address = if (private) "5.6.7.2" else "5.6.7.1"
+                val gossip = FakeDuplex(waitForMore = true, remoteAddress = "9.9.9.8:1")
+                gossip.feed(PeerMessage.Extended(ExtensionHandshake.UT_PEX_ID, UtPex.encode(listOf(UtPex.peerFromIpv4(address, 99)!!))).encode())
+                val hello = Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(3), Handshake.defaultReserved())
+                val peer = scope.launch { session.acceptInbound(gossip, { gossip.end() }, hello) }
+                if (!private) until("the public one to connect") { "$address:99" in proxy.connects } else delay(300)
+                peer.cancel()
+            }
+            assertTrue("5.6.7.2:99" !in proxy.connects)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aUdpTrackerHasToBeWhereATrackerCanBe() = engineTest { scope ->
+        UdpSink().use { udp ->
+            val engine = engine(scope) { setBool(BoolSetting.SSRF_MITIGATION, true) }
+            engine.start()
+            // as an address, and as a name that leads there
+            val trackers = listOf("127.0.0.1", "localhost", "[::1]").map { listOf("udp://$it:${udp.port}/announce") }
+            val torrent = testTorrent(data, trackers)
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            val errors = ArrayList<TrackerErrorAlert>()
+            until("three errors") { errors += engine.popAlerts().filterIsInstance<TrackerErrorAlert>(); errors.size >= 3 }
+            engine.discoverPeers(torrent.infoHashV1!!, trackers.flatten())
+            assertEquals(0, udp.received.size)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aPrivateTorrentStaysOutOfTheDhtForGood() = engineTest { scope ->
+        UdpSink.dhtNode().use { node ->
+            val engine = engine(scope, dht = true)
+            engine.dhtMaintainIntervalMs = 5
+            engine.start()
+            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            val secret = testTorrent(data, private = true)
+            val public = testTorrent(data)
+            engine.addTorrent(secret, InMemoryDiskIo(secret.storage))
+            engine.addTorrent(public, InMemoryDiskIo(public.storage))
+            fun announces(hash: ByteArray) = node.received.map { String(it.data, Charsets.ISO_8859_1) }
+                .count { "announce_peer" in it && String(hash, Charsets.ISO_8859_1) in it }
+            until("several rounds of announces") { announces(public.infoHashV1!!.toByteArray()) >= 3 }
+            assertTrue(node.received.none { String(secret.infoHashV1!!.toByteArray(), Charsets.ISO_8859_1) in String(it.data, Charsets.ISO_8859_1) })
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aPrivateTorrentFromAMagnetLinkUsesOnlyThePeersOfItsTrackers() = engineTest { scope ->
+        val torrent = testTorrent(data, private = true)
+        val seeder = engine(scope)
+        seeder.start()
+        val there = seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+        val port = seeder.boundListenPort
+        val address = byteArrayOf(127, 0, 0, 1, (port shr 8).toByte(), port.toByte())
+        UdpSink.dhtNode(address).use { node ->
+            for (tracked in listOf(false, true)) {
+                HttpOrigin { if (tracked) HttpOrigin.announce(address) else HttpOrigin.announce() }.use { tracker ->
+                    val engine = engine(scope, dht = true)
+                    engine.start()
+                    engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+                    val link = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&tr=http://127.0.0.1:${tracker.port}/announce")
+                    val session = assertNotNull(engine.addMagnet(link) { InMemoryDiskIo(it.storage) })
+                    if (tracked) until("the peer") { session.numPeers() == 1 }
+                    else {
+                        delay(500)
+                        assertEquals(0, there.numPeers())
+                    }
+                    engine.close()
+                }
+            }
+        }
+        seeder.close()
+    }
+
+    @Test
+    fun aGatewayThatMissesOneRequestDoesNotTakeThePort() = engineTest { scope ->
+        var answering = true
+        val gateway = UdpSink(port = 5351) { ask ->
+            when {
+                !answering -> null
+                ask[1].toInt() == 0 -> byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
+                else -> ByteArray(16).also {
+                    it[1] = (ask[1] + 128).toByte()
+                    ask.copyInto(it, 8, 4, 6)
+                    it[10] = (7001 shr 8).toByte(); it[11] = 7001.toByte()
+                    it[14] = 1 // 256 seconds
+                }
+            }
+        }
+        gateway.use {
+            HttpOrigin { HttpOrigin.announce() }.use { origin ->
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings(), gateway = "127.0.0.1")
+                engine.minLeaseRefreshMs = 100
+                engine.start()
+                val url = "http://127.0.0.1:${origin.port}/announce"
+                suspend fun port(): String? {
+                    engine.discoverPeers(testTorrent(data).infoHashV1!!, listOf(url))
+                    return origin.requests.last().query("port")
+                }
+                until("the mapping") { port() == "7001" }
+                answering = false
+                val asked = gateway.received.size
+                delay(1500)
+                assertEquals("7001", port(), "the lease has minutes left")
+                answering = true
+                // The router hears about it before we stop talking to it.
+                engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ANONYMOUS_MODE, true) })
+                assertTrue(gateway.received.drop(asked).count { it.data.size == 12 && it.data.copyOfRange(6, 12).all { b -> b == 0.toByte() } } >= 2)
+                engine.close()
             }
         }
     }

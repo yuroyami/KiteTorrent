@@ -92,8 +92,8 @@ class TwoEngineExchangeTest {
         }
 
         workers.cancel()
-        seeder.shutdown()
-        leecher.shutdown()
+        seeder.close()
+        leecher.close()
 
         assertTrue(
             leecherDisk.snapshot().copyOf(data.size).contentEquals(data),
@@ -136,8 +136,8 @@ class TwoEngineExchangeTest {
         }
 
         workers.cancel()
-        seeder.shutdown()
-        leecher.shutdown()
+        seeder.close()
+        leecher.close()
 
         assertTrue(
             leecherDisk.snapshot().copyOf(data.size).contentEquals(data),
@@ -165,8 +165,8 @@ class TwoEngineExchangeTest {
             session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
             return withTimeoutOrNull(limitMs) { while (!session.isSeeding()) delay(10); true } ?: false
         } finally {
-            seeder.shutdown()
-            leecher.shutdown()
+            seeder.close()
+            leecher.close()
             workers.cancel()
         }
     }

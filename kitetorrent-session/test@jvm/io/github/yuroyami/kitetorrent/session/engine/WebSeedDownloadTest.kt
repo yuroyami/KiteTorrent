@@ -9,6 +9,9 @@ import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.peer.WebSeed
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -33,7 +36,7 @@ class WebSeedDownloadTest {
             until("the download") { session.isSeeding() }
             assertContentEquals(data, disk.snapshot().copyOf(data.size))
             assertTrue(origin.requests.all { it.path == "/dir/t.bin" })
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -49,7 +52,7 @@ class WebSeedDownloadTest {
             val asked = origin.requests.size
             delay(300)
             assertEquals(asked, origin.requests.size)
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -60,6 +63,35 @@ class WebSeedDownloadTest {
             try {
                 val torrent = testTorrent(data)
                 WebSeed(HttpFetcher(null, network) { rules }, "http://127.0.0.1:${origin.port}/t.bin", torrent, 5000).fetchBlock(0, 500, 1000)
+            } finally {
+                network.close()
+            }
+        }
+    }
+
+    @Test
+    fun aServerMayBeSlowButNotSilent() = runBlocking {
+        val answer = "HTTP/1.1 206 Partial Content\r\nContent-Length: 1000\r\nContent-Range: bytes 500-1499/100000\r\n\r\n".encodeToByteArray()
+        for (stalls in listOf(false, true)) ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            thread(isDaemon = true) {
+                runCatching {
+                    val out = server.accept().getOutputStream()
+                    out.write(answer)
+                    // 1.5 seconds in all, or an end after half of it
+                    for (i in 0 until if (stalls) 5 else 10) { out.write(data, 500 + i * 100, 100); Thread.sleep(150) }
+                    Thread.sleep(20_000)
+                }
+            }
+            val network = NetworkRuntime(Dispatchers.IO)
+            try {
+                val seed = WebSeed(HttpFetcher(null, network) { UrlRules(publicOnly = false) }, "http://127.0.0.1:${server.localPort}/t.bin", testTorrent(data), 700)
+                val start = System.nanoTime()
+                val result = runCatching { seed.fetchBlock(0, 500, 1000) }
+                if (!stalls) assertContentEquals(data.copyOfRange(500, 1500), result.getOrThrow())
+                else {
+                    assertTrue(result.isFailure)
+                    assertTrue(System.nanoTime() - start < 5_000_000_000)
+                }
             } finally {
                 network.close()
             }
@@ -133,7 +165,7 @@ class WebSeedDownloadTest {
             val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
             until("the download") { session.isSeeding() }
             assertEquals(setOf("/dir/a", "/dir/b"), origin.requests.map { it.path }.toSet())
-            engine.shutdown()
+            engine.close()
         }
     }
 
@@ -160,7 +192,7 @@ class WebSeedDownloadTest {
                     assertEquals(listOf<String?>("started"), events)
                     assertEquals(listOf<String?>("started", "stopped", "started"), other.requests.map { it.query("event") })
                     assertEquals(data.size.toString(), other.requests.last().query("left"))
-                    engine.shutdown()
+                    engine.close()
                 }
             }
         }

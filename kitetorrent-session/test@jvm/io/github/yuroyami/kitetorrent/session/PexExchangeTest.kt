@@ -125,6 +125,7 @@ class PexExchangeTest {
                 setBool(BoolSetting.SSRF_MITIGATION, false) // the seeder is on loopback
             },
         )
+        session.start()
         session.connect(listOf(PeerEndpoint("127.0.0.1", introPort)))
 
         withTimeout(20_000) {

@@ -12,7 +12,6 @@ import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
@@ -179,7 +178,7 @@ suspend fun NetworkRuntime.connectTcp(
     var opened: TcpConnection? = null
     try {
         return withTimeout(connectTimeoutMs) { dial().also { opened = it } }
-    } catch (e: TimeoutCancellationException) {
+    } catch (e: Throwable) { // out of time, or the caller has gone
         opened?.close()
         throw e
     }

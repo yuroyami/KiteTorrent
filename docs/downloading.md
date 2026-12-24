@@ -67,6 +67,7 @@ session.onStateChanged = { state ->
         TorrentState.DOWNLOADING -> println("downloading")
         TorrentState.SEEDING     -> println("complete, now seeding")
         TorrentState.PAUSED      -> println("paused")
+        TorrentState.CLOSED      -> println("closed")
     }
 }
 ```
@@ -76,7 +77,8 @@ session.onStateChanged = { state ->
 | `CHECKING` | Adopting resume data, or rehashing whatever the disk backend reports as present. With `FileDiskIo` that is nothing unless you call `recheck(full = true)`. |
 | `DOWNLOADING` | Actively requesting blocks from peers. |
 | `SEEDING` | All wanted pieces verified; the session now only uploads. |
-| `PAUSED` | No new peers, no new requests. |
+| `PAUSED` | No peers, no announces, no disk access. Also a torrent that waits in the queue because of `activeLimit`. |
+| `CLOSED` | The torrent has ended for good, and its storage is closed. |
 
 A session that finishes its wanted pieces transitions to `SEEDING` on its own. See [Seeding](seeding.md) for what happens after that.
 
@@ -136,11 +138,13 @@ session.onAlert = { alert ->
 val pending = engine.popAlerts()
 ```
 
+The engine keeps the last 4096 alerts for you. `engine.droppedAlerts` counts those that were lost because nobody took them in time. When a callback such as `onPieceVerified` throws, the download goes on, and a `CallbackErrorAlert` says so.
+
 See [Engine & settings](engine-settings.md) for the full alert catalogue and categories.
 
 ## Pause and resume
 
-Pause stops new connections and new requests without tearing the session down; resume picks back up:
+Pause ends all connections, tells the trackers, and returns when it is over. Resume picks back up:
 
 ```kotlin
 session.pause()
@@ -216,7 +220,7 @@ session.recheck(full = true)   // FileDiskIo reports nothing present without thi
 To persist and restore progress, save the session's resume data and feed it back on the next launch:
 
 ```kotlin
-// before shutdown: capture progress, priorities, and peer state
+// before closing: capture progress, priorities, and peer state
 val params: AddTorrentParams? = session.saveResumeData()
 val bytes = params?.let { ResumeData.write(it) }   // serialize to disk yourself
 
@@ -302,19 +306,21 @@ The session talks to storage only through the `DiskIo` interface, so you choose 
 
 `StorageMode.SPARSE` (the default) lets the filesystem allocate space lazily. `ALLOCATE` reserves the full size in advance. `FileDiskIo` does its random access through a tiny `expect`/`actual` (a `RandomAccessFile` on JVM and Android, POSIX on iOS), which is why this backend lives in `:kitetorrent-session` rather than the pure core.
 
-## Shutting down
+## Closing
 
-When you are done with a torrent, shut the session down so its connections and file handles are released:
-
-```kotlin
-session.shutdown()
-```
-
-To stop everything and capture DHT state for next time, shut the whole engine down gracefully:
+When you are done with a torrent, close it, so that its connections and file handles are released. It leaves the engine then, and cannot be started again:
 
 ```kotlin
-val dhtState: ByteArray? = engine.shutdownGraceful()
+session.close()
 ```
+
+To end everything and keep the DHT state for next time, close the whole engine. This takes a few seconds at most, because trackers and the router are told:
+
+```kotlin
+val dhtState: ByteArray? = engine.close()
+```
+
+Both return when nothing is running any more, and calling them twice does no harm. `cancel()` ends either of them at once and without telling anyone, which is also what happens when the scope of the engine ends.
 
 ---
 

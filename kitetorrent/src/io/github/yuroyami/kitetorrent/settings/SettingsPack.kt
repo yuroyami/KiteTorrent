@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.settings
 
+import kotlin.concurrent.Volatile
+
 /**
  * A collection of session-setting overrides. The pure-Kotlin port of libtorrent's
  * `settings_pack` (`settings_pack.hpp` / `settings_pack.cpp`).
@@ -15,21 +17,30 @@ package io.github.yuroyami.kitetorrent.settings
  * value for getters, matching the defensive behaviour of the C++ accessors.
  *
  * Unlike the C++ version, which keeps its vectors sorted for binary search, this port
- * uses plain hash maps. The semantics (override-or-default, last-write-wins) are
+ * uses hash maps. The semantics (override-or-default, last-write-wins) are
  * identical; only the storage layout differs.
+ *
+ * The maps are replaced and never changed, so a pack can be read while it is written to: a
+ * reader sees each setting as it was before or as it is after. Two writers at the same time have
+ * to take turns, or one of them may be lost.
  */
 class SettingsPack {
 
-    private val strings = HashMap<Int, String>()
-    private val ints = HashMap<Int, Int>()
-    private val bools = HashMap<Int, Boolean>()
+    @Volatile
+    private var strings: Map<Int, String> = emptyMap()
+
+    @Volatile
+    private var ints: Map<Int, Int> = emptyMap()
+
+    @Volatile
+    private var bools: Map<Int, Boolean> = emptyMap()
 
     // ---- string accessors ------------------------------------------------------
 
     /** Override the string setting [name] (a [StringSetting] key). No-op if [name] isn't a string key. */
     fun setString(name: Int, value: String) {
         if (!SettingType.isString(name)) return
-        strings[name] = value
+        strings = strings + (name to value)
     }
 
     /**
@@ -50,7 +61,7 @@ class SettingsPack {
     /** Override the int setting [name] (an [IntSetting] key). No-op if [name] isn't an int key. */
     fun setInt(name: Int, value: Int) {
         if (!SettingType.isInt(name)) return
-        ints[name] = value
+        ints = ints + (name to value)
     }
 
     /** The current value of int setting [name]: the override if set, otherwise the default. */
@@ -66,7 +77,7 @@ class SettingsPack {
     /** Override the bool setting [name] (a [BoolSetting] key). No-op if [name] isn't a bool key. */
     fun setBool(name: Int, value: Boolean) {
         if (!SettingType.isBool(name)) return
-        bools[name] = value
+        bools = bools + (name to value)
     }
 
     /** The current value of bool setting [name]: the override if set, otherwise the default. */
@@ -89,17 +100,17 @@ class SettingsPack {
 
     /** Remove all overrides (port of `settings_pack::clear()`). */
     fun clear() {
-        strings.clear()
-        ints.clear()
-        bools.clear()
+        strings = emptyMap()
+        ints = emptyMap()
+        bools = emptyMap()
     }
 
     /** Remove the override for a single setting [name] (port of `settings_pack::clear(int)`). */
     fun clear(name: Int) {
         when {
-            SettingType.isString(name) -> strings.remove(name)
-            SettingType.isInt(name) -> ints.remove(name)
-            SettingType.isBool(name) -> bools.remove(name)
+            SettingType.isString(name) -> strings = strings - name
+            SettingType.isInt(name) -> ints = ints - name
+            SettingType.isBool(name) -> bools = bools - name
         }
     }
 
@@ -128,13 +139,13 @@ class SettingsPack {
             val pack = SettingsPack()
             for (i in StringSettingDefaults.DEFAULTS.indices) {
                 val d = StringSettingDefaults.DEFAULTS[i] ?: continue
-                pack.strings[SettingType.STRING_TYPE_BASE + i] = d
+                pack.setString(SettingType.STRING_TYPE_BASE + i, d)
             }
             for (i in IntSettingDefaults.DEFAULTS.indices) {
-                pack.ints[SettingType.INT_TYPE_BASE + i] = IntSettingDefaults.DEFAULTS[i]
+                pack.setInt(SettingType.INT_TYPE_BASE + i, IntSettingDefaults.DEFAULTS[i])
             }
             for (i in BoolSettingDefaults.DEFAULTS.indices) {
-                pack.bools[SettingType.BOOL_TYPE_BASE + i] = BoolSettingDefaults.DEFAULTS[i]
+                pack.setBool(SettingType.BOOL_TYPE_BASE + i, BoolSettingDefaults.DEFAULTS[i])
             }
             return pack
         }

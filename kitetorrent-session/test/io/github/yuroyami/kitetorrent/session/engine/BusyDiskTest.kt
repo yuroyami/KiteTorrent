@@ -56,7 +56,7 @@ class BusyDiskTest {
         ScriptedPeer.withSession(torrent, disk, settings) { session ->
             val alerts = ArrayList<Alert>()
             session.onAlert = { alerts += it }
-            session.recheck()
+            session.start()
             disk.gate = CompletableDeferred()
             disk.most = 0
             val duplex = FakeDuplex(waitForMore = true)

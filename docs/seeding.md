@@ -239,7 +239,7 @@ val engine = KiteTorrentEngine(
 The session exposes its state and peer count directly:
 
 ```kotlin
-println("state: ${session.state}")        // CHECKING / DOWNLOADING / SEEDING / PAUSED
+println("state: ${session.state}")        // CHECKING / DOWNLOADING / SEEDING / PAUSED / CLOSED
 println("peers: ${session.numPeers()}")
 println("complete: ${session.progress() * 100}%")
 ```

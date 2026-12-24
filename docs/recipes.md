@@ -132,9 +132,9 @@ for (file in torrent.files) {
 
 ## Resume an interrupted download
 
-Before shutting down, ask the session for its resume data and persist the bytes. Next launch, read them back into an `AddTorrentParams` and pass it as the `resume` argument. The session adopts the saved piece bitfield and continues from there.
+Before you close the engine, ask the session for its resume data and persist the bytes. Next launch, read them back into an `AddTorrentParams` and pass it as the `resume` argument. The session adopts the saved piece bitfield and continues from there.
 
-=== "Save on shutdown"
+=== "Save before closing"
 
     ```kotlin
     import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData

@@ -73,6 +73,6 @@ class QueueManagementTest {
         assertEquals(TorrentState.PAUSED, activeOne.state, "the manually-paused torrent stays paused")
 
         runtime.cancel()
-        engine.shutdown()
+        engine.close()
     }
 }

@@ -30,7 +30,7 @@ class NegotiatedMessagesTest {
 
     private suspend fun seeding(body: suspend (TorrentSession) -> Unit) = empty { session ->
         ScriptedPeer.fill(session.disk, torrent, data)
-        session.recheck()
+        session.start()
         assertTrue(session.isSeeding())
         body(session)
     }
@@ -43,6 +43,7 @@ class NegotiatedMessagesTest {
         val duplex = object : FakeStream(script.toList()) {
             override suspend fun atEnd() { counts.complete(session.pieceAvailability().toList()) }
         }
+        session.start()
         session.acceptInbound(duplex, {}, Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(9)))
         return counts.await()
     }

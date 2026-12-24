@@ -97,6 +97,7 @@ class MaxConnectionsTest {
             settings = SettingsPack().apply { setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED) },
         ).apply { maxPeers = 1 }
 
+        session.start()
         session.connect(listOf(PeerEndpoint("127.0.0.1", s1.localPort), PeerEndpoint("127.0.0.1", s2.localPort)))
 
         delay(2_000) // let both dials resolve

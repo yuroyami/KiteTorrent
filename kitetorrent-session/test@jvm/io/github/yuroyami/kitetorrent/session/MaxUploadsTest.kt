@@ -94,7 +94,7 @@ class MaxUploadsTest {
         assertEquals(1, session.numUnchoked(), "max_uploads=1 must keep exactly one peer unchoked")
 
         workers.cancel()
-        seeder.shutdown()
+        seeder.close()
         runtime.close()
     }
 }

@@ -103,6 +103,7 @@ class LoopbackDownloadTest {
             // this fake seeder speaks plaintext only, so exercise the plaintext dial path
             settings = SettingsPack().apply { setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED) },
         )
+        session.start()
         session.connect(listOf(PeerEndpoint("127.0.0.1", port)))
 
         withTimeout(20_000) {

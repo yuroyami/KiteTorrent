@@ -90,8 +90,8 @@ class SuperSeedTest {
         }
 
         workers.cancel()
-        seeder.shutdown()
-        leecher.shutdown()
+        seeder.close()
+        leecher.close()
 
         assertTrue(
             leecherDisk.snapshot().copyOf(data.size).contentEquals(data),

@@ -98,8 +98,8 @@ class UtpEngineExchangeTest {
             )
         } finally {
             workers.cancel()
-            seeder?.shutdown()
-            leecher?.shutdown()
+            seeder?.close()
+            leecher?.close()
         }
     }
 }

@@ -8,6 +8,7 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.protocol.PeerWireException
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One BitTorrent peer session over a single byte-duplex. This is the coroutine port
@@ -59,6 +60,8 @@ class PeerConnection(
     dht: Boolean = false,
     /** How long the peer may take to accept a message before it counts as gone, or 0 for no limit. */
     writeTimeoutMs: Long = 0,
+    /** How long the peer may take for one whole message, keep-alives included, or 0 for no limit. */
+    private val readTimeoutMs: Long = 0,
 ) {
     private val outbox = Outbox(conn, writeTimeoutMs)
 
@@ -293,23 +296,28 @@ class PeerConnection(
         onMessage: suspend (PeerMessage) -> Unit,
     ) {
         while (true) {
-            // 4-byte big-endian length prefix. readExactly throws at end-of-stream;
-            // we let that propagate as loop termination (see receiveLoopCatching).
-            val lenBytes = conn.readExactly(4)
-            val len = readUInt32BE(lenBytes)
-
-            if (len == 0L) {
+            val body = if (readTimeoutMs <= 0) readFrame(maxMessageLength) else {
+                withTimeoutOrNull(readTimeoutMs) { readFrame(maxMessageLength) }
+                    ?: throw ProtocolException("$remoteAddress sent no whole message for $readTimeoutMs ms")
+            }
+            if (body.isEmpty()) {
                 // keep-alive: no id, no body. write_keepalive() sends {0,0,0,0}.
                 onMessage(PeerMessage.KeepAlive)
                 continue
             }
-            if (len > maxMessageLength) throw BadFrameLengthException(len, maxMessageLength)
-
-            val body = conn.readExactly(len.toInt())
             val msg = PeerMessage.decode(body)
             applyIncoming(msg)
             onMessage(msg)
         }
+    }
+
+    /** The body of the next message, which is empty for a keep-alive. */
+    private suspend fun readFrame(maxMessageLength: Int): ByteArray {
+        // 4-byte big-endian length prefix. readExactly throws at end-of-stream;
+        // we let that propagate as loop termination (see receiveLoopCatching).
+        val len = readUInt32BE(conn.readExactly(4))
+        if (len > maxMessageLength) throw BadFrameLengthException(len, maxMessageLength)
+        return conn.readExactly(len.toInt())
     }
 
     /**

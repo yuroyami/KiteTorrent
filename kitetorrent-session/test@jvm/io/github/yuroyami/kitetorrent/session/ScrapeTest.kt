@@ -89,7 +89,7 @@ class ScrapeTest {
 
         workers.cancel()
         trackerSock.close()
-        engine.shutdown()
+        engine.close()
         runtime.close()
     }
 }

@@ -87,8 +87,8 @@ class MagnetEndToEndTest {
         withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
 
         workers.cancel()
-        seeder.shutdown()
-        leecher.shutdown()
+        seeder.close()
+        leecher.close()
 
         assertTrue(
             leecherDisk!!.snapshot().copyOf(data.size).contentEquals(data),

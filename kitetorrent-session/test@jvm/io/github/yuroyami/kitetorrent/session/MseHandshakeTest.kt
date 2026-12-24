@@ -202,7 +202,7 @@ class MseHandshakeTest {
             assertTrue(answered(keyed))
             assertFalse(answered(other), "the key selected another torrent")
         } finally {
-            engine.shutdown()
+            engine.close()
             network.close()
             workers.cancel()
         }

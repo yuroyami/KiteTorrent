@@ -182,7 +182,7 @@ println("found ${peers.size} peers")
 To carry DHT routing state across runs (so you do not bootstrap from cold every time), save and restore it:
 
 ```kotlin
-val state: ByteArray? = engine.saveDhtState()   // persist on shutdown
+val state: ByteArray? = engine.saveDhtState()   // keep it for the next run
 // ...next launch:
 if (state != null) engine.restoreDhtState(state)
 ```

@@ -5,6 +5,7 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.CallbackErrorAlert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
@@ -42,6 +43,7 @@ import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
+import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
@@ -80,10 +82,18 @@ import io.github.yuroyami.kitetorrent.torrent.resume.TorrentFlags
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -102,12 +112,29 @@ internal class EngineLinks(
     val advertisedPort: (() -> Int)? = null,
     /** The UDP port of the DHT node, or 0 when there is none. */
     val dhtPort: () -> Int = { 0 },
+    /** Looks for peers in the DHT and announces there. Called whenever the torrent becomes active. */
+    val searchDht: suspend () -> Unit = {},
     /** The announce key for this torrent, or 0 to make one up. */
     val trackerKey: Int = 0,
-)
+    /** One permit for each connection that is being set up, over all torrents. */
+    val halfOpen: Semaphore = Semaphore(MAX_HALF_OPEN),
+) {
+    companion object {
+        /** How many connections may be on their way at a time, from the first packet to the end of the handshakes. */
+        const val MAX_HALF_OPEN = 64
+    }
+}
 
 /** The lifecycle state of a torrent. A small port of libtorrent's `torrent_status::state_t`. */
-enum class TorrentState { CHECKING, DOWNLOADING, SEEDING, PAUSED }
+enum class TorrentState {
+    CHECKING,
+    DOWNLOADING,
+    SEEDING,
+    PAUSED,
+
+    /** It has ended for good, and its storage is closed. */
+    CLOSED,
+}
 
 /**
  * The download/upload engine for a single torrent. It is the live counterpart of
@@ -150,18 +177,30 @@ enum class TorrentState { CHECKING, DOWNLOADING, SEEDING, PAUSED }
  *  - **Verified resume**, **state machine**, **pause/resume**, **priorities** and
  *    **[sequentialDownload]** as before.
  *
- * A single [Mutex] guards all shared state (picker, [have], the peer set); sends happen
- * outside the lock. Every read and write of that state must hold the mutex.
+ * ## Lifetime
+ *
+ * Everything that a torrent runs belongs to it. While it is not paused there is one group of
+ * coroutines for its connections, announces, web seeds and tick, and [pause] and [close] end that
+ * group and wait for it before they touch the disk. So nothing of it can happen afterwards. The
+ * torrent as a whole is a child of the scope it was given: cancelling that ends it as well, and
+ * [close] does so properly, with a goodbye to the trackers. Either way its [disk] is closed.
+ *
+ * ## Shared state
+ *
+ * [lock] guards the picker, [have], the peer set and all that belongs to a peer. Sends happen
+ * outside of it. [transitions] is held while the torrent starts, pauses, resumes or closes, and
+ * may be held for long. It comes before [lock], never after it. Callbacks run after the change
+ * they tell about is complete, and an exception in one of them changes nothing.
  */
 class TorrentSession(
     val torrent: TorrentInfo,
     val disk: DiskIo,
     private val network: NetworkRuntime,
-    private val scope: CoroutineScope,
-    val peerId: Sha1Hash = generatePeerId(),
+    scope: CoroutineScope,
+    peerId: Sha1Hash = generatePeerId(),
     val listenPort: Int = 6881,
     private val httpTracker: HttpTracker? = null,
-    var maxPeers: Int = 50, // per-torrent connection cap (`max_connections`); settable live
+    maxPeers: Int = 50,
     private val tickIntervalMs: Long = 1000,
     private val settings: SettingsPack = SettingsPack(),
     private val utp: UtpSocketManager? = null,
@@ -178,6 +217,23 @@ class TorrentSession(
     /** Optional IP blocklist consulted before every outbound dial (`apply_ip_filter`). */
     private val ipFilter: IpFilter? = null,
 ) {
+    /** The parent of all that this torrent runs, and with [close] the end of it. */
+    private val job = SupervisorJob(scope.coroutineContext[Job])
+    private val work = CoroutineScope(scope.coroutineContext + job)
+
+    /** What runs while the torrent is not paused. Only a holder of [transitions] replaces it. */
+    @Volatile
+    private var activity: CoroutineScope? = null
+
+    /** Who we are to peers and trackers. It changes when the engine becomes anonymous. */
+    @Volatile
+    var peerId: Sha1Hash = peerId
+        private set
+
+    /** The most connections this torrent has at a time (`max_connections`). Settable live. */
+    @Volatile
+    var maxPeers: Int = maxPeers
+
     // the 20-byte wire info-hash: v1 when present, else the truncated v2 hash (BEP-52)
     private val infoHash: Sha1Hash = torrent.wireInfoHash()
 
@@ -209,6 +265,8 @@ class TorrentSession(
     private val chokeRoundEveryTicks = secondsToTicks(settings.getInt(IntSetting.UNCHOKE_INTERVAL))
     private val pexIntervalTicks = secondsToTicks(PEX_INTERVAL_SECONDS)
     private val peerTimeoutMs = settings.getInt(IntSetting.PEER_TIMEOUT).coerceAtLeast(1) * 1000L
+    private val connectTimeoutMs = settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L
+    private val handshakeTimeoutMs = settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L
     private val outEncPolicy = settings.getInt(IntSetting.OUT_ENC_POLICY) // MSE: forced/enabled/disabled
     private val allowedEncLevel = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL)
     private val maxSuggestPieces = settings.getInt(IntSetting.MAX_SUGGEST_PIECES)
@@ -235,6 +293,17 @@ class TorrentSession(
      */
     private val attemptedEndpoints = LinkedHashSet<PeerEndpoint>()
 
+    private class Dial(val peer: PeerEndpoint, val discovered: Boolean)
+
+    /** Peers to connect to as soon as there is room. When there are too many, the oldest are dropped. */
+    private val dialQueue = Channel<Dial>(MAX_QUEUED_DIALS, BufferOverflow.DROP_OLDEST)
+
+    /** The ones that a connection is being made to right now. */
+    private val dialing = HashSet<PeerEndpoint>()
+
+    /** Tells the dispatcher of [dialQueue] that there may be room again. */
+    private val roomSignal = Channel<Unit>(Channel.CONFLATED)
+
     /**
      * The trackers by tier (BEP 12), in the order in which they are tried. The one that answered
      * last is at the front of its tier. Only a holder of [announcing] replaces this.
@@ -243,8 +312,26 @@ class TorrentSession(
     private var tiers: List<List<AnnounceEntry>> =
         torrent.announceTiers.mapIndexed { tier, urls -> urls.distinct().map { AnnounceEntry(it, tier) } }
 
-    /** Held while the torrent pauses, resumes or shuts down, so that these do not mix. */
     private val transitions = Mutex()
+    private var started = false
+
+    @Volatile
+    private var closed = false
+
+    /** Whether we know which pieces are on disk. Until then nobody is told about any. */
+    @Volatile
+    private var checked = false
+
+    /** Look at every piece in the next check, and not only at those the disk layer may have. */
+    private var checkAll = false
+
+    /** Set by resume data: only these pieces need a look, because the rest is known. */
+    private var unchecked: List<Int>? = null
+
+    /** It is paused because of the engine's `active_limit`, and not because someone asked for it. */
+    @Volatile
+    internal var isQueued = false
+        private set
 
     /** Held for one round of announces at a time. */
     private val announcing = Mutex()
@@ -255,9 +342,6 @@ class TorrentSession(
     /** The BEP 7 `key`, which lets a tracker recognise us at another address. */
     @Volatile
     private var trackerKey = 0
-
-    @Volatile
-    private var webSeedJob: Job? = null
 
     /** Monotonic seconds since session construction, the clock the announce scheduler uses. */
     private val monotonicStart = kotlin.time.TimeSource.Monotonic.markNow()
@@ -271,8 +355,6 @@ class TorrentSession(
     @Volatile
     private var completeSent = false
 
-    private var tickStarted = false
-    private var tickJob: Job? = null
     private var tickCounter = 0
     private var chokeRoundCounter = 0
     private var currentOptimistic: PeerContext? = null
@@ -412,6 +494,14 @@ class TorrentSession(
     init {
         val lastBlocks = (torrent.storage.pieceSize(numPieces - 1) + blockSize - 1) / blockSize
         picker.setBlocksInLastPiece(lastBlocks)
+        // The scope may be cancelled without a word to us, and the disk has to be closed even so.
+        work.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { transitions.withLock { endLocked(goodbye = false) } }
+            }
+        }
     }
 
     private fun secondsToTicks(seconds: Int): Int =
@@ -441,19 +531,53 @@ class TorrentSession(
     // --- lifecycle ---------------------------------------------------------------
 
     /**
-     * Adopt fast-resume state, or [recheck] when there's none, then start the maintenance
-     * tick, announce, and connect to peers. With [resumeData] present the saved `have`
-     * bitfield is *trusted* (no rehash). That is what fast resume is for: restarts skip the
-     * full-disk re-read [recheck] would otherwise do.
+     * Start, and return after the first round of announces. The pieces on disk are checked first,
+     * unless there is resume data: that is trusted, which is what makes a fast resume fast. Peers
+     * passed to [connect] before this are connected to now.
+     *
+     * If the disk fails during the check, the torrent is paused and [storageError] says why. Does
+     * nothing if it has started already. A paused torrent starts when it is resumed.
      */
     suspend fun start() {
-        if (resumeData != null) applyResumeData(resumeData) else recheck()
-        ensureTick()
-        if (paused) return
-        setState(if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING)
-        startWebSeeds()
-        announceAndWait()
+        val round = transitions.withLock {
+            if (closed || started) return
+            started = true
+            resumeData?.let { adoptResumeData(it) }
+            if (paused) return
+            activateLocked()
+        }
+        joinOrCancel(round)
     }
+
+    /**
+     * Begin all that a torrent does while it is not paused. The result is the start of it, which
+     * ends with the first round of announces. Hold [transitions], with nothing running.
+     */
+    private fun activateLocked(): Job {
+        val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
+        activity = scope
+        setState(if (checked) idleState else TorrentState.CHECKING)
+        return scope.launch {
+            if (!checked && !checkFiles()) return@launch
+            scope.launch { runTicks() }
+            scope.launch { dispatchDials(scope) }
+            startWebSeeds(scope)
+            if (openDiscovery) scope.launch { links.searchDht() }
+            connectDiscovered(announceRound())
+        }.also { announceJob = it }
+    }
+
+    /** End all that [activateLocked] began, and wait until it is over. Hold [transitions]. */
+    private suspend fun deactivateLocked() {
+        val scope = activity ?: return
+        activity = null
+        scope.coroutineContext.job.cancelAndJoin()
+        lock.withLock { dialing.clear() }
+    }
+
+    /** What [state] is when nothing special is going on. */
+    @Volatile
+    private var idleState = TorrentState.DOWNLOADING
 
     /**
      * Apply fast-resume [atp] without hashing: whole pieces in [AddTorrentParams.havePieces]
@@ -463,8 +587,14 @@ class TorrentSession(
      * the partial-piece progress already on disk. Saved stats, the sequential flag and
      * piece/file priorities are restored too. The port of `torrent` adopting resume data.
      */
-    suspend fun applyResumeData(atp: AddTorrentParams) {
-        setState(TorrentState.CHECKING)
+    suspend fun applyResumeData(atp: AddTorrentParams) = transitions.withLock {
+        adoptResumeData(atp)
+        checkFiles()
+        Unit
+    }
+
+    /** Take over what [atp] says. This does not touch the disk, so a queued torrent can do it too. */
+    private suspend fun adoptResumeData(atp: AddTorrentParams) {
         lock.withLock {
             val hp = atp.havePieces
             for (i in 0 until minOf(numPieces, hp.size())) {
@@ -480,13 +610,21 @@ class TorrentSession(
                     if (blocks.getBit(b)) picker.markAsFinished(PieceBlock(piece, b))
                 }
             }
+            if (atp.filePriorities.isNotEmpty()) {
+                for (i in 0 until minOf(filePriorities.size, atp.filePriorities.size)) filePriorities[i] = atp.filePriorities[i]
+                applyFilePrioritiesLocked()
+            }
+            // after those of the files, because these are more exact
             for (p in 0 until minOf(numPieces, atp.piecePriorities.size)) {
                 picker.setPiecePriority(p, atp.piecePriorities[p])
             }
+            // the file may have been damaged or edited, and a negative total means nothing
+            downloadedBytes = atp.totalDownloaded.coerceAtLeast(0L)
+            uploadedBytes = atp.totalUploaded.coerceAtLeast(0L)
+            // It was saved between the last block and the check of the piece, which nobody else will do.
+            unchecked = atp.unfinishedPieces.keys.filter { it in 0 until numPieces && !picker.havePiece(it) && picker.isPieceWritten(it) }
         }
-        // the file may have been damaged or edited, and a negative total means nothing
-        downloadedBytes = atp.totalDownloaded.coerceAtLeast(0L)
-        uploadedBytes = atp.totalUploaded.coerceAtLeast(0L)
+        checked = false
         if (atp.maxConnections > 0) maxPeers = atp.maxConnections // per-torrent max_connections
         if (atp.maxUploads > 0) uploadSlots = atp.maxUploads // per-torrent max_uploads
         if (atp.hasFlag(TorrentFlags.SEQUENTIAL_DOWNLOAD)) sequentialDownload = true
@@ -495,13 +633,6 @@ class TorrentSession(
         if (atp.trackerKey != 0 && !anonymous()) trackerKey = atp.trackerKey
         completeSent = atp.completeSent
         completedOwed = !completeSent && downloadedBytes > 0 && isSeedingLocked()
-        // It was saved between the last block and the check of the piece, which nobody else will do.
-        val unchecked = lock.withLock { atp.unfinishedPieces.keys.filter { it in 0 until numPieces && !picker.havePiece(it) && picker.isPieceWritten(it) } }
-        for (piece in unchecked) verifyPiece(piece)
-        for ((idx, pr) in atp.filePriorities.withIndex()) {
-            if (idx < filePriorities.size) setFilePriority(idx, pr)
-        }
-        setState(if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING)
     }
 
     /**
@@ -533,7 +664,7 @@ class TorrentSession(
         }
         var flags = TorrentFlags.DEFAULT_FLAGS
         if (sequentialDownload) flags = flags or TorrentFlags.SEQUENTIAL_DOWNLOAD
-        if (paused) flags = flags or TorrentFlags.PAUSED
+        if (paused && !isQueued) flags = flags or TorrentFlags.PAUSED
         if (superSeeding) flags = flags or TorrentFlags.SUPER_SEEDING
         // trackers + tiers preserved in announce order (libtorrent write_resume_data's "trackers"/"tier")
         val announceEntries = tiers.flatten()
@@ -570,30 +701,79 @@ class TorrentSession(
     }
 
     /**
-     * Verified resume: for each candidate piece, hash the bytes on disk and claim it only
-     * if the hash matches the torrent's piece hash. [full] = true rehashes every piece
-     * (use after a crash); otherwise it only checks pieces the disk layer reports present.
+     * Compare what is on disk with the hashes of the torrent, and return when that is done. What
+     * does not match any more is downloaded again. The connections are closed for the time it
+     * takes. [full] looks at every piece, which is right after a crash. Otherwise only the ones the
+     * disk layer may have are read.
      */
     suspend fun recheck(full: Boolean = false) {
+        val check = transitions.withLock {
+            if (closed) return
+            val goOn = started && !paused
+            withContext(NonCancellable) { deactivateLocked() }
+            checked = false
+            checkAll = full
+            unchecked = null
+            val done = CompletableDeferred<Unit>()
+            checkDone = done
+            if (goOn) {
+                activateLocked()
+            } else {
+                val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
+                activity = scope
+                scope.launch { checkFiles() }
+            }.invokeOnCompletion { done.complete(Unit) } // also when it is paused in the middle
+            done
+        }
+        check.await()
+    }
+
+    /** Completed when [checkFiles] is through. */
+    @Volatile
+    private var checkDone: CompletableDeferred<Unit>? = null
+
+    /** Find out which pieces we have. False if the disk failed, and then the torrent stops. */
+    private suspend fun checkFiles(): Boolean {
         setState(TorrentState.CHECKING)
-        val candidates = if (full) BooleanArray(numPieces) { true } else disk.checkExistingFiles()
+        try {
+            val known = unchecked
+            if (known != null) for (piece in known) verifyPiece(piece) else checkPieces(checkAll)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            storageFailed("the check of the files failed: ${e.message}")
+        }
+        if (storageError != null) {
+            if (paused) setState(TorrentState.PAUSED) // otherwise it pauses now
+            return false
+        }
+        checked = true
+        unchecked = null
+        checkAll = false
+        idleState = if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING
+        setState(if (paused) TorrentState.PAUSED else idleState)
+        checkDone?.complete(Unit)
+        return true
+    }
+
+    private suspend fun checkPieces(all: Boolean) {
+        val candidates = if (all) null else disk.checkExistingFiles()
         for (i in 0 until numPieces) {
-            if (i >= candidates.size || !candidates[i]) continue
-            val matches = try {
+            val matches = if (candidates != null && (i >= candidates.size || !candidates[i])) false else try {
                 pieceHashMatches(i)
             } catch (_: MissingDataException) {
-                false // not downloaded yet, which is what a recheck is here to find out
+                false // not downloaded yet, which is what this is here to find out
             }
-            if (matches) {
-                lock.withLock {
-                    if (!picker.havePiece(i)) {
-                        picker.pieceFlushed(i)
-                        have.setBit(i)
-                    }
+            lock.withLock {
+                if (matches && !picker.havePiece(i)) {
+                    picker.pieceFlushed(i)
+                    have.setBit(i)
+                } else if (!matches && picker.havePiece(i)) {
+                    picker.weDontHave(i)
+                    have.clearBit(i)
                 }
             }
         }
-        setState(if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING)
     }
 
     /**
@@ -660,26 +840,41 @@ class TorrentSession(
     }
 
     /**
-     * Connect to up to [maxPeers] of the given endpoints, each on its own coroutine. They are taken
-     * as they are: an application may well know a peer on this very machine.
+     * Connect to the given endpoints, as far as there is room for them, now or when others leave.
+     * They are taken as they are: an application may well know a peer on this very machine. While
+     * the torrent is paused or has not started, they wait.
      */
-    fun connect(peers: List<PeerEndpoint>) = dialAll(peers, discovered = false)
+    fun connect(peers: List<PeerEndpoint>) {
+        for (peer in peers.distinct()) dialQueue.trySend(Dial(peer, discovered = false))
+    }
 
     /**
      * Connect to endpoints that someone else named: a tracker, a peer or the DHT. They are not
      * trusted, and what cannot be a peer is dropped.
      */
-    internal suspend fun connectDiscovered(peers: List<PeerEndpoint>) {
-        val connected = lock.withLock { this.peers.values.mapNotNullTo(HashSet()) { it.reachable } }
-        val usable = peers.asSequence().filter { it !in connected && mayBePeer(it) }.take(maxPeers).toList()
-        dialAll(usable, discovered = true)
+    internal fun connectDiscovered(peers: List<PeerEndpoint>) {
+        for (peer in peers.distinct()) if (mayBePeer(peer)) dialQueue.trySend(Dial(peer, discovered = true))
     }
 
-    private fun dialAll(peers: List<PeerEndpoint>, discovered: Boolean) {
-        if (paused) return
-        ensureTick()
-        for (peer in peers.asSequence().distinct().take(maxPeers)) scope.launch { runPeer(peer, discovered) }
+    /** Take peers from [dialQueue] whenever there is room for one more. */
+    private suspend fun dispatchDials(scope: CoroutineScope) {
+        for (dial in dialQueue) {
+            while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
+            val fresh = lock.withLock { peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer) }
+            if (!fresh) continue
+            scope.launch {
+                try {
+                    runPeer(dial)
+                } finally {
+                    withContext(NonCancellable) { lock.withLock { dialing.remove(dial.peer) } }
+                    roomSignal.trySend(Unit)
+                }
+            }
+        }
     }
+
+    private suspend fun hasRoom(): Boolean =
+        connections?.isFull() != true && lock.withLock { peers.size + dialing.size < maxPeers }
 
     /** False for an endpoint that is no peer's. A name still has to be looked up, which [runPeer] does. */
     private fun mayBePeer(peer: PeerEndpoint): Boolean {
@@ -697,69 +892,118 @@ class TorrentSession(
     }
 
     /**
-     * Pause: stop requesting/serving and disconnect all peers. Idempotent. Sends `event=stopped`
-     * to the trackers and flushes the disk so partial-piece progress is durable.
+     * Pause: end all connections and announces, and return when they are over. Sends
+     * `event=stopped` to the trackers and flushes the disk so partial-piece progress is durable.
+     * Idempotent.
      */
     suspend fun pause() {
-        transitions.withLock { pauseNow() }
-    }
-
-    /** Hold [transitions]. */
-    private suspend fun pauseNow() {
-        val wasPaused = paused
-        val closers = lock.withLock {
-            paused = true
-            peers.values.map { it.close }
+        transitions.withLock {
+            isQueued = false
+            pauseLocked()
         }
-        setState(TorrentState.PAUSED)
-        closers.forEach { runCatching { it() } }
-        webSeedJob?.cancel()
-        runCatching { disk.flush() }
-        if (!wasPaused) announceStopped()
     }
 
-    /** Resume after a [pause]: re-announce and reconnect. */
-    suspend fun resume() {
-        val round = transitions.withLock {
-            // It may have failed just now, and not have got around to pausing.
-            if (!paused && storageError == null) return
-            lock.withLock {
-                storageError = null
-                lostPieces.clear()
-            }
-            paused = false
-            setState(if (isSeedingLocked()) TorrentState.SEEDING else TorrentState.DOWNLOADING)
-            startWebSeeds()
-            launchAnnounce()
+    /** Like [pause], but the engine may resume it when there is a slot again. */
+    internal suspend fun pauseForQueue() = transitions.withLock {
+        if (paused || closed) return@withLock
+        isQueued = true
+        pauseLocked()
+    }
+
+    /** Begin as a queued torrent. This has to come before [start]. */
+    internal fun startInQueue() {
+        isQueued = true
+        paused = true
+        state = TorrentState.PAUSED
+    }
+
+    /** Once begun this goes on to the end, so that the torrent is never half paused. Hold [transitions]. */
+    private suspend fun pauseLocked() {
+        if (paused || closed) return
+        withContext(NonCancellable) {
+            lock.withLock { paused = true }
+            setState(TorrentState.PAUSED)
+            deactivateLocked()
+            runCatching { disk.flush() }
+            announceStopped()
         }
-        joinOrCancel(round)
-    }
-
-    /** Stop the maintenance tick. The owning scope should also be cancelled to drop peers. */
-    fun stop() {
-        tickJob?.cancel()
-        tickJob = null
-        announceJob?.cancel()
-        webSeedJob?.cancel()
     }
 
     /**
-     * Graceful teardown: send `event=stopped` to the trackers, stop the tick, disconnect peers,
-     * then flush and close the disk layer. The suspend complement of [stop] for a clean shutdown
-     * (the port of `torrent::abort` + the `disk_io::release_files`/`close` path). Idempotent.
+     * Resume after a [pause], and return after the first round of announces.
+     *
+     * @throws IllegalStateException if the torrent is closed.
      */
-    suspend fun shutdown() = transitions.withLock {
-        val closers = lock.withLock {
-            paused = true
-            peers.values.map { it.close }
+    suspend fun resume() {
+        joinOrCancel(transitions.withLock { resumeLocked() } ?: return)
+    }
+
+    /** Resume it if the queue still holds it. This does not wait for the trackers. */
+    internal suspend fun resumeFromQueue() {
+        transitions.withLock { if (isQueued && !closed) resumeLocked() }
+    }
+
+    private suspend fun resumeLocked(): Job? {
+        check(!closed) { "the torrent is closed" }
+        // It may have failed just now, and not have got around to pausing.
+        if (!paused && storageError == null) return null
+        lock.withLock {
+            storageError = null
+            lostPieces.clear()
         }
-        webSeedJob?.cancel()
-        announceStopped()
-        stop()
-        closers.forEach { runCatching { it() } }
+        if (!paused && checked) return null // still running, and the next tick asks for blocks again
+        withContext(NonCancellable) { deactivateLocked() }
+        isQueued = false
+        paused = false
+        return if (started) activateLocked() else null
+    }
+
+    /**
+     * Drop all connections and start over as [newPeerId]. This is for when the way out has changed
+     * so much that nothing of the old one may stay, such as when the engine becomes anonymous.
+     */
+    internal suspend fun startOver(newPeerId: Sha1Hash) = transitions.withLock {
+        if (closed) return@withLock
+        withContext(NonCancellable) {
+            val active = activity != null
+            deactivateLocked()
+            peerId = newPeerId
+            trackerKey = 0
+            for (entry in tiers.flatten()) {
+                entry.startSent = false
+                entry.nextAnnounceEpochSecs = 0
+            }
+            if (active && !paused) activateLocked()
+        }
+    }
+
+    /**
+     * End the torrent for good: disconnect the peers, send `event=stopped` to the trackers, flush
+     * and close the disk, and return when all of it is over. The trackers get no more than
+     * `stop_tracker_timeout`. Idempotent. Do not call it from a coroutine of the torrent itself.
+     */
+    suspend fun close() {
+        withContext(NonCancellable) { transitions.withLock { endLocked(goodbye = true) } }
+        job.cancelAndJoin()
+    }
+
+    /** Like [close], but at once and without a word to the trackers. It does not wait until it is over. */
+    fun cancel() {
+        job.cancel()
+    }
+
+    /** Hold [transitions]. */
+    private suspend fun endLocked(goodbye: Boolean) {
+        if (closed) return
+        closed = true
+        isQueued = false
+        lock.withLock { paused = true }
+        deactivateLocked()
+        if (goodbye) announceStopped()
         runCatching { disk.flush() }
         runCatching { disk.close() }
-        Unit
+        dialQueue.close()
+        setState(TorrentState.CLOSED)
     }
 
     // --- priorities ---------------------------------------------------------------
@@ -774,6 +1018,10 @@ class TorrentSession(
      */
     suspend fun setFilePriority(fileIndex: Int, priority: Int) = lock.withLock {
         filePriorities[fileIndex] = priority
+        applyFilePrioritiesLocked()
+    }
+
+    private fun applyFilePrioritiesLocked() {
         val pieces = IntArray(numPieces) { 0 } // 0 = don't download until a file claims it
         for ((idx, f) in torrent.files.withIndex()) {
             val pr = filePriorities[idx]
@@ -787,19 +1035,15 @@ class TorrentSession(
 
     // --- trackers ----------------------------------------------------------------
 
+    /** It counts against the engine's `active_limit`. */
+    internal val isActive: Boolean get() = state != TorrentState.PAUSED && state != TorrentState.CLOSED
+
     private fun anonymous(): Boolean = settings.getBool(BoolSetting.ANONYMOUS_MODE)
 
     private fun announceKey(): Int {
         if (trackerKey == 0) trackerKey = links.trackerKey.takeIf { it != 0 && !anonymous() } ?: TrackerKey.generate()
         return trackerKey
     }
-
-    /** Start a round of announces and connect to what comes back. */
-    private fun launchAnnounce(): Job = scope.launch {
-        connectDiscovered(announceRound())
-    }.also { announceJob = it }
-
-    private suspend fun announceAndWait() = joinOrCancel(launchAnnounce())
 
     private suspend fun joinOrCancel(round: Job) {
         try {
@@ -851,17 +1095,23 @@ class TorrentSession(
                 }
             }
         }
+        // For the next run: everyone who knows us has heard. A tier that never answered does not count.
+        if (completedOwed) completeSent = tiers.all { tier -> tier.none { it.startSent } || tier.any { it.completeSent } }
         peers
     }
 
-    /** Tell every tracker that knows us that we leave. It gets `stop_tracker_timeout` and no more. */
+    /**
+     * Tell every tracker that knows us that we leave, all at the same time, so that a silent one
+     * does not use up the others' share. They get `stop_tracker_timeout` and no more.
+     */
     private suspend fun announceStopped() {
-        announceJob?.cancel()
         val timeout = settings.getInt(IntSetting.STOP_TRACKER_TIMEOUT).coerceAtLeast(1) * 1000L
         withTimeoutOrNull(timeout) {
             announcing.withLock {
-                withUdpTracker { udp ->
-                    for (entry in tiers.flatten()) if (entry.startSent) announceOne(entry, TrackerEvent.STOPPED, udp)
+                coroutineScope {
+                    for (entry in tiers.flatten()) if (entry.startSent) launch {
+                        withUdpTracker { udp -> announceOne(entry, TrackerEvent.STOPPED, udp) }
+                    }
                 }
             }
         }
@@ -936,10 +1186,7 @@ class TorrentSession(
             entry.lastEvent = event
             when (event) {
                 TrackerEvent.STARTED -> entry.startSent = true
-                TrackerEvent.COMPLETED -> {
-                    entry.completeSent = true
-                    completeSent = true
-                }
+                TrackerEvent.COMPLETED -> entry.completeSent = true
                 else -> {}
             }
             alert(TrackerReplyAlert(torrent.name, entry.url, "", response.peers.size))
@@ -983,21 +1230,20 @@ class TorrentSession(
     private fun maybeReannounce() {
         if (paused || announceJob?.isActive == true) return
         val now = nowSecs()
-        if (tiers.any { nextInTier(it, now) != null }) launchAnnounce()
+        if (tiers.any { nextInTier(it, now) != null }) {
+            announceJob = activity?.launch { connectDiscovered(announceRound()) }
+        }
     }
 
     // --- web seeds (BEP 19) ---------------------------------------------------------
 
     /** Download from the torrent's web seeds, next to its peers, until the torrent is paused. */
-    private fun startWebSeeds() {
+    private fun startWebSeeds(scope: CoroutineScope) {
         val fetcher = links.fetcher ?: return
         val urls = torrent.webSeeds.distinct().take(MAX_WEB_SEEDS)
-        if (urls.isEmpty() || webSeedJob?.isActive == true) return
         val timeoutMs = settings.getInt(IntSetting.URLSEED_TIMEOUT).coerceAtLeast(1) * 1000L
         val connections = Semaphore(settings.getInt(IntSetting.MAX_WEB_SEED_CONNECTIONS).coerceAtLeast(1))
-        webSeedJob = scope.launch {
-            for (url in urls) launch { runWebSeed(WebSeed(fetcher, url, torrent, timeoutMs), connections) }
-        }
+        for (url in urls) scope.launch { runWebSeed(WebSeed(fetcher, url, torrent, timeoutMs), connections) }
     }
 
     /**
@@ -1083,18 +1329,10 @@ class TorrentSession(
 
     // --- the maintenance tick: stats, snubbing, timeouts, choking -----------------
 
-    private fun ensureTick() {
-        if (tickStarted) return
-        tickStarted = true
-        tickJob = scope.launch {
-            try {
-                while (true) {
-                    delay(tickIntervalMs)
-                    onTick()
-                }
-            } catch (_: Throwable) {
-                // scope cancelled. This is a normal shutdown.
-            }
+    private suspend fun runTicks() {
+        while (true) {
+            delay(tickIntervalMs)
+            onTick()
         }
     }
 
@@ -1178,7 +1416,8 @@ class TorrentSession(
         // periodic tracker re-announce: any tracker whose interval has elapsed, plus the
         // once-only event=completed when this torrent first finishes.
         maybeReannounce()
-        if (stopSeeding) runCatching { pause() } // reached the share-ratio / seed-time limit
+        // Reached the share-ratio or seed-time limit. Not from here, because pausing waits for the tick.
+        if (stopSeeding) work.launch { pause() }
     }
 
     /**
@@ -1275,18 +1514,18 @@ class TorrentSession(
 
     // --- per-peer connection lifecycle -------------------------------------------
 
-    private suspend fun runPeer(offered: PeerEndpoint, discovered: Boolean) {
-        var peer = offered
-        if (discovered && settings.getBool(BoolSetting.SSRF_MITIGATION) && PeerAddress.parseOrNull(offered.host) == null) {
+    private suspend fun runPeer(dial: Dial) {
+        var peer = dial.peer
+        if (dial.discovered && settings.getBool(BoolSetting.SSRF_MITIGATION) && PeerAddress.parseOrNull(peer.host) == null) {
             // A name from someone else: find out where it leads before anything is sent there.
             val host = try {
-                network.resolveChecked(offered.host, Traffic.PEER, Destinations::isPeer)
+                withTimeoutOrNull(connectTimeoutMs) { network.resolveChecked(peer.host, Traffic.PEER, Destinations::isPeer) } ?: return
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 return
             }
-            peer = PeerEndpoint(host, offered.port)
+            peer = PeerEndpoint(host, peer.port)
         }
         // IpFilter.access throws on a non-literal host; an unfilterable host is "allowed"
         val filter = ipFilter
@@ -1294,57 +1533,89 @@ class TorrentSession(
             return // blocklisted peer
         }
         if (lock.withLock { rememberEndpointLocked(peer); identityOf(peer.host) in bannedHosts }) return
-        if (connections != null && !connections.tryAcquire()) return // connections_limit
-        var acquired = true
-        try {
-            // out_enc_policy: try MSE/PE first when allowed; PE_ENABLED falls back to
-            // plaintext (one reconnect) if a reachable peer rejects encryption.
-            if (outEncPolicy != EncPolicy.PE_DISABLED) {
-                val transport = dial(peer) ?: return // peer unreachable
-                val (raw, close) = transport
-                val secured = try {
-                    Mse.initiate(raw, infoHash, allowedEncLevel = allowedEncLevel)
-                } catch (_: Exception) {
-                    null
-                }
-                if (secured != null) {
-                    val pc = PeerConnection(secured, infoHash, peerId, numPieces, hasV2, dhtPort() != 0, peerTimeoutMs)
-                    acquired = false
-                    runConnectedPeer(pc, close, reachable = peer, releaseBudget = true) { pc.performHandshake() }
-                    return
-                }
-                runCatching { close() } // MSE rejected, so drop this attempt
-                if (outEncPolicy == EncPolicy.PE_FORCED) return // plaintext not allowed
-            }
+        // out_enc_policy: encrypted first, and plaintext over a new connection if a peer that can be
+        // reached does not know about encryption.
+        val attempts = when (outEncPolicy) {
+            EncPolicy.PE_DISABLED -> listOf(false)
+            EncPolicy.PE_FORCED -> listOf(true)
+            else -> listOf(true, false)
+        }
+        for (encrypted in attempts) if (!tryPeer(peer, dial.peer, encrypted)) return
+    }
 
-            // plaintext: µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp)
-            val transport = dial(peer)
-            if (transport == null) {
-                connections?.release(); acquired = false
-                return
-            }
-            val (stream, close) = transport
-            val pc = PeerConnection(stream, infoHash, peerId, numPieces, hasV2, dhtPort() != 0, peerTimeoutMs)
-            acquired = false // runConnectedPeer's finally releases from here on
-            runConnectedPeer(pc, close, reachable = peer, releaseBudget = true) { pc.performHandshake() }
+    /** Connect to [peer] and stay with it. True if another attempt in another way is worth it. */
+    private suspend fun tryPeer(peer: PeerEndpoint, offered: PeerEndpoint, encrypted: Boolean): Boolean {
+        val permit = HalfOpenPermit(links.halfOpen)
+        var transport: Transport? = null
+        try {
+            permit.acquire()
+            transport = dial(peer) ?: return false
+            val stream = if (encrypted) encrypt(transport.stream) ?: return true else transport.stream
+            val pc = newConnection(stream)
+            runConnectedPeer(PeerContext(pc, transport.close, peer, offered), permit::release) { pc.performHandshake() }
+            return false
         } finally {
-            if (acquired) connections?.release()
+            permit.release()
+            withContext(NonCancellable) { transport?.let { runCatching { it.close() } } }
         }
     }
 
-    private suspend fun dial(peer: PeerEndpoint): Pair<ByteStream, suspend () -> Unit>? {
+    /** One of the permits for connections that are being set up. It can be given back more than once. */
+    private class HalfOpenPermit(private val all: Semaphore) {
+        private var held = false
+
+        suspend fun acquire() {
+            all.acquire()
+            held = true
+        }
+
+        fun release() {
+            if (held) all.release()
+            held = false
+        }
+    }
+
+    private class Transport(val stream: ByteStream, val close: suspend () -> Unit)
+
+    /** Null if the peer does not manage the encryption handshake in time. */
+    private suspend fun encrypt(stream: ByteStream): ByteStream? = withTimeoutOrNull(handshakeTimeoutMs) {
+        try {
+            Mse.initiate(stream, infoHash, allowedEncLevel = allowedEncLevel)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun newConnection(stream: ByteStream) = PeerConnection(
+        stream, infoHash, peerId, numPieces, hasV2, dhtPort() != 0, writeTimeoutMs = peerTimeoutMs, readTimeoutMs = peerTimeoutMs,
+    )
+
+    /** µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp). Null if neither works. */
+    private suspend fun dial(peer: PeerEndpoint): Transport? {
         if (utp != null) {
-            val stream = withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) {
-                runCatching { utp.connect(peer.host, peer.port) }.getOrNull()
+            var stream: UtpStream? = null
+            try {
+                withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) { stream = utp.connect(peer.host, peer.port) }
+            } catch (e: CancellationException) {
+                stream?.let { withContext(NonCancellable) { utp.disconnect(it) } }
+                throw e
+            } catch (_: Exception) {
+                // it may still answer over TCP
             }
-            if (stream != null) return stream to { utp.disconnect(stream) }
+            stream?.let { return Transport(it) { utp.disconnect(it) } }
         }
         val conn = try {
-            network.connectTcp(peer.host, peer.port)
+            network.connectTcp(peer.host, peer.port, connectTimeoutMs)
+        } catch (_: TimeoutCancellationException) {
+            return null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             return null
         }
-        return conn.asByteStream() to { conn.close() }
+        return Transport(conn.asByteStream()) { conn.close() }
     }
 
     /** Inbound TCP peer: the engine's accept loop read the [remote] handshake off [conn]. */
@@ -1355,40 +1626,35 @@ class TorrentSession(
      * Inbound peer over any transport (TCP or µTP). [stream] must be positioned just
      * past the remote's 68-byte handshake; [close] tears the transport down.
      */
-    suspend fun acceptInbound(stream: ByteStream, close: suspend () -> Unit, remote: Handshake) {
-        if (connections != null && !connections.tryAcquire()) {
-            runCatching { close() } // too_many_connections
-            return
+    suspend fun acceptInbound(stream: ByteStream, close: suspend () -> Unit, remote: Handshake) =
+        acceptInbound(stream, close, remote, onSettled = {})
+
+    /**
+     * [onSettled] is called as soon as the peer is either one of ours or turned away. This returns
+     * when the connection is over.
+     */
+    internal suspend fun acceptInbound(stream: ByteStream, close: suspend () -> Unit, remote: Handshake, onSettled: () -> Unit) {
+        try {
+            val scope = activity
+            if (scope == null || !checked) return
+            joinOrCancel(
+                scope.launch {
+                    val pc = newConnection(stream)
+                    runConnectedPeer(PeerContext(pc, close), onSettled) { pc.completeInboundHandshake(remote) }
+                },
+            )
+        } finally {
+            onSettled()
+            withContext(NonCancellable) { runCatching { close() } }
         }
-        val pc = PeerConnection(stream, infoHash, peerId, numPieces, hasV2, dhtPort() != 0, peerTimeoutMs)
-        runConnectedPeer(pc, close, releaseBudget = true) { pc.completeInboundHandshake(remote) }
     }
 
-    private suspend fun runConnectedPeer(
-        pc: PeerConnection,
-        close: suspend () -> Unit,
-        reachable: PeerEndpoint? = null,
-        releaseBudget: Boolean = false,
-        handshake: suspend () -> Unit,
-    ) {
-        if (paused) {
-            runCatching { close() }
-            if (releaseBudget) connections?.release()
-            return
-        }
-        val ctx = PeerContext(pc, close, reachable)
+    /** Whoever calls this closes the transport afterwards. */
+    private suspend fun runConnectedPeer(ctx: PeerContext, onSettled: () -> Unit, handshake: suspend () -> Unit) {
+        val pc = ctx.pc
         try {
-            handshake()
-            // self-connect / duplicate-peer-id rejection (errors::self_connection /
-            // errors::duplicate_peer_id). PeerConnection only exposes the data; the policy is ours.
-            val rejectId = lock.withLock {
-                pc.isSelfConnect || peers.keys.any { it !== pc && it.remotePeerId != null && it.remotePeerId == pc.remotePeerId }
-            }
-            if (rejectId) {
-                pc.disconnect()
-                return // finally closes the transport + releases the budget
-            }
-            pc.withWriter { runAdmittedPeer(ctx) }
+            withTimeoutOrNull(handshakeTimeoutMs) { handshake() } ?: return
+            pc.withWriter { runAdmittedPeer(ctx, onSettled) }
         } catch (e: CancellationException) {
             // structured-concurrency cancellation must propagate (rethrown after cleanup
             // in finally); never swallow it.
@@ -1409,24 +1675,30 @@ class TorrentSession(
                 picker.clearPeer(pc)
                 picker.decRefcount(ctx.countedPieces, pc)
                 releaseSoloLocked(pc)
+                if (ctx.countsAsConnection) connections?.release()
                 present
             } }
             pc.disconnect()
-            runCatching { close() }
-            if (releaseBudget) connections?.release()
             if (wasMember) {
+                roomSignal.trySend(Unit)
                 alert(PeerDisconnectedAlert(torrent.name, endpointLabel(ctx), errorMessage = "connection closed"))
             }
         }
     }
 
     /** Admit [ctx] if there is room, introduce ourselves, and handle what it sends until it is gone. */
-    private suspend fun runAdmittedPeer(ctx: PeerContext) {
+    private suspend fun runAdmittedPeer(ctx: PeerContext, onSettled: () -> Unit) {
         val pc = ctx.pc
         val added = lock.withLock {
             // per-torrent connection cap (max_connections): reject once we're full
             if (paused || peers.size >= maxPeers || ctx.host in bannedHosts) return@withLock false
+            // errors::self_connection and errors::duplicate_peer_id
+            if (pc.isSelfConnect || peers.keys.any { it.remotePeerId == pc.remotePeerId }) return@withLock false
+            // connections_limit: only a peer that has shown who it is takes one of these
+            if (connections?.tryAcquire() == false) return@withLock false
+            ctx.countsAsConnection = connections != null
             peers[pc] = ctx
+            ctx.offered?.let(dialing::remove)
             // What we have comes before any other message, so nobody else may send to it first.
             // super-seeding: advertise "have none" then hand out a single rarest piece.
             if (superSeeding && picker.isSeeding()) {
@@ -1438,6 +1710,7 @@ class TorrentSession(
             }
             true
         }
+        onSettled()
         if (!added) return
         alert(
             PeerConnectAlert(
@@ -1549,7 +1822,11 @@ class TorrentSession(
             }
             is PeerMessage.Port -> {
                 // BEP-5: feed a DHT-capable peer's advertised UDP node to the engine DHT.
-                if (openDiscovery && ctx.pc.supportsDht && msg.port in 1..0xffff) ctx.reachable?.let { onDhtPort?.invoke(it.host, msg.port) }
+                // It has one, so saying it again and again is not worth any work.
+                if (openDiscovery && ctx.pc.supportsDht && msg.port in 1..0xffff && !ctx.namedDhtPort) {
+                    ctx.namedDhtPort = true
+                    ctx.reachable?.let { call("onDhtPort") { onDhtPort?.invoke(it.host, msg.port) } }
+                }
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
             is PeerMessage.HashReject -> hashPicker?.onHashReject(msg)
@@ -2033,7 +2310,7 @@ class TorrentSession(
         alert(TorrentErrorAlert(torrent.name, errorMessage = message))
         // Not from here: pausing closes the connection that this coroutine is reading from.
         // By the time it is done the torrent may have been resumed, which clears the error.
-        scope.launch { transitions.withLock { if (storageError != null) pauseNow() } }
+        work.launch { transitions.withLock { if (storageError != null) pauseLocked() } }
     }
 
     private suspend fun verifyPiece(piece: Int) {
@@ -2056,7 +2333,7 @@ class TorrentSession(
             return
         }
         if (matches) {
-            val (notify, wasSeeding) = lock.withLock {
+            val (notify, isComplete) = lock.withLock {
                 picker.piecePassed(piece)
                 have.setBit(piece)
                 pieceContributors.remove(piece) // good piece: clear blame bookkeeping
@@ -2065,13 +2342,15 @@ class TorrentSession(
             convictSuspects(piece)
             runCatching { disk.flush() } // persist the completed piece (piece_finished → flush)
             for (p in notify) runCatching { p.sendHave(piece) }
-            onPieceVerified?.invoke(piece)
             alert(PieceFinishedAlert(torrent.name, piece))
-            if (wasSeeding) {
+            if (isComplete) {
                 completedOwed = !completeSent
-                if (!paused) setState(TorrentState.SEEDING)
+                idleState = TorrentState.SEEDING
                 alert(TorrentFinishedAlert(torrent.name))
             }
+            call("onPieceVerified") { onPieceVerified?.invoke(piece) }
+            // a check goes on with the other pieces, and says how it went at the end
+            if (isComplete && !paused && checked) setState(TorrentState.SEEDING)
         } else {
             alert(HashFailedAlert(torrent.name, piece))
             val contributors = lock.withLock { pieceContributors.remove(piece).orEmpty() }
@@ -2234,15 +2513,24 @@ class TorrentSession(
 
     private suspend fun snapshotPeers(): List<PeerContext> = lock.withLock { peers.values.toList() }
 
+    /** Run a callback of the application. If it throws, that is its problem, and is reported. */
+    private fun call(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            alert(CallbackErrorAlert(torrent.name, name, e.message ?: e::class.simpleName ?: "it failed"))
+        }
+    }
+
     private suspend fun isSeedingLocked(): Boolean = lock.withLock { picker.isSeeding() }
 
     private fun setState(s: TorrentState) {
         if (state != s) {
             state = s
-            onStateChanged?.invoke(s)
             onStateChangedInternal?.invoke(s)
+            call("onStateChanged") { onStateChanged?.invoke(s) }
             // finishing or pausing makes the on-disk resume data stale, so ask to re-save
-            if (s == TorrentState.SEEDING || s == TorrentState.PAUSED) onNeedSaveResume?.invoke()
+            if (s == TorrentState.SEEDING || s == TorrentState.PAUSED) call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
         }
     }
 
@@ -2261,7 +2549,15 @@ class TorrentSession(
          *  for outbound peers, and null for inbound peers (their listen port is unknown).
          *  PEX only gossips reachable endpoints onward. */
         val reachable: PeerEndpoint? = null,
+        /** The same as it was offered to us, which may have been by name. */
+        val offered: PeerEndpoint? = null,
     ) {
+        /** It has told us the port of its DHT node. */
+        var namedDhtPort = false
+
+        /** It holds one of the engine's connections, which has to be given back. */
+        var countsAsConnection = false
+
         /** Blocks requested from this peer → age in ticks (for request timeouts). */
         val inflight = LinkedHashMap<PieceBlock, Int>()
         var metadataId: Int? = null
@@ -2360,6 +2656,9 @@ class TorrentSession(
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
         const val UTP_CONNECT_TIMEOUT_MS = 3000L
+
+        /** How many peers may wait for a connection to them. */
+        const val MAX_QUEUED_DIALS = 1000
 
         /**
          * Hard ceiling on the byte length of an inbound `request`. libtorrent rejects requests
