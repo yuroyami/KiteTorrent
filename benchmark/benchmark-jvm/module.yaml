@@ -1,0 +1,15 @@
+# `./kotlin run -m benchmark-jvm`. Adds what needs disk and sockets to the benchmarks of the core.
+product: jvm/app
+
+dependencies:
+  - //benchmark/benchmark-core
+  - //kitetorrent-session
+  - $libs.kotlinx.coroutines.core
+
+settings:
+  kotlin:
+    version: 2.5.0
+  jvm:
+    jdk:
+      version: 25
+    mainClass: io.github.yuroyami.kitetorrent.benchmark.MainKt

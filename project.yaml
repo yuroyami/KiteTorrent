@@ -1,4 +1,7 @@
 modules:
+  - benchmark/benchmark-core
+  - benchmark/benchmark-js
+  - benchmark/benchmark-jvm
   - build-plugins/dokka
   - kitetorrent
   - kitetorrent-session

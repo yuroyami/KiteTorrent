@@ -1,0 +1,9 @@
+# The benchmarks of the core in Node. .github/scripts/benchmark.py links and runs it.
+product: js/app
+
+dependencies:
+  - //benchmark/benchmark-core
+
+settings:
+  kotlin:
+    version: 2.5.0

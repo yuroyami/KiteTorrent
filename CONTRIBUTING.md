@@ -81,6 +81,16 @@ Source files stay plain text. A stray control byte makes search tools skip the w
 python3 .github/scripts/check_text.py
 ```
 
+## Speed
+
+A change that is about speed needs numbers from before and after it. The benchmarks, how to compare
+two runs and the recorded baselines are in [benchmark/](benchmark/README.md). They are not part of
+the gate, but this checks that the comparison notices a regression:
+
+```bash
+python3 .github/scripts/benchmark.py self-test
+```
+
 ## Documentation
 
 The guide site and the API reference both build locally:
