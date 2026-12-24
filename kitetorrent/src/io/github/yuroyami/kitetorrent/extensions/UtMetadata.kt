@@ -280,6 +280,9 @@ object UtMetadata {
  * This helper is deliberately self-contained and does no networking; it just owns
  * the buffer and the per-piece "have" bitfield.
  *
+ * ### Ownership
+ * One owner at a time: it takes no lock, so calls must not overlap.
+ *
  * @param totalSize the full length of the metadata blob, in bytes (must be > 0).
  * @param maxSize the largest [totalSize] to accept. The buffer is allocated up front and
  *   the size usually comes from a peer, so raise it only for a torrent you expect to be larger.

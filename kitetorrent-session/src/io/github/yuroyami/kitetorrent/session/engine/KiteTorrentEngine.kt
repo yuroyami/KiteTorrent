@@ -465,13 +465,22 @@ class KiteTorrentEngine(
 
     /**
      * Point the shared UDP socket where the current proxy settings want it, and wait for the
-     * outcome. Nothing goes in or out in between, so no datagram takes the old way. Hold [lifecycle].
+     * outcome. Nothing goes in or out in between, so no datagram takes the old way. With
+     * [asSomebodyElse] nobody can tell from what we send that it is still us. Hold [lifecycle].
      */
-    private suspend fun rerouteUdp() {
+    private suspend fun rerouteUdp(asSomebodyElse: Boolean = false) {
         val socket = sharedUdp ?: return
         socket.block()
         routeJob?.cancelAndJoin()
         socket.block() // the old one may have opened a way since
+        if (asSomebodyElse) {
+            utpManager?.abortAll() // those that came while the others were closed
+            votesLock.withLock {
+                ipVotes.clear()
+                externalIp = null
+            }
+            dht?.changeIdentity()
+        }
         val settled = CompletableDeferred<Unit>()
         routeJob = work.launch {
             routeUdp(socket) { settled.complete(Unit) }
@@ -624,16 +633,21 @@ class KiteTorrentEngine(
             network.proxy = proxy
             network.requireProxy = anonymous
             isAnonymous = anonymous
-            if (before != listOf(network.requireProxy, network.proxyPeers, network.proxy)) rerouteUdp()
+            if (before != listOf(network.requireProxy, network.proxyPeers, network.proxy)) rerouteUdp(asSomebodyElse = switches)
         }
         withContext(NonCancellable) {
             if (switches && running) startOverWith(anonymous, ::switch) else switch()
         }
-        if (running && switches && !anonymous) {
-            // on the port that the DHT and µTP have kept, if they are in use
-            startListening(services ?: return, if (sharedUdp != null) boundListenPort else listenPort)
-            startNatTraversal()
-        }
+    }
+
+    /**
+     * Accept connections again after anonymous mode, on the port that the DHT and µTP have kept if
+     * they are in use. If the port is taken, the next [applySettings] tries again. Hold [lifecycle].
+     */
+    private suspend fun listenAgain() {
+        if (phase != Phase.RUNNING || isAnonymous || server != null) return
+        startListening(services ?: return, if (sharedUdp != null) boundListenPort else listenPort)
+        startNatTraversal()
     }
 
     /**
@@ -662,6 +676,8 @@ class KiteTorrentEngine(
                 // The router can only be told while we may still talk to it directly.
                 try {
                     if (anonymous) stopNatTraversal()
+                    // It is the last chance for a goodbye. Nothing of them may take the new way.
+                    utpManager?.closeAll(GOODBYE_MS)
                     switch()
                 } finally {
                     switched.complete(Unit)
@@ -708,6 +724,8 @@ class KiteTorrentEngine(
      *
      * @throws IllegalArgumentException if a proxy type is set that has no host or is not supported.
      *   Nothing has changed then, so a mistake here does not expose anything.
+     * @throws Exception if anonymous mode was switched off and the listen port is taken by now. All
+     *   the settings are in force then, and the next call tries to listen again.
      */
     suspend fun applySettings(pack: SettingsPack) = lifecycle.withLock {
         applyNetworkSettings(pack)
@@ -718,6 +736,7 @@ class KiteTorrentEngine(
         if (pack.hasVal(IntSetting.UNCHOKE_SLOTS_LIMIT)) {
             for (t in torrents()) t.uploadSlots = settings.getInt(IntSetting.UNCHOKE_SLOTS_LIMIT)
         }
+        listenAgain()
     }
 
     // --- alert delivery -------------------------------------------------------------
@@ -1504,6 +1523,9 @@ class KiteTorrentEngine(
     }
 
     companion object {
+        /** How long peers over µTP get to hear that we leave before the way out changes. */
+        private const val GOODBYE_MS = 1_000L
+
         /** The most peers taken from one [discoverPeers]. */
         private const val MAX_DISCOVERED_PEERS = 1000
         private const val MAX_LOOKUPS = 16

@@ -91,8 +91,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -335,10 +338,17 @@ class TorrentSession(
     private class Dial(val peer: PeerEndpoint, val discovered: Boolean) {
         /** The application asks for it again, so it does not wait any longer. */
         val now = Channel<Unit>(Channel.CONFLATED)
+
+        /** When the last connection was through with its handshake, in seconds. Null if it never was. */
+        @Volatile
+        var settledAt: Long? = null
     }
 
-    /** Peers to connect to as soon as there is room. When there are too many, the oldest are dropped. */
-    private val dialQueue = Channel<Dial>(MAX_QUEUED_DIALS, BufferOverflow.DROP_OLDEST)
+    /**
+     * Peers to connect to as soon as there is room. When there are too many, the oldest are dropped.
+     * One of them is either in here or in [called], so a pause at any moment loses none.
+     */
+    private val waiting = MutableStateFlow<List<Dial>>(emptyList())
 
     /** The ones that a connection is being made to right now. */
     private val dialing = HashSet<PeerEndpoint>()
@@ -346,7 +356,10 @@ class TorrentSession(
     /** The ones that we called, from then on until they are gone. After a pause they are called again. */
     private val called = LinkedHashMap<PeerEndpoint, Dial>()
 
-    /** Tells the dispatcher of [dialQueue] that there may be room again. */
+    /** The ones we left because we had all that we want. When that changes, they are called again. */
+    private val spare = LinkedHashMap<PeerEndpoint, Dial>()
+
+    /** Tells the dispatcher of [waiting] that there may be room again. */
     private val roomSignal = Channel<Unit>(Channel.CONFLATED)
 
     /**
@@ -647,7 +660,7 @@ class TorrentSession(
         checking = false
         lock.withLock {
             dialing.clear()
-            for (dial in called.values) dialQueue.trySend(dial)
+            await(called.values.toList())
             called.clear()
         }
     }
@@ -797,26 +810,29 @@ class TorrentSession(
     suspend fun recheck(full: Boolean = false) {
         val check = transitions.withLock {
             if (closed) return
-            val goOn = started && !paused
-            withContext(NonCancellable) { deactivateLocked() }
-            checked = false
-            checkAll = full
-            unchecked = null
-            val done = CompletableDeferred<Unit>()
-            checkDone = done
-            if (goOn) {
-                activateLocked()
-            } else {
-                val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
-                activity = scope
-                scope.launch { checkFiles() }
-            }.invokeOnCompletion { done.complete(Unit) } // also when it is paused in the middle
-            done
+            // Half of it would leave a torrent that neither runs nor is paused.
+            withContext(NonCancellable) {
+                deactivateLocked()
+                checked = false
+                checkAll = full
+                unchecked = null
+                // whoever still waits for an earlier one gets this one
+                val done = checkDone?.takeIf { it.isActive } ?: CompletableDeferred<Unit>().also { checkDone = it }
+                if (started && !paused) activateLocked() else checkWhilePausedLocked()
+                done
+            }
         }
         check.await()
     }
 
-    /** Completed when [checkFiles] is through. */
+    /** Check the files of a torrent that does nothing else. Hold [transitions]. */
+    private fun checkWhilePausedLocked() {
+        val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
+        activity = scope
+        scope.launch { checkFiles() }
+    }
+
+    /** Completed when [checkFiles] is through, or when a pause has cut it short. */
     @Volatile
     private var checkDone: CompletableDeferred<Unit>? = null
 
@@ -836,6 +852,7 @@ class TorrentSession(
         if (storageError != null) {
             checking = false
             publishState()
+            checkDone?.complete(Unit)
             return false
         }
         checked = true
@@ -937,7 +954,7 @@ class TorrentSession(
      * the torrent is paused or has not started, they wait.
      */
     fun connect(peers: List<PeerEndpoint>) {
-        for (peer in peers.distinct()) dialQueue.trySend(Dial(peer, discovered = false))
+        await(peers.distinct().map { Dial(it, discovered = false) })
     }
 
     /**
@@ -945,25 +962,27 @@ class TorrentSession(
      * trusted, and what cannot be a peer is dropped.
      */
     internal fun connectDiscovered(peers: List<PeerEndpoint>) {
-        for (peer in peers.distinct()) if (mayBePeer(peer)) dialQueue.trySend(Dial(peer, discovered = true))
+        await(peers.distinct().filter(::mayBePeer).map { Dial(it, discovered = true) })
     }
 
-    /** Take peers from [dialQueue] whenever there is room for one more. */
+    private fun await(dials: List<Dial>) {
+        if (dials.isNotEmpty() && !closed) waiting.update { (it + dials).takeLast(MAX_QUEUED_DIALS) }
+    }
+
+    /** Take peers from [waiting] whenever there is room for one more. */
     private suspend fun dispatchDials(scope: CoroutineScope) {
-        for (dial in dialQueue) {
-            try {
-                while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
-            } catch (e: CancellationException) {
-                dialQueue.trySend(dial) // for the next time
-                throw e
-            }
-            val fresh = lock.withLock {
+        while (true) {
+            waiting.first { it.isNotEmpty() }
+            while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
+            // It can be cancelled before this or after it, and not in between.
+            val dial = lock.withLock {
+                val dial = waiting.getAndUpdate { it.drop(1) }.firstOrNull() ?: return@withLock null
                 val known = called[dial.peer]
                 if (known != null && !dial.discovered) known.now.trySend(Unit)
-                (known == null && peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer))
-                    .also { if (it) called[dial.peer] = dial }
-            }
-            if (!fresh) continue
+                val fresh = known == null && peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer)
+                if (fresh) called[dial.peer] = dial
+                dial.takeIf { fresh }
+            } ?: continue
             scope.launch {
                 try {
                     callPeer(dial)
@@ -990,19 +1009,25 @@ class TorrentSession(
     private suspend fun callPeer(dial: Dial) {
         var fails = 0
         while (true) {
-            val begin = nowSecs()
+            dial.settledAt = null
             runPeer(dial)
             lock.withLock { dialing.remove(dial.peer) }
             roomSignal.trySend(Unit)
-            if (nowSecs() - begin >= minReconnectSecs) fails = 0 // that was a real connection
+            val connected = dial.settledAt?.let { nowSecs() - it } ?: 0
+            if (connected >= minReconnectSecs) fails = 0 // that was a real connection
             if (++fails > maxFailCount) return
             val wait = if (fails == 1) minOf(FIRST_RECONNECT_MS, minReconnectSecs * 1000L) else minReconnectSecs * 1000L * (fails - 1)
             withTimeoutOrNull(wait) { dial.now.receive() }
             while (!hasRoom()) delay(tickIntervalMs)
             lock.withLock {
                 // It may have called us meanwhile.
-                val useless = picker.isFinished() || peers.values.any { it.reachable == dial.peer } || !dialing.add(dial.peer)
-                if (useless) return
+                if (peers.values.any { it.reachable == dial.peer }) return
+                if (picker.isFinished()) {
+                    spare[dial.peer] = dial
+                    if (spare.size > MAX_SPARE_PEERS) spare.remove(spare.keys.first())
+                    return
+                }
+                if (!dialing.add(dial.peer)) return
             }
         }
     }
@@ -1059,6 +1084,8 @@ class TorrentSession(
             checking = false // it is cut short
             publishState()
             deactivateLocked()
+            publishState() // a check may just have begun, and then it has said so
+            checkDone?.complete(Unit)
             runCatching { disk.flush() }
             announceStopped()
         }
@@ -1104,16 +1131,14 @@ class TorrentSession(
     internal suspend fun startOver(newPeerId: Sha1Hash, change: suspend () -> Unit) = transitions.withLock {
         withContext(NonCancellable) {
             val active = activity != null
+            val wasChecking = checking
             deactivateLocked()
             change()
             if (closed) return@withContext
             peerId = newPeerId
             trackerKey = 0
-            for (entry in tiers.flatten()) {
-                entry.startSent = false
-                entry.nextAnnounceEpochSecs = 0
-            }
-            if (active && !paused) activateLocked()
+            forgetAnnounces()
+            if (active && !paused) activateLocked() else if (wasChecking) checkWhilePausedLocked()
         }
     }
 
@@ -1142,9 +1167,10 @@ class TorrentSession(
         if (goodbye) announceStopped()
         runCatching { disk.flush() }
         runCatching { disk.close() }
-        dialQueue.close()
+        waiting.value = emptyList()
         ended = true
         publishState()
+        checkDone?.complete(Unit)
     }
 
     // --- priorities ---------------------------------------------------------------
@@ -1192,6 +1218,11 @@ class TorrentSession(
     /** There may be more to download now, or nothing any more. */
     private suspend fun wantedChanged() {
         updateIdleState()
+        lock.withLock {
+            if (picker.isFinished()) return@withLock
+            await(spare.values.toList())
+            spare.clear()
+        }
         // Peers that had nothing left to be asked for do not have to wait for the next tick.
         if (checked) for (ctx in snapshotPeers()) if (lock.withLock { ctx.inflight.isEmpty() }) maybeRequest(ctx)
     }
@@ -1279,6 +1310,12 @@ class TorrentSession(
      * fails is left alone for a while that grows with every failure.
      */
     private suspend fun announceRound(): List<PeerEndpoint> = announcing.withLock {
+        if (outdated) {
+            outdated = false
+            for (entry in tiers.flatten()) {
+                entry.nextAnnounceEpochSecs = minOf(entry.nextAnnounceEpochSecs, entry.minAnnounceEpochSecs)
+            }
+        }
         val peers = ArrayList<PeerEndpoint>()
         withUdpTracker { udp ->
             for (index in tiers.indices) {
@@ -1314,6 +1351,11 @@ class TorrentSession(
             }
         }
         // Whoever missed it will time us out. A resume starts over either way.
+        forgetAnnounces()
+    }
+
+    /** Begin again with every tracker, as if none had ever heard of us. */
+    private suspend fun forgetAnnounces() = announcing.withLock {
         for (entry in tiers.flatten()) {
             entry.startSent = false
             entry.nextAnnounceEpochSecs = 0
@@ -1322,13 +1364,16 @@ class TorrentSession(
 
     /**
      * Ask the trackers again as soon as they allow it, because what they were told is out of date,
-     * such as the port others can reach us on.
+     * such as the port others can reach us on. The next tick sees to it. An announce that is on its
+     * way right now may have the old port, so it does not count.
      */
     internal fun announceAgain() {
-        for (entry in tiers.flatten()) {
-            entry.nextAnnounceEpochSecs = minOf(entry.nextAnnounceEpochSecs, entry.minAnnounceEpochSecs)
-        }
+        outdated = true
     }
+
+    /** What the trackers were told is out of date, see [announceAgain]. */
+    @Volatile
+    private var outdated = false
 
     /** One UDP socket serves a whole round. It is bound on first use and never outlives it. */
     private suspend fun withUdpTracker(block: suspend (udp: suspend () -> UdpTracker) -> Unit) {
@@ -1428,7 +1473,7 @@ class TorrentSession(
     private fun maybeReannounce() {
         if (paused || announceJob?.isActive == true) return
         val now = nowSecs()
-        if (tiers.any { nextInTier(it, now) != null }) {
+        if (outdated || tiers.any { nextInTier(it, now) != null }) {
             announceJob = activity?.launch { connectDiscovered(announceRound()) }
         }
     }
@@ -1641,8 +1686,8 @@ class TorrentSession(
             val rate = ctx.stat.downloadPayloadRate()
             ctx.desiredQueueSize = (requestQueueTimeSecs.toLong() * rate / blockSize).toInt()
         }
-        if (ctx.desiredQueueSize > ctx.mostRequests) ctx.desiredQueueSize = ctx.mostRequests
-        if (ctx.desiredQueueSize < MIN_REQUEST_QUEUE) ctx.desiredQueueSize = MIN_REQUEST_QUEUE
+        // what the peer can take comes last, because it drops whatever is above that
+        ctx.desiredQueueSize = minOf(maxOf(ctx.desiredQueueSize, MIN_REQUEST_QUEUE), ctx.mostRequests)
     }
 
     /** The live queue cap: end-game and snubbed peers trickle one block at a time. */
@@ -1747,11 +1792,11 @@ class TorrentSession(
             EncPolicy.PE_FORCED -> listOf(true)
             else -> listOf(true, false)
         }
-        for (encrypted in attempts) if (!tryPeer(peer, dial.peer, encrypted)) return
+        for (encrypted in attempts) if (!tryPeer(peer, dial, encrypted)) return
     }
 
     /** Connect to [peer] and stay with it. True if another attempt in another way is worth it. */
-    private suspend fun tryPeer(peer: PeerEndpoint, offered: PeerEndpoint, encrypted: Boolean): Boolean {
+    private suspend fun tryPeer(peer: PeerEndpoint, offered: Dial, encrypted: Boolean): Boolean {
         val permit = HalfOpenPermit(links.halfOpen)
         var transport: Transport? = null
         try {
@@ -1759,7 +1804,11 @@ class TorrentSession(
             transport = dial(peer) ?: return false
             val stream = if (encrypted) encrypt(transport.stream) ?: return true else transport.stream
             val pc = newConnection(stream)
-            runConnectedPeer(PeerContext(pc, transport.close, peer, offered), permit::release) { pc.performHandshake() }
+            val onSettled = {
+                permit.release()
+                offered.settledAt = nowSecs()
+            }
+            runConnectedPeer(PeerContext(pc, transport.close, peer, offered.peer), onSettled) { pc.performHandshake() }
             return false
         } finally {
             permit.release()
@@ -2956,6 +3005,9 @@ class TorrentSession(
 
         /** How many peers may wait for a connection to them. */
         const val MAX_QUEUED_DIALS = 1000
+
+        /** How many peers a finished torrent remembers, in case it wants more later. */
+        const val MAX_SPARE_PEERS = 200
 
         /**
          * Hard ceiling on the byte length of an inbound `request`. libtorrent rejects requests

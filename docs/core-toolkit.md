@@ -9,9 +9,9 @@ This page covers what the core gives you: bencoding, hashing and crypto, `.torre
 
 ## Threads
 
-Everything in this module that can change has one owner at a time. `PiecePicker`, `MerkleTree`, `RoutingTable`, `Bitfield` and the like take no lock, so calls from two coroutines must not overlap. You choose the owner: one coroutine, or a lock that you hold around each call. The KDoc of each such class has a section *Ownership* that says so, and names the class in `kitetorrent-session` that owns it there.
+Everything in this module that can change has one owner at a time. `PiecePicker`, `MerkleTree`, `RoutingTable`, `Bitfield` and the like take no lock, so calls from two coroutines must not overlap. You choose the owner: one coroutine, or a lock that you hold around each call. The KDoc of each such class has a section *Ownership* that says so. Where `kitetorrent-session` keeps such an object for long, it names the owner there too.
 
-What cannot change can be shared freely: `TorrentInfo`, `Digest32`, `BdecodeNode`, the messages, and all functions of objects such as `Bdecode` and `Merkle`. `SettingsPack` is special. Any number of threads can read it while one writes.
+What cannot change can be shared freely: `TorrentInfo`, `Digest32`, `BdecodeNode`, the messages, and all functions of objects such as `Bdecode` and `Merkle`. `SettingsPack` is special. Any number of threads can read it and write to it at the same time.
 
 The classes of `kitetorrent-session` that you use directly, `KiteTorrentEngine` and `TorrentSession`, can be called from any thread.
 

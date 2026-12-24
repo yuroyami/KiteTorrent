@@ -817,6 +817,16 @@ class DhtNode(
         if (enforce) enforceNodeId = true
     }
 
+    /**
+     * Go on as somebody else, for when the others must not recognise us at our new address. The
+     * nodes we know are kept, because a table of nodes is nothing that anybody can see.
+     */
+    internal suspend fun changeIdentity(): Unit = onNode {
+        val newId = generateRandomId(random)
+        nodeId = newId
+        routingTable.updateNodeId(newId)
+    }
+
     /** Turn BEP-43 read-only mode on/off at runtime (`dht_read_only`). */
     suspend fun setReadOnly(enabled: Boolean): Unit = onNode { readOnly = enabled }
 

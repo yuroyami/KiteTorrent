@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitetorrent.settings
 
-import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /**
  * A collection of session-setting overrides. The pure-Kotlin port of libtorrent's
@@ -22,26 +24,27 @@ import kotlin.concurrent.Volatile
  *
  * ### Ownership
  * The maps are replaced and never changed, so a pack can be read while it is written to: a
- * reader sees each setting as it was before or as it is after. Two writers at the same time have
- * to take turns, or one of them may be lost.
+ * reader sees each setting as it was before or as it is after. Several can write at the same time
+ * too, and nothing that they set is lost.
  */
+@OptIn(ExperimentalAtomicApi::class)
 class SettingsPack {
 
-    @Volatile
-    private var strings: Map<Int, String> = emptyMap()
+    private val stringsRef = AtomicReference<Map<Int, String>>(emptyMap())
+    private val strings: Map<Int, String> get() = stringsRef.load()
 
-    @Volatile
-    private var ints: Map<Int, Int> = emptyMap()
+    private val intsRef = AtomicReference<Map<Int, Int>>(emptyMap())
+    private val ints: Map<Int, Int> get() = intsRef.load()
 
-    @Volatile
-    private var bools: Map<Int, Boolean> = emptyMap()
+    private val boolsRef = AtomicReference<Map<Int, Boolean>>(emptyMap())
+    private val bools: Map<Int, Boolean> get() = boolsRef.load()
 
     // ---- string accessors ------------------------------------------------------
 
     /** Override the string setting [name] (a [StringSetting] key). No-op if [name] isn't a string key. */
     fun setString(name: Int, value: String) {
         if (!SettingType.isString(name)) return
-        strings = strings + (name to value)
+        stringsRef.update { it + (name to value) }
     }
 
     /**
@@ -62,7 +65,7 @@ class SettingsPack {
     /** Override the int setting [name] (an [IntSetting] key). No-op if [name] isn't an int key. */
     fun setInt(name: Int, value: Int) {
         if (!SettingType.isInt(name)) return
-        ints = ints + (name to value)
+        intsRef.update { it + (name to value) }
     }
 
     /** The current value of int setting [name]: the override if set, otherwise the default. */
@@ -78,7 +81,7 @@ class SettingsPack {
     /** Override the bool setting [name] (a [BoolSetting] key). No-op if [name] isn't a bool key. */
     fun setBool(name: Int, value: Boolean) {
         if (!SettingType.isBool(name)) return
-        bools = bools + (name to value)
+        boolsRef.update { it + (name to value) }
     }
 
     /** The current value of bool setting [name]: the override if set, otherwise the default. */
@@ -101,17 +104,17 @@ class SettingsPack {
 
     /** Remove all overrides (port of `settings_pack::clear()`). */
     fun clear() {
-        strings = emptyMap()
-        ints = emptyMap()
-        bools = emptyMap()
+        stringsRef.store(emptyMap())
+        intsRef.store(emptyMap())
+        boolsRef.store(emptyMap())
     }
 
     /** Remove the override for a single setting [name] (port of `settings_pack::clear(int)`). */
     fun clear(name: Int) {
         when {
-            SettingType.isString(name) -> strings = strings - name
-            SettingType.isInt(name) -> ints = ints - name
-            SettingType.isBool(name) -> bools = bools - name
+            SettingType.isString(name) -> stringsRef.update { it - name }
+            SettingType.isInt(name) -> intsRef.update { it - name }
+            SettingType.isBool(name) -> boolsRef.update { it - name }
         }
     }
 

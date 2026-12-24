@@ -174,6 +174,22 @@ class UtpSocketManager(
         if (work.isActive) work.launch { closeAndForget(stream, UtpStream.CLOSE_LINGER_MS) } else closeAndForget(stream, 0)
     }
 
+    /**
+     * Close all streams that there are, and wait up to [lingerMs] for their peers. None of them
+     * sends anything after this. Other than with [close], new ones can come.
+     */
+    internal suspend fun closeAll(lingerMs: Long) = coroutineScope {
+        for (stream in lock.withLock { streams.values.toList() }) launch { closeAndForget(stream, lingerMs) }
+    }
+
+    /** End all streams at once, and send nothing any more, not even a goodbye. */
+    internal suspend fun abortAll() = lock.withLock {
+        for (stream in streams.values) stream.abort(UtpEofException("the way out has changed"))
+        streams.clear()
+        accepted.clear()
+        halfOpen.clear()
+    }
+
     private suspend fun closeAndForget(stream: UtpStream, lingerMs: Long) = withContext(NonCancellable) {
         stream.close(lingerMs)
         lock.withLock {
