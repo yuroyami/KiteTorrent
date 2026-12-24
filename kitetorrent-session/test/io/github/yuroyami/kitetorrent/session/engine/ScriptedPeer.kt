@@ -52,7 +52,7 @@ object ScriptedPeer {
 
     suspend fun fill(disk: DiskIo, torrent: TorrentInfo, data: ByteArray) {
         for (p in 0 until torrent.numPieces) {
-            disk.write(p, 0, data.copyOfRange(p * PIECE, p * PIECE + torrent.storage.pieceSize(p)))
+            disk.write(p, 0, data.copyOfRange(p * torrent.pieceLength, p * torrent.pieceLength + torrent.storage.pieceSize(p)))
         }
     }
 

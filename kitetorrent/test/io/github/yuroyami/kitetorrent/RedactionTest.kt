@@ -50,11 +50,11 @@ class RedactionTest {
     fun printing_an_alert_does_not_give_the_passkey_away() {
         val url = "https://t.example/5ecre7/announce"
         for (alert in listOf(
-            TrackerErrorAlert("t", url, "", 1, "no answer"), TrackerReplyAlert("t", url, "", 3), UrlSeedAlert("t", url, "no answer"),
+            TrackerErrorAlert("t", null, url, "", 1, "no answer"), TrackerReplyAlert("t", null, url, "", 3), UrlSeedAlert("t", null, url, "no answer"),
         )) {
             assertFalse("5ecre7" in alert.message(), alert.message())
             assertFalse("5ecre7" in alert.toString(), alert.toString())
         }
-        assertEquals(url, TrackerReplyAlert("t", url, "", 3).trackerUrl, "the application still has to know which tracker it is")
+        assertEquals(url, TrackerReplyAlert("t", null, url, "", 3).trackerUrl, "the application still has to know which tracker it is")
     }
 }

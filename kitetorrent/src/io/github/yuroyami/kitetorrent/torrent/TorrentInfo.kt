@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
@@ -66,6 +67,9 @@ class TorrentInfo private constructor(
     val totalSize: Long get() = storage.totalSize
     val files: List<FileEntry> get() = storage.files
     val numFiles: Int get() = storage.numFiles
+
+    /** Which torrent this is. */
+    val id: TorrentId = TorrentId(infoHashV1, infoHashV2)
 
     val isV1: Boolean get() = infoHashV1 != null
     val isV2: Boolean get() = infoHashV2 != null
@@ -134,8 +138,7 @@ class TorrentInfo private constructor(
      * v1 hash when present, otherwise the v2 SHA-256 truncated to 20 bytes, exactly as
      * libtorrent forms the handshake hash for a v2-only torrent.
      */
-    fun wireInfoHash(): Sha1Hash =
-        infoHashV1 ?: infoHashV2!!.truncated()
+    fun wireInfoHash(): Sha1Hash = id.wire
 
     /**
      * The canonical info-hash hex for display/lookups: the v2 hash when present

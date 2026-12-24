@@ -12,7 +12,6 @@ import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
-import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -42,42 +41,6 @@ import kotlinx.coroutines.withTimeout
 class EngineLifecycleTest {
     private val data = ScriptedPeer.data(100_000)
     private val torrent = testTorrent(data)
-
-    /** Counts what is done to it, and complains about anything that comes after its end. */
-    private class SpyDisk(private val inner: DiskIo) : DiskIo by inner {
-        constructor(torrent: TorrentInfo) : this(InMemoryDiskIo(torrent.storage))
-
-        val uses = AtomicInteger()
-        val closes = AtomicInteger()
-        val late = AtomicInteger()
-
-        /** Writes wait for this. */
-        @Volatile
-        var gate: CompletableDeferred<Unit>? = null
-        val writing = CompletableDeferred<Unit>()
-
-        private fun used() {
-            uses.incrementAndGet()
-            if (closes.get() > 0) late.incrementAndGet()
-        }
-
-        override suspend fun read(piece: Int, offset: Int, length: Int) = used().let { inner.read(piece, offset, length) }
-        override suspend fun hashPiece(piece: Int) = used().let { inner.hashPiece(piece) }
-        override suspend fun checkExistingFiles() = used().let { inner.checkExistingFiles() }
-        override suspend fun flush() = used().let { inner.flush() }
-        override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
-            used()
-            writing.complete(Unit)
-            gate?.await()
-            inner.write(piece, offset, data)
-            if (closes.get() > 0) late.incrementAndGet()
-        }
-
-        override suspend fun close() {
-            closes.incrementAndGet()
-            inner.close()
-        }
-    }
 
     private fun canBind(port: Int) = runCatching { ServerSocket(port, 1).close() }.isSuccess
 
@@ -199,7 +162,7 @@ class EngineLifecycleTest {
         engine.start()
         val disk = SpyDisk(torrent)
         engine.addTorrent(torrent, disk)
-        val one = CallbackErrorAlert(torrent.name, "test", "nothing")
+        val one = CallbackErrorAlert(torrent.name, torrent.id, "test", "nothing")
         repeat(KiteTorrentEngine.ALERT_QUEUE_SIZE + 10) { engine.postAlert(one) }
         assertEquals(10, engine.droppedAlerts)
         assertEquals(1, scope.coroutineContext.job.children.count(), "an alert is not a job")

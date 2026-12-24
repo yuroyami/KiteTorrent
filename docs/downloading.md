@@ -317,11 +317,19 @@ The session talks to storage only through the `DiskIo` interface, so you choose 
 
 ## Closing
 
-When you are done with a torrent, close it, so that its connections and file handles are released. It leaves the engine then, and cannot be started again:
+When you are done with a torrent, take it out of the engine. Its connections and file handles are released, the trackers are told, and the files stay where they are:
 
 ```kotlin
-session.close()
+val result = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true))
+if (result is RemoveTorrentResult.Removed) {
+    val bytes = ResumeData.write(result.resumeData!!)   // to go on with it another time
+    for (failure in result.failures) println("not everything was written: $failure")
+}
 ```
+
+`session.close()` does the same without a result. After that the session never does anything again. Its last numbers can still be read, and everything that would change it throws a `TorrentRemovedException`. The same torrent can be added again right away.
+
+A torrent is known by its `TorrentId`, which has its v1 and v2 info-hashes. `session.id`, `torrent.id` and `alert.torrentId` are the same, and `engine.torrentFor(id)` finds the session. Names are not unique, so do not use them for that.
 
 To end everything and keep the DHT state for next time, close the whole engine. This takes a few seconds at most, because trackers and the router are told:
 
@@ -329,7 +337,7 @@ To end everything and keep the DHT state for next time, close the whole engine. 
 val dhtState: ByteArray? = engine.close()
 ```
 
-Both return when nothing is running any more, and calling them twice does no harm. `cancel()` ends either of them at once and without telling anyone, which is also what happens when the scope of the engine ends.
+All of these return when nothing is running any more, and calling them twice does no harm. `cancel()` ends either of them at once and without telling anyone, which is also what happens when the scope of the engine ends.
 
 ---
 

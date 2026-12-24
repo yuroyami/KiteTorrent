@@ -1,20 +1,23 @@
 package io.github.yuroyami.kitetorrent.alert
 
+import io.github.yuroyami.kitetorrent.TorrentId
+
 /**
  * Base class for alerts associated with a specific torrent, ported from
  * `libtorrent::torrent_alert` (include/libtorrent/alert_types.hpp).
  *
- * In libtorrent this holds a `torrent_handle`; KiteTorrent v0 has no handle type
- * yet, so it carries just the torrent's display [torrentName] (which is all the
- * C++ `message()` renders: `torrent_alert::message()` returns `torrent_name()`, or
- * `" - "` when the handle is invalid).
+ * In libtorrent this holds a `torrent_handle`. Here it holds the [torrentId], which tells two torrents
+ * of the same name apart and stays valid when the torrent is gone. The [torrentName] is what
+ * `message()` shows, as in C++.
  *
  * @property torrentName the torrent's name, or `null` when the handle would be
  *   invalid (rendered as `" - "`, matching libtorrent).
+ * @property torrentId which torrent it is. The engine always says so.
  */
 abstract class TorrentAlert : Alert() {
 
     abstract val torrentName: String?
+    abstract val torrentId: TorrentId?
 
     /**
      * The text `torrent_alert::message()` produces: the torrent name, or `" - "`

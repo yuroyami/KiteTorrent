@@ -297,7 +297,7 @@ class FailureReportsTest {
     @Test
     fun alertsNobodyTakes() = engineTest { scope ->
         val engine = engine(scope)
-        val one = CallbackErrorAlert("t", "test", "nothing")
+        val one = CallbackErrorAlert("t", null, "test", "nothing")
         val each = KiteTorrentEngine.ALERT_QUEUE_SIZE
         List(8) { scope.launch { repeat(each) { engine.postAlert(one) } } }.forEach { it.join() }
         assertEquals(7L * each, engine.droppedAlerts)
@@ -313,7 +313,7 @@ class FailureReportsTest {
     fun theFlowOfAlertsEndsWithTheEngine() = engineTest { scope ->
         val engine = engine(scope)
         engine.start()
-        val one = CallbackErrorAlert("t", "test", "nothing")
+        val one = CallbackErrorAlert("t", null, "test", "nothing")
         repeat(3) { engine.postAlert(one) }
         val taken = scope.async { engine.alertFlow.toList() }
         until("the first three") { engine.status().alertsWaiting == 0 }

@@ -72,7 +72,7 @@ class AlertTest {
 
     @Test
     fun instanceTypeMatchesCompanion() {
-        val a: Alert = TorrentFinishedAlert("x")
+        val a: Alert = TorrentFinishedAlert("x", null)
         assertEquals(TorrentFinishedAlert.ALERT_TYPE, a.type)
         assertEquals(26, a.type)
     }
@@ -81,12 +81,12 @@ class AlertTest {
 
     @Test
     fun whatNamesMatchLibtorrent() {
-        assertEquals("torrent_finished", TorrentFinishedAlert("x").what)
-        assertEquals("state_changed", StateChangedAlert("x", TorrentState.SEEDING, TorrentState.FINISHED).what)
-        assertEquals("piece_finished", PieceFinishedAlert("x", 0).what)
-        assertEquals("hash_failed", HashFailedAlert("x", 0).what)
-        assertEquals("peer_connect", PeerConnectAlert("x", "1.2.3.4:1", direction = PeerConnectDirection.IN).what)
-        assertEquals("tracker_announce", TrackerAnnounceAlert("x", "u", "e", TrackerEvent.NONE).what)
+        assertEquals("torrent_finished", TorrentFinishedAlert("x", null).what)
+        assertEquals("state_changed", StateChangedAlert("x", null, TorrentState.SEEDING, TorrentState.FINISHED).what)
+        assertEquals("piece_finished", PieceFinishedAlert("x", null, 0).what)
+        assertEquals("hash_failed", HashFailedAlert("x", null, 0).what)
+        assertEquals("peer_connect", PeerConnectAlert("x", null, "1.2.3.4:1", direction = PeerConnectDirection.IN).what)
+        assertEquals("tracker_announce", TrackerAnnounceAlert("x", null, "u", "e", TrackerEvent.NONE).what)
         assertEquals("listen_succeeded", ListenSucceededAlert("127.0.0.1", 1).what)
         assertEquals("dht_bootstrap", DhtBootstrapAlert().what)
         assertEquals("session_stats", SessionStatsAlert(longArrayOf()).what)
@@ -98,31 +98,31 @@ class AlertTest {
     fun torrentFinishedMessage() {
         assertEquals(
             "My Torrent torrent finished downloading",
-            TorrentFinishedAlert("My Torrent").message(),
+            TorrentFinishedAlert("My Torrent", null).message(),
         )
         // invalid handle -> torrent_alert::message() == " - " (note the double space)
         assertEquals(
             " -  torrent finished downloading",
-            TorrentFinishedAlert(null).message(),
+            TorrentFinishedAlert(null, null).message(),
         )
     }
 
     @Test
     fun stateChangedMessage() {
-        val a = StateChangedAlert("T", TorrentState.DOWNLOADING, TorrentState.CHECKING_FILES)
+        val a = StateChangedAlert("T", null, TorrentState.DOWNLOADING, TorrentState.CHECKING_FILES)
         assertEquals("T: state changed to: downloading", a.message())
     }
 
     @Test
     fun pieceAndHashMessages() {
-        assertEquals("T piece: 42 finished downloading", PieceFinishedAlert("T", 42).message())
-        assertEquals("T hash for piece 7 failed", HashFailedAlert("T", 7).message())
+        assertEquals("T piece: 42 finished downloading", PieceFinishedAlert("T", null, 42).message())
+        assertEquals("T hash for piece 7 failed", HashFailedAlert("T", null, 7).message())
     }
 
     @Test
     fun peerConnectMessageBuildsOnPeerPrefix() {
         val a = PeerConnectAlert(
-            torrentName = "T",
+            torrentName = "T", torrentId = null,
             endpoint = "1.2.3.4:6881",
             direction = PeerConnectDirection.OUT,
             socketType = "TCP",
@@ -136,7 +136,7 @@ class AlertTest {
     @Test
     fun trackerAnnounceMessageBuildsOnTrackerPrefix() {
         val a = TrackerAnnounceAlert(
-            torrentName = "T",
+            torrentName = "T", torrentId = null,
             trackerUrl = "http://tr/announce",
             localEndpoint = "0.0.0.0:0",
             event = TrackerEvent.STARTED,
@@ -180,13 +180,13 @@ class AlertTest {
 
     @Test
     fun saveResumeDataMessage() {
-        assertEquals("T resume data generated", SaveResumeDataAlert("T").message())
+        assertEquals("T resume data generated", SaveResumeDataAlert("T", null).message())
     }
 
     @Test
     fun fileErrorMessage() {
         val a = FileErrorAlert(
-            torrentName = "T",
+            torrentName = "T", torrentId = null,
             operation = "file_write",
             filename = "/path/to/file.dat",
             errorMessage = "No such file or directory",
@@ -199,10 +199,10 @@ class AlertTest {
 
     @Test
     fun addTorrentMessageSuccessAndFailure() {
-        assertEquals("added torrent: Ubuntu", AddTorrentAlert("Ubuntu").message())
+        assertEquals("added torrent: Ubuntu", AddTorrentAlert("Ubuntu", null).message())
         assertEquals(
             "failed to add torrent \"Ubuntu\": [libtorrent] duplicate torrent",
-            AddTorrentAlert("Ubuntu", errorMessage = "duplicate torrent").message(),
+            AddTorrentAlert("Ubuntu", null, errorMessage = "duplicate torrent").message(),
         )
     }
 
@@ -210,11 +210,11 @@ class AlertTest {
     fun torrentErrorMessageWithAndWithoutCode() {
         assertEquals(
             "T ERROR: (2 hash check failed) f.dat",
-            TorrentErrorAlert("T", errorValue = 2, errorMessage = "hash check failed", filename = "f.dat").message(),
+            TorrentErrorAlert("T", null, errorValue = 2, errorMessage = "hash check failed", filename = "f.dat").message(),
         )
         assertEquals(
             "T ERROR: f.dat",
-            TorrentErrorAlert("T", filename = "f.dat").message(),
+            TorrentErrorAlert("T", null, filename = "f.dat").message(),
         )
     }
 
@@ -230,7 +230,7 @@ class AlertTest {
 
     @Test
     fun performanceWarningLabel() {
-        val a = PerformanceAlert("T", PerformanceWarning.UPLOAD_LIMIT_TOO_LOW)
+        val a = PerformanceAlert("T", null, PerformanceWarning.UPLOAD_LIMIT_TOO_LOW)
         assertEquals(
             "T: performance warning: upload limit too low (download rate will suffer)",
             a.message(),
@@ -254,22 +254,22 @@ class AlertTest {
 
     @Test
     fun categoryOfEachAlertMatchesStaticCategory() {
-        assertEquals(AlertCategory.status, TorrentFinishedAlert("x").category)
-        assertEquals(AlertCategory.pieceProgress, PieceFinishedAlert("x", 0).category)
-        assertEquals(AlertCategory.connect, PeerConnectAlert("x", "1:1", direction = PeerConnectDirection.IN).category)
-        assertEquals(AlertCategory.tracker, TrackerAnnounceAlert("x", "u", "e", TrackerEvent.NONE).category)
+        assertEquals(AlertCategory.status, TorrentFinishedAlert("x", null).category)
+        assertEquals(AlertCategory.pieceProgress, PieceFinishedAlert("x", null, 0).category)
+        assertEquals(AlertCategory.connect, PeerConnectAlert("x", null, "1:1", direction = PeerConnectDirection.IN).category)
+        assertEquals(AlertCategory.tracker, TrackerAnnounceAlert("x", null, "u", "e", TrackerEvent.NONE).category)
         assertEquals(AlertCategory.dht, DhtBootstrapAlert().category)
         assertEquals(AlertCategory.stats, SessionStatsAlert(longArrayOf()).category)
         // combined categories use bit-or
         assertEquals(
             AlertCategory.error or AlertCategory.status,
-            TorrentErrorAlert("x").category,
+            TorrentErrorAlert("x", null).category,
         )
         assertEquals(
             AlertCategory.status or AlertCategory.error or AlertCategory.storage,
-            FileErrorAlert("x", "op", "f", "e").category,
+            FileErrorAlert("x", null, "op", "f", "e").category,
         )
         // membership test (how the alert_mask is used)
-        assertTrue(TorrentErrorAlert("x").category and AlertCategory.error != 0)
+        assertTrue(TorrentErrorAlert("x", null).category and AlertCategory.error != 0)
     }
 }

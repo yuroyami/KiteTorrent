@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.CallbackErrorAlert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
@@ -15,6 +16,7 @@ import io.github.yuroyami.kitetorrent.alert.PeerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PieceFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
+import io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerReplyAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
@@ -198,7 +200,9 @@ enum class TorrentState {
  * coroutines for its connections, announces, web seeds and tick, and [pause] and [close] end that
  * group and wait for it before they touch the disk. So nothing of it can happen afterwards. The
  * torrent as a whole is a child of the scope it was given: cancelling that ends it as well, and
- * [close] does so properly, with a goodbye to the trackers. Either way its [disk] is closed.
+ * [close] does so properly, with a goodbye to the trackers. Either way its [disk] is closed. After
+ * that the torrent never does anything again. Its last numbers can still be read, and whatever would
+ * change it throws a [TorrentRemovedException].
  *
  * ## Shared state
  *
@@ -262,6 +266,9 @@ class TorrentSession(
     /** The most connections this torrent has at a time (`max_connections`). Settable live. */
     @Volatile
     var maxPeers: Int = maxPeers
+
+    /** Which torrent this is. It stays the same when the torrent is closed, and alerts have it too. */
+    val id: TorrentId = torrent.id
 
     // the 20-byte wire info-hash: v1 when present, else the truncated v2 hash (BEP-52)
     private val infoHash: Sha1Hash = torrent.wireInfoHash()
@@ -580,7 +587,7 @@ class TorrentSession(
             try {
                 awaitCancellation()
             } finally {
-                withContext(NonCancellable) { transitions.withLock { endLocked(goodbye = false) } }
+                withContext(NonCancellable) { transitions.withLock { endLocked(RemoveTorrentOptions(tellTrackers = false)) } }
             }
         }
     }
@@ -639,7 +646,8 @@ class TorrentSession(
      */
     suspend fun start() {
         val round = transitions.withLock {
-            if (closed || started) return
+            requireOpen()
+            if (started) return
             // Half a start would be the end of it, because it is not begun a second time.
             withContext(NonCancellable) {
                 deactivateLocked() // somebody may have asked for a check before
@@ -822,8 +830,15 @@ class TorrentSession(
      *
      * @param savePath the storage path to record (the disk layer owns it; the session
      *   doesn't, so the caller supplies it).
+     * @throws TorrentRemovedException if the torrent is closed. [KiteTorrentEngine.removeTorrent] can
+     *   return the data of its last moment.
      */
     suspend fun saveResumeData(savePath: String = ""): AddTorrentParams {
+        requireOpen()
+        return resumeDataNow(savePath, isPaused = paused && !isQueued).also { requireOpen() }
+    }
+
+    private suspend fun resumeDataNow(savePath: String, isPaused: Boolean): AddTorrentParams {
         // Before the pieces: what is written in between then looks like a change, and not the other way round.
         val fingerprints = try {
             disk.fingerprints().orEmpty().toMutableList()
@@ -850,19 +865,20 @@ class TorrentSession(
             unfinished = if (known) picker.finishedBlocks() else emptyMap()
             fileRanks = filePriorities.copyOf()
             pieceRanks = picker.piecePriorities()
-            reachable = peers.values.mapNotNull { it.reachable }
+            // With those that will be called when it goes on. While it is paused that is all of them.
+            reachable = (peers.values.mapNotNull { it.reachable } + called.keys + waiting.value.map { it.peer }).distinct().take(MAX_SAVED_PEERS)
             uploaded = uploadedBytes
             downloaded = downloadedBytes
         }
         var flags = TorrentFlags.DEFAULT_FLAGS
         if (sequentialDownload) flags = flags or TorrentFlags.SEQUENTIAL_DOWNLOAD
-        if (paused && !isQueued) flags = flags or TorrentFlags.PAUSED
+        if (isPaused) flags = flags or TorrentFlags.PAUSED
         if (superSeeding) flags = flags or TorrentFlags.SUPER_SEEDING
         // trackers + tiers preserved in announce order (libtorrent write_resume_data's "trackers"/"tier")
         val announceEntries = tiers.flatten()
         val trackerUrls = announceEntries.map { it.url }
         val trackerTiers = announceEntries.map { it.tier }
-        // currently-connected reachable peers, for warm reconnect on next run.
+        // for warm reconnect on next run
         val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
         val layers = treeLock.withLock { roots?.layers().orEmpty() }
         return AddTorrentParams(
@@ -908,7 +924,7 @@ class TorrentSession(
     /** Stop everything, call [prepare], which says what has to be checked, and return when that is done. */
     private suspend fun checkAnew(prepare: suspend () -> Unit) {
         val check = transitions.withLock {
-            if (closed) return
+            requireOpen()
             // Half of it would leave a torrent that neither runs nor is paused.
             withContext(NonCancellable) {
                 deactivateLocked()
@@ -925,6 +941,11 @@ class TorrentSession(
             }
         }
         check.await()
+        requireOpen() // it may have ended because the torrent has
+    }
+
+    private fun requireOpen() {
+        if (closed) throw TorrentRemovedException(id)
     }
 
     /** Check the files of a torrent that does nothing else. Hold [transitions]. */
@@ -964,17 +985,20 @@ class TorrentSession(
             checkDone?.complete(Unit)
             return false
         }
-        checked = true
-        unchecked = null
-        claimed = emptyList()
-        checkAll = false
-        lock.withLock {
-            idleState = idleStateLocked()
-            recallSpareLocked()
+        // Not half of this: whoever goes on after a pause sees that it is checked, and does not do the rest.
+        withContext(NonCancellable) {
+            checked = true
+            unchecked = null
+            claimed = emptyList()
+            checkAll = false
+            lock.withLock {
+                idleState = idleStateLocked()
+                recallSpareLocked()
+            }
+            checking = false
+            publishState()
+            checkDone?.complete(Unit)
         }
-        checking = false
-        publishState()
-        checkDone?.complete(Unit)
         return true
     }
 
@@ -1040,6 +1064,7 @@ class TorrentSession(
      * the torrent is paused or has not started, they wait.
      */
     fun connect(peers: List<PeerEndpoint>) {
+        requireOpen()
         await(peers.distinct().map { Dial(it, discovered = false) })
     }
 
@@ -1052,7 +1077,7 @@ class TorrentSession(
     }
 
     private fun await(dials: List<Dial>) {
-        if (dials.isNotEmpty() && !closed) waiting.update { (it + dials).takeLast(MAX_QUEUED_DIALS) }
+        if (dials.isNotEmpty() && !ended) waiting.update { (it + dials).takeLast(MAX_QUEUED_DIALS) }
     }
 
     /** Take peers from [waiting] whenever there is room for one more. */
@@ -1181,7 +1206,7 @@ class TorrentSession(
      * Resume after a [pause], and return after the first round of announces. Peers that we had
      * called before are called again. If the caller is cancelled, the torrent goes on all the same.
      *
-     * @throws IllegalStateException if the torrent is closed.
+     * @throws TorrentRemovedException if the torrent is closed.
      */
     suspend fun resume() {
         (transitions.withLock { resumeLocked() } ?: return).join()
@@ -1193,7 +1218,7 @@ class TorrentSession(
     }
 
     private suspend fun resumeLocked(): Job? {
-        check(!closed) { "the torrent is closed" }
+        requireOpen()
         // It may have failed just now, and not have got around to pausing.
         if (!paused && storageError == null) return null
         lock.withLock {
@@ -1239,12 +1264,25 @@ class TorrentSession(
     /**
      * End the torrent for good: disconnect the peers, send `event=stopped` to the trackers, flush
      * and close the disk, and return when all of it is over. The trackers get no more than
-     * `stop_tracker_timeout`. Idempotent. Do not call it from a coroutine of the torrent itself.
+     * `stop_tracker_timeout`. Idempotent. Do not call it from a coroutine of the torrent itself. This
+     * also takes it out of the engine, as [KiteTorrentEngine.removeTorrent] does.
      */
     suspend fun close() {
-        withContext(NonCancellable) { transitions.withLock { endLocked(goodbye = true) } }
-        job.cancelAndJoin()
+        end(RemoveTorrentOptions())
     }
+
+    /** [close], or null if somebody else has done that. Either way it is over when this returns. */
+    internal suspend fun end(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
+        val result = withContext(NonCancellable) { transitions.withLock { endLocked(options) } }
+        job.cancelAndJoin()
+        return result
+    }
+
+    /** Somebody has closed it, or is about to. It does nothing by itself any more. */
+    internal val isClosed: Boolean get() = closed
+
+    /** Wait until everything of a torrent that was closed is over. */
+    internal suspend fun awaitEnd() = job.join()
 
     /** Like [close], but at once and without a word to the trackers. It does not wait until it is over. */
     fun cancel() {
@@ -1252,25 +1290,42 @@ class TorrentSession(
     }
 
     /** Hold [transitions]. */
-    private suspend fun endLocked(goodbye: Boolean) {
-        if (closed) return
+    private suspend fun endLocked(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
+        if (closed) return null
+        val wasPaused = paused && !isQueued
         closed = true
         isQueued = false
         lock.withLock { paused = true }
         deactivateLocked()
-        if (goodbye) announceStopped()
-        links.failures.quietly(Area.STORAGE) { disk.flush() }
-        links.failures.quietly(Area.STORAGE) { disk.close() }
+        if (options.tellTrackers) announceStopped()
+        val failures = ArrayList<Failure>()
+        suspend fun put(away: suspend () -> Unit) = try {
+            away()
+        } catch (e: Exception) {
+            failures += links.failures.record(Area.STORAGE, e)
+        }
+        put { disk.flush() }
+        val resumeData = if (options.saveResumeData) resumeDataNow("", wasPaused) else null
+        put { disk.close() }
         waiting.value = emptyList()
         ended = true
         publishState()
         checkDone?.complete(Unit)
+        alert(TorrentRemovedAlert(torrent.name, id))
+        return RemoveTorrentResult.Removed(id, resumeData, failures)
+    }
+
+    /** Run [block] as a part of what this torrent does. It is cut short when that ends, and left out if it is paused. */
+    internal suspend fun whileActive(block: suspend () -> Unit) {
+        val scope = activity ?: return
+        joinOrCancel(scope.launch { block() })
     }
 
     // --- priorities ---------------------------------------------------------------
 
     /** Set a single piece's priority (0 = don't download, 7 = highest). */
     suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
+        requireOpen()
         val changed = lock.withLock { picker.setPiecePriority(piece, priority) }
         wantedChanged()
         return changed
@@ -1296,7 +1351,7 @@ class TorrentSession(
     }
 
     private suspend fun changeFilePriorities(change: (IntArray) -> Unit) = priorityChanges.withLock {
-        check(!closed) { "the torrent is closed" }
+        requireOpen()
         val priorities = filePriorities.copyOf().also(change)
         for (priority in priorities) require(priority in PRIORITIES) { "priority $priority is outside $PRIORITIES" }
         withContext(NonCancellable) {
@@ -1342,7 +1397,7 @@ class TorrentSession(
                 (completedOwed || (downloadedBytes > 0 && picker.numWant() > 0))
             before == TorrentState.DOWNLOADING
         }
-        if (finished) alert(TorrentFinishedAlert(torrent.name))
+        if (finished) alert(TorrentFinishedAlert(torrent.name, id))
         // a check goes on with the other pieces, and says how it went at the end
         publishState()
     }
@@ -1529,7 +1584,7 @@ class TorrentSession(
                 TrackerEvent.COMPLETED -> entry.completeSent = true
                 else -> {}
             }
-            alert(TrackerReplyAlert(torrent.name, entry.url, "", response.peers.size))
+            alert(TrackerReplyAlert(torrent.name, id, entry.url, "", response.peers.size))
             return response
         } catch (e: CancellationException) {
             throw e
@@ -1540,7 +1595,7 @@ class TorrentSession(
         links.failures.record(Area.TRACKER, failure, entry.url)
         alert(
             TrackerErrorAlert(
-                torrent.name, entry.url, "", entry.fails,
+                torrent.name, id, entry.url, "", entry.fails,
                 errorMessage = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url),
                 failureReason = (failure as? TrackerFailure)?.reason.orEmpty(),
             ),
@@ -1620,7 +1675,7 @@ class TorrentSession(
                     fails++
                     links.failures.record(Area.WEB_SEED, e, seed.url)
                     val message = redactUrls(e.message ?: e::class.simpleName ?: "request failed", seed.url)
-                    alert(UrlSeedAlert(torrent.name, seed.url, message))
+                    alert(UrlSeedAlert(torrent.name, id, seed.url, message))
                     val wait = TrackerBackoff.nextDelaySecs(
                         fails, retryIntervalSecs = settings.getInt(IntSetting.URLSEED_WAIT_RETRY),
                     )
@@ -2057,7 +2112,7 @@ class TorrentSession(
             pc.disconnect()
             if (wasMember) {
                 roomSignal.trySend(Unit)
-                alert(PeerDisconnectedAlert(torrent.name, endpointLabel(ctx), errorMessage = reason))
+                alert(PeerDisconnectedAlert(torrent.name, id, endpointLabel(ctx), errorMessage = reason))
             }
         }
     }
@@ -2107,7 +2162,7 @@ class TorrentSession(
         if (!added) return
         alert(
             PeerConnectAlert(
-                torrent.name, endpointLabel(ctx),
+                torrent.name, id, endpointLabel(ctx),
                 direction = if (ctx.reachable != null) PeerConnectDirection.OUT else PeerConnectDirection.IN,
             ),
         )
@@ -2423,14 +2478,14 @@ class TorrentSession(
             request.length > blockSize || request.length > MAX_REQUEST_LENGTH
         ) {
             drop(ctx)
-            alert(PeerErrorAlert(torrent.name, endpointLabel(ctx), errorMessage = "invalid request"))
+            alert(PeerErrorAlert(torrent.name, id, endpointLabel(ctx), errorMessage = "invalid request"))
             return
         }
         val pieceSize = torrent.storage.pieceSize(request.piece)
         // subtraction, because begin + length can wrap; both are non-negative here
         if (request.length > pieceSize - request.begin) {
             drop(ctx)
-            alert(PeerErrorAlert(torrent.name, endpointLabel(ctx), errorMessage = "request past end of piece"))
+            alert(PeerErrorAlert(torrent.name, id, endpointLabel(ctx), errorMessage = "request past end of piece"))
             return
         }
 
@@ -2453,7 +2508,7 @@ class TorrentSession(
             RequestOutcome.REFUSED -> rejectRequest(ctx, request)
             RequestOutcome.FLOOD -> {
                 drop(ctx)
-                alert(PeerErrorAlert(torrent.name, endpointLabel(ctx), errorMessage = "request flood"))
+                alert(PeerErrorAlert(torrent.name, id, endpointLabel(ctx), errorMessage = "request flood"))
             }
         }
     }
@@ -2792,7 +2847,7 @@ class TorrentSession(
         val first = lock.withLock { (storageError == null).also { if (it) storageError = message } }
         links.failures.record(Area.STORAGE, cause)
         if (!first) return
-        alert(TorrentErrorAlert(torrent.name, errorMessage = message))
+        alert(TorrentErrorAlert(torrent.name, id, errorMessage = message))
         // Not from here: pausing closes the connection that this coroutine is reading from.
         // By the time it is done the torrent may have been resumed, which clears the error.
         work.launch { transitions.withLock { if (storageError != null) pauseLocked() } }
@@ -2816,7 +2871,7 @@ class TorrentSession(
             val message = if (e is InconsistentHashesException) e.message!! else "disk read failed: ${e.message}"
             if (e is MissingDataException && !lostBefore) {
                 links.failures.record(Area.STORAGE, e)
-                alert(TorrentErrorAlert(torrent.name, errorMessage = message))
+                alert(TorrentErrorAlert(torrent.name, id, errorMessage = message))
             }
             else storageFailed(message, e)
             return
@@ -2831,11 +2886,11 @@ class TorrentSession(
             convictSuspects(piece)
             links.failures.quietly(Area.STORAGE) { disk.flush() } // persist the completed piece (piece_finished → flush)
             for (p in notify) tell { p.sendHave(piece) }
-            alert(PieceFinishedAlert(torrent.name, piece))
+            alert(PieceFinishedAlert(torrent.name, id, piece))
             call("onPieceVerified") { onPieceVerified?.invoke(piece) }
             updateIdleState()
         } else {
-            alert(HashFailedAlert(torrent.name, piece))
+            alert(HashFailedAlert(torrent.name, id, piece))
             val contributors = lock.withLock { pieceContributors.remove(piece).orEmpty() }
             val hosts = contributors.values.toSet()
             // Blocks nobody is known for came from a former run, and may have been wrong on disk.
@@ -2907,7 +2962,7 @@ class TorrentSession(
             for (c in connected) {
                 drop(c)
             }
-            alert(PeerBanAlert(torrent.name, connected.firstOrNull()?.let(::endpointLabel) ?: host))
+            alert(PeerBanAlert(torrent.name, id, connected.firstOrNull()?.let(::endpointLabel) ?: host))
         }
     }
 
@@ -3023,7 +3078,7 @@ class TorrentSession(
             block()
         } catch (e: Exception) {
             links.failures.record(Area.CALLBACK, e)
-            alert(CallbackErrorAlert(torrent.name, name, e.message ?: e::class.simpleName ?: "it failed"))
+            alert(CallbackErrorAlert(torrent.name, id, name, e.message ?: e::class.simpleName ?: "it failed"))
         }
     }
 
@@ -3239,6 +3294,9 @@ class TorrentSession(
             }.partition { (_, entry) -> entry.isV4 }
             return (v4.take(UtPex.MAX_ADDED_ENTRIES) + v6.take(UtPex.MAX_ADDED_ENTRIES)).toMap()
         }
+
+        /** The most peers in the resume data. */
+        private const val MAX_SAVED_PEERS = 200
 
         /** How many offered endpoints are remembered. */
         const val MAX_REMEMBERED_ENDPOINTS = 10_000

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.alert
 
+import io.github.yuroyami.kitetorrent.TorrentId
+
 /**
  * Concrete tracker alerts ported from include/libtorrent/alert_types.hpp and
  * src/alert.cpp. They all extend [TrackerAlert], so [message] begins with the
@@ -17,6 +19,7 @@ package io.github.yuroyami.kitetorrent.alert
  */
 data class TrackerAnnounceAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val event: TrackerEvent,
@@ -43,6 +46,7 @@ data class TrackerAnnounceAlert(
  */
 data class TrackerReplyAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val numPeers: Int,
@@ -73,6 +77,7 @@ data class TrackerReplyAlert(
  */
 data class TrackerErrorAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val timesInRow: Int,
@@ -105,6 +110,7 @@ data class TrackerErrorAlert(
  */
 data class ScrapeReplyAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val incomplete: Int,
@@ -133,6 +139,7 @@ data class ScrapeReplyAlert(
  */
 data class ScrapeFailedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val errorMessage: String,
@@ -159,6 +166,7 @@ data class ScrapeFailedAlert(
  */
 data class TrackerWarningAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val trackerUrl: String,
     override val localEndpoint: String,
     val warningMessage: String,
@@ -184,6 +192,7 @@ data class TrackerWarningAlert(
  */
 data class DhtReplyAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val numPeers: Int,
 ) : TrackerAlert() {
     override val trackerUrl: String get() = ""

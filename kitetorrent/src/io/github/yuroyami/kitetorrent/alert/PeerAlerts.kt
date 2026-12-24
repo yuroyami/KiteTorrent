@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.alert
 
+import io.github.yuroyami.kitetorrent.TorrentId
+
 /**
  * Concrete peer alerts ported from include/libtorrent/alert_types.hpp and
  * src/alert.cpp. They all extend [PeerAlert], so [message] begins with the
@@ -23,6 +25,7 @@ package io.github.yuroyami.kitetorrent.alert
  */
 data class PeerConnectAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
     val direction: PeerConnectDirection,
@@ -54,6 +57,7 @@ data class PeerConnectAlert(
  */
 data class PeerDisconnectedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
     val socketType: String = "TCP",
@@ -85,6 +89,7 @@ data class PeerDisconnectedAlert(
  */
 data class PeerErrorAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
     val operation: String = "bittorrent",
@@ -107,6 +112,7 @@ data class PeerErrorAlert(
  */
 data class PeerBanAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
 ) : PeerAlert() {
@@ -131,6 +137,7 @@ data class PeerBanAlert(
  */
 data class PeerBlockedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     val reason: PeerBlockReason,
 ) : PeerAlert() {
@@ -152,6 +159,7 @@ data class PeerBlockedAlert(
  */
 data class PeerSnubbedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
 ) : PeerAlert() {
@@ -176,6 +184,7 @@ data class PeerSnubbedAlert(
  */
 data class BlockFinishedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
     val pieceIndex: Int,
@@ -197,6 +206,7 @@ data class BlockFinishedAlert(
  */
 data class PeerUnsnubbedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     override val endpoint: String,
     override val client: String = "Unknown",
 ) : PeerAlert() {

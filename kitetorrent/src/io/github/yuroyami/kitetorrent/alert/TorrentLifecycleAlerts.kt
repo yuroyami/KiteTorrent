@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.alert
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.TorrentId
 
 /**
  * Additional torrent lifecycle / storage alerts ported from
@@ -15,6 +16,7 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  */
 data class TorrentPausedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "torrent_paused"
@@ -31,6 +33,7 @@ data class TorrentPausedAlert(
  */
 data class TorrentResumedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "torrent_resumed"
@@ -47,6 +50,7 @@ data class TorrentResumedAlert(
  */
 data class TorrentCheckedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "torrent_checked"
@@ -65,6 +69,7 @@ data class TorrentCheckedAlert(
  */
 data class TorrentDeletedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val infoHash: Sha1Hash,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
@@ -85,6 +90,7 @@ data class TorrentDeletedAlert(
  */
 data class TorrentDeleteFailedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val errorMessage: String,
     val infoHash: Sha1Hash,
 ) : TorrentAlert() {
@@ -110,6 +116,7 @@ data class TorrentDeleteFailedAlert(
  */
 data class StorageMovedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val newPath: String,
     val oldPath: String,
 ) : TorrentAlert() {
@@ -135,6 +142,7 @@ data class StorageMovedAlert(
  */
 data class StorageMovedFailedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val operation: String,
     val filePath: String,
     val errorMessage: String,
@@ -161,6 +169,7 @@ data class StorageMovedFailedAlert(
  */
 data class FileRenamedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val index: Int,
     val newName: String,
     val oldName: String,
@@ -186,6 +195,7 @@ data class FileRenamedAlert(
  */
 data class FileRenameFailedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val index: Int,
     val errorMessage: String,
 ) : TorrentAlert() {
@@ -212,6 +222,7 @@ data class FileRenameFailedAlert(
  */
 data class FastresumeRejectedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val operation: String,
     val filePath: String,
     val errorMessage: String,
@@ -239,6 +250,7 @@ data class FastresumeRejectedAlert(
  */
 data class UrlSeedAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val serverUrl: String,
     val errorMessage: String,
 ) : TorrentAlert() {
@@ -264,6 +276,7 @@ data class UrlSeedAlert(
  */
 data class PerformanceAlert(
     override val torrentName: String?,
+    override val torrentId: TorrentId?,
     val warning: PerformanceWarning,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE

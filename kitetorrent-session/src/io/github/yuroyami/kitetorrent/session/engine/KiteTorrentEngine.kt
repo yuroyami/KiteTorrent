@@ -4,6 +4,8 @@ import io.github.yuroyami.kitetorrent.Digest
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.TorrentId
+import io.github.yuroyami.kitetorrent.alert.AddTorrentAlert
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.PortmapAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
@@ -224,6 +226,9 @@ class KiteTorrentEngine(
         /** The info-hash that an encrypted connection asks for, see [Mse.accept]. */
         fun findStreamKey(request: Sha1Hash): Sha1Hash? = byStreamKey[request]
     }
+
+    /** Those that are being removed, and are not in the [registry] any more. Guarded by [registryLock]. */
+    private val leaving = HashMap<Sha1Hash, TorrentSession>()
 
     @Volatile
     private var registry = Registry()
@@ -733,7 +738,7 @@ class KiteTorrentEngine(
         val switched = CompletableDeferred<Unit>()
         try {
             coroutineScope {
-                val ended = torrents().map { session ->
+                val ended = (registry.sessions.values + leaving.values).map { session ->
                     val end = CompletableDeferred<Unit>()
                     launch {
                         session.startOver(if (anonymous) randomPeerId() else peerId) {
@@ -993,9 +998,11 @@ class KiteTorrentEngine(
      *
      * The torrent owns [disk] from the moment it is added, and closes it in the end. If it is not
      * added, because this threw one of the exceptions below, [disk] is still yours. If the caller
-     * is cancelled meanwhile, the torrent is taken out again and closed.
+     * is cancelled meanwhile, the torrent is taken out again and closed. If the same torrent is just
+     * being removed, this waits until that is over, so that they do not share the files.
      *
      * @throws IllegalStateException if the engine is not running.
+     * @throws TorrentRemovedException if somebody removes it before it has started.
      * @throws TorrentException with [LibtorrentError.DUPLICATE_TORRENT] if it is there already.
      * @throws IllegalArgumentException if [resume] belongs to another torrent.
      */
@@ -1005,28 +1012,42 @@ class KiteTorrentEngine(
         resume: AddTorrentParams? = null,
         resumeCheck: ResumeCheck = ResumeCheck.CHANGED_FILES,
     ): TorrentSession {
-        val infoHash = torrent.wireInfoHash()
-        val session = registryLock.withLock {
-            check(phase == EnginePhase.RUNNING) { "the engine is not running" }
-            val others = registry.sessions
-            if (infoHash in others) throw TorrentException(LibtorrentError.DUPLICATE_TORRENT)
-            val limit = activeLimit
-            newSession(torrent, disk, resume, resumeCheck).also {
-                // It is decided here whether it has to wait, before it has done anything.
-                if (limit >= 0 && others.values.count(TorrentSession::isActive) >= limit) it.startInQueue()
-                registry = Registry(others + (infoHash to it))
-            }
-        }
+        val session = register(torrent) { newSession(torrent, disk, resume, resumeCheck) }
         try {
             session.start()
         } catch (e: Throwable) {
-            withContext(NonCancellable) {
-                unregister(session)
-                session.close()
-            }
+            removeTorrent(session)
             throw e
         }
         return session
+    }
+
+    /** Put the torrent that [create] makes into the [registry], if it is not there yet. */
+    private suspend fun register(torrent: TorrentInfo, create: () -> TorrentSession): TorrentSession {
+        val infoHash = torrent.id.wire
+        while (true) {
+            val old = registryLock.withLock {
+                check(phase == EnginePhase.RUNNING) { "the engine is not running" }
+                val old = leaving[infoHash] ?: registry.sessions[infoHash]
+                if (old == null || old.state == TorrentState.CLOSED) {
+                    val others = registry.sessions - infoHash
+                    val limit = activeLimit
+                    return create().also {
+                        // It is decided here whether it has to wait, before it has done anything.
+                        if (limit >= 0 && others.values.count(TorrentSession::isActive) >= limit) it.startInQueue()
+                        registry = Registry(others + (infoHash to it))
+                        postAlert(AddTorrentAlert(torrent.name, torrent.id))
+                    }
+                }
+                old.takeIf { it.isClosed || infoHash in leaving }
+            }
+            if (old == null) {
+                val problem = TorrentException(LibtorrentError.DUPLICATE_TORRENT)
+                postAlert(AddTorrentAlert(torrent.name, torrent.id, errorMessage = problem.message))
+                throw problem
+            }
+            old.awaitEnd()
+        }
     }
 
     private fun newSession(torrent: TorrentInfo, disk: DiskIo, resume: AddTorrentParams?, resumeCheck: ResumeCheck): TorrentSession {
@@ -1068,6 +1089,46 @@ class KiteTorrentEngine(
         }
         return session
     }
+
+    /**
+     * Take a torrent out of the engine for good. First nothing leads to it any more: no incoming
+     * connection, no lookup, and no place in the queue. Then all that it does is ended, the trackers
+     * are told, and its storage is written out and closed. When this returns, all of that is over, and
+     * the same torrent can be added again. The files stay.
+     *
+     * If several remove or close it at the same time, one of them gets [RemoveTorrentResult.Removed].
+     * The others wait too, and get [RemoveTorrentResult.NotFound]. Once begun it is not cancelled.
+     * [session] can still be asked for its last numbers after that. Everything that would change it
+     * throws a [TorrentRemovedException].
+     */
+    suspend fun removeTorrent(session: TorrentSession, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult {
+        val infoHash = session.id.wire
+        val notFound = RemoveTorrentResult.NotFound(session.id)
+        return withContext(NonCancellable) {
+            val isOurs = registryLock.withLock {
+                val isOurs = registry.sessions[infoHash] === session
+                if (isOurs) {
+                    registry = Registry(registry.sessions - infoHash)
+                    leaving[infoHash] = session
+                }
+                isOurs || leaving[infoHash] === session
+            }
+            if (!isOurs) {
+                if (session.isClosed) session.awaitEnd()
+                return@withContext notFound
+            }
+            queueSignal.trySend(Unit)
+            try {
+                session.end(options) ?: notFound
+            } finally {
+                registryLock.withLock { if (leaving[infoHash] === session) leaving.remove(infoHash) }
+            }
+        }
+    }
+
+    /** Remove the torrent [id], see the other [removeTorrent]. */
+    suspend fun removeTorrent(id: TorrentId, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult =
+        torrentFor(id)?.let { removeTorrent(it, options) } ?: RemoveTorrentResult.NotFound(id)
 
     /** Take [session] out, so that nothing leads to it any more. */
     private suspend fun unregister(session: TorrentSession) {
@@ -1415,11 +1476,17 @@ class KiteTorrentEngine(
             ?: throw ProtocolException("the peer has no metadata, or it was wrong")
     }
 
-    /** The active torrent for [infoHash], or null. */
-    fun torrentFor(infoHash: Sha1Hash): TorrentSession? = registry.sessions[infoHash]
+    /** The torrent [id], or null if it is not here. */
+    fun torrentFor(id: TorrentId): TorrentSession? = registry.sessions[id.wire]?.takeIf { it.id == id && !it.isClosed }
 
-    /** All active torrents. */
-    fun torrents(): List<TorrentSession> = registry.sessions.values.toList()
+    /** The torrent with this v1 info-hash, which may be a hybrid one, or null if it is not here. */
+    fun torrentFor(infoHashV1: Sha1Hash): TorrentSession? = torrents().firstOrNull { it.id.v1 == infoHashV1 }
+
+    /** The torrent with this v2 info-hash, which may be a hybrid one, or null if it is not here. */
+    fun torrentFor(infoHashV2: Sha256Hash): TorrentSession? = torrents().firstOrNull { it.id.v2 == infoHashV2 }
+
+    /** All torrents, the paused ones too, in the order in which they were added. */
+    fun torrents(): List<TorrentSession> = registry.sessions.values.filter { !it.isClosed }
 
     /** Connections currently held against `connections_limit` (observability/tests). */
     suspend fun numConnections(): Int = connections.inUse()
@@ -1716,8 +1783,12 @@ class KiteTorrentEngine(
             log.quietly(Area.DHT) { node.maintain() }
             if (++sinceAnnounce < DHT_REANNOUNCE_EVERY_TICKS) continue
             sinceAnnounce = 0
-            val hashes = torrents().filter { it.isActive && !it.torrent.isPrivate }.map { it.torrent.wireInfoHash() }
-            if (hashes.isNotEmpty() && !anonymousMode()) log.quietly(Area.DHT) { node.reannounce(hashes, advertisedPort()) }
+            for (session in torrents()) if (session.isActive && !session.torrent.isPrivate) {
+                // as a part of the torrent, so that it is over when that is removed or paused
+                session.whileActive {
+                    log.quietly(Area.DHT) { if (!anonymousMode()) node.announce(session.id.wire, advertisedPort()) }
+                }
+            }
         }
     }
 
@@ -1767,7 +1838,7 @@ class KiteTorrentEngine(
         phase = EnginePhase.CLOSED
         if (goodbye) stopListeningFully() else stopListening()
         // nothing is added after this, because the phase is looked at under the same lock
-        val sessions = registryLock.withLock { torrents().also { registry = Registry() } }
+        val sessions = registryLock.withLock { (registry.sessions.values + leaving.values).also { registry = Registry() } }
         if (goodbye) {
             log.quietly(Area.DHT) { finalDhtState = dht?.serialize() }
             coroutineScope {

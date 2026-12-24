@@ -813,24 +813,6 @@ class DhtNode(
         return Sha1Hash.of(out)
     }
 
-    // --- announce re-announce ----------------------------------------------------
-
-    /**
-     * Re-announce ourselves as a peer for every info-hash in [infoHashes] on [port]. A
-     * session calls this on its DHT announce interval, roughly every 15 minutes. It loops
-     * over [announce]. Each announce is independent, so one failure does not stop the
-     * others.
-     */
-    suspend fun reannounce(infoHashes: Iterable<Sha1Hash>, port: Int) {
-        for (ih in infoHashes) {
-            try {
-                announce(ih, port)
-            } catch (_: DhtClosedException) {
-                return
-            }
-        }
-    }
-
     // --- BEP-42 secure node id ---------------------------------------------------
 
     /**
