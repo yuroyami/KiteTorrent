@@ -174,7 +174,7 @@ val utp   = engine.numUtpStreams()    // suspend: just the uTP streams
 ```
 
 !!! note "Congestion control"
-    The uTP stream runs LEDBAT. It tracks a rolling-minimum base delay and measures queuing delay against a 100 ms target. It then scales the send window by the distance between the measurement and that target, so uTP slows down when the link starts to queue. Slow-start exits either at `ssthresh` or as soon as queuing delay crosses the target, and the window only grows while the writer is actually saturating it. Around that sit a retransmission timer with exponential backoff, go-back-N resend, selective ACK in both directions, duplicate-ACK fast resend, and Nagle coalescing.
+    The uTP stream runs LEDBAT. It tracks a rolling-minimum base delay and measures queuing delay against a 100 ms target. It then scales the send window by the distance between the measurement and that target, so uTP slows down when the link starts to queue. Slow-start exits either at `ssthresh` or as soon as queuing delay crosses the target, and the window only grows while the writer is actually saturating it. Around that sit a retransmission timer with exponential backoff, selective ACK in both directions, duplicate-ACK fast resend, and Nagle coalescing. Repeated timeouts make the packets smaller, and larger ones are tried again after a quiet while.
 
 ## DHT
 
@@ -404,7 +404,7 @@ engine.bootstrapDht(
 
 The settings model, rate limiter, both transports, the DHT node, both tracker types, and port mapping all run today and are exercised by tests on loopback, port mapping against a simulated gateway, with dedicated tests for a rate-limited download and for the connection cap.
 
-uTP congestion control is in: LEDBAT against a 100 ms target delay, a retransmission timer with exponential backoff, go-back-N resend, selective ACK both ways, and duplicate-ACK fast resend, covered by `UtpLedbatTest`, `UtpCongestionTest`, `UtpRetransmitTest`, `UtpFastResendTest` and `UtpFlowControlTest`. Proxies are in: SOCKS5 including UDP ASSOCIATE, SOCKS4/4a and HTTP CONNECT, covered by `Socks5Test`, `Socks5UdpTest`, `Socks4Test`, `HttpProxyTest`, `HttpTrackerProxyTest` and `PrivacyTest`. MSE runs on live connections in both directions with plaintext sniffing on the inbound path, covered by `MseHandshakeTest` and `TwoEngineExchangeTest.twoEnginesExchangeWithEncryptionForced`.
+uTP congestion control is in: LEDBAT against a 100 ms target delay, a retransmission timer with exponential backoff, selective ACK both ways, duplicate-ACK fast resend, and packet size probing, covered by `UtpStreamTest`, `UtpManagerTest`, `UtpLedbatTest`, `UtpCongestionTest`, `UtpRetransmitTest`, `UtpFastResendTest` and `UtpFlowControlTest`. Proxies are in: SOCKS5 including UDP ASSOCIATE, SOCKS4/4a and HTTP CONNECT, covered by `Socks5Test`, `Socks5UdpTest`, `Socks4Test`, `HttpProxyTest`, `HttpTrackerProxyTest` and `PrivacyTest`. MSE runs on live connections in both directions with plaintext sniffing on the inbound path, covered by `MseHandshakeTest` and `TwoEngineExchangeTest.twoEnginesExchangeWithEncryptionForced`.
 
 What is not here: there is no threaded disk cache, so writes go straight through to the file handle with no batching. The alert catalogue has 51 concrete classes, so some events have no alert you can observe. The full list of limits is in [About and status](about.md).
 

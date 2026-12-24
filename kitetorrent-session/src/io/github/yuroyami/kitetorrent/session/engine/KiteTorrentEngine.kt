@@ -1095,6 +1095,7 @@ class KiteTorrentEngine(
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
         for (t in torrents.values) runCatching { t.shutdown() }
         dht?.close()
+        utpManager?.close()
         shutdown()
         return dhtState
     }
@@ -1106,7 +1107,7 @@ class KiteTorrentEngine(
         routeJob?.cancel()
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
         dht?.cancel()
-        utpManager?.close()
+        utpManager?.cancel()
         utpManager = null
         sharedUdp?.close()
         sharedUdp = null

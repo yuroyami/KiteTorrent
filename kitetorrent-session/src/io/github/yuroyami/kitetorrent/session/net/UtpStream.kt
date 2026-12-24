@@ -1,162 +1,158 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
-import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 
 /**
- * uTP (Micro Transport Protocol, BEP-29) connection over a single [UdpSocket] to one
- * remote `(host, port)`. This is a faithful **core** port of libtorrent's
- * `utp_socket_impl` (`src/utp_stream.cpp`), with enough state machine to actually move
- * bytes. It implements [ByteStream] so a `PeerConnection` runs over uTP with no
- * changes (the same seam [TcpConnection.asByteStream] satisfies).
+ * One uTP connection (Micro Transport Protocol, BEP 29) to `(remoteHost, remotePort)`: the port of
+ * libtorrent's `utp_socket_impl` (`src/utp_stream.cpp`). It is a [ByteStream], so a
+ * `PeerConnection` runs over it as it does over TCP.
  *
- * ### What is faithful
- * - **Connection-id assignment.** For an outgoing connect, libtorrent's
- *   `new_utp_socket()` picks `send_id = random()` and `recv_id = send_id - 1`; the
- *   SYN is then sent with `connection_id = recv_id` ("using recv_id here is
- *   intentional", `send_syn()`), and every subsequent packet we send carries
- *   `send_id`. Incoming packets must carry our `recv_id`. We reproduce this exactly.
- * - **Sequence/ack numbers** are 16-bit wrap-around counters compared with
- *   `compare_less_wrap` (= [seqLessWrap]); `ACK_MASK = 0xffff`. `seq_nr` only
- *   advances for packets that carry a sequence (SYN/DATA/FIN), matching the C++
- *   comment "m_seq_nr is only incremented when sending packets with data payload".
- * - **Handshake.** `connect()` sends ST_SYN in state `syn_sent`; the first
- *   ST_STATE/ST_DATA whose `ack_nr == (seq_nr-1)` transitions to `connected` and
- *   initialises `ack_nr` from the peer's `seq_nr` (`case state_t::syn_sent`).
- * - **In-order reassembly + reorder buffer.** [consumeData] mirrors
- *   `consume_incoming_data()`: a packet at `(ack_nr+1)` is delivered and drains any
- *   contiguous run from the reorder map; anything else is stashed by `seq_nr`.
- * - **Cumulative ack of our send buffer.** Incoming `ack_nr` frees every in-flight
- *   packet up to it (`for (ack_nr = acked+1 .. next_ack) m_outbuf.remove(...)`),
- *   releasing send-window space.
- * - **FIN / RESET.** ST_FIN advances `ack_nr` in order and signals EOF to readers;
- *   ST_RESET errors the socket. [close] sends ST_FIN.
+ * uTP is connectionless at the socket, so many streams share one. This class only sends on it.
+ * [UtpSocketManager] receives, and hands each datagram to its stream with [onDatagram].
  *
- * ### What is implemented (and where it is still SIMPLIFIED vs. libtorrent):
- * - **LEDBAT / delay-based congestion control.** [growCwndLocked] runs `do_ledbat()`
- *   against a 100 ms `target_delay`, opening/closing `cwnd` from one-way delay samples
- *   (`timestamp_difference_microseconds`), gated by the `cwnd_saturated` check so an
- *   unsaturated link doesn't inflate the window. Base delay is a time-bucketed rolling
- *   minimum ([updateDelayLocked]) so it tracks slow clock drift.
- * - **Retransmission / RTO timer + fast-resend.** [tick] resends the unacked window on
- *   RTO (go-back-N, exponential backoff), and SACK / duplicate-ACK loss triggers an early
- *   fast-resend. A lost SYN or FIN is also retained in the out-buffer and resent.
- * - **Selective ACK (SACK).** We both emit ([buildSackLocked]) and act on ([applySackLocked])
- *   the SACK extension.
- * - **Path-MTU discovery is conservative (shrink-only).** The MSS starts at a 1500-byte
- *   Ethernet estimate and *shrinks* toward [MIN_MSS] when sustained RTOs hint our packets
- *   are too large; we never actively probe upward (no ICMP feedback). Current value: [currentMss].
- *   libtorrent does a full `[mtu_floor, mtu_ceiling]` search with MTU probes.
- * - **Nagle coalescing** holds a sub-MSS write tail back to merge with the next write
- *   (disable via the `nagleEnabled` ctor flag); libtorrent's `m_nagle_packet` is finer-grained.
- * - **`wnd_size` flow control** is honoured: bytes in flight never exceed
- *   `min(cwnd, peerWindow)` (see [awaitWindow]).
+ * ### How it works
+ * - **Ids.** Whoever connects picks `send_id` and receives on `send_id - 1`, which is what the SYN
+ *   carries. The other side swaps the two.
+ * - **Sequence numbers** are 16-bit counters that wrap, see [seqLessWrap]. SYN, DATA and FIN use
+ *   one up. Both sides start at a random one: an acknowledgement of it proves that the peer
+ *   receives what we send to its address, so an accepted stream is [isConfirmed] by the first.
+ * - **Sending.** [write] appends to a queue, and [pump] cuts it into packets as far as the window
+ *   allows. A short last packet waits for more data while others are unacknowledged (Nagle).
+ * - **Loss.** A packet is sent again when three later ones have arrived (SACK or duplicate
+ *   acknowledgements), or when its timer runs out, which doubles each time.
+ * - **Congestion.** LEDBAT: the window grows while packets queue for less than 100 ms on their
+ *   way and shrinks beyond that, so uTP yields to other traffic. Loss halves it, a timeout resets it.
+ * - **Packet size** starts at [DEFAULT_MAX_PAYLOAD]. Repeated timeouts make it shrink towards
+ *   [MIN_MSS], and after a quiet while it is probed upwards again. There is no way to forbid
+ *   fragmentation here, so a size is judged by whether its packets arrive.
+ * - **Limits.** What is received and not read yet never takes more than the advertised window,
+ *   the packets waiting for a gap to close included.
  *
- * ### Driving the read side
- * uTP is connectionless at the socket layer: one [UdpSocket] multiplexes many
- * streams by `(connection_id)`. This class does **not** own the socket's receive
- * loop; the owner pumps inbound datagrams in by calling [onDatagram] with the raw
- * bytes of each packet addressed to this stream. [UtpSocketManager] is that owner in
- * the engine. It runs the receive loop and demultiplexes by connection id, the role
- * `utp_socket_manager` plays upstream.
- *
- * @param socket the shared UDP socket used to *send*; the owner drives receive.
- * @param remoteHost remote peer host.
- * @param remotePort remote peer port.
- * @param scope coroutine scope the background ack/feed work runs in.
- * @param nowMicros injected microsecond clock. The core is clockless, so this
- *   defaults to a monotonically increasing counter ([MicrosCounter]). Production may
- *   pass a real monotonic clock so `timestamp_difference` is meaningful to peers.
- * @param connectionId optional fixed `send_id` (the SYN goes out on `send_id - 1`);
- *   defaults to a value derived from the clock so two streams differ. Injectable for
- *   deterministic tests.
+ * @param socket the shared socket to send on.
+ * @param scope runs the retransmission timer. When it ends, reads and writes fail.
+ * @param nowMicros a microsecond clock. The peer sees its readings.
+ * @param connectionId our `send_id` for [connect].
+ * @param minTimeoutMicros the shortest retransmission timeout. Tests lower it.
+ * @param selfTick run the timer. Tests that call [tick] by hand pass false.
+ * @param nagleEnabled hold back short packets while others are on their way.
+ * @param mtuProbeDelayMicros how long the packet size stays reduced before a larger one is tried.
  */
 class UtpStream(
-    private val socket: UdpSocket,
+    private val socket: DatagramTransport,
     private val remoteHost: String,
     private val remotePort: Int,
     private val scope: CoroutineScope,
-    private val nowMicros: () -> Long = MicrosCounter(),
-    connectionId: Int = ((nowMicros() and 0xFFFF).toInt()),
-    /** RTO floor (`min_timeout`), microseconds. Tests shorten it to force fast resends. */
+    private val nowMicros: () -> Long = MonotonicMicros(),
+    connectionId: Int = SystemRandom.nextInt(0x10000),
     private val minTimeoutMicros: Long = DEFAULT_MIN_TIMEOUT_MICROS,
-    /** Run an internal retransmission ticker. Tests that drive [tick] by hand pass false. */
     private val selfTick: Boolean = true,
-    /** Internal ticker cadence (ms) when [selfTick] is on. */
     private val tickIntervalMs: Long = DEFAULT_TICK_INTERVAL_MS,
-    /**
-     * Coalesce sub-MSS writes (`m_nagle`). On by default, matching libtorrent's
-     * `default_nagle`; pass false for latency-sensitive callers that want each write
-     * flushed immediately.
-     */
     private val nagleEnabled: Boolean = true,
+    private val mtuProbeDelayMicros: Long = DEFAULT_MTU_PROBE_DELAY_MICROS,
 ) : ByteStream {
 
-    // ---- connection ids (utp_socket_impl ctor + new_utp_socket) --------------
-    // Outgoing: send_id = chosen id, recv_id = send_id - 1. The SYN advertises
-    // recv_id; all later packets we send carry send_id; inbound must match recv_id.
-    // var (not val): a passive open re-derives these from the inbound SYN's id.
-    private var sendId: Int = connectionId and ACK_MASK
-    private var recvId: Int = (connectionId - 1) and ACK_MASK
+    private enum class State { NONE, SYN_SENT, CONNECTED, FIN_SENT }
 
-    // ---- sequence state (guarded by [lock]) ----------------------------------
-    private var seqNr: Int = 0            // next seq_nr we will send
-    private var ackNr: Int = 0            // last seq_nr we received in order
-    private var ackedSeqNr: Int = 0       // highest of our packets the peer acked
-    private var state: State = State.NONE
+    /** Guards everything below that is not volatile or a channel. */
+    private val lock = Mutex()
+    private var state = State.NONE
 
-    private enum class State { NONE, SYN_SENT, CONNECTED, FIN_SENT, CLOSED }
+    // An accepted stream takes these over from the SYN.
+    private var sendId = connectionId and ACK_MASK
+    private var recvId = (connectionId - 1) and ACK_MASK
 
-    /** Completes when the SYN is acknowledged (transition to CONNECTED), or fails. */
+    /** The number of the next packet we send. */
+    private var seqNr = SystemRandom.nextInt(0x10000)
+    /** The last of the peer's packets that arrived with all before it. */
+    private var ackNr = 0
+    /** The last of our packets that the peer has acknowledged with all before it. */
+    private var ackedSeqNr = (seqNr - 1) and ACK_MASK
+
+    /** Completes when the peer has acknowledged something that only we could have sent it. */
     private val connected = CompletableDeferred<Unit>()
 
-    /** Set once a FIN is received in order or the socket is reset/closed. */
-    @Volatile private var remoteFinished = false
+    /** Completes when nothing more will be sent or received. */
+    private val finished = CompletableDeferred<Unit>()
+
+    /** Why reads and writes fail. */
     @Volatile private var errored: Throwable? = null
 
+    /** The owner has called [close]: send what is queued and then a FIN. */
+    private var closing = false
+
+    /** The number of the peer's FIN, or -1. The stream ends there, and not where the FIN arrives. */
+    private var eofSeqNr = -1
+    /** Everything up to the peer's FIN has arrived. */
+    private var remoteFinished = false
+
+    // ---- sending ----------------------------------------------------------------
+    /** Keeps the frames of concurrent writers in one piece. */
+    private val writeLock = Mutex()
+    private val sendQueue = ByteQueue()
+    /** Woken when [sendQueue] got shorter. */
+    private val writeSignal = Channel<Unit>(Channel.CONFLATED)
+    /** Some coroutine is in [pump]. A second one would only put the packets out of order. */
+    private var pumping = false
+
     /**
-     * The peer has sent a FIN (`m_in_eof`) and the sequence number at/after which no further
-     * payload is valid (`m_in_eof_seq_nr`): for a FIN with no payload that's the FIN's own
-     * seq_nr, otherwise the next one. We ignore any DATA whose seq_nr is past this. The
-     * connection is draining. (utp_stream.cpp incoming_payload / incoming_packet eof guard.)
+     * A packet that is not acknowledged yet. The header is built anew for each transmission, so
+     * that its acknowledgement, window and time are current.
      */
-    private var inEof = false
-    private var inEofSeqNr = 0
+    private class OutPacket(val seqNr: Int, val type: UtpType, val payload: ByteArray, val isMtuProbe: Boolean = false) {
+        var sendTimeMicros = 0L
+        var transmissions = 0
+        /** The peer has it, though something before it is missing. */
+        var sacked = false
+        /** Given up as lost, and to be sent again. */
+        var lost = false
+    }
 
-    private val lock = Mutex()
-
-    // ---- congestion window (LEDBAT delay control over an AIMD substrate) ---------
-    /** Our advertised receive-buffer size (the `wnd_size` we send peers); fixed. */
-    private val recvWindowBytes = DEFAULT_SEND_WINDOW
+    /** The unacknowledged packets, oldest first. */
+    private val outBuf = LinkedHashMap<Int, OutPacket>()
+    /** The payload of the packets that are on their way: neither [OutPacket.sacked] nor [OutPacket.lost]. */
     private var bytesInFlight = 0
 
-    // ---- path-MTU discovery (utp_socket_impl m_mtu / m_mtu_floor / m_mtu_ceiling) ----
-    /**
-     * Current maximum payload (MSS) per ST_DATA packet: libtorrent's
-     * `m_mtu - header_size`. We start optimistic at [DEFAULT_MAX_PAYLOAD], a 1500-byte
-     * Ethernet MTU minus IP/UDP/uTP overhead. We get no real ICMP "fragmentation
-     * needed" feedback, so we *shrink toward a floor* whenever repeated loss or timeouts
-     * suggest our packets are too big for the path. We never grow it back, because
-     * nothing probes upward. That is a simple, safe, bounded approximation of
-     * libtorrent's `[mtu_floor, mtu_ceiling]` search. [currentMss] exposes the value.
-     */
+    /** Smoothed round trip time and its mean deviation (Jacobson/Karels; `m_rtt`). */
+    private var rttMeanMicros = 0L
+    private var rttVarMicros = 0L
+    private var rttSamples = 0
+
+    /** Timeouts in a row without progress. */
+    private var numTimeouts = 0
+    /** The peer has sent something since the last timeout. */
+    private var heardSinceTimeout = false
+    private var dupAckCount = 0
+    /** The window was already halved for losses up to this packet, or -1. */
+    private var recoverySeqNr = -1
+
+    @Volatile private var ticker: Job? = null
+
+    // ---- packet size (utp_socket_impl m_mtu) --------------------------------------
     private var mss = DEFAULT_MAX_PAYLOAD
-    /**
-     * Consecutive RTO rounds attributed to (possible) over-MTU packets; each step past the
-     * first one shrinks [mss] by [MSS_SHRINK_STEP] toward [MIN_MSS]. Reset on forward progress.
-     */
+    /** Timeouts in a row that the packet size may be to blame for. */
     private var mtuShrinkRounds = 0
+    private var mtuProbeInFlight = false
+    private var mtuProbeDelay = mtuProbeDelayMicros
+    private var nextMtuProbeMicros = 0L
 
-    /** Nagle hold-back buffer: a sub-MSS write tail awaiting coalescing with the next write. */
-    private var naglePending: ByteArray? = null
-
+    // ---- congestion window --------------------------------------------------------
     /**
      * The peer's last-advertised receive window (`wnd_size`): flow control. We never keep
      * more bytes in flight than `min(cwnd, peerWindow)`, so we never overrun a slow receiver.
@@ -202,578 +198,470 @@ class UtpStream(
     private var currentQueuingDelay = 0L
     private var haveDelaySample = false
 
-    /** Woken whenever window space frees up (an ack advanced [ackedSeqNr]). */
-    private val windowSignal = Channel<Unit>(Channel.CONFLATED)
-
-    // ---- retransmission buffer + RTT/RTO (utp_socket_impl m_outbuf + m_rtt) ---
-    /**
-     * One sent, not-yet-acked packet retained for retransmission: the analogue of an
-     * entry in libtorrent's `m_outbuf`. We keep the type + payload (not the encoded
-     * bytes) and rebuild the header on every (re)send so the ack_nr / timestamp / window
-     * are always current, exactly like `resend_packet()` re-stamps before resending.
-     */
-    private class OutPacket(
-        val seqNr: Int,
-        val type: UtpType,
-        val payload: ByteArray,
-        var sendTimeMicros: Long,
-        var transmissions: Int,
-        /** The peer has selectively-acked this packet (via SACK), so we never resend it. */
-        var sacked: Boolean = false,
-    )
-
-    /** In-flight packets by seq_nr; insertion order == ascending send order (oldest first). */
-    private val outBuf = LinkedHashMap<Int, OutPacket>()
-
-    /** Smoothed RTT and its mean deviation, microseconds (Jacobson/Karels; `m_rtt`). */
-    private var rttMeanMicros = 0L
-    private var rttVarMicros = 0L
-    private var rttSamples = 0
-
-    /** Consecutive RTO firings with no forward progress. This drives exponential backoff. */
-    private var numTimeouts = 0
-
-    /** Duplicate (non-advancing) acks seen since the last forward progress; drives fast-resend. */
-    private var dupAckCount = 0
-
-    /** Guards single-start of the internal retransmission ticker (set under [lock]). */
-    private var tickerStarted = false
-
-    // ---- receive reassembly --------------------------------------------------
-    /** Reorder buffer: out-of-order payloads keyed by their seq_nr. */
+    // ---- receiving ----------------------------------------------------------------
+    private val recvWindowBytes = DEFAULT_SEND_WINDOW
+    /** Payloads that wait for a missing packet before them, by number. */
     private val reorder = HashMap<Int, ByteArray>()
-    /** Delivered, in-order bytes waiting for [readExactly] to drain them. */
-    private val inbound = ArrayDeque<Byte>()
-    /** Woken whenever [inbound] gains bytes or the stream reaches EOF/error. */
+    private var reorderBytes = 0
+    /** Payload in order, for [readExactly]. */
+    private val inbound = ByteQueue()
+    /** The window the peer was told last. */
+    private var advertisedWindow = recvWindowBytes.toLong()
+    /** Woken when [inbound] grew or the stream ended. */
     private val readSignal = Channel<Unit>(Channel.CONFLATED)
 
-    override val remoteAddress: String get() = "$remoteHost:$remotePort"
+    override val remoteAddress: String = if (':' in remoteHost) "[$remoteHost]:$remotePort" else "$remoteHost:$remotePort"
+
+    /** The peer has proven that it receives what we send to its address. */
+    val isConfirmed: Boolean get() = connected.isCompleted && errored == null
+
+    /** Nothing more will be sent or received. */
+    val isClosed: Boolean get() = finished.isCompleted
+
+    // The timer dies with the scope, and then nothing would ever wake a reader or a writer again.
+    private val scopeWatch = scope.coroutineContext[Job]?.invokeOnCompletion { fail(UtpEofException("uTP stopped")) }
 
     // =========================================================================
-    //  Handshake
+    //  Opening and closing
     // =========================================================================
 
     /**
-     * Perform the active open: send ST_SYN and suspend until the peer's ST_STATE
-     * (or first ST_DATA) acknowledges it. Faithful to `send_syn()` +
-     * `case state_t::syn_sent`.
-     *
-     * The owner must already be pumping inbound datagrams into [onDatagram] (or start
-     * doing so concurrently) so the handshake can complete.
+     * Open the connection: send a SYN, and wait until the peer acknowledges it. Datagrams have to
+     * reach [onDatagram] meanwhile.
      */
     suspend fun connect() {
-        val bytes: ByteArray
-        lock.withLock {
-            check(state == State.NONE) { "connect() already called (state=$state)" }
-            // send_syn(): m_seq_nr = random; here we start at 1 for determinism, the
-            // wire value is irrelevant as long as it's consistent. acked = seq-1.
-            seqNr = 1
-            ackedSeqNr = (seqNr - 1) and ACK_MASK
-            ackNr = 0
+        val syn = lock.withLock {
+            check(state == State.NONE) { "connect() was already called" }
+            errored?.let { throw it }
             state = State.SYN_SENT
-            // Retain the SYN in the out-buffer so [tick] retransmits it if it's lost
-            // (a dropped SYN must not hang connect forever). It carries connection_id =
-            // recv_id (intentional, see send_syn()), rebuilt in [buildPacketLocked].
-            val syn = OutPacket(seqNr, UtpType.ST_SYN, EMPTY_BYTES, 0, 0)
-            outBuf[seqNr] = syn
-            bytes = buildPacketLocked(syn)
-            seqNr = (seqNr + 1) and ACK_MASK   // SYN consumes a seq_nr
+            sendLocked(UtpType.ST_SYN, EMPTY_BYTES)
         }
-        sendRaw(bytes)
+        socket.send(syn, remoteHost, remotePort) // an error here means there is no way to the peer
         startTicker()
         connected.await()
     }
 
+    /**
+     * Send what was written, then a FIN, and wait up to [lingerMs] until the peer has all of it.
+     * Then the stream is gone. It is safe to call this more than once. When the scope of the
+     * stream has ended, one FIN is sent and nothing is waited for.
+     */
+    suspend fun close(lingerMs: Long = CLOSE_LINGER_MS) = withContext(NonCancellable) {
+        val open = lock.withLock {
+            closing = true
+            !isClosed && connected.isCompleted && state != State.SYN_SENT
+        }
+        fail(UtpEofException("uTP stream is closed"))
+        if (open) {
+            pump()
+            if (scope.isActive) withTimeoutOrNull(lingerMs) { finished.await() }
+        }
+        abort(UtpEofException("uTP stream is closed"))
+        ticker?.cancelAndJoin()
+        Unit
+    }
+
+    /** End the stream now, without telling the peer. */
+    internal fun abort(cause: Throwable) {
+        fail(cause)
+        finished.complete(Unit)
+        scopeWatch?.dispose()
+        ticker?.cancel()
+    }
+
+    /** Let reads and writes fail from now on. */
+    private fun fail(cause: Throwable) {
+        if (errored == null) errored = cause
+        connected.completeExceptionally(cause)
+        readSignal.trySend(Unit)
+        writeSignal.trySend(Unit)
+    }
+
     // =========================================================================
-    //  ByteStream: write
+    //  ByteStream
     // =========================================================================
 
-    /**
-     * Packetise [bytes] into one or more ST_DATA packets and send them, blocking on the
-     * congestion+flow window so bytes-in-flight never exceed `min(cwnd, peerWindow)`.
-     * Faithful to `send_pkt()` chunking (`payload_size = min(write_buffer, mtu - header)`)
-     * with the discovered [mss], LEDBAT-driven window, and Nagle coalescing.
-     */
-    override suspend fun write(bytes: ByteArray) {
-        ensureUsable()
+    /** Queue [bytes] for sending. This waits while the queue is full, and not until they are sent. */
+    override suspend fun write(bytes: ByteArray) = writeLock.withLock {
         connected.await()
-        // Nagle: we hold a sub-MSS tail back and coalesce it with the *next* write rather
-        // than sending a tiny packet, unless there's nothing in flight (so a lone small
-        // write isn't stalled forever). This matches the intent of send_pkt()'s
-        // m_nagle_packet. We keep it simple by buffering only across write() calls.
-        val toSend = if (nagleEnabled) {
-            val pending = takeNaglePending()
-            if (pending != null) {
-                val merged = ByteArray(pending.size + bytes.size)
-                pending.copyInto(merged, 0)
-                bytes.copyInto(merged, pending.size)
-                merged
-            } else bytes
-        } else bytes
-        writeFrames(toSend)
-    }
-
-    /**
-     * Packetise + send [bytes] in MSS chunks; with Nagle on, hold a sub-MSS tail back unless
-     * [force] (used by close, which must flush everything before the FIN).
-     */
-    private suspend fun writeFrames(bytes: ByteArray, force: Boolean = false) {
-        var off = 0
-        while (off < bytes.size) {
-            val remaining = bytes.size - off
-            // Nagle: if the tail is smaller than a full MSS and we already have unacked data
-            // in flight, stash it and return. It goes out coalesced on the next write or close.
-            if (!force && nagleEnabled && remaining < currentMssSync() &&
-                lock.withLock { bytesInFlight > 0 }
-            ) {
-                stashNaglePending(bytes.copyOfRange(off, bytes.size))
-                return
-            }
-            val chunk = minOf(currentMssSync(), remaining)
-            awaitWindow(chunk)
-            val payload = bytes.copyOfRange(off, off + chunk)
-            val pkt = lock.withLock {
-                ensureUsableLocked()
-                val s = seqNr
-                seqNr = (seqNr + 1) and ACK_MASK
-                bytesInFlight += chunk
-                val p = OutPacket(s, UtpType.ST_DATA, payload, 0, 0)
-                outBuf[s] = p          // retained for retransmission until acked
-                buildPacketLocked(p)
-            }
-            sendRaw(pkt)
-            off += chunk
-        }
-    }
-
-    /** Suspend until [n] bytes of in-flight headroom exist in the fixed window. */
-    private suspend fun awaitWindow(n: Int) {
         while (true) {
-            val ok = lock.withLock {
-                ensureUsableLocked()
-                // honour the congestion window AND the peer's advertised receive window
-                // (flow control); the bytesInFlight==0 escape doubles as a zero-window probe
-                bytesInFlight == 0 || bytesInFlight + n <= minOf(cwnd, peerWindow)
+            val queued = lock.withLock {
+                errored?.let { throw it }
+                // All of it or nothing, so that a cancelled write never leaves half a message.
+                (sendQueue.size < SEND_BUFFER_BYTES).also { if (it) sendQueue.add(bytes) }
             }
-            if (ok) return
-            windowSignal.receive()
+            if (queued) break
+            writeSignal.receive()
         }
+        pump()
     }
 
-    // =========================================================================
-    //  ByteStream: read
-    // =========================================================================
-
     /**
-     * Suspend until exactly [n] reassembled, in-order payload bytes are available,
-     * then return them. Throws if the stream errored or hit EOF before [n] bytes.
+     * Wait for [n] bytes and return them.
+     *
+     * @throws UtpEofException if the stream ends before.
      */
     override suspend fun readExactly(n: Int): ByteArray {
         val out = ByteArray(n)
         var filled = 0
-        while (filled < n) {
-            val took = lock.withLock {
-                var k = 0
-                while (filled + k < n && inbound.isNotEmpty()) {
-                    out[filled + k] = inbound.removeFirst()
-                    k++
+        while (true) {
+            var update: ByteArray? = null
+            lock.withLock {
+                filled += inbound.take(out, filled, n - filled)
+                if (filled < n) {
+                    errored?.let { throw it }
+                    if (remoteFinished) throw UtpEofException("uTP stream closed by peer after $filled/$n bytes")
                 }
-                k
+                // A sender that saw the window (nearly) closed waits until it hears otherwise.
+                if (advertisedWindow < 2 * DEFAULT_MAX_PAYLOAD && recvWindow() >= recvWindowBytes / 2) update = ackLocked()
             }
-            filled += took
-            if (filled == n) break
-            // need more bytes: check terminal conditions then wait for a signal
-            errored?.let { throw it }
-            val eof = lock.withLock { remoteFinished && inbound.isEmpty() }
-            if (eof) throw UtpEofException("uTP stream closed by peer after $filled/$n bytes")
+            update?.let { send(it) }
+            if (filled == n) return out
             readSignal.receive()
         }
-        return out
     }
 
     // =========================================================================
-    //  Inbound packet pump (called by the socket owner / demuxer)
+    //  Receiving
     // =========================================================================
 
     /**
-     * Feed one raw inbound uTP datagram (header + extensions + payload) addressed to
-     * this stream. Drives the full state machine: handshake completion, in-order
-     * reassembly, cumulative ack of our send buffer, FIN and RESET. Malformed or
-     * mis-addressed packets are dropped silently (return without effect), mirroring
-     * the many `return false/true` rejects in `incoming_packet()`.
-     *
-     * Faithful structure: validate → ack-our-outbuf → per-type/state handling.
+     * Take in one datagram for this stream. What is malformed, does not come from the peer's
+     * address, or cannot belong to this connection is ignored.
      */
-    suspend fun onDatagram(raw: ByteArray) {
-        val pkt = parseUtpPacket(raw) ?: return
-        val h = pkt.header
-        if (h.version != UTP_VERSION) return                       // "version != 1 → ignore"
-        // SYN has reversed ids; every other type must match our recv_id.
-        if (h.type != UtpType.ST_SYN && h.connectionId != recvId) return
+    suspend fun onDatagram(raw: ByteArray, fromHost: String = remoteHost, fromPort: Int = remotePort) {
+        if (fromPort != remotePort || fromHost != remoteHost) return
+        val packet = parseUtpPacket(raw) ?: return
+        val h = packet.header
+        if (h.version != UTP_VERSION) return
+        val answer: ByteArray? = lock.withLock {
+            if (isClosed) return
+            if (h.type == UtpType.ST_SYN) return@withLock acceptLocked(h)
+            if (state == State.NONE || h.connectionId != recvId || !isPlausibleAck(h.ackNr)) return
+            if (h.type == UtpType.ST_RESET) {
+                abort(UtpResetException("uTP connection reset by peer"))
+                return
+            }
+            val isNew = state == State.SYN_SENT
+            if (isNew) {
+                // Only this says where the peer's numbers start. Data that overtook it is sent again.
+                if (h.type != UtpType.ST_STATE) return
+                state = State.CONNECTED
+                ackNr = (h.seqNr - 1) and ACK_MASK
+            }
+            connected.complete(Unit)
 
-        // Reactions computed under lock; deferred ACK / signals fired after unlock.
-        var sendAck = false
-        var ackToSend = 0
-        var sackToSend: ByteArray? = null
-        var fastResend: ByteArray? = null
-        var newlyConnected = false
-        var resetErr: Throwable? = null
-
-        lock.withLock {
-            if (state == State.CLOSED) return
+            heardSinceTimeout = true
             val now = nowMicros()
-            // measure the one-way delay of this inbound data packet, to echo back so the
-            // peer can run LEDBAT on the delay we impose (reply_micro).
-            if (h.type == UtpType.ST_DATA || h.type == UtpType.ST_SYN) {
-                lastTimestampDiffToEcho = (now - h.timestampMicros) and 0xFFFFFFFFL
-            }
-            // feed the peer's measurement of OUR delay into LEDBAT's base/queuing tracker
+            if (h.type == UtpType.ST_DATA) lastTimestampDiffToEcho = (now - h.timestampMicros) and 0xFFFFFFFFL
             if (h.timestampDiffMicros != 0L) updateDelayLocked(h.timestampDiffMicros)
-            // track the peer's advertised receive window for flow control
-            peerWindow = h.wndSize.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-            // --- cumulative ack: free our in-flight packets up to h.ackNr --------
-            var advanced = false
-            if (state != State.NONE && seqLessWrap(ackedSeqNr, h.ackNr)) {
-                var a = (ackedSeqNr + 1) and ACK_MASK
-                val stop = (h.ackNr + 1) and ACK_MASK
-                var freed = 0
-                while (a != stop) {
-                    outBuf.remove(a)?.let { p ->
-                        // SACKed bytes already left the in-flight count; don't subtract twice
-                        if (!p.sacked) bytesInFlight -= p.payload.size
-                        freed += p.payload.size
-                        // Karn's algorithm: only sample RTT from singly-transmitted packets
-                        if (p.transmissions == 1) sampleRtt(now - p.sendTimeMicros)
-                    }
-                    a = (a + 1) and ACK_MASK
-                }
-                ackedSeqNr = h.ackNr
-                numTimeouts = 0   // forward progress clears the RTO backoff
-                mtuShrinkRounds = 0   // ...and the PMTU-shrink streak
-                advanced = true
-                growCwndLocked(freed)
-            }
-
-            // --- fast retransmit: SACK + duplicate-ACK loss detection ------------
-            // A SACK tells us which packets past the hole the peer already has; mark
-            // them so we never resend them, and count them as loss evidence for the
-            // hole at ackedSeqNr+1. A run of non-advancing acks is the classic dup-ACK
-            // signal. Either reaching the threshold resends the hole now, a full RTO
-            // ahead of the timer (`experienced_loss` / `dup_ack_limit`).
-            if (state == State.CONNECTED && outBuf.isNotEmpty()) {
-                val sackedAbove = pkt.sack?.let { applySackLocked(h.ackNr, it) } ?: 0
-                if (advanced) dupAckCount = 0
-                else if (h.type == UtpType.ST_STATE || h.type == UtpType.ST_DATA) dupAckCount++
-                if (dupAckCount >= DUP_ACK_LIMIT || sackedAbove >= DUP_ACK_LIMIT) {
-                    pickFastResendLocked()?.let {
-                        onFastResendLossLocked()   // halve cwnd (fast recovery), stay out of slow-start
-                        fastResend = buildPacketLocked(it)
-                        dupAckCount = 0
-                    }
-                }
-            }
-
-            when (h.type) {
-                UtpType.ST_RESET -> {
-                    // Validate the RESET: its ack_nr must not be *ahead* of the highest seq we
-                    // have actually sent, or it can't be a legitimate reset of our connection
-                    // (utp_stream.cpp: "invalid RESET packet, ack_nr ... (ignored)"). In FIN_SENT
-                    // the FIN didn't consume a seq, so our last-sent seq is seqNr; otherwise seq-1.
-                    val lastSent = if (state == State.FIN_SENT) seqNr else (seqNr - 1) and ACK_MASK
-                    if (state != State.NONE && seqLessWrap(lastSent, h.ackNr)) {
-                        // ack_nr ahead of anything we sent → bogus RESET, ignore it.
-                    } else {
-                        resetErr = UtpResetException("uTP connection reset by peer")
-                        state = State.CLOSED
-                    }
-                }
-
-                UtpType.ST_SYN -> {
-                    // Passive open: an inbound connection. Derive our ids from the SYN
-                    // (acceptor send_id = SYN's advertised id; recv_id = that + 1, so the
-                    // initiator's send_id matches), record the SYN seq as our ack, and
-                    // reply with an ST_STATE that acks the SYN. (utp: incoming_connection)
-                    if (state == State.NONE) {
-                        sendId = h.connectionId
-                        recvId = (h.connectionId + 1) and ACK_MASK
-                        ackNr = h.seqNr
-                        if (seqNr == 0) seqNr = 1
-                        state = State.CONNECTED
-                        sendAck = true
-                        ackToSend = ackNr
-                        newlyConnected = true
-                    }
-                }
-
-                UtpType.ST_STATE, UtpType.ST_DATA, UtpType.ST_FIN -> {
-                    if (state == State.SYN_SENT) {
-                        // wait for the ack to our SYN: ack_nr == seq_nr-1
-                        if (h.ackNr == ((seqNr - 1) and ACK_MASK)) {
-                            state = State.CONNECTED
-                            // only progress ack_nr on ST_DATA; otherwise seq-1
-                            ackNr = if (h.type == UtpType.ST_DATA) h.seqNr
-                                    else (h.seqNr - 1) and ACK_MASK
-                            newlyConnected = true
-                        }
-                    }
-                    if (state == State.CONNECTED || state == State.FIN_SENT) {
-                        // Once the peer has FINed, ignore any payload past the EOF seq. The
-                        // connection is draining. We still accept a STATE/FIN at exactly the
-                        // EOF seq (it carries no new payload). (incoming_packet eof guard.)
-                        val stateOrFin = h.type == UtpType.ST_STATE || h.type == UtpType.ST_FIN
-                        val pastEof = inEof &&
-                            seqLessWrap(inEofSeqNr, h.seqNr) &&
-                            !(inEofSeqNr == h.seqNr && stateOrFin)
-                        if (h.type == UtpType.ST_DATA && !pastEof) {
-                            consumeData(h.seqNr, pkt.payload)
-                            sendAck = true
-                        }
-                        if (h.type == UtpType.ST_FIN) {
-                            // FIN in order advances ack_nr; either way we ack it.
-                            if (h.seqNr == ((ackNr + 1) and ACK_MASK) || h.seqNr == ackNr) {
-                                ackNr = h.seqNr
-                            }
-                            if (!inEof) {
-                                inEof = true
-                                // FIN with payload: EOF is the next seq; otherwise the FIN's own.
-                                inEofSeqNr = if (pkt.payload.isNotEmpty())
-                                    (h.seqNr + 1) and ACK_MASK else h.seqNr
-                            }
-                            remoteFinished = true
-                            sendAck = true
-                        }
-                    }
-                    ackToSend = ackNr
-                }
-            }
-            // attach a SACK to our ack whenever we're sitting on a reorder hole, so the
-            // peer can fast-resend the gap instead of waiting for its RTO.
-            if (sendAck) sackToSend = buildSackLocked()
+            acknowledgedLocked(h, packet.sack, now)
+            val isFin = h.type == UtpType.ST_FIN
+            if (isFin || h.type == UtpType.ST_DATA) receivedLocked(h.seqNr, packet.payload, isFin)
+            if (state == State.FIN_SENT && outBuf.isEmpty()) finished.complete(Unit)
+            // The first answer tells an accepting side that we are real, even if we say nothing yet.
+            if (isNew || isFin || h.type == UtpType.ST_DATA) ackLocked() else null
         }
+        answer?.let { send(it) }
+        readSignal.trySend(Unit)
+        startTicker()
+        pump()
+    }
 
-        // ---- post-lock effects --------------------------------------------------
-        resetErr?.let {
-            errored = it
-            if (!connected.isCompleted) connected.completeExceptionally(it)
-            wakeAll()
-            return
+    /** Take the connection that [h] offers, or repeat the answer if the peer did not get it. Hold [lock]. */
+    private fun acceptLocked(h: UtpHeader): ByteArray? {
+        when {
+            state == State.NONE -> {
+                sendId = h.connectionId
+                recvId = (h.connectionId + 1) and ACK_MASK
+                ackNr = h.seqNr
+                state = State.CONNECTED
+                lastTimestampDiffToEcho = (nowMicros() - h.timestampMicros) and 0xFFFFFFFFL
+            }
+            connected.isCompleted || state != State.CONNECTED || h.connectionId != sendId || h.seqNr != ackNr -> return null
         }
-        if (newlyConnected && !connected.isCompleted) connected.complete(Unit)
-        if (newlyConnected) startTicker()   // passive opens need the RTO ticker too
-        fastResend?.let { runCatching { sendRaw(it) } }
-        if (sendAck) sendStateAck(ackToSend, sackToSend)
-        wakeAll()
-        // An ack that drained the last in-flight bytes lets a Nagle-held tail go out at once,
-        // rather than waiting for the next ticker round.
-        flushNaglePending()
+        return ackLocked()
     }
 
     /**
-     * In-order delivery + reorder buffering, faithful to `consume_incoming_data()`.
-     * A packet whose `seq_nr == ack_nr+1` is delivered and we then drain any
-     * contiguous run already sitting in the reorder map; anything else is stashed by
-     * `seq_nr` (duplicates / already-delivered packets are dropped). Must be called
-     * holding [lock].
+     * Whether the peer can have sent [ack]: it names a packet that we did send, not long ago. This
+     * keeps out most of what somebody makes up who cannot see our packets. Hold [lock].
      */
-    private fun consumeData(seq: Int, payload: ByteArray) {
-        if (seq == ((ackNr + 1) and ACK_MASK)) {
-            if (payload.isNotEmpty()) deliver(payload)
-            ackNr = (ackNr + 1) and ACK_MASK
-            // drain contiguous reordered packets
-            while (true) {
-                val next = (ackNr + 1) and ACK_MASK
-                val p = reorder.remove(next) ?: break
-                if (p.isNotEmpty()) deliver(p)
-                ackNr = next
+    private fun isPlausibleAck(ack: Int): Boolean {
+        val behind = (seqNr - 1 - ack) and ACK_MASK
+        if (!connected.isCompleted) return behind == 0
+        val outstanding = (seqNr - 1 - ackedSeqNr) and ACK_MASK
+        return behind <= outstanding + MAX_ACK_LAG
+    }
+
+    /** Take in what [h] says about the packets we sent. Hold [lock]. */
+    private fun acknowledgedLocked(h: UtpHeader, sack: ByteArray?, now: Long) {
+        val windowBefore = peerWindow
+        peerWindow = h.wndSize.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val advanced = seqLessWrap(ackedSeqNr, h.ackNr)
+        if (advanced) {
+            var freed = 0
+            while (ackedSeqNr != h.ackNr) {
+                ackedSeqNr = (ackedSeqNr + 1) and ACK_MASK
+                val p = outBuf.remove(ackedSeqNr) ?: continue
+                if (!p.sacked && !p.lost) bytesInFlight -= p.payload.size
+                freed += p.payload.size
+                // Karn: the answer to a packet that was sent twice does not say which one it is for
+                if (p.transmissions == 1) sampleRtt(now - p.sendTimeMicros)
+                if (p.isMtuProbe) mtuProbeAnsweredLocked(p)
             }
-        } else {
-            // out of order: ignore if already delivered or a duplicate, else stash
-            if (!seqLessWrap(ackNr, seq)) return     // <= ack_nr → already had it
-            if (reorder.containsKey(seq)) return
+            if (seqLessWrap(recoverySeqNr, ackedSeqNr)) recoverySeqNr = -1
+            numTimeouts = 0
+            mtuShrinkRounds = 0
+            dupAckCount = 0
+            growCwndLocked(freed)
+        }
+        if (outBuf.isEmpty()) return
+        val sackedNow = sack != null && applySackLocked(h.ackNr, sack)
+        // An acknowledgement that opens the window says something new, even if it repeats the number.
+        if (!advanced && h.type == UtpType.ST_STATE && h.ackNr == ackedSeqNr && peerWindow <= windowBefore) dupAckCount++
+        if (sackedNow || dupAckCount >= DUP_ACK_LIMIT) findLossesLocked(now)
+    }
+
+    /** Mark the packets that a SACK names. Bit `i` stands for `ack + 2 + i`. Returns whether any is new. Hold [lock]. */
+    private fun applySackLocked(ack: Int, sack: ByteArray): Boolean {
+        var found = false
+        for (i in 0 until minOf(sack.size * 8, SACK_MAX_BITS)) {
+            if ((sack[i ushr 3].toInt() ushr (i and 7)) and 1 == 0) continue
+            val p = outBuf[(ack + 2 + i) and ACK_MASK] ?: continue
+            if (p.sacked) continue
+            p.sacked = true
+            if (p.lost) p.lost = false else bytesInFlight -= p.payload.size
+            found = true
+        }
+        return found
+    }
+
+    /**
+     * Give up the packets that enough later ones have overtaken. One that was sent again already
+     * gets the time to arrive. Hold [lock].
+     */
+    private fun findLossesLocked(now: Long) {
+        var later = 0
+        for (p in outBuf.values.reversed()) {
+            if (p.sacked) {
+                later++
+                continue
+            }
+            val isOldest = p.seqNr == ((ackedSeqNr + 1) and ACK_MASK)
+            if (later < DUP_ACK_LIMIT && !(isOldest && dupAckCount >= DUP_ACK_LIMIT)) continue
+            if (p.lost || (p.transmissions > 1 && now - p.sendTimeMicros < maxOf(2 * rttMeanMicros, minTimeoutMicros / 4))) continue
+            loseLocked(p)
+            // Once for each window of packets. The losses in it have one cause.
+            if (recoverySeqNr < 0 || seqLessWrap(recoverySeqNr, p.seqNr)) {
+                recoverySeqNr = (seqNr - 1) and ACK_MASK
+                onFastResendLossLocked()
+            }
+        }
+    }
+
+    private fun loseLocked(p: OutPacket) {
+        p.lost = true
+        bytesInFlight -= p.payload.size
+        if (p.isMtuProbe && mtuProbeInFlight) {
+            mtuProbeInFlight = false
+            mtuProbeDelay = minOf(2 * mtuProbeDelay, MAX_MTU_PROBE_DELAY_MICROS)
+            nextMtuProbeMicros = nowMicros() + mtuProbeDelay
+        }
+    }
+
+    /**
+     * Take in packet [seq]. In order it goes to the reader, with all that waited for it. Out of
+     * order it waits, within limits. Either way the peer sends again what was not taken. Hold [lock].
+     */
+    private fun receivedLocked(seq: Int, payload: ByteArray, isFin: Boolean) {
+        val ahead = (seq - ackNr) and ACK_MASK
+        if (isFin) {
+            if (eofSeqNr >= 0 && eofSeqNr != seq) return
+            // some give the FIN the number of the last packet before it
+            if (ahead == 0) remoteFinished = true
+            if (ahead !in 1..MAX_REORDER_PACKETS) return
+            eofSeqNr = seq
+            for (late in reorder.keys.filter { seqLessWrap(seq, it) }) reorderBytes -= reorder.remove(late)!!.size
+        }
+        if (ahead !in 1..MAX_REORDER_PACKETS || (eofSeqNr >= 0 && seqLessWrap(eofSeqNr, seq))) return
+        if (ahead == 1) {
+            if (payload.isNotEmpty() && inbound.size >= recvWindowBytes) return
+            var next: ByteArray? = payload
+            while (next != null) {
+                // nobody reads after a close, but the peer may finish what it is sending
+                if (!closing) inbound.add(next)
+                ackNr = (ackNr + 1) and ACK_MASK
+                if (ackNr == eofSeqNr) remoteFinished = true
+                next = reorder.remove((ackNr + 1) and ACK_MASK)?.also { reorderBytes -= it.size }
+            }
+        } else if (seq !in reorder && inbound.size + reorderBytes + payload.size <= recvWindowBytes) {
             reorder[seq] = payload
-        }
-    }
-
-    private fun deliver(payload: ByteArray) {
-        for (b in payload) inbound.addLast(b)
-    }
-
-    // =========================================================================
-    //  Close
-    // =========================================================================
-
-    /**
-     * Graceful close: send ST_FIN (faithful to `send_fin()` → state `fin_sent`) and
-     * mark the stream closed locally. Idempotent. Does not wait for the peer's FIN.
-     *
-     * Note: [ByteStream] does not declare `close()` (the seam is read/write only, see
-     * `peer/ByteStream.kt`), so this is a plain method. Callers invoke it on the
-     * concrete [UtpStream] when tearing the transport down.
-     */
-    fun close() {
-        socketClose()
-    }
-
-    private fun socketClose() {
-        scope.launch {
-            // flush any Nagle-held tail before the FIN so no buffered bytes are lost.
-            if (nagleEnabled) {
-                val pending = takeNaglePending()
-                if (pending != null && lock.withLock { state == State.CONNECTED }) {
-                    runCatching { writeFrames(pending, force = true) }
-                }
-            }
-            val finBytes: ByteArray? = lock.withLock {
-                when (state) {
-                    State.CLOSED, State.FIN_SENT -> return@launch  // already closing/closed
-                    State.CONNECTED -> {
-                        // Graceful close (send_fin → state fin_sent): the FIN carries the
-                        // current seq_nr WITHOUT incrementing it (a FIN doesn't consume a
-                        // sequence), and goes into the out-buffer so the RTO ticker resends
-                        // it if it's lost. A dropped FIN must not leave the peer waiting.
-                        val fin = OutPacket(seqNr, UtpType.ST_FIN, EMPTY_BYTES, 0, 0)
-                        outBuf[seqNr] = fin
-                        state = State.FIN_SENT
-                        buildPacketLocked(fin)
-                    }
-                    // SYN_SENT/NONE: nothing acknowledged yet, just tear down locally.
-                    else -> { state = State.CLOSED; null }
-                }
-            }
-            finBytes?.let {
-                runCatching { sendRaw(it) }
-                startTicker()   // ensure the ticker is live to resend a lost FIN
-            }
-            if (!connected.isCompleted) {
-                connected.completeExceptionally(UtpEofException("uTP stream closed before connect"))
-            }
-            wakeAll()
+            reorderBytes += payload.size
         }
     }
 
     // =========================================================================
-    //  Helpers
+    //  Sending
     // =========================================================================
 
-    /**
-     * Send a pure ST_STATE ack carrying our current [ackNr] (the deferred-ack path),
-     * optionally with a Selective-ACK [sack] bitmask describing the packets we've
-     * buffered past the hole.
-     */
-    private suspend fun sendStateAck(ack: Int, sack: ByteArray? = null) {
-        // seq_nr is ignored for ST_STATE, but echo it; carry our delay measurement + window
-        val (seq, diff, wnd) = lock.withLock {
-            Triple(seqNr, lastTimestampDiffToEcho, currentRecvWindow())
+    /** Send all that the window allows. */
+    private suspend fun pump() {
+        lock.withLock {
+            if (pumping) return // that one looks again before it ends
+            pumping = true
         }
-        val h = UtpHeader(
+        try {
+            while (true) {
+                val batch = lock.withLock { nextBatchLocked().also { if (it.isEmpty()) pumping = false } }
+                if (batch.isEmpty()) return
+                for (packet in batch) send(packet)
+            }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { lock.withLock { pumping = false } }
+            throw e
+        }
+    }
+
+    /** The packets that may be sent now: first those that were lost, then new ones. Hold [lock]. */
+    private fun nextBatchLocked(): List<ByteArray> {
+        val batch = ArrayList<ByteArray>()
+        if (isClosed || state == State.NONE) return batch
+        for (p in outBuf.values) {
+            if (!p.lost) continue
+            // The one that everything else waits for does not wait itself.
+            val isOldest = p.seqNr == ((ackedSeqNr + 1) and ACK_MASK)
+            if (!isOldest && bytesInFlight > 0 && bytesInFlight + p.payload.size > cwnd) return batch
+            p.lost = false
+            bytesInFlight += p.payload.size
+            batch.add(buildPacketLocked(p))
+        }
+        if (state != State.CONNECTED || !connected.isCompleted) return batch
+        while (sendQueue.size > 0 && outBuf.size < MAX_REORDER_PACKETS / 2) {
+            val probe = mss < DEFAULT_MAX_PAYLOAD && !mtuProbeInFlight && numTimeouts == 0 &&
+                sendQueue.size >= mss + MSS_SHRINK_STEP && nowMicros() >= nextMtuProbeMicros
+            val size = minOf(if (probe) minOf(mss + MSS_SHRINK_STEP, DEFAULT_MAX_PAYLOAD) else mss, sendQueue.size)
+            // With nothing on its way, one packet goes out regardless, to find out about a closed window.
+            if (bytesInFlight > 0) {
+                if (bytesInFlight + size > minOf(cwnd, peerWindow)) break
+                if (size < mss && nagleEnabled && !closing) break
+            }
+            mtuProbeInFlight = mtuProbeInFlight || probe
+            batch.add(sendLocked(UtpType.ST_DATA, sendQueue.take(size), probe))
+        }
+        if (batch.isNotEmpty()) writeSignal.trySend(Unit)
+        if (closing && sendQueue.size == 0) {
+            state = State.FIN_SENT
+            batch.add(sendLocked(UtpType.ST_FIN, EMPTY_BYTES))
+        }
+        return batch
+    }
+
+    /** Give the next number to a new packet, and keep it until it is acknowledged. Hold [lock]. */
+    private fun sendLocked(type: UtpType, payload: ByteArray, isMtuProbe: Boolean = false): ByteArray {
+        val p = OutPacket(seqNr, type, payload, isMtuProbe)
+        seqNr = (seqNr + 1) and ACK_MASK
+        outBuf[p.seqNr] = p
+        bytesInFlight += payload.size
+        return buildPacketLocked(p)
+    }
+
+    /** The bytes of [p] for one more transmission. Hold [lock]. */
+    private fun buildPacketLocked(p: OutPacket): ByteArray {
+        val now = nowMicros()
+        p.sendTimeMicros = now
+        p.transmissions++
+        val isSyn = p.type == UtpType.ST_SYN
+        val header = UtpHeader(
+            type = p.type,
+            connectionId = if (isSyn) recvId else sendId,
+            timestampMicros = now and 0xFFFFFFFFL,
+            timestampDiffMicros = lastTimestampDiffToEcho,
+            wndSize = advertiseLocked(),
+            seqNr = p.seqNr,
+            ackNr = ackNr,
+        )
+        return buildUtpPacket(header, p.payload)
+    }
+
+    /** An acknowledgement of what has arrived, with a SACK if there is a gap. Hold [lock]. */
+    private fun ackLocked(): ByteArray {
+        val header = UtpHeader(
             type = UtpType.ST_STATE,
             connectionId = sendId,
             timestampMicros = nowMicros() and 0xFFFFFFFFL,
-            timestampDiffMicros = diff,
-            wndSize = wnd,
-            seqNr = seq,
-            ackNr = ack,
+            timestampDiffMicros = lastTimestampDiffToEcho,
+            wndSize = advertiseLocked(),
+            seqNr = seqNr,
+            ackNr = ackNr,
         )
-        runCatching { sendRaw(buildUtpPacket(h, sack = sack)) }
+        return buildUtpPacket(header, sack = buildSackLocked())
     }
 
-    private suspend fun sendRaw(bytes: ByteArray) = socket.send(bytes, remoteHost, remotePort)
+    private fun recvWindow(): Long = (recvWindowBytes - inbound.size - reorderBytes).coerceAtLeast(0).toLong()
+
+    private fun advertiseLocked(): Long = recvWindow().also { advertisedWindow = it }
+
+    /** Send [packet]. A failure is a loss like any other, and the timer takes care of those. */
+    private suspend fun send(packet: ByteArray) {
+        try {
+            socket.send(packet, remoteHost, remotePort)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     // =========================================================================
-    //  Retransmission: RTT estimation + RTO timer (m_rtt, packet_timeout, resend)
+    //  Timer (packet_timeout, m_rtt)
     // =========================================================================
 
-    /**
-     * One retransmission tick: the analogue of `utp_socket_impl::tick(now)`. If the
-     * oldest unacked packet has gone unacknowledged for longer than [packetTimeoutMicros],
-     * an RTO has fired. We then retransmit every in-flight packet (go-back-N) and deepen
-     * the backoff. After [MAX_TIMEOUTS] fruitless rounds we fail the socket, so a dead
-     * peer cannot block a reader forever. Built under [lock]; the resends go out after.
-     */
+    /** Look at the clock: give up packets that were not acknowledged in time, or the whole stream. */
     suspend fun tick() {
-        // A Nagle-held sub-MSS tail with no following write to merge with must not be stranded:
-        // flush it once outstanding data has drained, before the RTO bookkeeping below (which
-        // early-returns on an empty out-buffer and would otherwise never look at it).
-        flushNaglePending()
-        val resend = ArrayList<ByteArray>()
-        var giveUp: Throwable? = null
         lock.withLock {
-            if (state == State.CLOSED || state == State.NONE) return
-            if (outBuf.isEmpty()) { numTimeouts = 0; return }
-            val oldest = outBuf.values.first()           // insertion order = oldest seq
-            if (nowMicros() - oldest.sendTimeMicros < packetTimeoutMicros()) return
-            numTimeouts++
+            if (isClosed || state == State.NONE) return
+            val now = nowMicros()
+            val oldest = outBuf.values.firstOrNull { !it.sacked && !it.lost } ?: return@withLock
+            if (now - oldest.sendTimeMicros < packetTimeoutMicros()) return@withLock
+            // A peer whose buffer is full refuses data and is well otherwise.
+            val isFull = peerWindow < mss && connected.isCompleted
+            if (isFull && !heardSinceTimeout || !isFull) numTimeouts++
+            heardSinceTimeout = false
             if (numTimeouts > MAX_TIMEOUTS) {
-                giveUp = UtpResetException("uTP timed out (no ack after $numTimeouts retransmits)")
-                state = State.CLOSED
-            } else {
-                onTimeoutLossLocked()   // collapse cwnd to one MSS, re-enter slow-start
-                // sustained RTOs hint the path can't carry our packet size: shrink the MSS
-                // toward the floor (poor-man's PMTU discovery without ICMP feedback).
-                shrinkMssOnLossLocked()
-                // go-back-N, but never resend a packet the peer already SACKed
-                for (p in outBuf.values) if (!p.sacked) resend.add(buildPacketLocked(p))
+                abort(UtpResetException("uTP timed out (no ack after $numTimeouts retransmits)"))
+                return
             }
+            onTimeoutLossLocked()
+            recoverySeqNr = -1
+            dupAckCount = 0
+            if (!isFull) shrinkMssOnLossLocked(now)
+            for (p in outBuf.values) if (!p.sacked && !p.lost) loseLocked(p)
         }
-        giveUp?.let {
-            errored = it
-            if (!connected.isCompleted) connected.completeExceptionally(it)
-            wakeAll()
-            return
-        }
-        for (b in resend) runCatching { sendRaw(b) }
+        pump()
     }
 
-    /** Launch the internal RTO ticker once (no-op when [selfTick] is off / already running). */
     private suspend fun startTicker() {
         if (!selfTick) return
-        val begin = lock.withLock { if (tickerStarted) false else { tickerStarted = true; true } }
-        if (!begin) return
-        scope.launch {
-            try {
-                while (true) {
+        lock.withLock {
+            if (ticker != null || isClosed || !connected.isCompleted && state != State.SYN_SENT) return
+            ticker = scope.launch {
+                while (!isClosed) {
                     delay(tickIntervalMs)
-                    if (lock.withLock { state == State.CLOSED }) break
                     tick()
                 }
-            } catch (_: Throwable) {
-                // scope cancelled. This is a normal shutdown.
             }
         }
     }
 
     /**
-     * Stamp [p] with the current send time + bump its transmission count, then build its
-     * wire bytes with an up-to-date header (ack_nr / window / timestamp), the way
-     * `resend_packet()` re-stamps before every (re)send. Must hold [lock].
-     */
-    private fun buildPacketLocked(p: OutPacket): ByteArray {
-        p.sendTimeMicros = nowMicros()
-        p.transmissions++
-        val h = UtpHeader(
-            type = p.type,
-            connectionId = if (p.type == UtpType.ST_SYN) recvId else sendId,
-            timestampMicros = nowMicros() and 0xFFFFFFFFL,
-            // SYN can't echo a delay yet (no packet received); others carry our measurement
-            timestampDiffMicros = if (p.type == UtpType.ST_SYN) 0 else lastTimestampDiffToEcho,
-            wndSize = if (p.type == UtpType.ST_SYN) recvWindowBytes.toLong() else currentRecvWindow(),
-            seqNr = p.seqNr,
-            ackNr = if (p.type == UtpType.ST_SYN) 0 else ackNr,
-        )
-        return buildUtpPacket(h, p.payload)
-    }
-
-    /**
-     * `packet_timeout()`: `max(min_timeout, srtt + 4·rttvar)`, doubled per consecutive
-     * timeout (exponential backoff), capped. Before any RTT sample exists it's just the
-     * floor [minTimeoutMicros] (libtorrent seeds the timer from `connect_timeout`).
+     * `packet_timeout()`: `max(min_timeout, srtt + 4·rttvar)`, doubled for each timeout in a row.
+     * Before there is a measurement it is [minTimeoutMicros].
      */
     private fun packetTimeoutMicros(): Long {
         val base =
             if (rttSamples == 0) minTimeoutMicros
             else maxOf(minTimeoutMicros, rttMeanMicros + 4 * rttVarMicros)
-        val backed = base shl minOf(numTimeouts, MAX_BACKOFF_SHIFT)
-        return minOf(backed, MAX_TIMEOUT_MICROS)
+        return minOf(base shl minOf(numTimeouts, MAX_BACKOFF_SHIFT), MAX_TIMEOUT_MICROS)
     }
 
     /** Fold one RTT [micros] sample into the smoothed estimate (Jacobson/Karels `m_rtt`). */
@@ -817,30 +705,9 @@ class UtpStream(
         return mask
     }
 
-    /**
-     * Apply a received SACK: mark every in-flight packet it acknowledges as [OutPacket.sacked]
-     * (so it's never resent) and return how many were acked. That count is the loss evidence
-     * for the hole at `baseAck+1`. Bit `i` of the mask refers to seq `baseAck + 2 + i`.
-     * Hold [lock].
-     */
-    private fun applySackLocked(baseAck: Int, sack: ByteArray): Int {
-        var sackedAbove = 0
-        val bits = minOf(sack.size * 8, SACK_MAX_BITS)
-        for (i in 0 until bits) {
-            if ((sack[i ushr 3].toInt() and (1 shl (i and 7))) != 0) {
-                val seq = (baseAck + 2 + i) and ACK_MASK
-                outBuf[seq]?.let {
-                    // newly SACKed: it's left the network, so free its in-flight bytes
-                    if (!it.sacked) { it.sacked = true; bytesInFlight -= it.payload.size }
-                    sackedAbove++
-                }
-            }
-        }
-        return sackedAbove
-    }
-
-    /** The oldest in-flight packet the peer has *not* SACKed: the gap to fast-resend. Hold [lock]. */
-    private fun pickFastResendLocked(): OutPacket? = outBuf.values.firstOrNull { !it.sacked }
+    // =========================================================================
+    //  Congestion window and packet size
+    // =========================================================================
 
     /**
      * Grow `cwnd` for [acked] freshly-acknowledged bytes: exponential in slow-start
@@ -951,75 +818,26 @@ class UtpStream(
     /** The current discovered maximum payload per packet (MSS), for tests and observability. */
     suspend fun currentMss(): Int = lock.withLock { mss }
 
-    /** Non-suspending MSS read for the [write] hot path; the value only ever shrinks under [lock]. */
-    private fun currentMssSync(): Int = mss
-
     /**
-     * Shrink the MSS one step toward the [MIN_MSS] floor. [tick] calls this when repeated RTOs
-     * suggest our packets are too large for the path, standing in for the ICMP "fragmentation
-     * needed" signal we never see. The first timeout round counts as ordinary loss; only
-     * sustained loss shrinks the MSS. Bounded: never below the floor, never grows back.
-     * Hold [lock].
+     * Reduce the packet size by a step, as far as [MIN_MSS], when timeouts repeat: larger packets
+     * may not fit the path. The first timeout counts as ordinary loss. Hold [lock].
      */
-    private fun shrinkMssOnLossLocked() {
+    private fun shrinkMssOnLossLocked(now: Long) {
         mtuShrinkRounds++
         if (mtuShrinkRounds < MTU_SHRINK_AFTER) return
-        if (mss > MIN_MSS) {
-            mss = maxOf(MIN_MSS, mss - MSS_SHRINK_STEP)
-            if (cwnd < mss) cwnd = mss
-        }
+        mss = maxOf(MIN_MSS, mss - MSS_SHRINK_STEP)
+        cwnd = maxOf(cwnd, mss)
+        nextMtuProbeMicros = now + mtuProbeDelay
     }
 
-    /** Take and clear the Nagle hold-back buffer, if any. Locks internally. */
-    private suspend fun takeNaglePending(): ByteArray? = lock.withLock {
-        val p = naglePending
-        naglePending = null
-        p
-    }
-
-    /** Stash a sub-MSS tail for coalescing with the next write. Locks internally. */
-    private suspend fun stashNaglePending(bytes: ByteArray) = lock.withLock {
-        naglePending = if (naglePending == null) bytes else (naglePending!! + bytes)
-    }
-
-    /**
-     * Flush any Nagle-held sub-MSS tail once the outstanding data it was waiting to coalesce
-     * with has been acknowledged. Classic Nagle holds a small segment back only while there is
-     * unacked data in flight; the moment the network drains we must send it, otherwise the
-     * final tail of a transfer (which has no following [write] to merge with) would never go
-     * out and a reader would wait forever for bytes that never arrive. [tick] drives this (so
-     * it fires within one ticker cadence even on an idle connection), and the ack path calls
-     * it opportunistically. No-op unless connected, Nagle is on, and the window has drained.
-     */
-    private suspend fun flushNaglePending() {
-        if (!nagleEnabled) return
-        val pending = lock.withLock {
-            if (state != State.CONNECTED || naglePending == null || bytesInFlight > 0) return
-            val p = naglePending
-            naglePending = null
-            p
-        } ?: return
-        runCatching { writeFrames(pending, force = true) }
-    }
-
-    /** Bytes of receive headroom we advertise (= window minus what's buffered). */
-    private fun currentRecvWindow(): Long =
-        (recvWindowBytes - inbound.size).coerceAtLeast(0).toLong()
-
-    private fun wakeAll() {
-        windowSignal.trySend(Unit)
-        readSignal.trySend(Unit)
-    }
-
-    private fun ensureUsable() {
-        errored?.let { throw it }
-        // FIN_SENT means we've begun a graceful close: no new application data may be sent.
-        if (state == State.CLOSED || state == State.FIN_SENT) throw UtpEofException("uTP stream is closed")
-    }
-
-    private fun ensureUsableLocked() {
-        errored?.let { throw it }
-        if (state == State.CLOSED || state == State.FIN_SENT) throw UtpEofException("uTP stream is closed")
+    /** A packet larger than [mss] has arrived. If that worked at once, try the next size. Hold [lock]. */
+    private fun mtuProbeAnsweredLocked(probe: OutPacket) {
+        if (!mtuProbeInFlight || probe.transmissions > 1) return
+        mtuProbeInFlight = false
+        mss = maxOf(mss, probe.payload.size)
+        cwnd = maxOf(cwnd, mss)
+        mtuProbeDelay = mtuProbeDelayMicros
+        nextMtuProbeMicros = nowMicros()
     }
 
     companion object {
@@ -1048,7 +866,7 @@ class UtpStream(
         /** Initial congestion window: two MSS, the conventional slow-start start. */
         const val INIT_CWND = 2 * DEFAULT_MAX_PAYLOAD
 
-        /** Cap on cwnd growth (bytes). The peer's advertised `wnd_size` caps it further (see [awaitWindow]). */
+        /** Cap on cwnd growth (bytes). The peer's advertised `wnd_size` caps it further. */
         const val MAX_CWND = DEFAULT_SEND_WINDOW
 
         /** LEDBAT target queuing delay: 100 ms, the BEP-29 / libtorrent `target_delay`. */
@@ -1068,6 +886,22 @@ class UtpStream(
 
         /** Give up (fail the socket) after this many consecutive RTO retransmits. */
         const val MAX_TIMEOUTS = 6
+
+        /** The most bytes [write] queues before it waits, short of one whole write more. */
+        const val SEND_BUFFER_BYTES = 64 * 1024
+
+        /** How far ahead of the first missing packet one may be and still be kept. */
+        const val MAX_REORDER_PACKETS = 1024
+
+        /** How far behind the newest an acknowledgement may be before it counts as made up. */
+        const val MAX_ACK_LAG = 512
+
+        /** How long [close] waits for the peer to take the rest and the FIN. */
+        const val CLOSE_LINGER_MS = 3_000L
+
+        /** How long the packet size stays reduced before a larger one is tried (doubles with each failure). */
+        const val DEFAULT_MTU_PROBE_DELAY_MICROS = 10_000_000L
+        const val MAX_MTU_PROBE_DELAY_MICROS = 600_000_000L
 
         /** Dup-ACK / SACKed-above threshold that triggers a fast retransmit (`dup_ack_limit`). */
         const val DUP_ACK_LIMIT = 3

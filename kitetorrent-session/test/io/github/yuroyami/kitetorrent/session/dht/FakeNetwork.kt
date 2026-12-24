@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.dht
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +22,10 @@ class FakeNetwork {
 
     /** From now on every datagram is lost, but for those to [except]. */
     suspend fun disconnect(vararg except: String) = lock.withLock { hosts.keys.retainAll { it.first in except } }
+
+    /** Whether everything that was sent to [host] has been received. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun isIdle(host: String): Boolean = lock.withLock { hosts.getValue(host to PORT).inbox.isEmpty }
 
     suspend fun deliver(data: ByteArray, from: Pair<String, Int>, to: Pair<String, Int>) {
         lock.withLock { hosts[to] }?.inbox?.trySend(UdpPacket(data, from.first, from.second))

@@ -49,7 +49,6 @@ These are not defects. They are gaps you may hit, and work that is planned:
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **A partial alert catalogue.** 51 concrete alert classes exist, so some events have no alert you can observe.
-- **No path-MTU probing for µTP.** The MSS starts at 1400 and only shrinks: 64 bytes after two consecutive timeout rounds, down to a floor of 1212. It never grows back.
 - **Thin test coverage for the real-file disk layer.** `FileDiskIoTest` has one test, and every engine-level integration test uses `InMemoryDiskIo`. That is how the `checkExistingFiles` defect above went unnoticed.
 - **No CI workflow that runs the tests.**
 

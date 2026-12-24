@@ -233,8 +233,6 @@ argument, avoids the problem completely, because it takes a different branch.
   under a per-file mutex. There is no batching either.
 - The alert catalogue has 51 concrete classes, so some events have no alert you can
   observe.
-- µTP does no path-MTU probing. The MSS starts at 1400 and only shrinks, by 64
-  bytes after two consecutive timeout rounds, down to 1212. It never grows back.
 - `LocalInterfaces` returns loopback only on iOS; it needs an `<ifaddrs.h>`
   cinterop.
 - Nothing is published to Maven Central, and no CI runs the tests.
