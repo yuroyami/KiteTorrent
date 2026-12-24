@@ -20,6 +20,8 @@ A report as JSON, with the environment it ran in and the size of the artifacts:
 python3 .github/scripts/benchmark.py run --target jvm --target node --sizes --out new.json
 ```
 
+Each target runs three times, in a process of its own (`--rounds`). What the runtime makes of the code differs from one process to the next, and one process alone looks more certain than it is.
+
 On an Apple simulator the tests of `benchmark-core` run each benchmark briefly and print the result:
 
 ```bash
@@ -40,10 +42,11 @@ Each result has the median time of one operation, the quartiles around it, the 9
 python3 .github/scripts/benchmark.py compare benchmark/baselines/2026-12-24-linux.json new.json
 ```
 
-It fails when something got worse than its budget allows. The budgets are at the top of the script:
+It fails when something got worse than its budget allows, and when something that was measured before is missing. Use `--partial` for a report that was made with `--filter` or without some target. The budgets are at the top of the script:
 
 - Allocation: 10% more. This is compared between any two machines, because it hardly depends on them. Results of many threads vary, so they get 50%.
-- Time: 35% more, and the quartiles of the two runs do not overlap. This is only compared when both ran in the same environment.
+- Time: 35% more, and the quartiles of the two reports do not overlap in any round. This is only compared when both ran in the same environment.
+- The 99th percentile of `session/lock-wait`: twice as much, and no round of the one report is like any round of the other. The maximum is not compared, because a single pause of the garbage collector decides it.
 - Size of an artifact: 5% more.
 
 `benchmark.py self-test` makes results worse on purpose and checks that this is noticed.

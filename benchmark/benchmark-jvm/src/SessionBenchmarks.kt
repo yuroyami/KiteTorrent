@@ -221,7 +221,8 @@ private fun webSeed(mib: Int): Scenario {
  * data is made up, so that neither the disk nor memory get in the way.
  */
 private fun underLoad(pieces: Int, peers: Int) = Scenario("session/under-load/pieces=$pieces/peers=$peers") {
-    val torrent = zeros(files = 1, pieces, pieceLength = 4 * BLOCK)
+    // about 6 GiB, because it must not be through before we are
+    val torrent = zeros(files = 1, pieces, pieceLength = 4 * BLOCK * (100_000 / pieces).takeHighestOneBit())
     val waits = ArrayList<Double>()
     var perMiB = 0.0
     var allocated = 0.0
@@ -243,6 +244,7 @@ private fun underLoad(pieces: Int, peers: Int) = Scenario("session/under-load/pi
         }
         val mib = (session.bytesDownloaded - bytes).toDouble() / MIB
         check(mib > 0) { "nothing was downloaded" }
+        check(!session.isFinished()) { "the download was over before the measurement" }
         perMiB = took / mib
         allocated = (threads.totalThreadAllocatedBytes - before) / mib
         (sources + engine).forEach { it.cancel() }

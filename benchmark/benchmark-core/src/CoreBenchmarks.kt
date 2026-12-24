@@ -4,10 +4,14 @@ import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
+import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
 import io.github.yuroyami.kitetorrent.crypto.Ed25519
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
+import io.github.yuroyami.kitetorrent.crypto.Sha512
 import io.github.yuroyami.kitetorrent.crypto.Rc4
 import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtStorage
@@ -54,6 +58,7 @@ private fun torrent(files: Int, pieces: Int): ByteArray {
 private fun crypto() = listOf(
     Benchmark("crypto/sha1/16KiB") { val data = Random(1).nextBytes(16384); op { Hasher.hash(data) } },
     Benchmark("crypto/sha256/16KiB") { val data = Random(1).nextBytes(16384); op { Hasher256.hash(data) } },
+    Benchmark("crypto/sha512/16KiB") { val data = Random(1).nextBytes(16384); op { Sha512.hash(data) } },
     Benchmark("crypto/rc4/16KiB") {
         val data = Random(1).nextBytes(16384)
         val rc4 = Rc4(Random(2).nextBytes(20))
@@ -82,6 +87,18 @@ private fun bencode() = listOf(1 to 10_000, 10_000 to 10_000).flatMap { (files, 
         Benchmark("bencode/decode/files=$files/pieces=$pieces") { val bytes = torrent(files, pieces); op { Bdecode.decodeExact(bytes) } },
         Benchmark("torrent/parse/files=$files/pieces=$pieces") { val bytes = torrent(files, pieces); op { TorrentInfo.parse(bytes) } },
     )
+} + listOf(10, 100, 10_000, 100_000).map { keys ->
+    Benchmark("bencode/encode/keys=$keys") {
+        // half of the keys are longer in UTF-8 than they look
+        val entry = Entry.dict().apply { for (n in 0 until keys) this[if (n % 2 == 0) "key${n * 7919L % keys}" else "ключ$n"] = Entry.of(n.toLong()) }
+        op { Bencode.encode(entry) }
+    }
+} + listOf(1_000, 100_000, 1_000_000).map { tokens ->
+    // the shortest values there are, so this is the most memory for the size of the input
+    Benchmark("bencode/decode/tokens=$tokens") {
+        val bytes = "l".encodeToByteArray() + ByteArray((tokens - 1) * 2) { if (it % 2 == 0) '0'.code.toByte() else ':'.code.toByte() } + "e".encodeToByteArray()
+        op { Bdecode.decodeExact(bytes, BdecodeLimits.METAINFO) }
+    }
 } + listOf(
     Benchmark("resume/write/files=10000/pieces=100000") { val state = resumeData(); op { ResumeData.write(state) } },
     Benchmark("resume/read/files=10000/pieces=100000") { val bytes = ResumeData.write(resumeData()); op { ResumeData.read(bytes) } },
