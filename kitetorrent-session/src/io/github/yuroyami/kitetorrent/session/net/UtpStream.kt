@@ -39,11 +39,12 @@ import kotlin.concurrent.Volatile
  *   acknowledgements), or when its timer runs out, which doubles each time.
  * - **Congestion.** LEDBAT: the window grows while packets queue for less than 100 ms on their
  *   way and shrinks beyond that, so uTP yields to other traffic. Loss halves it, a timeout resets it.
- * - **Packet size** starts at [DEFAULT_MAX_PAYLOAD]. Repeated timeouts make it shrink towards
- *   [MIN_MSS], and after a quiet while it is probed upwards again. There is no way to forbid
- *   fragmentation here, so a size is judged by whether its packets arrive.
- * - **Limits.** What is received and not read yet never takes more than the advertised window,
- *   the packets waiting for a gap to close included.
+ * - **Packet size** starts at [MIN_MSS], which fits every path, and is probed upwards. A probe is
+ *   an ordinary packet filled up with padding. If it gets lost it is sent again without that, so a
+ *   size that does not fit costs one packet. Repeated timeouts make the size shrink again. There
+ *   is no way to forbid fragmentation here, so a size is judged by whether its packets arrive.
+ * - **Limits.** What waits for the reader takes no more than one advertised window, and what waits
+ *   for a gap to close no more than another. A single packet may go beyond.
  *
  * @param socket the shared socket to send on.
  * @param scope runs the retransmission timer. When it ends, reads and writes fail.
@@ -66,6 +67,8 @@ class UtpStream(
     private val tickIntervalMs: Long = DEFAULT_TICK_INTERVAL_MS,
     private val nagleEnabled: Boolean = true,
     private val mtuProbeDelayMicros: Long = DEFAULT_MTU_PROBE_DELAY_MICROS,
+    /** The number of our first packet. Nobody else should be able to guess it. */
+    firstSeqNr: Int = SystemRandom.nextInt(0x10000),
 ) : ByteStream {
 
     private enum class State { NONE, SYN_SENT, CONNECTED, FIN_SENT }
@@ -79,7 +82,7 @@ class UtpStream(
     private var recvId = (connectionId - 1) and ACK_MASK
 
     /** The number of the next packet we send. */
-    private var seqNr = SystemRandom.nextInt(0x10000)
+    private var seqNr = firstSeqNr and ACK_MASK
     /** The last of the peer's packets that arrived with all before it. */
     private var ackNr = 0
     /** The last of our packets that the peer has acknowledged with all before it. */
@@ -115,7 +118,9 @@ class UtpStream(
      * A packet that is not acknowledged yet. The header is built anew for each transmission, so
      * that its acknowledgement, window and time are current.
      */
-    private class OutPacket(val seqNr: Int, val type: UtpType, val payload: ByteArray, val isMtuProbe: Boolean = false) {
+    private class OutPacket(val seqNr: Int, val type: UtpType, val payload: ByteArray, val probedSize: Int = 0) {
+        /** Its first transmission is as large as a packet with [probedSize] bytes of payload. */
+        val isMtuProbe get() = probedSize > 0
         var sendTimeMicros = 0L
         var transmissions = 0
         /** The peer has it, though something before it is missing. */
@@ -145,7 +150,7 @@ class UtpStream(
     @Volatile private var ticker: Job? = null
 
     // ---- packet size (utp_socket_impl m_mtu) --------------------------------------
-    private var mss = DEFAULT_MAX_PAYLOAD
+    private var mss = MIN_MSS
     /** Timeouts in a row that the packet size may be to blame for. */
     private var mtuShrinkRounds = 0
     private var mtuProbeInFlight = false
@@ -255,6 +260,9 @@ class UtpStream(
         if (open) {
             pump()
             if (scope.isActive) withTimeoutOrNull(lingerMs) { finished.await() }
+            // Without this it would not know that the rest is not coming.
+            val reset = lock.withLock { if (isClosed || state == State.FIN_SENT) null else buildUtpPacket(stateHeaderLocked(UtpType.ST_RESET)) }
+            reset?.let { send(it) }
         }
         abort(UtpEofException("uTP stream is closed"))
         ticker?.cancelAndJoin()
@@ -337,11 +345,16 @@ class UtpStream(
         val answer: ByteArray? = lock.withLock {
             if (isClosed) return
             if (h.type == UtpType.ST_SYN) return@withLock acceptLocked(h)
-            if (state == State.NONE || h.connectionId != recvId || !isPlausibleAck(h.ackNr)) return
             if (h.type == UtpType.ST_RESET) {
-                abort(UtpResetException("uTP connection reset by peer"))
+                // libutp puts in the id of the packet it does not want, which is not the one it
+                // usually sends to, and acknowledges the number in it, also that of an ACK.
+                val isForUs = h.connectionId == recvId || h.connectionId == sendId
+                if (state != State.NONE && isForUs && (isPlausibleAck(h.ackNr) || h.ackNr == seqNr)) {
+                    abort(UtpResetException("uTP connection reset by peer"))
+                }
                 return
             }
+            if (state == State.NONE || h.connectionId != recvId || !isPlausibleAck(h.ackNr)) return
             val isNew = state == State.SYN_SENT
             if (isNew) {
                 // Only this says where the peer's numbers start. Data that overtook it is sent again.
@@ -452,6 +465,8 @@ class UtpStream(
             if (later < DUP_ACK_LIMIT && !(isOldest && dupAckCount >= DUP_ACK_LIMIT)) continue
             if (p.lost || (p.transmissions > 1 && now - p.sendTimeMicros < maxOf(2 * rttMeanMicros, minTimeoutMicros / 4))) continue
             loseLocked(p)
+            // A probe was most likely too large, which says nothing about how busy the path is.
+            if (p.isMtuProbe && p.transmissions == 1) continue
             // Once for each window of packets. The losses in it have one cause.
             if (recoverySeqNr < 0 || seqLessWrap(recoverySeqNr, p.seqNr)) {
                 recoverySeqNr = (seqNr - 1) and ACK_MASK
@@ -538,16 +553,15 @@ class UtpStream(
         }
         if (state != State.CONNECTED || !connected.isCompleted) return batch
         while (sendQueue.size > 0 && outBuf.size < MAX_REORDER_PACKETS / 2) {
-            val probe = mss < DEFAULT_MAX_PAYLOAD && !mtuProbeInFlight && numTimeouts == 0 &&
-                sendQueue.size >= mss + MSS_SHRINK_STEP && nowMicros() >= nextMtuProbeMicros
-            val size = minOf(if (probe) minOf(mss + MSS_SHRINK_STEP, DEFAULT_MAX_PAYLOAD) else mss, sendQueue.size)
+            val size = minOf(mss, sendQueue.size)
             // With nothing on its way, one packet goes out regardless, to find out about a closed window.
             if (bytesInFlight > 0) {
                 if (bytesInFlight + size > minOf(cwnd, peerWindow)) break
                 if (size < mss && nagleEnabled && !closing) break
             }
+            val probe = size == mss && mss < DEFAULT_MAX_PAYLOAD && !mtuProbeInFlight && numTimeouts == 0 && nowMicros() >= nextMtuProbeMicros
             mtuProbeInFlight = mtuProbeInFlight || probe
-            batch.add(sendLocked(UtpType.ST_DATA, sendQueue.take(size), probe))
+            batch.add(sendLocked(UtpType.ST_DATA, sendQueue.take(size), if (probe) minOf(mss + MSS_SHRINK_STEP, DEFAULT_MAX_PAYLOAD) else 0))
         }
         if (batch.isNotEmpty()) writeSignal.trySend(Unit)
         if (closing && sendQueue.size == 0) {
@@ -558,8 +572,8 @@ class UtpStream(
     }
 
     /** Give the next number to a new packet, and keep it until it is acknowledged. Hold [lock]. */
-    private fun sendLocked(type: UtpType, payload: ByteArray, isMtuProbe: Boolean = false): ByteArray {
-        val p = OutPacket(seqNr, type, payload, isMtuProbe)
+    private fun sendLocked(type: UtpType, payload: ByteArray, probedSize: Int = 0): ByteArray {
+        val p = OutPacket(seqNr, type, payload, probedSize)
         seqNr = (seqNr + 1) and ACK_MASK
         outBuf[p.seqNr] = p
         bytesInFlight += payload.size
@@ -581,22 +595,24 @@ class UtpStream(
             seqNr = p.seqNr,
             ackNr = ackNr,
         )
-        return buildUtpPacket(header, p.payload)
+        val padding = if (p.isMtuProbe && p.transmissions == 1) p.probedSize - p.payload.size else 0
+        return buildUtpPacket(header, p.payload, padding = padding)
     }
 
     /** An acknowledgement of what has arrived, with a SACK if there is a gap. Hold [lock]. */
-    private fun ackLocked(): ByteArray {
-        val header = UtpHeader(
-            type = UtpType.ST_STATE,
-            connectionId = sendId,
-            timestampMicros = nowMicros() and 0xFFFFFFFFL,
-            timestampDiffMicros = lastTimestampDiffToEcho,
-            wndSize = advertiseLocked(),
-            seqNr = seqNr,
-            ackNr = ackNr,
-        )
-        return buildUtpPacket(header, sack = buildSackLocked())
-    }
+    private fun ackLocked(): ByteArray = buildUtpPacket(stateHeaderLocked(UtpType.ST_STATE), sack = buildSackLocked())
+
+    /** The header of a packet that does not use up a number. Hold [lock]. */
+    private fun stateHeaderLocked(type: UtpType) = UtpHeader(
+        type = type,
+        connectionId = sendId,
+        timestampMicros = nowMicros() and 0xFFFFFFFFL,
+        timestampDiffMicros = lastTimestampDiffToEcho,
+        wndSize = advertiseLocked(),
+        // Nothing comes after a FIN, and libtorrent ignores what claims to.
+        seqNr = if (state == State.FIN_SENT) (seqNr - 1) and ACK_MASK else seqNr,
+        ackNr = ackNr,
+    )
 
     private fun recvWindow(): Long = (recvWindowBytes - inbound.size - reorderBytes).coerceAtLeast(0).toLong()
 
@@ -834,7 +850,7 @@ class UtpStream(
     private fun mtuProbeAnsweredLocked(probe: OutPacket) {
         if (!mtuProbeInFlight || probe.transmissions > 1) return
         mtuProbeInFlight = false
-        mss = maxOf(mss, probe.payload.size)
+        mss = maxOf(mss, probe.probedSize)
         cwnd = maxOf(cwnd, mss)
         mtuProbeDelay = mtuProbeDelayMicros
         nextMtuProbeMicros = nowMicros()
@@ -847,7 +863,7 @@ class UtpStream(
         /** Our advertised receive window / the cwnd ceiling (bytes). */
         const val DEFAULT_SEND_WINDOW = 64 * 1024
 
-        /** Initial per-packet payload (MSS) before any PMTU shrinking (1500 - IP/UDP/uTP). */
+        /** The largest payload that is tried (1500 - IP/UDP/uTP, with some room for tunnels). */
         const val DEFAULT_MAX_PAYLOAD = 1400
 
         /**

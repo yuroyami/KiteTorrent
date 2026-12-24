@@ -1,6 +1,14 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.session.dht.FakeNetwork
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,14 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.random.Random
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** Many connections, hostile ones among them, on one socket. */
 class UtpManagerTest {
@@ -66,7 +66,7 @@ class UtpManagerTest {
         eve.send(UtpType.ST_STATE, seq = alice.seq)
         eve.send(UtpType.ST_RESET)
         eve.send(UtpType.ST_FIN, seq = alice.seq + 1)
-        assertTrue(eve.hearsNothing())
+        assertTrue(eve.hearsNothing { it.header.type != UtpType.ST_RESET })
         alice.data(byteArrayOf(4), seq = alice.seq + 1)
         assertContentEquals(byteArrayOf(4), fromAlice.readExactly(1))
 
@@ -199,4 +199,154 @@ class UtpManagerTest {
         until { manager.numStreams() == 0 && other.numStreams() == 0 }
         otherScope.cancel()
     }
+
+    @Test
+    fun forgedSynsDoNotKeepTheirVictimOut() = test(UtpLimits(halfOpen = 16, halfOpenPerHost = 4)) { manager ->
+        val victim = network.host(FakeNetwork.address(2))
+        val address = FakeNetwork.address(2)
+        // it does not know of these, and gets the answers to them
+        repeat(50) { network.deliver(syn(id = 1000 + 2 * it, seq = it), address to FakeNetwork.PORT, us to FakeNetwork.PORT) }
+        until { manager.stats().halfOpen == 4 }
+        val real = UtpPeer(victim, us, connectionId = 100, seq = 777)
+        repeat(50) { if (it % 10 == 0) delay(1); victim.inbox.tryReceive() }
+        delay(100)
+        while (victim.inbox.tryReceive().isSuccess) { /* answers to the forged ones */ }
+        real.open()
+        val stream = accepted.receive()
+        real.data(byteArrayOf(5, 6))
+        assertContentEquals(byteArrayOf(5, 6), stream.readExactly(2))
+        stream.write(byteArrayOf(7))
+        assertContentEquals(byteArrayOf(7), real.next { it.header.type == UtpType.ST_DATA }.payload)
+        assertEquals(4, manager.stats().halfOpen)
+        assertEquals(5, manager.stats().streams)
+    }
+
+    @Test
+    fun aFloodOfSynsKeepsNobodyOut() = test(UtpLimits(halfOpen = 16)) { manager ->
+        repeat(16) { peer(100 + it).send(UtpType.ST_SYN) }
+        until { manager.stats().halfOpen == 16 }
+        for (n in 1..20) {
+            val real = peer(10 + n, seq = 0xffff)
+            repeat(50) { peer(200 + it, port = n).send(UtpType.ST_SYN) }
+            real.send(UtpType.ST_SYN)
+            real.theirNext = real.next { it.header.type == UtpType.ST_STATE }.header.seqNr
+            repeat(50) { peer(200 + it, port = n).send(UtpType.ST_SYN) }
+            // its first packet gets lost, and the second is the one that shows who it is
+            real.data(byteArrayOf(2), seq = 1)
+            real.data(byteArrayOf(1), seq = 0)
+            assertContentEquals(byteArrayOf(1, 2), accepted.receive().readExactly(2))
+        }
+        assertEquals(36, manager.stats().streams)
+    }
+
+    @Test
+    fun anAnswerThatWasMadeUpMakesNoConnection() = test(UtpLimits(halfOpen = 0)) { manager ->
+        val peer = peer(2)
+        peer.send(UtpType.ST_SYN)
+        peer.theirNext = peer.next().header.seqNr
+        val right = peer.theirNext
+        for (off in listOf(1, -1, 500)) {
+            peer.theirNext = right + off
+            peer.data(byteArrayOf(1), seq = 2)
+        }
+        delay(100)
+        assertEquals(0, manager.stats().streams)
+        val thief = peer(3).also { it.theirNext = right }
+        thief.data(byteArrayOf(1), seq = 2)
+        delay(100)
+        assertEquals(0, manager.stats().streams, "the number is for one address")
+        peer.theirNext = right
+        peer.data(byteArrayOf(1), seq = 2)
+        accepted.receive()
+    }
+
+    @Test
+    fun thereIsAnEndToWhatIsAccepted() = test(UtpLimits(accepted = 3)) { manager ->
+        repeat(3) { peer(10 + it).open() }
+        val late = peer(20)
+        late.send(UtpType.ST_SYN)
+        assertTrue(late.hearsNothing())
+        assertEquals(3, manager.numStreams())
+    }
+
+    @Test
+    fun oneIpv6CustomerIsOneHost() = test(UtpLimits(acceptedPerHost = 2)) { manager ->
+        suspend fun from(host: String) = UtpPeer(network.host(host), us)
+        repeat(2) { from("2001:db8:1:1::${it + 1}").open() }
+        val same = from("2001:db8:1:1:ffff::9")
+        same.send(UtpType.ST_SYN)
+        assertTrue(same.hearsNothing())
+        from("2001:db8:1:2::1").open()
+        assertEquals(3, manager.numStreams())
+    }
+
+    @Test
+    fun withoutAListenerNobodyIsAccepted() = test { manager ->
+        manager.onIncomingConnection = null
+        val peer = peer(2)
+        peer.send(UtpType.ST_SYN)
+        assertTrue(peer.hearsNothing())
+        assertEquals(0, manager.numStreams())
+    }
+
+    @Test
+    fun aFailedConnectLeavesNothing() = test { manager ->
+        assertNull(withTimeoutOrNull(200) { manager.connect(FakeNetwork.address(99), 1) })
+        assertEquals(0, manager.numStreams())
+        assertEquals(UtpStats(0, 0, 0, 0), manager.stats())
+    }
+
+    @Test
+    fun whoAsksForAStreamThatIsGoneIsTold() = test { manager ->
+        val peer = peer(2).also { it.open() }
+        accepted.receive()
+        peer.data(byteArrayOf(1), seq = 5) // so that it is there for sure
+        val stranger = peer(3)
+        stranger.data(byteArrayOf(1), seq = 7)
+        val reset = stranger.next().header
+        assertEquals(UtpType.ST_RESET, reset.type)
+        assertEquals(stranger.connectionId + 1 to 7, reset.connectionId to reset.ackNr)
+        stranger.send(UtpType.ST_RESET)
+        assertTrue(stranger.hearsNothing(), "a reset gets no answer")
+        repeat(5_000) { stranger.data(byteArrayOf(1)) }
+        until { network.isIdle(us) }
+        var answers = 0
+        while (stranger.host.inbox.tryReceive().isSuccess) answers++
+        assertTrue(answers <= 800, "$answers")
+        assertEquals(1, manager.numStreams())
+    }
+
+    @Test
+    fun whoeverClosesSecondDoesNotWait() = test { manager ->
+        val otherScope = CoroutineScope(Dispatchers.Default + Job())
+        val other = UtpSocketManager(network.host(FakeNetwork.address(2)), otherScope).also { it.start() }
+        val out = other.connect(us, FakeNetwork.PORT)
+        val back = accepted.receive()
+        out.close()
+        other.disconnect(out)
+        until { other.numStreams() == 0 }
+        withTimeout(1_500) { back.close() }
+        otherScope.cancel()
+    }
+
+    @Test
+    fun aHundredConnectionsLeaveNoJobs() = test { manager ->
+        val job = SupervisorJob()
+        val other = UtpSocketManager(network.host(FakeNetwork.address(2)), CoroutineScope(Dispatchers.Default + job)).also { it.start() }
+        fun jobs(of: Job): Int = of.children.sumOf { 1 + jobs(it) }
+        delay(50)
+        val before = jobs(job)
+        repeat(100) {
+            val out = other.connect(us, FakeNetwork.PORT)
+            val back = accepted.receive()
+            out.write(byteArrayOf(1))
+            other.disconnect(out)
+            manager.disconnect(back)
+        }
+        until { other.numStreams() == 0 && jobs(job) == before }
+        other.close()
+        assertEquals(0, jobs(job))
+    }
+
+    private fun syn(id: Int, seq: Int) = buildUtpPacket(UtpHeader(UtpType.ST_SYN, connectionId = id, timestampMicros = 0, timestampDiffMicros = 0, wndSize = 100_000, seqNr = seq, ackNr = 0))
 }

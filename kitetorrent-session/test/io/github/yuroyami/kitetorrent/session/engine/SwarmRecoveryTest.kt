@@ -192,7 +192,8 @@ class SwarmRecoveryTest {
         session.start()
         val spoiled = HashSet<Int>()
         Peer(session, "10.6.6.6:4000", scope, *seedScript) { r ->
-            if (spoiled.add(r.piece)) PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length) { 1 }) else null
+            if (spoiled.add(r.piece)) PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length) { 1 })
+            else good(data)(r) // so that it is asked for more, and spoils enough to be banned
         }
         for (n in 1..4) Peer(session, "10.0.0.$n:5000", scope, *seedScript, answer = good(data))
         until { "10.6.6.6" in banned.joinToString() }

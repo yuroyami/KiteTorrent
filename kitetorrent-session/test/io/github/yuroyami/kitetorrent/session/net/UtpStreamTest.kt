@@ -1,21 +1,23 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.session.dht.FakeNetwork
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** One stream against a peer that is written out packet by packet. */
 class UtpStreamTest {
@@ -213,7 +215,7 @@ class UtpStreamTest {
         peer.take(60_000)
         assertEquals(UtpStream.MIN_MSS, stream.currentMss(), "it is too early to try")
 
-        now += 10_000_000
+        now += 20_000_000 // twice the usual delay, because the first probe got lost as well
         stream.write(bytes(60_000))
         peer.take(60_000)
         assertEquals(UtpStream.DEFAULT_MAX_PAYLOAD, stream.currentMss())
@@ -228,28 +230,30 @@ class UtpStreamTest {
         }
         peer.take(60_000)
 
-        /** Whether a larger packet is tried after [seconds]. It gets lost, and arrives the second time. */
+        /** Whether a larger packet is tried after [seconds]. It gets lost, and arrives without the padding. */
         suspend fun probedAfter(seconds: Int): Boolean {
             now += seconds * 1_000_000L
-            stream.write(bytes(UtpStream.MIN_MSS + 64))
+            stream.write(bytes(UtpStream.MIN_MSS))
             val first = peer.next { it.header.type == UtpType.ST_DATA }
-            val isProbe = first.payload.size > UtpStream.MIN_MSS
+            val isProbe = first.header.extension == UtpExtension.PADDING
+            assertEquals(UtpStream.MIN_MSS, first.payload.size)
             if (isProbe) {
                 now += 5_000_000
                 stream.tick()
-            }
-            if (!isProbe) {
+            } else {
                 peer.theirNext = first.header.seqNr + 1
                 peer.send(UtpType.ST_STATE)
+                delay(20)
             }
-            peer.take(if (isProbe) first.payload.size else 64)
+            if (isProbe) assertContentEquals(bytes(UtpStream.MIN_MSS), peer.take(UtpStream.MIN_MSS))
             while (peer.host.inbox.tryReceive().isSuccess) { /* repeats */ }
             return isProbe
         }
-        assertTrue(probedAfter(10))
-        assertTrue(!probedAfter(10))
-        assertTrue(probedAfter(10))
-        assertTrue(!probedAfter(30))
+        // the first one, at the start, got lost too
+        assertTrue(probedAfter(20))
+        assertTrue(!probedAfter(20))
+        assertTrue(probedAfter(20))
+        assertTrue(!probedAfter(60))
         assertEquals(UtpStream.MIN_MSS, stream.currentMss())
     }
 
@@ -257,7 +261,7 @@ class UtpStreamTest {
 
     @Test
     fun closingSendsTheRestAndWaitsForTheAnswer() = test { stream, peer ->
-        stream.write(bytes(1400))
+        stream.write(bytes(UtpStream.MIN_MSS))
         stream.write(bytes(10)) // held back, because the first is not acknowledged
         val closing = async { stream.close() }
         val first = peer.next { it.header.type == UtpType.ST_DATA }.header.seqNr
@@ -342,5 +346,217 @@ class UtpStreamTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    /** Two streams over a path that loses what [drops] says, given the size of the datagram. */
+    private fun transfer(size: Int, drops: (Int) -> Boolean) = runBlocking {
+        val a = network.host(us)
+        val b = network.host(them)
+        val left = UtpStream(a, them, FakeNetwork.PORT, scope, minTimeoutMicros = 50_000, tickIntervalMs = 10, mtuProbeDelayMicros = 50_000)
+        val right = UtpStream(b, us, FakeNetwork.PORT, scope, minTimeoutMicros = 50_000, tickIntervalMs = 10)
+        fun pump(from: FakeNetwork.Host, to: UtpStream) = scope.launch { while (true) from.receive().data.let { if (!drops(it.size)) to.onDatagram(it) } }
+        pump(a, left)
+        pump(b, right)
+        try {
+            withTimeout(30_000) {
+                left.connect()
+                val payload = Random(5).nextBytes(size)
+                val sending = launch { payload.toList().chunked(50_000).forEach { left.write(it.toByteArray()) } }
+                assertContentEquals(payload, right.readExactly(size))
+                sending.join()
+                left.currentMss()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aPathForSmallPacketsOnlyIsNoProblem() {
+        assertEquals(UtpStream.MIN_MSS, transfer(1_500_000) { it > UtpStream.MIN_MSS + UTP_HEADER_SIZE })
+    }
+
+    @Test
+    fun theLargestSizeThatFitsIsFound() {
+        val fits = UtpStream.MIN_MSS + UtpStream.MSS_SHRINK_STEP
+        assertEquals(fits, transfer(1_500_000) { it > fits + UTP_HEADER_SIZE })
+    }
+
+    @Test
+    fun theWindowGrowsAgainAfterABadTime() {
+        var packets = 0
+        val dice = Random(11)
+        // a while in which a tenth of everything gets lost, and then none of it
+        transfer(3_000_000) { packets++ in 200..1000 && dice.nextInt(10) == 0 }
+    }
+
+    // ---- who may do what ----------------------------------------------------------------
+
+    /** Like [test], with the stream as it is before anybody has connected. */
+    private fun fresh(block: suspend CoroutineScope.(UtpStream, UtpPeer) -> Unit) = runBlocking {
+        val stream = UtpStream(network.host(us), them, FakeNetwork.PORT, scope, nowMicros = { now }, selfTick = false)
+        try {
+            withTimeout(30_000) { block(stream, UtpPeer(network.host(them), us)) }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun packet(type: UtpType, id: Int, seq: Int, ack: Int, payload: ByteArray = ByteArray(0)) =
+        buildUtpPacket(UtpHeader(type, connectionId = id, timestampMicros = 0, timestampDiffMicros = 0, wndSize = 100_000, seqNr = seq and 0xffff, ackNr = ack and 0xffff), payload)
+
+    @Test
+    fun onlyTheAnswerToOurNumberConfirmsAPeer() = fresh { stream, peer ->
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 1, ack = 0))
+        val first = peer.next().header.seqNr
+        for (guess in listOf(first, first - 2, first + 7, 0)) {
+            stream.onDatagram(packet(UtpType.ST_DATA, id = 101, seq = 2, ack = guess, payload = byteArrayOf(1)))
+            assertTrue(!stream.isConfirmed, "$guess")
+        }
+        stream.onDatagram(packet(UtpType.ST_STATE, id = 101, seq = 2, ack = first - 1), fromHost = FakeNetwork.address(7))
+        stream.onDatagram(packet(UtpType.ST_STATE, id = 101, seq = 2, ack = first - 1), fromPort = 5)
+        assertTrue(!stream.isConfirmed, "the address counts")
+        stream.onDatagram(packet(UtpType.ST_STATE, id = 101, seq = 2, ack = first - 1))
+        assertTrue(stream.isConfirmed)
+    }
+
+    @Test
+    fun anotherSynDoesNotTakeAConnectionOver() = fresh { stream, peer ->
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 1, ack = 0))
+        peer.next()
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 9, ack = 0))
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 200, seq = 1, ack = 0))
+        assertTrue(peer.hearsNothing())
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 1, ack = 0))
+        assertEquals(1, peer.next().header.ackNr)
+    }
+
+    @Test
+    fun onlyAnAcknowledgementOpensAConnection() = fresh { stream, peer ->
+        val connecting = async { stream.connect() }
+        val syn = peer.next().header
+        for (type in listOf(UtpType.ST_DATA, UtpType.ST_FIN)) {
+            stream.onDatagram(packet(type, id = syn.connectionId, seq = 50, ack = syn.seqNr, payload = byteArrayOf(1)))
+            delay(20)
+            assertTrue(!connecting.isCompleted)
+        }
+        stream.onDatagram(packet(UtpType.ST_STATE, id = syn.connectionId, seq = 50, ack = syn.seqNr))
+        connecting.await()
+        stream.onDatagram(packet(UtpType.ST_DATA, id = syn.connectionId, seq = 50, ack = syn.seqNr, payload = byteArrayOf(7)))
+        assertContentEquals(byteArrayOf(7), stream.readExactly(1))
+    }
+
+    @Test
+    fun aResetMayCarryTheIdOfThePacketItAnswers() = test { stream, peer ->
+        peer.send(UtpType.ST_RESET, ack = peer.theirNext + 3, id = peer.connectionId)
+        delay(50)
+        assertTrue(!stream.isClosed)
+        // the number of an acknowledgement is that of the next packet
+        peer.send(UtpType.ST_RESET, ack = peer.theirNext, id = peer.connectionId)
+        assertFailsWith<UtpResetException> { stream.readExactly(1) }
+    }
+
+    // ---- rules of sending ---------------------------------------------------------------
+
+    @Test
+    fun aWindowThatOpensIsNotALoss() = test { stream, peer ->
+        stream.write(bytes(5_000))
+        peer.next { it.header.type == UtpType.ST_DATA }
+        delay(50)
+        while (peer.host.inbox.tryReceive().isSuccess) { /* the rest */ }
+        for (i in 1..6) peer.send(UtpType.ST_STATE, window = 1_000_000L + i * 1000)
+        assertTrue(peer.hearsNothing { it.header.type == UtpType.ST_DATA && it.header.seqNr == peer.theirNext })
+        for (i in 1..3) peer.send(UtpType.ST_STATE, window = 1_006_000)
+        assertEquals(peer.theirNext, peer.next { it.header.type == UtpType.ST_DATA }.header.seqNr)
+    }
+
+    @Test
+    fun afterATimeoutOnlyTheWindowIsSentAgain() = test { stream, peer ->
+        stream.write(bytes(60_000))
+        while (stream.congestionWindowBytes() < 20_000) {
+            peer.theirNext = peer.next { it.header.type == UtpType.ST_DATA }.header.seqNr + 1
+            peer.send(UtpType.ST_STATE)
+            delay(1)
+        }
+        delay(50)
+        while (peer.host.inbox.tryReceive().isSuccess) { /* lost */ }
+        now += 5_000_000
+        stream.tick()
+        delay(50)
+        var again = 0
+        while (peer.host.inbox.tryReceive().isSuccess) again++
+        assertEquals(1, again, "the window is one packet now")
+    }
+
+    @Test
+    fun manySmallPacketsAreNotWithoutEnd() = runBlocking {
+        val stream = UtpStream(network.host(us), them, FakeNetwork.PORT, scope, nowMicros = { now }, selfTick = false, nagleEnabled = false)
+        val peer = UtpPeer(network.host(them), us)
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 1, ack = 0))
+        peer.theirNext = peer.next().header.seqNr
+        stream.onDatagram(packet(UtpType.ST_STATE, id = 101, seq = 2, ack = peer.theirNext - 1))
+        repeat(2_000) { stream.write(byteArrayOf(1)) }
+        var sent = 0
+        while (peer.host.inbox.tryReceive().isSuccess) sent++
+        assertEquals(UtpStream.MAX_REORDER_PACKETS / 2, sent)
+        scope.cancel()
+    }
+
+    @Test
+    fun aCancelledWriterDoesNotStopTheOthers() = runBlocking {
+        val inner = network.host(us)
+        var stuck = false
+        val socket = object : DatagramTransport by inner {
+            override suspend fun send(data: ByteArray, host: String, port: Int) {
+                if (stuck) awaitCancellation()
+                inner.send(data, host, port)
+            }
+        }
+        val stream = UtpStream(socket, them, FakeNetwork.PORT, scope, nowMicros = { now }, selfTick = false, nagleEnabled = false)
+        val peer = UtpPeer(network.host(them), us)
+        stream.onDatagram(packet(UtpType.ST_SYN, id = 100, seq = 1, ack = 0))
+        peer.theirNext = peer.next().header.seqNr
+        stream.onDatagram(packet(UtpType.ST_STATE, id = 101, seq = 2, ack = peer.theirNext - 1))
+        stuck = true
+        val writer = launch { stream.write(bytes(10)) }
+        delay(50)
+        writer.cancelAndJoin()
+        stuck = false
+        withTimeout(5_000) { stream.write(byteArrayOf(42)) }
+        assertContentEquals(byteArrayOf(42), peer.next { it.header.type == UtpType.ST_DATA }.payload)
+        scope.cancel()
+    }
+
+    // ---- more about the end -------------------------------------------------------------
+
+    @Test
+    fun aFinishMayHaveTheNumberOfTheLastPacket() = test { stream, peer ->
+        peer.data(byteArrayOf(1, 2))
+        assertContentEquals(byteArrayOf(1, 2), stream.readExactly(2))
+        peer.send(UtpType.ST_FIN)
+        assertFailsWith<UtpEofException> { withTimeout(5_000) { stream.readExactly(1) } }
+    }
+
+    @Test
+    fun acknowledgementsAfterOurFinishDoNotGoBeyondIt() = test { stream, peer ->
+        val closing = async { stream.close() }
+        val fin = peer.next { it.header.type == UtpType.ST_FIN }.header.seqNr
+        // it still sends, and nobody keeps that
+        repeat(20) { peer.data(ByteArray(1000), seq = peer.seq + it) }
+        val ack = peer.nextAck(peer.seq + 19).header
+        assertEquals(fin, ack.seqNr)
+        assertEquals(UtpStream.DEFAULT_SEND_WINDOW.toLong(), ack.wndSize)
+        peer.send(UtpType.ST_STATE, ack = fin)
+        closing.await()
+    }
+
+    @Test
+    fun aPeerThatTakesNoMoreIsToldThatTheRestIsNotComing() = test { stream, peer ->
+        peer.send(UtpType.ST_STATE, window = 0)
+        delay(50)
+        stream.write(bytes(5_000))
+        val closing = async { stream.close(lingerMs = 100) }
+        peer.next { it.header.type == UtpType.ST_RESET }
+        closing.await()
     }
 }

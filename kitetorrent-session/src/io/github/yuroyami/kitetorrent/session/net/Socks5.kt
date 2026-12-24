@@ -230,7 +230,7 @@ class Socks5UdpAssociation internal constructor(
             }
             0x04 -> { // IPv6: needs 4 + 16 + 2 = 22 header bytes minimum
                 if (datagram.size <= 22) return null
-                host = ipv6ToString(datagram, p); p += 16
+                host = addressLiteral(datagram.copyOfRange(p, p + 16)); p += 16
             }
             0x03 -> { // domain name
                 val len = datagram[p].toInt() and 0xFF; p += 1

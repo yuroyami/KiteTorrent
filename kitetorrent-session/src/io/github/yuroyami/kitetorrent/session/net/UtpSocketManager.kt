@@ -1,8 +1,10 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -24,8 +26,9 @@ import kotlin.concurrent.Volatile
  * How much strangers can make a [UtpSocketManager] keep. A SYN costs its sender nothing, and the
  * address in it may be made up, so what it creates is small, short-lived and counted.
  *
- * @property halfOpen accepted streams whose peer has not answered yet. One more pushes out the oldest.
- * @property halfOpenPerHost the same for one address. One more is ignored.
+ * @property halfOpen accepted streams whose peer has not answered yet. Beyond that, a SYN is
+ *   answered without keeping anything, and the stream is made when the peer answers.
+ * @property halfOpenPerHost the same for one address. Its SYNs may well come from someone else.
  * @property halfOpenMillis how long a peer may take to answer.
  * @property accepted all accepted streams, those above included.
  * @property acceptedPerHost the same for one address.
@@ -39,6 +42,17 @@ class UtpLimits(
 )
 
 /**
+ * What a [UtpSocketManager] is doing.
+ *
+ * @property streams the streams, those that are being opened or closed included.
+ * @property halfOpen accepted streams whose peer has not answered yet.
+ * @property smallestPacket the most payload that one packet carries (`mss`), on the stream where
+ *   that is least. 0 without streams.
+ * @property largestPacket the same where it is most.
+ */
+data class UtpStats(val streams: Int, val halfOpen: Int, val smallestPacket: Int, val largestPacket: Int)
+
+/**
  * Shares one UDP socket between many [UtpStream]s and the DHT: the port of libtorrent's
  * `utp_socket_manager` (src/utp_socket_manager.cpp) and of the part of `session_impl` that sorts
  * datagrams.
@@ -50,6 +64,8 @@ class UtpLimits(
  *    count, because a stranger can choose the last two.
  *  - A SYN creates a stream. It is handed to [onIncomingConnection] when the peer has shown that
  *    it gets our answer, and within [limits].
+ *  - What belongs to no stream is answered with a RESET, so that the peer does not wait for one
+ *    that is gone. There is a limit to that too.
  *
  * About the ids: whoever connects sends on `I` and receives on `I-1`, which its SYN names. The
  * other side then sends on `I-1` and receives on `I`.
@@ -95,6 +111,12 @@ class UtpSocketManager(
 
     /** The number of streams, those that are being opened or closed included. */
     suspend fun numStreams(): Int = lock.withLock { streams.size }
+
+    suspend fun stats(): UtpStats {
+        val (all, open) = lock.withLock { streams.values.toList() to halfOpen.size }
+        val sizes = all.map { it.currentMss() }
+        return UtpStats(all.size, open, sizes.minOrNull() ?: 0, sizes.maxOrNull() ?: 0)
+    }
 
     /** Start to receive. */
     fun start(): Job {
@@ -200,12 +222,91 @@ class UtpSocketManager(
         val header = UtpHeader.decode(packet.data) ?: return
         if (header.type == UtpType.ST_SYN) return accept(packet, header)
         val route = Route(packet.host, packet.port, header.connectionId)
-        val stream = lock.withLock { streams[route] } ?: return
+        val stream = lock.withLock { streams[route] ?: resetTargetLocked(route, header) }
+            ?: acceptLate(packet, header, route)
+            ?: return resetUnknown(packet, header)
         stream.onDatagram(packet.data, packet.host, packet.port)
         if (stream.isConfirmed && lock.withLock { halfOpen.remove(route) } != null) {
             onIncomingConnection?.let { handler -> work.launch { handler(stream) } }
         }
     }
+
+    /** The stream that a RESET ends if it carries our `send_id`, see [UtpStream.onDatagram]. */
+    private fun resetTargetLocked(route: Route, header: UtpHeader): UtpStream? {
+        if (header.type != UtpType.ST_RESET) return null
+        val id = header.connectionId
+        return accepted[route.copy(connectionId = (id + 1) and 0xFFFF)]?.stream // we accepted it
+            ?: route.copy(connectionId = (id - 1) and 0xFFFF).takeIf { it !in accepted }?.let(streams::get) // or opened it
+    }
+
+    private suspend fun resetUnknown(packet: UdpPacket, header: UtpHeader) {
+        if (header.type == UtpType.ST_RESET || resetsLeft <= 0) return
+        resetsLeft--
+        reply(packet, header, UtpType.ST_RESET, seqNr = 0)
+    }
+
+    /** Answer [header] on behalf of no stream. */
+    private suspend fun reply(packet: UdpPacket, header: UtpHeader, type: UtpType, seqNr: Int) {
+        val now = clock()
+        val answer = UtpHeader(
+            type = type,
+            connectionId = header.connectionId,
+            timestampMicros = now and 0xFFFFFFFFL,
+            timestampDiffMicros = (now - header.timestampMicros) and 0xFFFFFFFFL,
+            wndSize = UtpStream.DEFAULT_SEND_WINDOW.toLong(),
+            seqNr = seqNr,
+            ackNr = header.seqNr,
+        )
+        try {
+            socket.send(buildUtpPacket(answer), packet.host, packet.port)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // it is lost, like any packet
+        }
+    }
+
+    // When too many SYNs are waiting for an answer, we do not remember any more of them. Our first
+    // number is then made from the SYN and a secret, so that the peer's answer shows both that it
+    // got ours and what its SYN was (the idea of SYN cookies in TCP).
+
+    private val cookieSecret = ByteArray(20).also(SystemRandom::nextBytes)
+    private var lastCookieMicros: Long? = null
+
+    private fun cookie(host: String, port: Int, synId: Int, synSeq: Int, period: Long): Int {
+        val hash = Hasher.hash(cookieSecret + "$host $port $synId $synSeq $period".encodeToByteArray()).toByteArray()
+        return ((hash[0].toInt() and 0xFF) shl 8) or (hash[1].toInt() and 0xFF)
+    }
+
+    /** The stream for a peer that answers a cookie with this [packet], or null if it does not. */
+    private suspend fun acceptLate(packet: UdpPacket, header: UtpHeader, route: Route): UtpStream? {
+        val now = clock()
+        if (header.type == UtpType.ST_RESET || onIncomingConnection == null) return null
+        if (now - (lastCookieMicros ?: return null) > 2 * COOKIE_PERIOD_MICROS) return null
+        val first = (header.ackNr + 1) and 0xFFFF
+        val synId = (header.connectionId - 1) and 0xFFFF
+        // It has sent little since its SYN. The first packet after that may have been lost.
+        for (behind in 1..MAX_COOKIE_LAG) for (period in listOf(now / COOKIE_PERIOD_MICROS, now / COOKIE_PERIOD_MICROS - 1)) {
+            val synSeq = (header.seqNr - behind) and 0xFFFF
+            if (cookie(packet.host, packet.port, synId, synSeq, period) != first) continue
+            val stream = lock.withLock {
+                if (!hasRoomLocked(groupOf(packet.host))) return null
+                UtpStream(socket, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first).also {
+                    streams[route] = it
+                    accepted[route] = Accepted(groupOf(packet.host), it, now)
+                    // It is confirmed as soon as it has this packet. That takes it out of here again.
+                    halfOpen[route] = accepted.getValue(route)
+                }
+            }
+            val syn = header.copy(type = UtpType.ST_SYN, connectionId = synId, seqNr = synSeq, extension = UtpExtension.NONE)
+            stream.onDatagram(syn.encode(), packet.host, packet.port)
+            return stream
+        }
+        return null
+    }
+
+    private fun hasRoomLocked(group: String): Boolean =
+        accepted.size < limits.accepted && accepted.values.count { it.group == group } < limits.acceptedPerHost
 
     private suspend fun accept(packet: UdpPacket, header: UtpHeader) {
         if (onIncomingConnection == null) return
@@ -213,20 +314,27 @@ class UtpSocketManager(
         val stream = lock.withLock {
             streams[route]?.let { return@withLock it } // the same SYN once more: our answer got lost
             val group = groupOf(packet.host)
-            if (accepted.size >= limits.accepted || accepted.values.count { it.group == group } >= limits.acceptedPerHost) return
-            if (halfOpen.values.count { it.group == group } >= limits.halfOpenPerHost) return
-            if (halfOpen.size >= limits.halfOpen) dropLocked(halfOpen.keys.first(), "too many connection attempts")
+            if (!hasRoomLocked(group)) return
+            if (halfOpen.size >= limits.halfOpen || halfOpen.values.count { it.group == group } >= limits.halfOpenPerHost) return@withLock null
             UtpStream(socket, packet.host, packet.port, work, nowMicros = clock).also {
                 streams[route] = it
                 accepted[route] = Accepted(group, it, clock())
                 halfOpen[route] = accepted.getValue(route)
             }
         }
-        stream.onDatagram(packet.data, packet.host, packet.port)
+        if (stream != null) return stream.onDatagram(packet.data, packet.host, packet.port)
+        val now = clock()
+        lastCookieMicros = now
+        val first = cookie(packet.host, packet.port, header.connectionId, header.seqNr, now / COOKIE_PERIOD_MICROS)
+        reply(packet, header, UtpType.ST_STATE, seqNr = first)
     }
+
+    /** How many more [resetUnknown] sends until the next [sweep]. */
+    @Volatile private var resetsLeft = MAX_RESETS_PER_SWEEP
 
     /** Drop what has ended by itself, and the peers that never answered. */
     private suspend fun sweep() = lock.withLock {
+        resetsLeft = MAX_RESETS_PER_SWEEP
         val now = clock()
         for (route in halfOpen.filterValues { now - it.sinceMicros >= limits.halfOpenMillis * 1000 }.keys.toList()) {
             dropLocked(route, "no answer")
@@ -252,6 +360,9 @@ class UtpSocketManager(
     companion object {
         private const val OTHER_INBOX_SIZE = 512
         private const val SWEEP_INTERVAL_MS = 1_000L
+        private const val MAX_RESETS_PER_SWEEP = 200
+        private const val COOKIE_PERIOD_MICROS = 10_000_000L
+        private const val MAX_COOKIE_LAG = 4
 
         /** What counts as one host: an IPv4 address, or the /64 that one IPv6 customer gets. */
         private fun groupOf(host: String): String {

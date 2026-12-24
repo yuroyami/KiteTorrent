@@ -36,6 +36,7 @@ import io.github.yuroyami.kitetorrent.session.net.Upnp
 import io.github.yuroyami.kitetorrent.session.net.UpnpMapping
 import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
+import io.github.yuroyami.kitetorrent.session.net.UtpStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
@@ -1322,6 +1323,9 @@ class KiteTorrentEngine(
             if (hashes.isNotEmpty() && !anonymousMode()) bestEffort { node.reannounce(hashes, advertisedPort()) }
         }
     }
+
+    /** What uTP is doing, the packet sizes it has found out included. Null when it is not in use. */
+    suspend fun utpStats(): UtpStats? = utpManager?.stats()
 
     /** Serialize live DHT routing state for the platform to persist; null when the DHT is off. */
     suspend fun saveDhtState(): ByteArray? = dht?.serialize()

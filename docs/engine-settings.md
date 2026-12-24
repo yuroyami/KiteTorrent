@@ -157,6 +157,8 @@ Enable uTP at construction with `enableUtp = true`. With it on:
 - **Inbound** uTP connections are accepted and routed to the right torrent by info-hash, the same way inbound TCP is.
 - **The DHT shares the same UDP socket.** uTP and DHT packets arrive on one UDP port and are demultiplexed by inspecting the packet; you do not run a second socket for the DHT.
 
+`engine.utpStats()` tells how many uTP streams there are, and how large the packets are that they have found to fit their paths.
+
 ```kotlin
 val engine = KiteTorrentEngine(
     scope     = scope,

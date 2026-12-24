@@ -47,6 +47,9 @@ object UtpExtension {
     const val NONE = 0
     const val SACK = 1
     const val CLOSE_REASON = 3
+
+    /** Ours, to fill a packet. Everyone skips extensions they do not know. */
+    const val PADDING = 0x7F
 }
 
 /** The uTP protocol version this codec speaks (always 1, per BEP-29). */
@@ -180,20 +183,32 @@ class UtpPacket(
  * The extension framing matches the chain libtorrent writes/reads: each extension
  * is `{ next_extension_id : u8, length : u8, body[length] }` (see the
  * `while (extension)` loop in `incoming_packet()` and `remove_sack_header()`).
- * This core only ever emits a single SACK extension followed by `next_ext = 0`.
+ * This core only ever emits one extension, followed by `next_ext = 0`: a SACK, or [padding] bytes
+ * that mean nothing. They make a packet larger without putting more into it.
  */
 fun buildUtpPacket(
     header: UtpHeader,
     payload: ByteArray = EMPTY_BYTES,
     sack: ByteArray? = null,
+    padding: Int = 0,
 ): ByteArray {
-    val b = ByteArrayBuilder(UTP_HEADER_SIZE + (sack?.let { it.size + 2 } ?: 0) + payload.size)
-    val effective = if (sack != null) header.copy(extension = UtpExtension.SACK) else header
+    require(padding == 0 || (sack == null && padding in 2..257)) { "there is no room for the padding" }
+    val b = ByteArrayBuilder(UTP_HEADER_SIZE + (sack?.let { it.size + 2 } ?: 0) + padding + payload.size)
+    val effective = when {
+        sack != null -> header.copy(extension = UtpExtension.SACK)
+        padding > 0 -> header.copy(extension = UtpExtension.PADDING)
+        else -> header
+    }
     b.append(effective.encode())
     if (sack != null) {
         b.append(0.toByte())             // next extension id: end of chain
         b.append(sack.size.toByte())     // length of the SACK bitmask
         b.append(sack)
+    }
+    if (padding > 0) {
+        b.append(0.toByte())
+        b.append((padding - 2).toByte())
+        b.append(ByteArray(padding - 2))
     }
     if (payload.isNotEmpty()) b.append(payload)
     return b.toByteArray()

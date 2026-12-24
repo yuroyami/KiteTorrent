@@ -306,7 +306,7 @@ class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
         val dg = socket.receive()
         val from = dg.address as InetSocketAddress
         // The raw address, not the hostname: on the JVM that asks reverse DNS who the sender is.
-        val host = from.resolveAddress()?.let { addressLiteral(it) } ?: from.hostname
+        val host = from.resolveAddress()?.let { addressLiteral(it) } ?: canonicalAddress(from.hostname) ?: from.hostname
         return UdpPacket(dg.packet.readByteArray(), host, from.port)
     }
 
