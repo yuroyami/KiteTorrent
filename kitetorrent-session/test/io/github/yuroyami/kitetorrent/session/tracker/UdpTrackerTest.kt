@@ -1,14 +1,12 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,12 +14,15 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** [UdpTracker] against trackers, and people pretending to be trackers. */
 class UdpTrackerTest {
 
-    private val hash = Digest32.sha1(ByteArray(20) { it.toByte() })
-    private val request = AnnounceRequest(hash, hash, port = 6881, uploaded = 0, downloaded = 0, left = 0)
+    private val hash = Sha1Hash.of(ByteArray(20) { it.toByte() })
+    private val request = AnnounceRequest(hash, PeerId.of(ByteArray(20)), port = 6881, uploaded = 0, downloaded = 0, left = 0)
 
     private fun int(v: Long) = ByteArray(4) { (v shr (24 - 8 * it)).toByte() }
     private fun action(p: UdpPacket) = p.data[11].toInt()

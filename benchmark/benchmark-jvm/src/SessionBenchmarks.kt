@@ -2,7 +2,8 @@ package io.github.yuroyami.kitetorrent.benchmark
 
 import com.sun.management.ThreadMXBean
 import com.sun.net.httpserver.HttpServer
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
@@ -79,7 +80,7 @@ internal fun sessionBenchmarks(): List<Benchmark> = listOf(100, 10_000, 100_000)
         exchange.responseBody.use { out -> for (at in answer.indices step 100) out.write(answer, at, minOf(100, answer.size - at)).also { out.flush() } }
     }
     val tracker = HttpTracker(network = NetworkRuntime(Dispatchers.IO), allowPrivateAddresses = true)
-    val request = AnnounceRequest(Digest32.of(ByteArray(20)), Digest32.of(ByteArray(20)), port = 1, uploaded = 0, downloaded = 0, left = 0)
+    val request = AnnounceRequest(Sha1Hash.of(ByteArray(20)), PeerId.of(ByteArray(20)), port = 1, uploaded = 0, downloaded = 0, left = 0)
     step { runBlocking { tracker.announce("http://127.0.0.1:${server.address.port}/announce", request) } }
 }
 

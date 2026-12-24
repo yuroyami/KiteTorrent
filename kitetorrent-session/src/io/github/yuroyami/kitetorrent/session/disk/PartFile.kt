@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.disk
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
@@ -155,7 +155,7 @@ internal class PartFile(
     }
 
     private fun decode(bytes: ByteArray): Map<Int, Slot>? {
-        val size = bytes.size - Digest32.SHA1_SIZE
+        val size = bytes.size - Sha1Hash.SIZE
         if (size <= 0) return null
         if (!Hasher.hash(bytes, 0, size).toByteArray().contentEquals(bytes.copyOfRange(size, bytes.size))) return null
         val root = Bdecode.decodePrefixOrNull(bytes.copyOf(size), BdecodeLimits.METAINFO)?.node ?: return null

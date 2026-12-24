@@ -89,7 +89,7 @@ object DhtItems {
      * target is simply its SHA-1.
      */
     fun immutableTargetId(bencodedValue: ByteArray): Sha1Hash =
-        Sha1Hash.sha1(Sha1.hash(bencodedValue))
+        Sha1Hash.of(Sha1.hash(bencodedValue))
 
     /**
      * Target hash for a **mutable** item, from `sha1_hash item_target_id(span<char
@@ -103,7 +103,7 @@ object DhtItems {
         val h = Sha1()
         h.update(publicKey)
         if (salt.isNotEmpty()) h.update(salt)
-        return Sha1Hash.sha1(h.digest())
+        return Sha1Hash.of(h.digest())
     }
 
     /**

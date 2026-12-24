@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -17,6 +18,8 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,8 +28,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /**
  * The end-to-end proof: a [TorrentSession] downloads a real torrent from a fake
@@ -117,10 +118,10 @@ class LoopbackDownloadTest {
         assertTrue(disk.snapshot().copyOf(data.size).contentEquals(data), "downloaded bytes must match the seeder")
     }
 
-    private fun peerIdBytes(tag: String): io.github.yuroyami.kitetorrent.Sha1Hash {
+    private fun peerIdBytes(tag: String): PeerId {
         val b = ByteArray(20)
         val t = tag.encodeToByteArray()
         t.copyInto(b, 0, 0, minOf(t.size, 20))
-        return io.github.yuroyami.kitetorrent.Digest32.of(b)
+        return PeerId.of(b)
     }
 }

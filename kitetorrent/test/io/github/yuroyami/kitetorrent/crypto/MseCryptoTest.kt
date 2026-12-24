@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.crypto
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Hex
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,7 +22,7 @@ class MseCryptoTest {
 
     // The 20-byte v1 info-hash SKEY = (i*11+5) mod 256 as a Sha1Hash (an opaque
     // 20-byte digest here).
-    private val skey = Digest32.of(ByteArray(20) { ((it * 11 + 5) and 0xff).toByte() })
+    private val skey = Sha1Hash.of(ByteArray(20) { ((it * 11 + 5) and 0xff).toByte() })
 
     @Test
     fun keyADerivationGolden() {

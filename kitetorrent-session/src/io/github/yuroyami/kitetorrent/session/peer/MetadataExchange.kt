@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.Digest
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.extensions.MetadataTransfer
 import io.github.yuroyami.kitetorrent.extensions.UtMetadata
@@ -30,7 +29,7 @@ class MetadataExchange(
      * pass whichever hash the magnet carried. Verification dispatches by width
      * ([MetadataTransfer.verify]), so a v2-only (btmh) magnet verifies via SHA-256.
      */
-    private val infoHash: Digest32,
+    private val infoHash: Digest,
     /** What we call ourselves. An anonymous client says nothing. */
     private val clientVersion: String = ExtensionHandshake.CLIENT_VERSION,
 ) {

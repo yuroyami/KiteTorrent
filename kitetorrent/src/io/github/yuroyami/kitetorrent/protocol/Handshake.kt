@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.protocol
 
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
-import io.github.yuroyami.kitetorrent.Digest32
 
 /**
  * The fixed BitTorrent peer-protocol handshake. This is the pure-Kotlin port of
@@ -30,7 +30,7 @@ class Handshake private constructor(
     /** The 20-byte info-hash of the torrent both peers claim to be swarming. */
     val infoHash: Sha1Hash,
     /** The remote (or local) 20-byte peer id. */
-    val peerId: Sha1Hash,
+    val peerId: PeerId,
     /** Ours alone: neither the caller of [of] nor a reader of [reserved] holds it. */
     private val reservedBytes: ByteArray,
 ) {
@@ -83,7 +83,7 @@ class Handshake private constructor(
         const val PROTOCOL_STRING: String = "BitTorrent protocol"
 
         /** Total on-the-wire size of a handshake: `1 + 19 + 8 + 20 + 20`. */
-        const val LENGTH: Int = 1 + PSTRLEN + 8 + Digest32.SHA1_SIZE + Digest32.SHA1_SIZE // 68
+        const val LENGTH: Int = 1 + PSTRLEN + 8 + Sha1Hash.SIZE + Sha1Hash.SIZE // 68
 
         /** DHT-support flag, OR'd into reserved byte 7 (BEP-5). */
         const val DHT_FLAG: Int = 0x01
@@ -137,22 +137,15 @@ class Handshake private constructor(
         }
 
         /**
-         * Build a handshake. Both digests must be 20 bytes wide and [reserved] 8 bytes; the
-         * reserved bytes are copied.
+         * Build a handshake. [reserved] must be 8 bytes, which are copied.
          */
         fun of(
             infoHash: Sha1Hash,
-            peerId: Sha1Hash,
+            peerId: PeerId,
             reserved: ByteArray = defaultReserved(),
         ): Handshake {
-            requireWidths(infoHash, peerId, reserved)
-            return Handshake(infoHash, peerId, reserved.copyOf())
-        }
-
-        private fun requireWidths(infoHash: Sha1Hash, peerId: Sha1Hash, reserved: ByteArray) {
             require(reserved.size == 8) { "reserved must be 8 bytes, was ${reserved.size}" }
-            require(infoHash.size == Digest32.SHA1_SIZE) { "infoHash must be 20 bytes" }
-            require(peerId.size == Digest32.SHA1_SIZE) { "peerId must be 20 bytes" }
+            return Handshake(infoHash, peerId, reserved.copyOf())
         }
 
         /**
@@ -161,16 +154,16 @@ class Handshake private constructor(
          */
         fun encode(
             infoHash: Sha1Hash,
-            peerId: Sha1Hash,
+            peerId: PeerId,
             reserved: ByteArray = defaultReserved(),
         ): ByteArray {
-            requireWidths(infoHash, peerId, reserved)
+            require(reserved.size == 8) { "reserved must be 8 bytes, was ${reserved.size}" }
             val out = ByteArray(LENGTH)
             var p = 0
             out[p++] = PSTRLEN.toByte()
             PROTOCOL_BYTES.copyInto(out, p); p += PSTRLEN
             reserved.copyInto(out, p); p += 8
-            infoHash.toByteArray().copyInto(out, p); p += Digest32.SHA1_SIZE
+            infoHash.toByteArray().copyInto(out, p); p += Sha1Hash.SIZE
             peerId.toByteArray().copyInto(out, p)
             return out
         }
@@ -189,8 +182,8 @@ class Handshake private constructor(
             }
             var p = 1 + PSTRLEN
             val reserved = bytes.copyOfRange(p, p + 8); p += 8
-            val infoHash = Digest32.of(bytes, p, Digest32.SHA1_SIZE); p += Digest32.SHA1_SIZE
-            val peerId = Digest32.of(bytes, p, Digest32.SHA1_SIZE)
+            val infoHash = Sha1Hash.of(bytes, p); p += Sha1Hash.SIZE
+            val peerId = PeerId.of(bytes, p)
             return Handshake(infoHash, peerId, reserved)
         }
     }

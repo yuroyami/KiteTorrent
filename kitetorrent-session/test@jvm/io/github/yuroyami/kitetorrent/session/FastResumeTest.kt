@@ -1,8 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -15,15 +14,15 @@ import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * Fast-resume proof: a [TorrentSession] started with saved [AddTorrentParams] adopts the
@@ -78,10 +77,10 @@ class FastResumeTest {
         override suspend fun close() = inner.close()
     }
 
-    private fun peerId(tag: String): Sha1Hash {
+    private fun peerId(tag: String): PeerId {
         val b = ByteArray(20)
         tag.encodeToByteArray().copyInto(b, 0, 0, minOf(tag.length, 20))
-        return Digest32.of(b)
+        return PeerId.of(b)
     }
 
     @Test

@@ -1,7 +1,8 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.Version
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
@@ -294,14 +295,14 @@ object ResumeData {
         val infoHash2Bytes = rd.dictFindStringBytes("info-hash2")
         val v1Len = infoHashBytes?.size ?: 0
         val v2Len = infoHash2Bytes?.size ?: 0
-        if (v1Len != Digest32.SHA1_SIZE && v2Len != Digest32.SHA256_SIZE) {
+        if (v1Len != Sha1Hash.SIZE && v2Len != Sha256Hash.SIZE) {
             throw TorrentException(LibtorrentError.MISSING_INFO_HASH)
         }
 
         val name = rd.dictFindStringValue("name")
 
-        var infoHashV1 = if (v1Len == Digest32.SHA1_SIZE) Digest32.sha1(infoHashBytes!!) else null
-        var infoHashV2 = if (v2Len == Digest32.SHA256_SIZE) Digest32.sha256(infoHash2Bytes!!) else null
+        var infoHashV1 = if (v1Len == Sha1Hash.SIZE) Sha1Hash.of(infoHashBytes!!) else null
+        var infoHashV2 = if (v2Len == Sha256Hash.SIZE) Sha256Hash.of(infoHash2Bytes!!) else null
 
         // an embedded info dict: verify it matches the declared hash(es) before adopting
         // it, exactly like read_resume_data.
@@ -326,7 +327,7 @@ object ResumeData {
 
         // v2 merkle trees. The three per-file vectors are kept the same length, as the
         // C++ asserts: every tree entry pushes a (possibly empty) verified/mask entry too.
-        val merkleTrees = ArrayList<List<Digest32>>()
+        val merkleTrees = ArrayList<List<Sha256Hash>>()
         val verifiedLeafHashes = ArrayList<List<Boolean>>()
         val merkleTreeMask = ArrayList<List<Boolean>>()
         val treesNode = rd.dictFindList("trees")
@@ -339,10 +340,10 @@ object ResumeData {
                 val hashBytes = dh.stringBytes()
                 if (hashBytes.size % 32 != 0) break
 
-                val nodes = ArrayList<Digest32>(hashBytes.size / 32)
+                val nodes = ArrayList<Sha256Hash>(hashBytes.size / 32)
                 var off = 0
                 while (off < hashBytes.size) {
-                    nodes.add(Digest32.sha256(hashBytes.copyOfRange(off, off + 32)))
+                    nodes.add(Sha256Hash.of(hashBytes.copyOfRange(off, off + 32)))
                     off += 32
                 }
                 merkleTrees.add(nodes)

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
@@ -22,11 +22,11 @@ import kotlin.test.assertTrue
 class PeerConnectionTest {
 
     private fun hash(seed: Int): Sha1Hash =
-        Digest32.of(ByteArray(20) { ((it + seed) and 0xff).toByte() })
+        Sha1Hash.of(ByteArray(20) { ((it + seed) and 0xff).toByte() })
 
     private val infoHash = hash(1)
-    private val ourPeerId = hash(100)
-    private val theirPeerId = hash(200)
+    private val ourPeerId = PeerId.of(hash(100).toByteArray())
+    private val theirPeerId = PeerId.of(hash(200).toByteArray())
     private val numPieces = 20
 
     // ---- handshake ------------------------------------------------------------

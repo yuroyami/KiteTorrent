@@ -220,7 +220,7 @@ class AlertTest {
 
     @Test
     fun dhtAnnounceMessageContainsHexInfoHash() {
-        val ih = Digest32.sha1(Sha1.hash("hello".encodeToByteArray()))
+        val ih = Sha1Hash.of(Sha1.hash("hello".encodeToByteArray()))
         val a = DhtAnnounceAlert("1.2.3.4", 6881, ih)
         assertEquals("incoming dht announce: 1.2.3.4:6881 (${ih.toHex()})", a.message())
         // sanity: hash hex is lowercase and 40 chars

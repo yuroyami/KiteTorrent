@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import kotlin.test.Test
@@ -43,7 +43,7 @@ class TorrentInfoV2Test {
         assertEquals((data.size + pieceLength - 1) / pieceLength, ti.numPieces)
 
         val blocksPerPiece = pieceLength / blockSize
-        val zero = Digest32.zeros(Digest32.SHA256_SIZE)
+        val zero = Sha256Hash.ZERO
         for (p in 0 until ti.numPieces) {
             val firstBlock = p * blocksPerPiece
             val lastBlock = minOf(firstBlock + blocksPerPiece, leaves.size)
@@ -73,7 +73,7 @@ class TorrentInfoV2Test {
         val ti = TorrentInfo.parse(CreateTorrent(storage, v2Only = true).setFileV2Leaves(0, leaves).generateBuffer())
 
         val wire = ti.wireInfoHash()
-        assertEquals(Digest32.SHA1_SIZE, wire.toByteArray().size)
-        assertTrue(wire.toByteArray().contentEquals(ti.infoHashV2!!.toByteArray().copyOf(Digest32.SHA1_SIZE)))
+        assertEquals(Sha1Hash.SIZE, wire.toByteArray().size)
+        assertTrue(wire.toByteArray().contentEquals(ti.infoHashV2!!.toByteArray().copyOf(Sha1Hash.SIZE)))
     }
 }

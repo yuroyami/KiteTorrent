@@ -765,7 +765,7 @@ sealed class DhtMessage {
 
         /** Split a `samples` string into info-hashes, ignoring a partial one at the end. */
         private fun parseInfoHashes(samples: ByteArray): List<Sha1Hash> =
-            List(samples.size / NODE_ID_SIZE) { Sha1Hash.of(samples, it * NODE_ID_SIZE, NODE_ID_SIZE) }
+            List(samples.size / NODE_ID_SIZE) { Sha1Hash.of(samples, it * NODE_ID_SIZE) }
 
         private fun parseError(node: BdecodeNode, tid: ByteArray): DhtMessage? {
             val e = node.dictFindList("e")

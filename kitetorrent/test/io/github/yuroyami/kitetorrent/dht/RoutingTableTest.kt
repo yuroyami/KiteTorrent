@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import kotlin.random.Random
 import kotlin.test.Test
@@ -23,12 +22,12 @@ import kotlin.test.assertTrue
  */
 class RoutingTableTest {
 
-    private fun hash(hex: String): Sha1Hash = Digest32.fromHex(hex)
+    private fun hash(hex: String): Sha1Hash = Sha1Hash.fromHex(hex)
 
     /** Build a 20-byte id from explicit leading hex, zero-padded to 40 chars. */
     private fun idHex(leading: String, pad: Char = '0'): Sha1Hash {
         require(leading.length <= 40)
-        return Digest32.fromHex(leading + pad.toString().repeat(40 - leading.length))
+        return Sha1Hash.fromHex(leading + pad.toString().repeat(40 - leading.length))
     }
 
     /** A 20-byte id whose top 16 bits are [hi16] and the rest [fill]. */

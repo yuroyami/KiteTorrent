@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
@@ -54,7 +54,7 @@ class SwarmRecoveryTest {
 
         init {
             for (message in script) duplex.feed(message.encode())
-            val id = Digest32.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
+            val id = PeerId.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
             val hello = Handshake.of(session.torrent.wireInfoHash(), id, Handshake.defaultReserved())
             job = scope.launch {
                 session.start()

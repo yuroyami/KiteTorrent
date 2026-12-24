@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Hex
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
@@ -269,12 +268,12 @@ object MagnetUri {
             val infoHash: Sha1Hash = when (h.length) {
                 40 -> {
                     val bytes = hexExact(h) ?: return LibtorrentError.INVALID_INFO_HASH
-                    Digest32.of(bytes)
+                    Sha1Hash.of(bytes)
                 }
                 32 -> {
                     val ih = Base32.decode(h)
                     if (ih.size != 20) return LibtorrentError.INVALID_INFO_HASH
-                    Digest32.of(ih)
+                    Sha1Hash.of(ih)
                 }
                 else -> return LibtorrentError.INVALID_INFO_HASH
             }
@@ -291,7 +290,7 @@ object MagnetUri {
             rest = rest.substring(MULTIHASH_SHA256_PREFIX.length)
             if (rest.length != 64) return LibtorrentError.INVALID_INFO_HASH
             val bytes = hexExact(rest) ?: return LibtorrentError.INVALID_INFO_HASH
-            emit(null, Digest32.of(bytes))
+            emit(null, Sha256Hash.of(bytes))
             return null
         }
 

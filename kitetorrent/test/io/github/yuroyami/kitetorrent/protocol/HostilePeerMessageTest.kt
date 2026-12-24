@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitetorrent.protocol
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.torrent.Merkle
 import io.github.yuroyami.kitetorrent.torrent.MerkleTree
 import kotlin.test.Test
@@ -128,7 +130,7 @@ class HostilePeerMessageTest {
     private val extremes = listOf(Int.MIN_VALUE, -1, 0, 8192, 8193, Int.MAX_VALUE)
 
     /** 16384 blocks, 4 blocks to a piece, every leaf known. */
-    private val tree = MerkleTree.fromLeaves(List(16384) { Digest32.sha256(ByteArray(32) { 1 }) }, blocksPerPiece = 4)
+    private val tree = MerkleTree.fromLeaves(List(16384) { Sha256Hash.of(ByteArray(32) { 1 }) }, blocksPerPiece = 4)
 
     @Test
     fun hashRequestExtremesNeverThrow() {
@@ -156,28 +158,27 @@ class HostilePeerMessageTest {
             assertNull(tree.getHashes(base, 0, 2.coerceAtMost(16384 shr base), atRoot), "base=$base")
             val answer = assertNotNull(tree.getHashes(base, 0, 2, atRoot - 1), "base=$base")
             assertEquals(2 + HashRequestRules.proofHashCount(2, atRoot - 1), answer.size)
-            assertTrue(Merkle.verifyProof(tree.root(), answer.take(2), 0, answer.drop(2), Digest32.zeros(32)))
+            assertTrue(Merkle.verifyProof(tree.root(), answer.take(2), 0, answer.drop(2), Sha256Hash.ZERO))
         }
         assertNull(tree.getHashes(14, 0, 1, 0), "the root itself is not a layer to ask for")
     }
 
     // --- handshake (#12) ------------------------------------------------------
 
-    private val sha1 = Digest32.zeros(20)
+    private val sha1 = Sha1Hash.ZERO
+    private val peer = PeerId.of(ByteArray(20))
 
     @Test
     fun aHandshakeOnlyExistsWithTheRightWidths() {
         for (width in listOf(0, 2, 7, 9)) {
-            assertFailsWith<IllegalArgumentException> { Handshake.of(sha1, sha1, ByteArray(width)) }
+            assertFailsWith<IllegalArgumentException> { Handshake.of(sha1, peer, ByteArray(width)) }
         }
-        assertFailsWith<IllegalArgumentException> { Handshake.of(Digest32.zeros(32), sha1) }
-        assertFailsWith<IllegalArgumentException> { Handshake.of(sha1, Digest32.zeros(32)) }
     }
 
     @Test
     fun aHandshakeDoesNotShareItsReservedBytes() {
         val mine = Handshake.defaultReserved()
-        val hs = Handshake.of(sha1, sha1, mine)
+        val hs = Handshake.of(sha1, peer, mine)
         val set = hashSetOf(hs)
         mine.fill(0)
         hs.reserved.fill(0)

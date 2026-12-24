@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.dht.generateId
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.SeededRandom
@@ -18,7 +18,7 @@ class SecureNodeIdGateTest {
 
     private val ip = PeerAddress.parseOrNull("8.8.8.8")!!
     private val validId = generateId(ip, SeededRandom(42))            // BEP-42-valid for 8.8.8.8
-    private val bogusId = Digest32.of(ByteArray(20) { 0 })      // not derived from any IP
+    private val bogusId = Sha1Hash.of(ByteArray(20) { 0 })      // not derived from any IP
 
     @Test
     fun enforcementOffAdmitsEverything() {

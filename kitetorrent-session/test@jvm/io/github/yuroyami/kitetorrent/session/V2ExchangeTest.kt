@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
@@ -14,6 +13,8 @@ import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,8 +22,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /**
  * BitTorrent v2 (BEP-52) end-to-end: two engines exchange a **v2-only** torrent. Every
@@ -48,10 +47,10 @@ class V2ExchangeTest {
         return TorrentInfo.parse(bytes)
     }
 
-    private fun peerId(tag: String): Sha1Hash {
+    private fun peerId(tag: String): PeerId {
         val b = ByteArray(20)
         tag.encodeToByteArray().copyInto(b, 0, 0, minOf(tag.length, 20))
-        return Digest32.of(b)
+        return PeerId.of(b)
     }
 
     private fun plaintext() = SettingsPack().apply {

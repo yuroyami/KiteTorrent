@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -11,6 +10,8 @@ import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,8 +19,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * Auto-managed torrent queue (`active_limit`): with the active limit at 2, the third torrent
@@ -52,7 +51,7 @@ class QueueManagementTest {
     @Test
     fun activeLimitQueuesAndResumesTorrents() = runBlocking {
         val runtime = CoroutineScope(coroutineContext + SupervisorJob())
-        val engine = KiteTorrentEngine(runtime, peerId = Digest32.of(ByteArray(20) { 9 }), listenPort = 0)
+        val engine = KiteTorrentEngine(runtime, peerId = PeerId.of(ByteArray(20) { 9 }), listenPort = 0)
         engine.activeLimit = 2
         engine.start()
 

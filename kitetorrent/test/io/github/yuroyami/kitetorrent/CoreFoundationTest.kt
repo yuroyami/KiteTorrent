@@ -76,25 +76,25 @@ class CoreFoundationTest {
 
     @Test
     fun digest_hex_roundtrip_and_compare() {
-        val a = Digest32.fromHex("0000000000000000000000000000000000000001")
-        val b = Digest32.fromHex("0000000000000000000000000000000000000002")
+        val a = Sha1Hash.fromHex("0000000000000000000000000000000000000001")
+        val b = Sha1Hash.fromHex("0000000000000000000000000000000000000002")
         assertTrue(a < b)
         assertTrue(b > a)
-        assertEquals(a, Digest32.fromHex("0000000000000000000000000000000000000001"))
+        assertEquals(a, Sha1Hash.fromHex("0000000000000000000000000000000000000001"))
         assertEquals("0000000000000000000000000000000000000002", b.toHex())
-        assertTrue(Digest32.zeros(20).isAllZeros())
+        assertTrue(Sha1Hash.ZERO.isAllZeros())
         assertFalse(a.isAllZeros())
     }
 
     @Test
     fun digest_xor_and_clz() {
-        val a = Digest32.fromHex("ff00000000000000000000000000000000000000")
-        val b = Digest32.fromHex("0f00000000000000000000000000000000000000")
+        val a = Sha1Hash.fromHex("ff00000000000000000000000000000000000000")
+        val b = Sha1Hash.fromHex("0f00000000000000000000000000000000000000")
         assertEquals("f000000000000000000000000000000000000000", (a xor b).toHex())
         assertEquals(0, a.countLeadingZeroes())
         assertEquals(4, b.countLeadingZeroes())
-        assertEquals(160, Digest32.zeros(20).countLeadingZeroes())
-        assertEquals(159, Digest32.fromHex("0000000000000000000000000000000000000001").countLeadingZeroes())
+        assertEquals(160, Sha1Hash.ZERO.countLeadingZeroes())
+        assertEquals(159, Sha1Hash.fromHex("0000000000000000000000000000000000000001").countLeadingZeroes())
     }
 
     @Test

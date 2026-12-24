@@ -11,18 +11,6 @@ import io.github.yuroyami.kitetorrent.dht.DhtItems
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.dht.ImmutableItem
 import io.github.yuroyami.kitetorrent.dht.MutableItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -35,6 +23,18 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** [DhtNode] on an in-memory network, mostly against peers that do not play by the rules. */
 class DhtNodeTest {
@@ -43,7 +43,7 @@ class DhtNodeTest {
     private val tid = byteArrayOf(1, 2)
     private val hash = id(200)
 
-    private fun id(n: Int): Sha1Hash = Sha1Hash.sha1(ByteArray(20) { (n + it * 7).toByte() })
+    private fun id(n: Int): Sha1Hash = Sha1Hash.of(ByteArray(20) { (n + it * 7).toByte() })
 
     /** Runs [block] with a scope for the nodes, which is gone when it returns. */
     private fun dhtTest(block: suspend CoroutineScope.(nodes: CoroutineScope) -> Unit) = runBlocking {

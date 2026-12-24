@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -76,7 +75,7 @@ class ScrapeTest {
             settings = SettingsPack().apply { setBool(BoolSetting.SSRF_MITIGATION, false) }, // a tracker on loopback
         )
         engine.start()
-        val infoHash: Sha1Hash = Digest32.of(ByteArray(20) { (it + 1).toByte() })
+        val infoHash: Sha1Hash = Sha1Hash.of(ByteArray(20) { (it + 1).toByte() })
 
         val resp = withTimeout(15_000) {
             engine.scrape(infoHash, listOf("udp://127.0.0.1:$trackerPort/announce"))

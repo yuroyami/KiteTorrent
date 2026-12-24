@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
@@ -9,6 +10,9 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerEvent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +21,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * HTTP tracker through a SOCKS5 proxy (gap C): with [NetworkRuntime.proxy] set, [HttpTracker]
@@ -82,8 +83,8 @@ class HttpTrackerProxyTest {
         val tracker = HttpTracker(client, network = runtime)
 
         val req = AnnounceRequest(
-            infoHash = Digest32.sha1(ByteArray(20)),
-            peerId = Digest32.sha1(ByteArray(20) { 1 }),
+            infoHash = Sha1Hash.of(ByteArray(20)),
+            peerId = PeerId.of(ByteArray(20) { 1 }),
             port = 6881,
             uploaded = 0L,
             downloaded = 0L,

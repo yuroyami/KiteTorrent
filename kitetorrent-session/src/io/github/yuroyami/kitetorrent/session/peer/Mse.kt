@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
@@ -234,7 +233,7 @@ object Mse {
     ): Pair<ByteStream, Sha1Hash> {
         // sync to req1 hash (skipping PadA), then resolve the torrent from the obfuscated SKEY
         syncToPattern(raw, MseCrypto.reqSyncHash(secret).toByteArray(), MAX_PAD + SYNC_MARGIN)
-        val obfuscated = Digest32.of(raw.readExactly(Digest32.SHA1_SIZE))
+        val obfuscated = Sha1Hash.of(raw.readExactly(Sha1Hash.SIZE))
         val infoHash = find(obfuscated xor MseCrypto.req3XorMask(secret)) ?: throw MseException("MSE: stream key (SKEY) matches no active torrent")
 
         // receiver encrypts with keyB, decrypts with keyA

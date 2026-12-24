@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
@@ -24,10 +23,10 @@ import kotlin.test.assertTrue
 class CreateTorrentTest {
 
     // The four 20-byte v1 piece hashes of test1_single.torrent, in order.
-    private val piece0 = Digest32.fromHex("c8c4d47d84c77f5f4d4ca429d8af1e796d241c1a")
-    private val piece1 = Digest32.fromHex("84b60ade9fcf6b7d4019fb88d18db962c68faeb8")
-    private val piece2 = Digest32.fromHex("dff2fc9ddd20873de51de6e2767f77898daf5114")
-    private val piece3 = Digest32.fromHex("1aa6285221af2b4f30155e2b1b0e77f7490795c7")
+    private val piece0 = Sha1Hash.fromHex("c8c4d47d84c77f5f4d4ca429d8af1e796d241c1a")
+    private val piece1 = Sha1Hash.fromHex("84b60ade9fcf6b7d4019fb88d18db962c68faeb8")
+    private val piece2 = Sha1Hash.fromHex("dff2fc9ddd20873de51de6e2767f77898daf5114")
+    private val piece3 = Sha1Hash.fromHex("1aa6285221af2b4f30155e2b1b0e77f7490795c7")
 
     private fun singleFileV1(): CreateTorrent =
         CreateTorrent.Builder(name = "a", pieceLength = 16384)
@@ -259,8 +258,8 @@ class CreateTorrentTest {
 
     /** A deterministic, non-zero 20-byte hash for tests that don't need real data. */
     private fun fakeSha1(seed: Int): Sha1Hash {
-        val b = ByteArray(Digest32.SHA1_SIZE) { ((seed + it + 1) and 0xff).toByte() }
-        return Digest32.sha1(b)
+        val b = ByteArray(Sha1Hash.SIZE) { ((seed + it + 1) and 0xff).toByte() }
+        return Sha1Hash.of(b)
     }
 
     /** A deterministic, non-zero 32-byte block leaf for v2 tests. */

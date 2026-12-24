@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -13,6 +12,8 @@ import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,8 +22,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * Per-torrent upload-slot cap (`max_uploads`): a seeder with one upload slot, offered two
@@ -49,9 +48,9 @@ class MaxUploadsTest {
         return TorrentInfo.parse(Bencode.encode(Entry.dict().apply { this["info"] = info }))
     }
 
-    private fun peerId(tag: String): Sha1Hash {
+    private fun peerId(tag: String): PeerId {
         val b = ByteArray(20); tag.encodeToByteArray().copyInto(b, 0, 0, minOf(tag.length, 20))
-        return Digest32.of(b)
+        return PeerId.of(b)
     }
 
     @Test

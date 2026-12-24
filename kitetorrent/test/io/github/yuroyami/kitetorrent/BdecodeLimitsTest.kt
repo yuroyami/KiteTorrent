@@ -51,7 +51,7 @@ class BdecodeLimitsTest {
         val list = ByteArray(count * 2) { if (it % 2 == 0) '0'.code.toByte() else ':'.code.toByte() }
         val hash = "a".repeat(20)
         val head = "d11:file-format22:libtorrent resume file12:file-versioni1e9:info-hash20:${hash}2:zzl"
-        assertEquals(Digest32.of(hash.encodeToByteArray()), ResumeData.read(head.encodeToByteArray() + list + "ee".encodeToByteArray()).infoHashV1)
+        assertEquals(Sha1Hash.of(hash.encodeToByteArray()), ResumeData.read(head.encodeToByteArray() + list + "ee".encodeToByteArray()).infoHashV1)
     }
 
     @Test

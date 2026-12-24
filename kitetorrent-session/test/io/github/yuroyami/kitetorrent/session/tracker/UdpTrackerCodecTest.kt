@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -70,8 +71,8 @@ class UdpTrackerCodecTest {
         val peerId = ramp20(100)    // 64 65 .. 77
 
         val req = AnnounceRequest(
-            infoHash = Digest32.sha1(infoHash),
-            peerId = Digest32.sha1(peerId),
+            infoHash = Sha1Hash.of(infoHash),
+            peerId = PeerId.of(peerId),
             port = 6881,
             uploaded = 0xAABBCCDDL,
             downloaded = 0x1122334455L,
@@ -113,8 +114,8 @@ class UdpTrackerCodecTest {
         // BEP-15 uses num_want = -1 to mean "tracker default"; it must serialise
         // as 0xFFFFFFFF, not be clamped.
         val req = AnnounceRequest(
-            infoHash = Digest32.sha1(ramp20(0)),
-            peerId = Digest32.sha1(ramp20(0)),
+            infoHash = Sha1Hash.of(ramp20(0)),
+            peerId = PeerId.of(ramp20(0)),
             port = 1,
             uploaded = 0,
             downloaded = 0,

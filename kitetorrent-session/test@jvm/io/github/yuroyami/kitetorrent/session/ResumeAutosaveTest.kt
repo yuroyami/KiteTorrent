@@ -1,8 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -12,13 +11,13 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
-import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /**
  * Resume autosave trigger: the engine asks the app to persist fast-resume data exactly when
@@ -51,7 +50,7 @@ class ResumeAutosaveTest {
             disk = InMemoryDiskIo(torrent.storage),
             network = NetworkRuntime(Dispatchers.IO),
             scope = scope,
-            peerId = Digest32.of(ByteArray(20) { 1 }),
+            peerId = PeerId.of(ByteArray(20) { 1 }),
             resumeData = resume,
         )
 

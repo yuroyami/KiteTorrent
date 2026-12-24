@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.protocol.Handshake
@@ -48,7 +47,7 @@ object ScriptedPeer {
         return TorrentInfo.parse(CreateTorrent(storage(data.size), v2Only = true).setFileV2Leaves(0, leaves).generateBuffer())
     }
 
-    fun peerId(n: Int): Sha1Hash = Digest32.of(ByteArray(20) { n.toByte() })
+    fun peerId(n: Int): PeerId = PeerId.of(ByteArray(20) { n.toByte() })
 
     suspend fun fill(disk: DiskIo, torrent: TorrentInfo, data: ByteArray) {
         for (p in 0 until torrent.numPieces) {
@@ -102,7 +101,7 @@ object ScriptedPeer {
         answer: (PeerMessage.Request) -> ByteArray?,
     ) = coroutineScope {
         val duplex = FakeDuplex(waitForMore = true, remoteAddress = address)
-        val id = Digest32.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
+        val id = PeerId.of(Hasher.hash(address.encodeToByteArray()).toByteArray())
         val hello = Handshake.of(session.torrent.wireInfoHash(), id, Handshake.defaultReserved())
         session.start()
         val peer = launch { session.acceptInbound(duplex, { duplex.end() }, hello) }

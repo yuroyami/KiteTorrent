@@ -1,32 +1,32 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.dht.CompactNode
 import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.SeededRandom
-import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /** What one lookup lets the nodes it asks do to it. */
 class DhtTraversalTest {
 
     private val random = SeededRandom(1)
-    private val target = Sha1Hash.sha1(ByteArray(20))
+    private val target = Sha1Hash.of(ByteArray(20))
     private val responder = DhtEndpoint.of("20.0.0.1", 1)!!
 
-    private fun randomId() = Sha1Hash.sha1(random.nextBytes(20))
+    private fun randomId() = Sha1Hash.of(random.nextBytes(20))
     private fun node(host: String, port: Int = 1, id: Sha1Hash = randomId()) = CompactNode(id, DhtEndpoint.of(host, port)!!)
 
     /** An id at distance [n] from the all-zero target. */
-    private fun at(n: Int) = Sha1Hash.sha1(ByteArray(20).also { it[18] = (n shr 8).toByte(); it[19] = n.toByte() })
+    private fun at(n: Int) = Sha1Hash.of(ByteArray(20).also { it[18] = (n shr 8).toByte(); it[19] = n.toByte() })
 
     @Test
     fun the_list_keeps_the_closest_hundred_over_many_replies() {

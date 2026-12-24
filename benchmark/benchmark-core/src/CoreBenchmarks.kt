@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.benchmark
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
@@ -47,7 +46,7 @@ private fun torrent(files: Int, pieces: Int): ByteArray {
     val storage = manyFiles(files, pieces)
     val create = CreateTorrent(storage, v1Only = true)
     val random = Random(1)
-    for (piece in 0 until storage.numPieces) create.setHash(piece, Digest32.of(random.nextBytes(20)))
+    for (piece in 0 until storage.numPieces) create.setHash(piece, Sha1Hash.of(random.nextBytes(20)))
     return create.generateBuffer()
 }
 
@@ -88,7 +87,7 @@ private fun bencode() = listOf(1 to 10_000, 10_000 to 10_000).flatMap { (files, 
 )
 
 private fun resumeData() = AddTorrentParams(
-    infoHashV1 = Digest32.of(ByteArray(20)),
+    infoHashV1 = Sha1Hash.of(ByteArray(20)),
     havePieces = Bitfield(100_000).also { for (i in 0 until 100_000 step 2) it.setBit(i) },
     filePriorities = List(10_000) { it % 8 },
     piecePriorities = List(100_000) { it % 8 },
@@ -107,7 +106,7 @@ private fun protocol() = listOf(
 
 private fun merkle(): List<Benchmark> {
     val blocks = 16 * 4096 // 1 GiB in pieces of 256 KiB
-    fun leaves() = Random(1).let { random -> List(blocks) { Digest32.sha256(random.nextBytes(32)) } }
+    fun leaves() = Random(1).let { random -> List(blocks) { Sha256Hash.of(random.nextBytes(32)) } }
     fun tree(leaves: List<Sha256Hash>) =
         MerkleTree(blocks, 16, Merkle.fileRoot(leaves)).also { it.fillFromLeaves(leaves) }
     return listOf(
@@ -131,7 +130,7 @@ private fun merkle(): List<Benchmark> {
 }
 
 private fun dht(): List<Benchmark> {
-    fun id(random: Random): Sha1Hash = Digest32.of(random.nextBytes(20))
+    fun id(random: Random): Sha1Hash = Sha1Hash.of(random.nextBytes(20))
     fun host(n: Int) = "${1 + n % 220}.${n / 220 % 250}.${n / 55_000 % 250}.7"
     fun table(random: Random) = RoutingTable(id(random), 8).also { for (n in 0 until 20_000) it.nodeSeen(id(random), host(n), 6881, 50) }
     return listOf(

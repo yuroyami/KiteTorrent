@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.SeededRandom
 import kotlin.test.Test
@@ -16,7 +15,7 @@ import kotlin.test.assertTrue
  */
 class NodeEntryTest {
 
-    private fun hash(hex: String): Sha1Hash = Digest32.fromHex(hex)
+    private fun hash(hex: String): Sha1Hash = Sha1Hash.fromHex(hex)
     private val anId = hash("0123456789abcdef0123456789abcdef01234567")
 
     @Test

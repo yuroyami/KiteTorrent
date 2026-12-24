@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -48,10 +47,10 @@ class UtpEngineExchangeTest {
         return TorrentInfo.parse(Bencode.encode(Entry.dict().apply { this["info"] = info }))
     }
 
-    private fun peerId(tag: String): Sha1Hash {
+    private fun peerId(tag: String): PeerId {
         val b = ByteArray(20)
         tag.encodeToByteArray().copyInto(b, 0, 0, minOf(tag.length, 20))
-        return Digest32.of(b)
+        return PeerId.of(b)
     }
 
     @Test

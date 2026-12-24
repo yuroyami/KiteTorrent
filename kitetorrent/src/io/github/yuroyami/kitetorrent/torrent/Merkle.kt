@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 
@@ -35,7 +34,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher256
 object Merkle {
 
     /** Size of a SHA-256 merkle node, in bytes. */
-    const val HASH_SIZE: Int = Digest32.SHA256_SIZE
+    const val HASH_SIZE: Int = Sha256Hash.SIZE
 
     /**
      * Index of the first node in `layer`, counting the root as layer 0.
@@ -163,7 +162,7 @@ object Merkle {
      */
     fun pad(blocks: Int, pieces: Int): Sha256Hash {
         require(blocks >= pieces) { "blocks ($blocks) must be >= pieces ($pieces)" }
-        var ret = Digest32.zeros(HASH_SIZE)
+        var ret = Sha256Hash.ZERO
         var p = pieces
         while (p < blocks) {
             ret = Hasher256().update(ret.toByteArray()).update(ret.toByteArray()).final()
@@ -195,7 +194,7 @@ object Merkle {
      *   i.e. an all-zero 32-byte node). For the piece layer libtorrent uses
      *   [pad] to derive this; at the block layer it is the all-zero hash.
      */
-    fun merkleRoot(leaves: List<Sha256Hash>, padHash: Sha256Hash = Digest32.zeros(HASH_SIZE)): Sha256Hash {
+    fun merkleRoot(leaves: List<Sha256Hash>, padHash: Sha256Hash = Sha256Hash.ZERO): Sha256Hash {
         require(leaves.isNotEmpty()) { "need at least one leaf to compute a root" }
         val numLeafs = numLeafs(leaves.size)
         return rootScratch(leaves, numLeafs, padHash)
@@ -264,7 +263,7 @@ object Merkle {
      *   Must be non-empty.
      */
     fun fileRoot(blockLeaves: List<Sha256Hash>): Sha256Hash =
-        merkleRoot(blockLeaves, Digest32.zeros(HASH_SIZE))
+        merkleRoot(blockLeaves, Sha256Hash.ZERO)
 
     /**
      * Result of [computeProofRoot]: the [root] the supplied base hashes and
@@ -302,7 +301,7 @@ object Merkle {
         baseHashes: List<Sha256Hash>,
         startIndex: Int,
         proofLayers: List<Sha256Hash>,
-        padHash: Sha256Hash = Digest32.zeros(HASH_SIZE),
+        padHash: Sha256Hash = Sha256Hash.ZERO,
     ): ProofRoot {
         require(baseHashes.isNotEmpty()) { "need at least one base hash" }
         require(startIndex >= 0) { "startIndex must be >= 0, was $startIndex" }
@@ -353,7 +352,7 @@ object Merkle {
         baseHashes: List<Sha256Hash>,
         startIndex: Int,
         proofLayers: List<Sha256Hash>,
-        padHash: Sha256Hash = Digest32.zeros(HASH_SIZE),
+        padHash: Sha256Hash = Sha256Hash.ZERO,
     ): Boolean =
         computeProofRoot(baseHashes, startIndex, proofLayers, padHash).root == piecesRoot
 }

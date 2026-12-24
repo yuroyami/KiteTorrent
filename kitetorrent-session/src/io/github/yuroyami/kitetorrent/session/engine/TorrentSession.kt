@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
@@ -91,6 +91,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -98,8 +100,6 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -218,7 +218,7 @@ class TorrentSession(
     val disk: DiskIo,
     private val network: NetworkRuntime,
     scope: CoroutineScope,
-    peerId: Sha1Hash = generatePeerId(),
+    peerId: PeerId = generatePeerId(),
     val listenPort: Int = 6881,
     private val httpTracker: HttpTracker? = null,
     maxPeers: Int = 50,
@@ -248,7 +248,7 @@ class TorrentSession(
 
     /** Who we are to peers and trackers. It changes when the engine becomes anonymous. */
     @Volatile
-    var peerId: Sha1Hash = peerId
+    var peerId: PeerId = peerId
         private set
 
     /** The most connections this torrent has at a time (`max_connections`). Settable live. */
@@ -1128,7 +1128,7 @@ class TorrentSession(
      * so much that nothing of the old one may stay, such as when the engine becomes anonymous.
      * [change] is called in between, when nothing of this torrent is connected any more.
      */
-    internal suspend fun startOver(newPeerId: Sha1Hash, change: suspend () -> Unit) = transitions.withLock {
+    internal suspend fun startOver(newPeerId: PeerId, change: suspend () -> Unit) = transitions.withLock {
         withContext(NonCancellable) {
             val active = activity != null
             val wasChecking = checking
@@ -2160,7 +2160,7 @@ class TorrentSession(
     private fun extractHashesFor(msg: PeerMessage.HashRequest): List<Sha256Hash>? {
         // cheap checks first: nothing is looked up for a request that no file could satisfy
         if (!HashRequestRules.isWellFormed(msg.baseLayer, msg.index, msg.length, msg.proofLayers)) return null
-        val target = Digest32.sha256(msg.piecesRoot)
+        val target = Sha256Hash.of(msg.piecesRoot)
         var fidx = -1
         for (i in 0 until torrent.numFiles) {
             if (torrent.files[i].piecesRoot == target) { fidx = i; break }
@@ -2974,7 +2974,7 @@ class TorrentSession(
         const val BLOCK_SIZE = 16 * 1024
 
         /** The all-zero 32-byte block hash used to pad a v2 merkle leaf layer. */
-        private val ZERO256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
+        private val ZERO256: Sha256Hash = Sha256Hash.ZERO
         const val DEFAULT_PRIORITY = 4
 
         /** The number just below 1, so that rounding never makes a download look finished. */

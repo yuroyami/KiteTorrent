@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
@@ -18,6 +18,11 @@ import io.github.yuroyami.kitetorrent.session.peer.MseByteStream
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.settings.EncLevel
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -28,11 +33,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * End-to-end MSE/PE proof: two peers complete the encrypted handshake over a duplex, then
@@ -69,7 +69,7 @@ class MseHandshakeTest {
         return PipeStream(ab, ba) to PipeStream(ba, ab)
     }
 
-    private fun hash(seed: Int): Sha1Hash = Digest32.of(ByteArray(20) { ((it + seed) and 0xff).toByte() })
+    private fun hash(seed: Int): Sha1Hash = Sha1Hash.of(ByteArray(20) { ((it + seed) and 0xff).toByte() })
 
     @Test
     fun encryptedHandshakeThenBittorrentHandshakeAndMessage() = runBlocking {
@@ -87,8 +87,8 @@ class MseHandshakeTest {
         assertTrue(sb is MseByteStream, "receiver must end up on the encrypted transport")
 
         // the BitTorrent handshake now runs over the encrypted channel
-        val pcA = PeerConnection(sa, infoHash, hash(100), numPieces)
-        val pcB = PeerConnection(sb, infoHash, hash(200), numPieces)
+        val pcA = PeerConnection(sa, infoHash, PeerId.of(hash(100).toByteArray()), numPieces)
+        val pcB = PeerConnection(sb, infoHash, PeerId.of(hash(200).toByteArray()), numPieces)
         withTimeout(10_000) {
             val ha = async { pcA.performHandshake() }
             val hb = async { pcB.performHandshake() }
@@ -164,7 +164,7 @@ class MseHandshakeTest {
     @Test
     fun aHandshakeInsideTheInitialPayloadIsHandedOn() = runBlocking {
         val (rawA, rawB) = pair()
-        val hello = Handshake.encode(hash(7), hash(100))
+        val hello = Handshake.encode(hash(7), PeerId.of(hash(100).toByteArray()))
         val a = async { initiateWithPayload(rawA, hash(7), hello) }
         val (b, key) = withTimeout(10_000) { Mse.accept(rawB, listOf(hash(3), hash(7)), SeededRandom(2)) }
         assertEquals(hash(7), key)
@@ -190,7 +190,7 @@ class MseHandshakeTest {
             suspend fun answered(named: Sha1Hash): Boolean {
                 val conn = network.connectTcp("127.0.0.1", engine.boundListenPort)
                 try {
-                    val stream = initiateWithPayload(conn.asByteStream(), keyed, Handshake.encode(named, hash(100)))
+                    val stream = initiateWithPayload(conn.asByteStream(), keyed, Handshake.encode(named, PeerId.of(hash(100).toByteArray())))
                     return withTimeout(10_000) {
                         runCatching { Handshake.decode(stream.readExactly(Handshake.LENGTH))?.infoHash == named }
                             .getOrDefault(false)

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -12,6 +12,8 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,8 +21,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * Seed-time limit wiring: a torrent that starts complete (SEEDING) and is given a 1-second
@@ -58,7 +58,7 @@ class SeedTimeLimitTest {
             disk = InMemoryDiskIo(torrent.storage),
             network = NetworkRuntime(Dispatchers.IO),
             scope = scope,
-            peerId = Digest32.of(ByteArray(20) { 2 }),
+            peerId = PeerId.of(ByteArray(20) { 2 }),
             tickIntervalMs = 50, // fast ticks so a 1s seed-time cap is reached quickly
             resumeData = AddTorrentParams(havePieces = allHave, verifiedPieces = allHave),
         ).apply { seedTimeLimitSeconds = 1 }

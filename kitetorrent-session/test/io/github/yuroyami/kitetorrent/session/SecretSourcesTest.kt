@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
@@ -31,7 +32,7 @@ class SecretSourcesTest {
         }
     }
 
-    private val infoHash = Digest32.sha1(ByteArray(20) { it.toByte() })
+    private val infoHash = Sha1Hash.of(ByteArray(20) { it.toByte() })
     private val address = byteArrayOf(10, 0, 0, 1)
 
     @Test
@@ -45,7 +46,7 @@ class SecretSourcesTest {
         // The first id drawn is zero, which BEP 15 clients avoid, so it becomes one.
         val tracker = UdpTracker(transport, Script(0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78))
         assertFails {
-            tracker.announce("127.0.0.1", 80, AnnounceRequest(infoHash = infoHash, peerId = infoHash, port = 1, uploaded = 0, downloaded = 0, left = 0))
+            tracker.announce("127.0.0.1", 80, AnnounceRequest(infoHash = infoHash, peerId = PeerId.of(ByteArray(20)), port = 1, uploaded = 0, downloaded = 0, left = 0))
         }
         assertEquals(2, transport.sent.size)
         assertContentEquals(byteArrayOf(0, 0, 0, 1), transport.sent[0].data.copyOfRange(12, 16))

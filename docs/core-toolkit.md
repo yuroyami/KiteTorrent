@@ -11,7 +11,7 @@ This page covers what the core gives you: bencoding, hashing and crypto, `.torre
 
 Everything in this module that can change has one owner at a time. `PiecePicker`, `MerkleTree`, `RoutingTable`, `Bitfield` and the like take no lock, so calls from two coroutines must not overlap. You choose the owner: one coroutine, or a lock that you hold around each call. The KDoc of each such class has a section *Ownership* that says so. Where `kitetorrent-session` keeps such an object for long, it names the owner there too.
 
-What cannot change can be shared freely: `TorrentInfo`, `Digest32`, `BdecodeNode`, the messages, and all functions of objects such as `Bdecode` and `Merkle`. `SettingsPack` is special. Any number of threads can read it and write to it at the same time.
+What cannot change can be shared freely: `TorrentInfo`, `Sha1Hash` and the other hashes, `BdecodeNode`, the messages, and all functions of objects such as `Bdecode` and `Merkle`. `SettingsPack` is special. Any number of threads can read it and write to it at the same time.
 
 The classes of `kitetorrent-session` that you use directly, `KiteTorrentEngine` and `TorrentSession`, can be called from any thread.
 
@@ -113,27 +113,24 @@ The core ships a from-scratch crypto stack. There is no platform `MessageDigest`
 
 ### Digests
 
-A hash value is a `Digest32`, a fixed-size byte vector with the bit operations BitTorrent needs. `Sha1Hash` and `Sha256Hash` are type aliases for it, so a 20-byte info-hash and a 32-byte one share the same API:
+There are three types of fixed size. `Sha1Hash` has 20 bytes, `Sha256Hash` has 32, and `PeerId` has 20 but is not a hash. They share the superclass `Digest`, and the compiler does not take one for another: a v2 info-hash where a v1 one belongs is a compile error.
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.Sha256Hash
 
-val a = Digest32.sha1("hello".encodeToByteArray())
-val b = Digest32.sha256("hello".encodeToByteArray())
+val v1 = Sha1Hash.fromHex("0123456789abcdef0123456789abcdef01234567")
+val v2 = Sha256Hash.of(ByteArray(32))    // exactly 32 bytes, or it throws
 
-println(a.toHex())                  // lowercase hex
-val distance = a xor a              // XOR metric (used by the DHT)
-println(distance.isAllZeros())      // true
+println(v1.toHex())                      // lowercase hex
+println((v1 xor v1).isAllZeros())        // true
+println(v2.truncated())                  // the first 20 bytes, a Sha1Hash
 ```
 
-`Digest32` carries the operations the rest of the library uses:
-
-- Bytes: `size`, `get(i)`, `toByteArray()`, `toHex()`, `isAllZeros()`
-- Bitwise: `xor`, `and`, `or`, `inv()`
-- Bit math: `countLeadingZeroes()`, `shl(bits)`, `shr(bits)`
-- Construction: `Digest32.of(bytes, offset, length)`, `Digest32.fromHex(hex)`, `Digest32.zeros(sizeBytes)`, `Digest32.max(sizeBytes)`, `Digest32.sha1(bytes)`, `Digest32.sha256(bytes)`
-
-`countLeadingZeroes()` and `xor` are exactly what the [DHT routing table](#dht-primitives) uses to measure Kademlia distance, which is why they live on the digest type itself.
+- All three: `size`, `get(i)`, `toByteArray()`, `toHex()`, `isAllZeros()`, and `of(bytes)` or `of(bytes, offset)` to make one.
+- Both hashes: `fromHex(hex)`, `ZERO` and comparison.
+- `Sha1Hash`: `xor`, `and`, `or`, `inv()`, `shl(bits)`, `shr(bits)`, `countLeadingZeroes()` and `MAX`. The [DHT routing table](#dht-primitives) measures distance with them.
+- `Sha256Hash`: `truncated()`, the form that handshakes, trackers and the DHT use for a v2 torrent.
 
 ### Hashers
 
@@ -384,7 +381,7 @@ val verdict = filter.access("10.1.2.3")                  // nonzero = blocked
 
 The distributed hash table lets clients find peers without a tracker. The core holds the pure half of the DHT: the data structures and message codecs, with the live node living in the session module.
 
-A `NodeId` is a 160-bit identifier (a `Digest32` alias), and BEP-42 ties a node's ID to its external IP so the table resists poisoning. `RoutingTable` is the k-bucket structure that organizes known nodes by XOR distance from your own ID, the same distance metric `Digest32.xor` and `countLeadingZeroes()` compute.
+A `NodeId` is a 160-bit identifier (a type alias of `Sha1Hash`, because node IDs and info-hashes lie in one space), and BEP-42 ties a node's ID to its external IP so the table resists poisoning. `RoutingTable` is the k-bucket structure that organizes known nodes by XOR distance from your own ID, the same distance metric `Sha1Hash.xor` and `countLeadingZeroes()` compute.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.dht.NodeId

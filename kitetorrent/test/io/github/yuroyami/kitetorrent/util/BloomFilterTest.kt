@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.util
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.Sha1
 import kotlin.test.Test
@@ -26,7 +25,7 @@ class BloomFilterTest {
         raw[1] = b1.toByte()
         raw[2] = b2.toByte()
         raw[3] = b3.toByte()
-        return Digest32.of(raw)
+        return Sha1Hash.of(raw)
     }
 
     @Test
@@ -90,7 +89,7 @@ class BloomFilterTest {
         raw[1] = 0x08.toByte()
         raw[2] = 0x09.toByte()
         raw[3] = 0x0a.toByte()
-        assertTrue(bf.find(Digest32.of(raw)))
+        assertTrue(bf.find(Sha1Hash.of(raw)))
     }
 
     @Test

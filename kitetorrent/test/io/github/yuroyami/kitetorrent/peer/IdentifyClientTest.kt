@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
-import io.github.yuroyami.kitetorrent.Digest32
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -33,16 +32,16 @@ class IdentifyClientTest {
     // -------------------------------------------------------------------------
 
     /** A 20-byte peer-id whose first chars are [prefix] (ASCII) and the rest are [fill]. */
-    private fun pid(prefix: String, fill: Char = '.'): Sha1Hash {
+    private fun pid(prefix: String, fill: Char = '.'): PeerId {
         val b = ByteArray(20) { fill.code.toByte() }
         for (i in prefix.indices) b[i] = prefix[i].code.toByte()
-        return Digest32.sha1(b)
+        return PeerId.of(b)
     }
 
     /** A 20-byte peer-id from an explicit list of unsigned byte values (must be 20). */
-    private fun pidBytes(vararg bytes: Int): Sha1Hash {
+    private fun pidBytes(vararg bytes: Int): PeerId {
         require(bytes.size == 20) { "peer-id must be 20 bytes, was ${bytes.size}" }
-        return Digest32.sha1(ByteArray(20) { bytes[it].toByte() })
+        return PeerId.of(ByteArray(20) { bytes[it].toByte() })
     }
 
     // -------------------------------------------------------------------------
@@ -152,7 +151,7 @@ class IdentifyClientTest {
 
     @Test
     fun allZerosIsUnknown() {
-        assertEquals("Unknown", identifyClient(Digest32.zeros(20)))
+        assertEquals("Unknown", identifyClient(PeerId.of(ByteArray(20))))
     }
 
     @Test

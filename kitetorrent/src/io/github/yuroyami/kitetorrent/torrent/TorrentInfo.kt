@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
@@ -75,7 +74,7 @@ class TorrentInfo private constructor(
         val blob = piecesBlob ?: return null
         val off = index * 20
         if (off < 0 || off + 20 > blob.size) return null
-        return Digest32.sha1(blob.copyOfRange(off, off + 20))
+        return Sha1Hash.of(blob.copyOfRange(off, off + 20))
     }
 
     /**
@@ -153,7 +152,7 @@ class TorrentInfo private constructor(
      * libtorrent forms the handshake hash for a v2-only torrent.
      */
     fun wireInfoHash(): Sha1Hash =
-        infoHashV1 ?: Digest32.sha1(infoHashV2!!.toByteArray().copyOf(Digest32.SHA1_SIZE))
+        infoHashV1 ?: infoHashV2!!.truncated()
 
     /**
      * The canonical info-hash hex for display/lookups: the v2 hash when present
@@ -233,16 +232,16 @@ class TorrentInfo private constructor(
             val out = LinkedHashMap<Sha256Hash, List<Sha256Hash>>()
             for (i in 0 until node.dictSize()) {
                 val (keyBytes, value) = node.dictAt(i)
-                if (keyBytes.size != Digest32.SHA256_SIZE || value.type != BdecodeNode.Type.STRING) continue
+                if (keyBytes.size != Sha256Hash.SIZE || value.type != BdecodeNode.Type.STRING) continue
                 val blob = value.stringBytes()
-                if (blob.isEmpty() || blob.size % Digest32.SHA256_SIZE != 0) continue
-                val hashes = ArrayList<Sha256Hash>(blob.size / Digest32.SHA256_SIZE)
+                if (blob.isEmpty() || blob.size % Sha256Hash.SIZE != 0) continue
+                val hashes = ArrayList<Sha256Hash>(blob.size / Sha256Hash.SIZE)
                 var off = 0
-                while (off + Digest32.SHA256_SIZE <= blob.size) {
-                    hashes.add(Digest32.sha256(blob.copyOfRange(off, off + Digest32.SHA256_SIZE)))
-                    off += Digest32.SHA256_SIZE
+                while (off + Sha256Hash.SIZE <= blob.size) {
+                    hashes.add(Sha256Hash.of(blob.copyOfRange(off, off + Sha256Hash.SIZE)))
+                    off += Sha256Hash.SIZE
                 }
-                out[Digest32.sha256(keyBytes)] = hashes
+                out[Sha256Hash.of(keyBytes)] = hashes
             }
             return out
         }
@@ -343,7 +342,7 @@ class TorrentInfo private constructor(
                     val size = child.dictFindIntValue("length", 0L)
                     val rootBytes = child.dictFindStringBytes("pieces root")
                     val piecesRoot =
-                        if (rootBytes != null && rootBytes.size == 32) Digest32.sha256(rootBytes) else null
+                        if (rootBytes != null && rootBytes.size == 32) Sha256Hash.of(rootBytes) else null
                     out.add(V2Leaf(prefix, size, piecesRoot, parseSymlink(child), child.dictFindStringValue("attr")))
                 } else if (child.type == BdecodeNode.Type.DICT) {
                     val childPrefix = if (prefix.isEmpty()) key else "$prefix/$key"

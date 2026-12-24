@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bencode
@@ -192,7 +191,7 @@ class CreateTorrent(
      */
     fun setHash(index: Int, h: Sha1Hash): CreateTorrent {
         check(!v2Only) { "set_hash() called on a v2-only torrent" }
-        require(h.size == Digest32.SHA1_SIZE) { "v1 piece hash must be 20 bytes, was ${h.size}" }
+        require(h.size == Sha1Hash.SIZE) { "v1 piece hash must be 20 bytes, was ${h.size}" }
         require(index in 0 until storage.numPieces) {
             "piece index $index out of range [0,${storage.numPieces})"
         }
@@ -215,7 +214,7 @@ class CreateTorrent(
      */
     fun setHash2(file: Int, block: Int, h: Sha256Hash): CreateTorrent {
         check(!v1Only) { "set_hash2() called on a v1-only torrent" }
-        require(h.size == Digest32.SHA256_SIZE) { "v2 hash must be 32 bytes, was ${h.size}" }
+        require(h.size == Sha256Hash.SIZE) { "v2 hash must be 32 bytes, was ${h.size}" }
         require(file in 0 until storage.numFiles) {
             "file index $file out of range [0,${storage.numFiles})"
         }
@@ -342,10 +341,10 @@ class CreateTorrent(
 
         if (makeV1) {
             // concatenated 20-byte piece hashes
-            val blob = ByteArray(storage.numPieces * Digest32.SHA1_SIZE)
+            val blob = ByteArray(storage.numPieces * Sha1Hash.SIZE)
             val hashes = pieceHash!!
             for (i in 0 until storage.numPieces) {
-                hashes[i].toByteArray().copyInto(blob, i * Digest32.SHA1_SIZE)
+                hashes[i].toByteArray().copyInto(blob, i * Sha1Hash.SIZE)
             }
             infoMap["pieces"] = Entry.of(blob)
         }
@@ -464,9 +463,9 @@ class CreateTorrent(
             // files with a single piece need no piece-layers entry.
             if (pieceRoots.size < 2) continue
 
-            val blob = ByteArray(pieceRoots.size * Digest32.SHA256_SIZE)
+            val blob = ByteArray(pieceRoots.size * Sha256Hash.SIZE)
             for (p in pieceRoots.indices) {
-                pieceRoots[p].toByteArray().copyInto(blob, p * Digest32.SHA256_SIZE)
+                pieceRoots[p].toByteArray().copyInto(blob, p * Sha256Hash.SIZE)
             }
             layers.map[BencodeKey.of(roots[i].toByteArray())] = Entry.of(blob)
         }
@@ -682,7 +681,7 @@ class CreateTorrent(
         /** v2 block size (BEP 52): 16 KiB. */
         const val DEFAULT_BLOCK_SIZE: Int = 16 * 1024
 
-        private val ZERO_SHA1: Sha1Hash = Digest32.zeros(Digest32.SHA1_SIZE)
-        private val ZERO_SHA256: Sha256Hash = Digest32.zeros(Digest32.SHA256_SIZE)
+        private val ZERO_SHA1: Sha1Hash = Sha1Hash.ZERO
+        private val ZERO_SHA256: Sha256Hash = Sha256Hash.ZERO
     }
 }

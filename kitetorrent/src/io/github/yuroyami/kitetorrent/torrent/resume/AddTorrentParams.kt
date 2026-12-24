@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
@@ -114,7 +113,7 @@ data class AddTorrentParams(
      * Outer index = file index; inner list = the (sparse or full) tree nodes for that
      * file. Empty for v1-only torrents. Round-trips through the `trees`/`hashes` key.
      */
-    val merkleTrees: List<List<Digest32>> = emptyList(),
+    val merkleTrees: List<List<Sha256Hash>> = emptyList(),
     /**
      * Per-file bitmask marking which positions in the full merkle tree the
      * corresponding entry of [merkleTrees] actually fills, the port of

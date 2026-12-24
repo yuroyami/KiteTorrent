@@ -208,7 +208,7 @@ class MagnetUriTest {
 
     @Test
     fun make_magnet_uri_from_pieces_formats_dn_and_tr_encoded() {
-        val v1 = Digest32.fromHex(v1Hex)
+        val v1 = Sha1Hash.fromHex(v1Hex)
         val uri = MagnetUri.makeMagnetUri(
             infoHashV1 = v1,
             displayName = "my torrent",

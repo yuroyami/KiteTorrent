@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 
@@ -560,7 +559,7 @@ class MerkleTree(
     }
 
     companion object {
-        private val ZERO: Sha256Hash = Digest32.zeros(Merkle.HASH_SIZE)
+        private val ZERO: Sha256Hash = Sha256Hash.ZERO
 
         /**
          * Builds a fully-computed tree from a complete leaf set and returns it. The

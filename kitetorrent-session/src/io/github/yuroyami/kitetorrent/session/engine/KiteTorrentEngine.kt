@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Digest
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
@@ -9,6 +10,7 @@ import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
@@ -142,7 +144,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class KiteTorrentEngine(
     scope: CoroutineScope,
-    val peerId: Sha1Hash = generatePeerId(),
+    val peerId: PeerId = generatePeerId(),
     val listenPort: Int = 6881,
     httpTracker: HttpTracker? = null,
     private val enableDht: Boolean = false,
@@ -665,7 +667,7 @@ class KiteTorrentEngine(
                 val ended = torrents().map { session ->
                     val end = CompletableDeferred<Unit>()
                     launch {
-                        session.startOver(if (anonymous) generateRandomId() else peerId) {
+                        session.startOver(if (anonymous) randomPeerId() else peerId) {
                             end.complete(Unit)
                             switched.await()
                         }
@@ -923,7 +925,7 @@ class KiteTorrentEngine(
             network = network,
             scope = work,
             // anonymous_mode: use a fresh per-torrent random peer-id (no engine-wide identifying id).
-            peerId = if (anonymousMode()) generateRandomId() else peerId,
+            peerId = if (anonymousMode()) randomPeerId() else peerId,
             listenPort = boundListenPort,
             httpTracker = httpTracker,
             settings = settings,
@@ -1023,9 +1025,9 @@ class KiteTorrentEngine(
     ): TorrentSession? {
         // v1-or-v2: a btmh-only (v2) magnet has no v1 hash, so fetch and verify against the v2 SHA-256.
         // For a hybrid magnet prefer v1 (the metadata verifies against either; v1 is the wire hash).
-        val verifyHash: Digest32 = magnet.infoHashV1 ?: magnet.infoHashV2 ?: return null
+        val verifyHash: Digest = magnet.infoHashV1 ?: magnet.infoHashV2 ?: return null
         // the hash we present to the wire/peer-connection is always the 20-byte form.
-        val wireHash: Sha1Hash = magnet.infoHashV1 ?: truncateToWire(magnet.infoHashV2!!)
+        val wireHash: Sha1Hash = magnet.infoHashV1 ?: magnet.infoHashV2!!.truncated()
         val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash) } ?: return null
         // Splice the verified info bytes in verbatim (Preformatted) so the info-hash
         // is preserved exactly; attach the magnet's trackers.
@@ -1050,7 +1052,7 @@ class KiteTorrentEngine(
     }
 
     /** Ask [peers] for the metadata, a few at a time, until one has it. */
-    private suspend fun fetchMetadata(peers: List<PeerEndpoint>, wireHash: Sha1Hash, verifyHash: Digest32): ByteArray? =
+    private suspend fun fetchMetadata(peers: List<PeerEndpoint>, wireHash: Sha1Hash, verifyHash: Digest): ByteArray? =
         withTimeoutOrNull(MAGNET_TIMEOUT_MS) {
             channelFlow {
                 val rest = Channel<PeerEndpoint>(Channel.UNLIMITED)
@@ -1075,15 +1077,11 @@ class KiteTorrentEngine(
     ): TorrentSession? {
         // accept a btmh-only (v2) magnet: discover against the 20-byte wire hash (v1, or truncated v2).
         if (magnet.infoHashV1 == null && magnet.infoHashV2 == null) return null
-        val wireHash: Sha1Hash = magnet.infoHashV1 ?: truncateToWire(magnet.infoHashV2!!)
+        val wireHash: Sha1Hash = magnet.infoHashV1 ?: magnet.infoHashV2!!.truncated()
         val found = onThisRoute { discover(wireHash, magnet.trackers) }
         if (found.all.isEmpty()) return null
         return addMagnet(magnet, found.all, peersIfPrivate = found.fromTrackers, diskFactory)
     }
-
-    /** The 20-byte wire and DHT form of a v2 (SHA-256) info-hash: the v2 hash truncated (BEP-52). */
-    private fun truncateToWire(v2: Sha256Hash): Sha1Hash =
-        Digest32.sha1(v2.toByteArray().copyOf(Digest32.SHA1_SIZE))
 
     /**
      * Best-effort peer discovery for [infoHash]: a DHT `get_peers` lookup (when the DHT
@@ -1153,7 +1151,7 @@ class KiteTorrentEngine(
     /** Who we are to a tracker outside of any session. An anonymous client is someone else every time. */
     private fun requestFor(infoHash: Sha1Hash, left: Long, event: TrackerEvent = TrackerEvent.NONE) = AnnounceRequest(
         infoHash = infoHash,
-        peerId = if (anonymousMode()) generateRandomId() else peerId,
+        peerId = if (anonymousMode()) randomPeerId() else peerId,
         port = if (anonymousMode()) 1 else advertisedPort(),
         uploaded = 0L,
         downloaded = 0L,
@@ -1219,7 +1217,7 @@ class KiteTorrentEngine(
     private suspend fun fetchMetadataFrom(
         peer: PeerEndpoint,
         wireHash: Sha1Hash,
-        verifyHash: Digest32 = wireHash,
+        verifyHash: Digest = wireHash,
     ): ByteArray? = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
         // The same rules as for the peers of a torrent, see TorrentSession.runPeer.
         val policy = settings.getInt(IntSetting.OUT_ENC_POLICY)
@@ -1262,10 +1260,10 @@ class KiteTorrentEngine(
         null
     }
 
-    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHash: Digest32): ByteArray? = try {
+    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHash: Digest): ByteArray? = try {
         // The torrent connects to the same peer right after this, which may not have noticed yet that
         // this connection is gone. With one id for both it would refuse the second as a duplicate.
-        val ourId = if (anonymousMode()) generateRandomId() else generatePeerId()
+        val ourId = if (anonymousMode()) randomPeerId() else generatePeerId()
         val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
         pc.performHandshake()
         val version = if (anonymousMode()) "" else ExtensionHandshake.CLIENT_VERSION
@@ -1554,3 +1552,6 @@ class KiteTorrentEngine(
         const val DHT_REANNOUNCE_EVERY_TICKS = 15
     }
 }
+
+/** One that does not tell which client this is. */
+private fun randomPeerId(): PeerId = PeerId.of(SystemRandom.nextBytes(PeerId.SIZE))

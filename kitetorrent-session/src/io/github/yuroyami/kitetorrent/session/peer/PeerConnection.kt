@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
@@ -46,7 +47,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class PeerConnection(
     private val conn: ByteStream,
     private val infoHash: Sha1Hash,
-    private val ourPeerId: Sha1Hash,
+    private val ourPeerId: PeerId,
     numPieces: Int,
     /**
      * Whether *our* torrent carries BitTorrent-v2 metadata. When true we set the
@@ -81,7 +82,7 @@ class PeerConnection(
         Handshake.buildReserved(dht = dht, fast = true, extended = true, v2 = hasV2)
 
     /** The remote peer's id, set once [performHandshake] succeeds; null before. */
-    var remotePeerId: Sha1Hash? = null
+    var remotePeerId: PeerId? = null
         private set
 
     /**
@@ -607,7 +608,7 @@ class PeerConnection(
  */
 class HandshakeResult(
     /** The remote peer's 20-byte id. */
-    val peerId: Sha1Hash,
+    val peerId: PeerId,
     /** The raw 8 reserved bytes as they arrived. */
     val reserved: ByteArray,
     /** Peer set the DHT bit (BEP-5). */

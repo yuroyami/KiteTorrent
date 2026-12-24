@@ -1,7 +1,8 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -30,10 +31,10 @@ class ResumeDataTest {
 
     // The four 20-byte v1 piece hashes of libtorrent's test1_single.torrent: a single
     // 51200-byte file "a" with 16 KiB pieces (reused from CreateTorrentTest).
-    private val piece0 = Digest32.fromHex("c8c4d47d84c77f5f4d4ca429d8af1e796d241c1a")
-    private val piece1 = Digest32.fromHex("84b60ade9fcf6b7d4019fb88d18db962c68faeb8")
-    private val piece2 = Digest32.fromHex("dff2fc9ddd20873de51de6e2767f77898daf5114")
-    private val piece3 = Digest32.fromHex("1aa6285221af2b4f30155e2b1b0e77f7490795c7")
+    private val piece0 = Sha1Hash.fromHex("c8c4d47d84c77f5f4d4ca429d8af1e796d241c1a")
+    private val piece1 = Sha1Hash.fromHex("84b60ade9fcf6b7d4019fb88d18db962c68faeb8")
+    private val piece2 = Sha1Hash.fromHex("dff2fc9ddd20873de51de6e2767f77898daf5114")
+    private val piece3 = Sha1Hash.fromHex("1aa6285221af2b4f30155e2b1b0e77f7490795c7")
 
     private fun singleFileTorrentBuffer(): ByteArray =
         CreateTorrent.Builder(name = "a", pieceLength = 16384)
@@ -59,7 +60,7 @@ class ResumeDataTest {
 
     @Test
     fun file_format_magic_string_is_present() {
-        val atp = AddTorrentParams(savePath = "/downloads", infoHashV1 = Digest32.zeros(20))
+        val atp = AddTorrentParams(savePath = "/downloads", infoHashV1 = Sha1Hash.ZERO)
         val bytes = ResumeData.write(atp)
 
         // present as a decoded field...
@@ -80,7 +81,7 @@ class ResumeDataTest {
         val verified = Bitfield(4).apply { setBit(0) }
 
         val original = AddTorrentParams(
-            infoHashV1 = Digest32.fromHex("0123456789abcdef0123456789abcdef01234567"),
+            infoHashV1 = Sha1Hash.fromHex("0123456789abcdef0123456789abcdef01234567"),
             name = "my torrent",
             savePath = "/home/user/Downloads",
             trackers = listOf("udp://tracker.one:80", "http://tracker.two/announce", "udp://backup:69"),
@@ -178,7 +179,7 @@ class ResumeDataTest {
         val have = Bitfield(5).apply { setBit(0); setBit(1); setBit(4) }
         val verified = Bitfield(5).apply { setBit(1); setBit(4) }
         val atp = AddTorrentParams(
-            infoHashV1 = Digest32.zeros(20),
+            infoHashV1 = Sha1Hash.ZERO,
             havePieces = have,
             verifiedPieces = verified,
         )
@@ -198,7 +199,7 @@ class ResumeDataTest {
     @Test
     fun peers_split_into_v4_and_v6_blobs() {
         val atp = AddTorrentParams(
-            infoHashV1 = Digest32.zeros(20),
+            infoHashV1 = Sha1Hash.ZERO,
             peers = listOf(ep("10.0.0.5", 6881), ep("::1", 6882), ep("192.168.1.1", 6883)),
         )
         val rd = Bdecode.decode(ResumeData.write(atp))
@@ -256,7 +257,7 @@ class ResumeDataTest {
         // claim a v1 hash that does NOT match the embedded info dict.
         val atp = AddTorrentParams(
             infoSection = info,
-            infoHashV1 = Digest32.fromHex("ffffffffffffffffffffffffffffffffffffffff"),
+            infoHashV1 = Sha1Hash.fromHex("ffffffffffffffffffffffffffffffffffffffff"),
             savePath = "/data",
         )
         // write() emits the bogus hash next to the real info dict; read() must reject it.
@@ -277,7 +278,7 @@ class ResumeDataTest {
     fun rejects_wrong_file_format_tag() {
         val d = Entry.dict()
         d.dict()["file-format"] = Entry.of("something else")
-        d.dict()["info-hash"] = Entry.of(Digest32.zeros(20).toByteArray())
+        d.dict()["info-hash"] = Entry.of(Sha1Hash.ZERO.toByteArray())
         val ex = assertFailsWith<TorrentException> { ResumeData.read(Bencode.encode(d)) }
         assertEquals(LibtorrentError.INVALID_FILE_TAG, ex.error)
     }
@@ -295,7 +296,7 @@ class ResumeDataTest {
 
     @Test
     fun minimal_atp_round_trips_with_default_scrape_and_limits() {
-        val atp = AddTorrentParams(infoHashV1 = Digest32.zeros(20), savePath = "/x")
+        val atp = AddTorrentParams(infoHashV1 = Sha1Hash.ZERO, savePath = "/x")
         val back = ResumeData.read(ResumeData.write(atp))
 
         // unknown scrape counts and unlimited rate/connection limits default to -1
@@ -329,7 +330,7 @@ class ResumeDataTest {
             5 to Bitfield(4).apply { setBit(1) },
         )
         val atp = AddTorrentParams(
-            infoHashV1 = Digest32.zeros(20),
+            infoHashV1 = Sha1Hash.ZERO,
             renamedFiles = mapOf(0 to "renamed-a.txt", 2 to "renamed-c.txt"),
             unfinishedPieces = unfinished,
         )
@@ -348,7 +349,7 @@ class ResumeDataTest {
 
     @Test
     fun info_hash_v2_round_trips() {
-        val v2 = Digest32.fromHex(
+        val v2 = Sha256Hash.fromHex(
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         )
         val atp = AddTorrentParams(infoHashV2 = v2, savePath = "/v2")

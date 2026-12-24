@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session.net
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.BencodeKey
@@ -20,7 +19,7 @@ import kotlinx.coroutines.runBlocking
 
 /** Many torrents in one scrape over HTTP (BEP 48). */
 class HttpScrapeTest {
-    private fun hash(n: Int): Sha1Hash = Digest32.of(ByteArray(20) { if (it < 2) (n shr (8 * it)).toByte() else 0xEE.toByte() })
+    private fun hash(n: Int): Sha1Hash = Sha1Hash.of(ByteArray(20) { if (it < 2) (n shr (8 * it)).toByte() else 0xEE.toByte() })
 
     /** A tracker's reply about the torrents [numbers], in this order. The torrent n has n seeders. */
     private fun reply(numbers: Iterable<Int>): ByteArray {

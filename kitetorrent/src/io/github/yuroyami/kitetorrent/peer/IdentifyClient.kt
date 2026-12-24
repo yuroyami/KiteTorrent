@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
-import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.util.StringUtil
 
 /**
@@ -89,11 +89,11 @@ enum class ClientStyle { AZUREUS, SHADOW, MAINLINE }
  *  5. first-12-bytes-zero → `"Generic"`.
  *  6. otherwise `"Unknown [....]"` with non-printable bytes shown as `'.'`.
  *
- * @param peerId the 20-byte peer-id ([Sha1Hash] / [io.github.yuroyami.kitetorrent.Digest32]).
+ * @param peerId the 20-byte peer-id ([PeerId]).
  * @return a display string; never `null` (unrecognised ids fall through to
  *         `"Generic"` or `"Unknown [...]"`).
  */
-fun identifyClient(peerId: Sha1Hash): String = IdentifyClient.identify(peerId)
+fun identifyClient(peerId: PeerId): String = IdentifyClient.identify(peerId)
 
 /**
  * Structured peer-id fingerprint extraction: the port of libtorrent's
@@ -104,7 +104,7 @@ fun identifyClient(peerId: Sha1Hash): String = IdentifyClient.identify(peerId)
  * @param peerId the 20-byte peer-id.
  * @return a [ClientInfo] for a recognised style, or `null`.
  */
-fun parseClientInfo(peerId: Sha1Hash): ClientInfo? = IdentifyClient.parse(peerId)
+fun parseClientInfo(peerId: PeerId): ClientInfo? = IdentifyClient.parse(peerId)
 
 /**
  * Implementation namespace for peer-id identification. Mirrors the anonymous
@@ -523,13 +523,13 @@ internal object IdentifyClient {
      * The 20 peer-id bytes as unsigned 0..255 ints, convenient for the byte
      * comparisons the C++ does directly on `std::uint8_t`.
      */
-    private fun bytesOf(peerId: Sha1Hash): IntArray {
+    private fun bytesOf(peerId: PeerId): IntArray {
         val raw = peerId.toByteArray()
         return IntArray(raw.size) { raw[it].toInt() and 0xff }
     }
 
     /** Port of `client_fingerprint`: az → shadow → mainline, else null. */
-    fun parse(peerId: Sha1Hash): ClientInfo? {
+    fun parse(peerId: PeerId): ClientInfo? {
         if (peerId.size != 20) return null
         val pid = bytesOf(peerId)
         parseAzStyle(pid)?.let { return it }
@@ -538,7 +538,7 @@ internal object IdentifyClient {
     }
 
     /** Port of `aux::identify_client_impl`. */
-    fun identify(peerId: Sha1Hash): String {
+    fun identify(peerId: PeerId): String {
         // Guard: the C++ assumes exactly 20 bytes; mirror its indexing range.
         if (peerId.size != 20 || peerId.isAllZeros()) return "Unknown"
         val pid = bytesOf(peerId)

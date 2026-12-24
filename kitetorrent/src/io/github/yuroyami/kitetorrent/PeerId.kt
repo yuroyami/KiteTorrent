@@ -4,21 +4,8 @@ import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 
-/**
- * A 20-byte BitTorrent peer id. This is the pure-Kotlin port of libtorrent's
- * `using peer_id = sha1_hash;` (peer_id.hpp). Structurally it is just a
- * 20-byte digest, so it aliases [Sha1Hash] exactly as upstream aliases
- * `sha1_hash`.
- *
- * A peer id is constructed, not hashed. The leading bytes carry the client
- * [fingerprint][generateFingerprint] (e.g. `"-KT0010-"`) and the remaining bytes
- * are random, so each session announces a stable client signature plus a unique
- * per-session tail.
- */
-typealias PeerId = Sha1Hash
-
-/** The length of a peer id in bytes (== SHA-1 width). */
-const val PEER_ID_SIZE: Int = Digest32.SHA1_SIZE
+/** The length of a peer id in bytes. */
+const val PEER_ID_SIZE: Int = PeerId.SIZE
 
 /**
  * The URL-safe printable character set libtorrent uses to fill the random tail
@@ -89,7 +76,7 @@ fun generatePeerId(
     // fill the rest with URL-safe random bytes (the no-op case printLen == 20 is fine)
     urlRandom(out, printLen, random)
 
-    return Digest32.sha1(out)
+    return PeerId.of(out)
 }
 
 /**
@@ -118,5 +105,5 @@ fun generatePeerId(fingerprint: String, randomTail: ByteArray): PeerId {
     printBytes.copyInto(out, destinationOffset = 0, startIndex = 0, endIndex = printLen)
     randomTail.copyInto(out, destinationOffset = printLen, startIndex = 0, endIndex = expectedTail)
 
-    return Digest32.sha1(out)
+    return PeerId.of(out)
 }

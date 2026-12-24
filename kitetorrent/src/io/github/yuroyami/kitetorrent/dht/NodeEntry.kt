@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 
@@ -90,7 +89,7 @@ class NodeEntry {
      * `explicit node_entry(udp::endpoint const& ep)`. Such an entry is
      * "not pinged" and "not verified".
      */
-    constructor(host: String, port: Int) : this(Digest32.zeros(NODE_ID_SIZE), host, port)
+    constructor(host: String, port: Int) : this(Sha1Hash.ZERO, host, port)
 
     /**
      * Update the smoothed [rtt] with a fresh sample. Port of

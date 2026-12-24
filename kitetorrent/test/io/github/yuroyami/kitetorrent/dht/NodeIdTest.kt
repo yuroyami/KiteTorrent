@@ -1,9 +1,8 @@
 package io.github.yuroyami.kitetorrent.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
-import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.crypto.SeededRandom
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,7 +19,7 @@ import kotlin.test.assertTrue
  */
 class NodeIdTest {
 
-    private fun hash(hex: String): Sha1Hash = Digest32.fromHex(hex)
+    private fun hash(hex: String): Sha1Hash = Sha1Hash.fromHex(hex)
 
     // --- distance / XOR metric -------------------------------------------------
 
@@ -182,7 +181,7 @@ class NodeIdTest {
         assertEquals(0xf0, m12[1])
 
         // 160 bits -> all ones
-        assertEquals(Digest32.max(NODE_ID_SIZE), generatePrefixMask(160))
+        assertEquals(Sha1Hash.MAX, generatePrefixMask(160))
     }
 
     @Test

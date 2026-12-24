@@ -26,15 +26,15 @@ class MerkleTest {
 
     /** A distinct, deterministic 32-byte "leaf hash" for index i (just sha256 of a label). */
     private fun leaf(i: Int): Sha256Hash =
-        Digest32.sha256(Sha256.hash("leaf-$i".encodeToByteArray()))
+        Sha256Hash.of(Sha256.hash("leaf-$i".encodeToByteArray()))
 
     /** SHA-256(left || right), computed straight from the reused [Sha256]. */
     private fun pair(left: Sha256Hash, right: Sha256Hash): Sha256Hash {
         val buf = left.toByteArray() + right.toByteArray()
-        return Digest32.sha256(Sha256.hash(buf))
+        return Sha256Hash.of(Sha256.hash(buf))
     }
 
-    private val zero: Sha256Hash = Digest32.zeros(32)
+    private val zero: Sha256Hash = Sha256Hash.ZERO
 
     // --- index math (golden vectors from libtorrent test/test_merkle.cpp) ----
 

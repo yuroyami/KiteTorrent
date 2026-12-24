@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.crypto
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 
@@ -17,12 +16,12 @@ class Hasher {
     }
 
     /** Finish and return the digest as a [Sha1Hash]. */
-    fun final(): Sha1Hash = Digest32.sha1(sha.digest())
+    fun final(): Sha1Hash = Sha1Hash.of(sha.digest())
 
     companion object {
         /** One-shot SHA-1 over [data], as a [Sha1Hash]. */
         fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha1Hash =
-            Digest32.sha1(Sha1.hash(data, offset, length))
+            Sha1Hash.of(Sha1.hash(data, offset, length))
     }
 }
 
@@ -39,11 +38,11 @@ class Hasher256 {
     }
 
     /** Finish and return the digest as a [Sha256Hash]. */
-    fun final(): Sha256Hash = Digest32.sha256(sha.digest())
+    fun final(): Sha256Hash = Sha256Hash.of(sha.digest())
 
     companion object {
         /** One-shot SHA-256 over [data], as a [Sha256Hash]. */
         fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha256Hash =
-            Digest32.sha256(Sha256.hash(data, offset, length))
+            Sha256Hash.of(Sha256.hash(data, offset, length))
     }
 }

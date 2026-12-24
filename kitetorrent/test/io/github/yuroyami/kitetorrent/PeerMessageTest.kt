@@ -22,13 +22,15 @@ import kotlin.test.assertTrue
  * consumed-byte count matching the encoded length.
  */
 class PeerMessageTest {
+    private val noId = PeerId.of(ByteArray(20))
+    private val highestId = PeerId.of(ByteArray(20) { -1 })
 
     // --- handshake -----------------------------------------------------------
 
     @Test
     fun handshakeLayoutIsExactly68Bytes() {
-        val ih = Digest32.of(ByteArray(20) { (it + 1).toByte() }) // 01 02 .. 14
-        val pid = Digest32.of(ByteArray(20) { (0xA0 + it).toByte() }) // a0 a1 .. b3
+        val ih = Sha1Hash.of(ByteArray(20) { (it + 1).toByte() }) // 01 02 .. 14
+        val pid = PeerId.of(ByteArray(20) { (0xA0 + it).toByte() }) // a0 a1 .. b3
         val reserved = Handshake.defaultReserved()
         val wire = Handshake.encode(ih, pid, reserved)
 
@@ -51,7 +53,7 @@ class PeerMessageTest {
     @Test
     fun handshakeRoundTripAndFlagHelpers() {
         val ih = Hasher.hash("torrent".encodeToByteArray())
-        val pid = Hasher.hash("peer".encodeToByteArray())
+        val pid = PeerId.of(Hasher.hash("peer".encodeToByteArray()).toByteArray())
         val wire = Handshake.encode(ih, pid)
 
         val hs = Handshake.decode(wire)
@@ -69,21 +71,21 @@ class PeerMessageTest {
     fun handshakeFlagBitsArePositioned() {
         // DHT only
         val dht = ByteArray(8).also { it[7] = 0x01 }
-        Handshake.decode(Handshake.encode(Digest32.zeros(20), Digest32.zeros(20), dht))!!.let {
+        Handshake.decode(Handshake.encode(Sha1Hash.ZERO, noId, dht))!!.let {
             assertTrue(it.supportsDht)
             assertTrue(!it.supportsFast)
             assertTrue(!it.supportsExtended)
         }
         // fast only
         val fast = ByteArray(8).also { it[7] = 0x04 }
-        Handshake.decode(Handshake.encode(Digest32.zeros(20), Digest32.zeros(20), fast))!!.let {
+        Handshake.decode(Handshake.encode(Sha1Hash.ZERO, noId, fast))!!.let {
             assertTrue(!it.supportsDht)
             assertTrue(it.supportsFast)
             assertTrue(!it.supportsExtended)
         }
         // extension only (byte 5)
         val ext = ByteArray(8).also { it[5] = 0x10 }
-        Handshake.decode(Handshake.encode(Digest32.zeros(20), Digest32.zeros(20), ext))!!.let {
+        Handshake.decode(Handshake.encode(Sha1Hash.ZERO, noId, ext))!!.let {
             assertTrue(!it.supportsDht)
             assertTrue(!it.supportsFast)
             assertTrue(it.supportsExtended)
@@ -95,7 +97,7 @@ class PeerMessageTest {
         // too short
         assertNull(Handshake.decode(ByteArray(67)))
         // wrong pstrlen
-        val wire = Handshake.encode(Digest32.zeros(20), Digest32.zeros(20))
+        val wire = Handshake.encode(Sha1Hash.ZERO, noId)
         val badLen = wire.copyOf().also { it[0] = 18 }
         assertNull(Handshake.decode(badLen))
         // wrong protocol string
@@ -105,12 +107,12 @@ class PeerMessageTest {
 
     @Test
     fun handshakeIgnoresTrailingBytes() {
-        val wire = Handshake.encode(Digest32.zeros(20), Digest32.max(20))
+        val wire = Handshake.encode(Sha1Hash.ZERO, highestId)
         // append a follow-on message's bytes; decode must still succeed on the first 68
         val withTrailer = wire + byteArrayOf(0, 0, 0, 1, MessageId.UNCHOKE.toByte())
         val hs = Handshake.decode(withTrailer)
         assertNotNull(hs)
-        assertEquals(Digest32.max(20), hs.peerId)
+        assertEquals(highestId, hs.peerId)
     }
 
     // --- keep-alive & exact request layout -----------------------------------

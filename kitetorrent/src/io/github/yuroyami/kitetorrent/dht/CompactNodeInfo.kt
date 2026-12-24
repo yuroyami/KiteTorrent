@@ -241,7 +241,7 @@ object CompactNodes {
         val out = ArrayList<CompactNode>(buf.size / recordSize)
         var off = 0
         while (off + recordSize <= buf.size) {
-            val id = Sha1Hash.of(buf, off, 20)
+            val id = Sha1Hash.of(buf, off)
             val ep = if (v6) DhtEndpoint.decodeV6(buf, off + 20) else DhtEndpoint.decodeV4(buf, off + 20)
             out.add(CompactNode(id, ep))
             off += recordSize

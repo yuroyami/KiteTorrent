@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
@@ -12,6 +13,9 @@ import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.Mse
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,13 +28,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 
 /** Many coroutines talk to one peer, over every transport, and each message arrives in one piece (#92). */
 class ConcurrentWritersTest {
-    private val infoHash = Digest32.of(ByteArray(20) { 5 })
+    private val infoHash = Sha1Hash.of(ByteArray(20) { 5 })
     private val pieces = 64
     private val rounds = 40
 
@@ -47,8 +48,8 @@ class ConcurrentWritersTest {
     private fun block(n: Int) = ByteArray(5_000) { (it * 7 + n).toByte() }
 
     private suspend fun talk(near: ByteStream, far: ByteStream, withWriter: Boolean) = coroutineScope {
-        val a = PeerConnection(Choppy(near), infoHash, Digest32.of(ByteArray(20) { 1 }), pieces)
-        val b = PeerConnection(far, infoHash, Digest32.of(ByteArray(20) { 2 }), pieces)
+        val a = PeerConnection(Choppy(near), infoHash, PeerId.of(ByteArray(20) { 1 }), pieces)
+        val b = PeerConnection(far, infoHash, PeerId.of(ByteArray(20) { 2 }), pieces)
         val answer = async { b.performHandshake() }
         a.performHandshake()
         answer.await()

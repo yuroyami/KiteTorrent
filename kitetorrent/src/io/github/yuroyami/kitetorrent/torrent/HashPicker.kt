@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.torrent
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 
@@ -59,7 +58,7 @@ class HashPicker(
     /** Per-file outstanding piece-layer request flag (true while a request is in flight). */
     private val outstanding = HashSet<Int>()
 
-    private val zero: Sha256Hash = Digest32.zeros(Merkle.HASH_SIZE)
+    private val zero: Sha256Hash = Sha256Hash.ZERO
 
     // --- queries -------------------------------------------------------------
 
@@ -166,8 +165,8 @@ class HashPicker(
         // the run is the requested layer's hashes; the remainder are uncle hashes.
         val runLen = msg.length
         if (runLen <= 0 || runLen > msg.hashes.size) return false
-        val baseHashes = msg.hashes.subList(0, runLen).map { Digest32.sha256(it) }
-        val proofLayers = msg.hashes.subList(runLen, msg.hashes.size).map { Digest32.sha256(it) }
+        val baseHashes = msg.hashes.subList(0, runLen).map { Sha256Hash.of(it) }
+        val proofLayers = msg.hashes.subList(runLen, msg.hashes.size).map { Sha256Hash.of(it) }
 
         // only the piece layer (base == log2(blocksPerPiece)) and the block layer (base == 0)
         // are supported, matching libtorrent. Here we apply piece-layer responses.
@@ -228,7 +227,7 @@ class HashPicker(
     /** The file index whose v2 root matches [rootBytes], or null. */
     private fun fileForRoot(rootBytes: ByteArray): Int? {
         if (rootBytes.size != Merkle.HASH_SIZE) return null
-        val target = Digest32.sha256(rootBytes)
+        val target = Sha256Hash.of(rootBytes)
         for (i in info.files.indices) {
             if (info.files[i].piecesRoot == target) return i
         }

@@ -18,8 +18,8 @@ import kotlin.test.assertTrue
 class HostileDhtMessageTest {
 
     private val tid = byteArrayOf(1, 2)
-    private val id = Sha1Hash.sha1(ByteArray(20) { 7 })
-    private val hash = Sha1Hash.sha1(ByteArray(20) { 9 })
+    private val id = Sha1Hash.of(ByteArray(20) { 7 })
+    private val hash = Sha1Hash.of(ByteArray(20) { 9 })
     private val token = byteArrayOf(4, 4, 4, 4)
     private val keys = Ed25519.createKeypair(ByteArray(32) { it.toByte() })
 

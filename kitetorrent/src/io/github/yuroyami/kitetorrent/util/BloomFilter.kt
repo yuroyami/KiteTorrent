@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.util
 
+import io.github.yuroyami.kitetorrent.Digest
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import kotlin.math.ln
 
@@ -122,7 +123,7 @@ class BloomFilter(val numBytes: Int) {
 
     /** Computes the two little-endian 16-bit bit indices, reduced mod [bitCount]. */
     private fun indices(key: Sha1Hash): Pair<Int, Int> {
-        // key[i] is already unsigned (0..255) via Digest32.get.
+        // key[i] is already unsigned (0..255) via Digest.get.
         val idx1 = (key[0] or (key[1] shl 8)) % bitCount
         val idx2 = (key[2] or (key[3] shl 8)) % bitCount
         return idx1 to idx2

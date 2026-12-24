@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.extensions
 
-import io.github.yuroyami.kitetorrent.Digest32
+import io.github.yuroyami.kitetorrent.Digest
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
@@ -377,14 +378,10 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
         return Hasher256.hash(buffer) == expected
     }
 
-    /**
-     * Verify against whichever info-hash width [expected] is: a 20-byte digest is
-     * treated as a v1 (SHA-1) hash, a 32-byte digest as a v2 (SHA-256) hash. Any
-     * other width returns `false`.
-     */
-    fun verify(expected: Digest32): Boolean = when (expected.size) {
-        20 -> verifySha1(expected)
-        32 -> verifySha256(expected)
-        else -> false
+    /** Verify against an info-hash, which is a [Sha1Hash] or a [Sha256Hash]. */
+    fun verify(expected: Digest): Boolean = when (expected) {
+        is Sha1Hash -> verifySha1(expected)
+        is Sha256Hash -> verifySha256(expected)
+        is PeerId -> false
     }
 }

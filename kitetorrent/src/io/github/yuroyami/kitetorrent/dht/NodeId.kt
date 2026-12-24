@@ -1,20 +1,19 @@
 package io.github.yuroyami.kitetorrent.dht
 
-import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
-import io.github.yuroyami.kitetorrent.peer.Crc32c
-import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.crypto.nextInt
+import io.github.yuroyami.kitetorrent.peer.Crc32c
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
 
 /**
  * A DHT node id. The pure-Kotlin port of libtorrent's `node_id`
  * (`include/libtorrent/kademlia/node_id.hpp`), which is simply
- * `using node_id = sha1_hash;`, a 160-bit value. We reuse [Digest32]
- * ([Sha1Hash]) unchanged: its [Digest32.xor] is the Kademlia XOR metric and its
- * [Digest32.countLeadingZeroes] is what [distanceExp] is built on.
+ * `using node_id = sha1_hash;`, a 160-bit value. We reuse
+ * [Sha1Hash] unchanged: its [Sha1Hash.xor] is the Kademlia XOR metric and its
+ * [Sha1Hash.countLeadingZeroes] is what [distanceExp] is built on.
  *
  * This file ports the free functions in `src/kademlia/node_id.cpp`:
  *  - [distance] / [compareRef] / [distanceExp] / [minDistanceExp]: the XOR
@@ -32,7 +31,7 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
  */
 
 /** The number of bytes in a [NodeId] (160 bits). */
-const val NODE_ID_SIZE: Int = Digest32.SHA1_SIZE
+const val NODE_ID_SIZE: Int = Sha1Hash.SIZE
 
 /**
  * The distance between two nodes under the Kademlia XOR metric:
@@ -142,7 +141,7 @@ fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom)
     for (i in 3..18) id[i] = (random.nextInt(256) and 0xff).toByte()
     id[19] = (r and 0xff).toByte()
 
-    return Digest32.sha1(id)
+    return Sha1Hash.of(id)
 }
 
 /**
@@ -161,7 +160,7 @@ fun generateId(ip: PeerAddress, random: SecureRandom = SystemRandom): Sha1Hash =
  * bytes are an equivalent uniform 160-bit value).
  */
 fun generateRandomId(random: SecureRandom = SystemRandom): Sha1Hash =
-    Digest32.sha1(random.nextBytes(NODE_ID_SIZE))
+    Sha1Hash.of(random.nextBytes(NODE_ID_SIZE))
 
 /**
  * Verify that [nid] is a valid secure id for a node observed at [sourceIp].
@@ -214,5 +213,5 @@ fun generatePrefixMask(bits: Int): Sha1Hash {
         val extra = (0xff shl (8 - (bits and 7))) and 0xff
         mask[b / 8] = (mask[b / 8].toInt() or extra).toByte()
     }
-    return Digest32.sha1(mask)
+    return Sha1Hash.of(mask)
 }
