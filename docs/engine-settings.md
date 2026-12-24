@@ -11,7 +11,7 @@ KiteTorrent has two kinds of configuration, and the split matters:
 | **Engine-level** | `KiteTorrentEngine(...)` constructor or direct setters | `listenPort`, `enableDht`, `enableUtp`, `httpTracker`, rate limits, connection cap |
 | **`SettingsPack`** | a `SettingsPack` passed at construction or applied later | `piece_timeout`, `request_queue_time`, `strict_end_game_mode`, `connections_limit` |
 
-`SettingsPack` holds the protocol and scheduler knobs. The engine reads its values, and falls back to libtorrent's defaults when a key is unset. Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `httpTracker`, `enableDht`, `enableUtp`, `clock`, `httpClient` and `gateway`. Those are engine wiring, not settings.
+`SettingsPack` holds the protocol and scheduler knobs. The engine reads its values, and falls back to libtorrent's defaults when a key is unset. Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `httpTracker`, `enableDht`, `enableUtp`, `timeSource`, `httpClient` and `gateway`. Those are engine wiring, not settings.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -41,7 +41,7 @@ engine.start()
 | `httpTracker` | `null` | The `HttpTracker` used for `http://` and `https://` announces. Left null, those announces are skipped silently (see [Trackers](#trackers)). |
 | `enableDht` | `false` | Brings up the live DHT node. |
 | `enableUtp` | `false` | Enables the uTP transport (BEP-29). |
-| `clock` | `{ 0L }` | Epoch-seconds provider used for DHT expiry. |
+| `timeSource` | `TimeSource.Monotonic` | Measures elapsed time for DHT and tracker expiry. Only tests need to pass one. |
 | `settings` | `SettingsPack()` | The settings pack the engine reads live. |
 | `httpClient` | `null` | ktor client for the UPnP SOAP flow. Null skips UPnP; NAT-PMP still runs when `gateway` is set. |
 | `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. Null disables NAT-PMP. |

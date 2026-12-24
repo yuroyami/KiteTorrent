@@ -1,6 +1,8 @@
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 
@@ -122,7 +124,7 @@ sealed class DhtMessage {
         /**
          * `announce_peer {info_hash, port, token, implied_port?, seed?, n?}`: BEP-5.
          * When [impliedPort] is set the responder uses the UDP source port instead of
-         * [port] (`a["implied_port"] = 1`).
+         * [port] (`a["implied_port"] = 1`), and then [port] may be 0.
          */
         class AnnouncePeer(
             val infoHash: Sha1Hash,
@@ -141,12 +143,28 @@ sealed class DhtMessage {
          * store; [DhtItem.bencodedValue] is what travels as `a["v"]`, and the mutable
          * extras (`k`/`sig`/`seq`/`salt`) come from a [MutableItem]. [cas] is the
          * optional compare-and-swap expected sequence number.
+         *
+         * [DhtMessage.parse] checks the shape and the size limits of a received item but not
+         * its signature, because the write token is cheaper to check first. Call
+         * [MutableItem.verify] before trusting one.
          */
         class Put(
             val token: ByteArray,
             val item: DhtItem,
             val cas: Long? = null,
         ) : Args()
+
+        /**
+         * `sample_infohashes {target, num?}`: BEP-51. [num] is a limit some clients send; the
+         * specification leaves the sample size to the responder.
+         */
+        class SampleInfohashes(val target: Sha1Hash, val num: Int? = null) : Args()
+
+        /**
+         * A query that names a method this node does not know, or whose arguments break a
+         * rule. [code] and [reason] are the KRPC error to answer with.
+         */
+        class Invalid(val code: Int, val reason: String) : Args()
     }
 
     // --- response payloads -------------------------------------------------------
@@ -179,23 +197,77 @@ sealed class DhtMessage {
 
         /**
          * `get` reply: `r{token, nodes?, nodes6?, seq?, v?, k?, sig?}` (BEP-44). When
-         * the responder has the item it includes [item] (immutable or mutable,
-         * reconstructed here, and for a mutable item signature-verified). Otherwise
-         * the reply carries only the token and closer nodes.
+         * the responder has the item it includes [value]. Otherwise the reply carries only the
+         * token and closer nodes.
          */
         class Item(
             val token: ByteArray?,
-            val item: DhtItem? = null,
+            val value: ReceivedValue? = null,
             val nodes: List<CompactNode> = emptyList(),
             val nodes6: List<CompactNode> = emptyList(),
-            /** The raw `seq` for a mutable item even when [item] is absent (responder withheld `v`). */
+            /** The `seq` the responder claims to hold, present even when it withheld the value. */
             val seq: Long? = null,
         ) : Reply()
+
+        /**
+         * `sample_infohashes` reply: `r{interval, num, samples, nodes?, nodes6?}` (BEP-51).
+         * [num] is how many info-hashes the responder stores and [interval] how many seconds
+         * to wait before asking it again.
+         */
+        class Samples(
+            val infoHashes: List<Sha1Hash>,
+            val num: Long,
+            val interval: Long,
+            val nodes: List<CompactNode> = emptyList(),
+            val nodes6: List<CompactNode> = emptyList(),
+        ) : Reply()
+    }
+
+    /**
+     * The value of a `get` reply exactly as it arrived, not yet authenticated. The reply does
+     * not say which item it answers for: an immutable value is only right if it hashes to the
+     * target that was asked for, and a mutable one was signed over a salt that the reply
+     * leaves out. So the requester supplies what it knows and gets an item only if it checks out.
+     */
+    class ReceivedValue internal constructor(
+        private val value: BdecodeNode,
+        private val publicKey: ByteArray?,
+        private val signature: ByteArray?,
+        private val seq: Long?,
+    ) {
+        /** The immutable item stored under [target], or null if this value is not that item. */
+        fun immutable(target: Sha1Hash): ImmutableItem? =
+            ImmutableItem.of(value).takeIf { it.target == target }
+
+        /** The item signed by [publicKey] under [salt], or null if this value is not that item. */
+        fun mutable(publicKey: ByteArray, salt: ByteArray = DhtItems.EMPTY): MutableItem? {
+            if (seq == null || signature == null) return null
+            if (this.publicKey == null || !this.publicKey.contentEquals(publicKey)) return null
+            return MutableItem.received(value, publicKey, seq, signature, salt)
+        }
     }
 
     companion object {
         /** Default KRPC error code used by `incoming_error` (protocol error). */
         const val ERROR_PROTOCOL = 203
+
+        /** The query names a method the node does not implement. */
+        const val ERROR_METHOD_UNKNOWN = 204
+
+        /** A `put` value longer than [DhtKeySizes.MAX_VALUE_LEN] (BEP-44). */
+        const val ERROR_VALUE_TOO_BIG = 205
+
+        /** A `put` whose signature does not verify (BEP-44). */
+        const val ERROR_INVALID_SIGNATURE = 206
+
+        /** A `put` salt longer than [DhtKeySizes.MAX_SALT_LEN] (BEP-44). */
+        const val ERROR_SALT_TOO_BIG = 207
+
+        /** A `put` whose `cas` does not match the stored sequence number (BEP-44). */
+        const val ERROR_CAS_MISMATCH = 301
+
+        /** A `put` older than the stored item (BEP-44). */
+        const val ERROR_OLD_SEQUENCE = 302
 
         // --- query builders ------------------------------------------------------
 
@@ -247,6 +319,7 @@ sealed class DhtMessage {
             seed: Boolean = false,
             name: String? = null,
         ): Entry = queryEnvelope(transactionId, "announce_peer", nodeId) { a ->
+            require(port in 0..0xFFFF) { "port out of range: $port" }
             a["info_hash"] = Entry.of(infoHash.toByteArray())
             a["port"] = Entry.of(port.toLong())
             a["token"] = Entry.of(token)
@@ -299,6 +372,17 @@ sealed class DhtMessage {
             }
         }
 
+        /** Build a `sample_infohashes` query: `a{id, target}` (BEP-51). */
+        fun buildSampleInfohashesQuery(
+            transactionId: ByteArray,
+            nodeId: Sha1Hash,
+            target: Sha1Hash,
+            num: Int? = null,
+        ): Entry = queryEnvelope(transactionId, "sample_infohashes", nodeId) { a ->
+            a["target"] = Entry.of(target.toByteArray())
+            if (num != null) a["num"] = Entry.of(num.toLong())
+        }
+
         /** Build a [Query] model directly into its bencoded [Entry] envelope. */
         fun build(query: Query): Entry = when (val a = query.args) {
             Args.Ping -> buildPingQuery(query.transactionId, query.nodeId)
@@ -311,6 +395,9 @@ sealed class DhtMessage {
             )
             is Args.Get -> buildGetQuery(query.transactionId, query.nodeId, a.target, a.seq)
             is Args.Put -> buildPutQuery(query.transactionId, query.nodeId, a.token, a.item, a.cas)
+            is Args.SampleInfohashes ->
+                buildSampleInfohashesQuery(query.transactionId, query.nodeId, a.target, a.num)
+            is Args.Invalid -> throw IllegalArgumentException("not a query that can be sent: ${a.reason}")
         }.also { env ->
             if (query.readOnly) env["ro"] = Entry.of(1L)
         }
@@ -336,8 +423,7 @@ sealed class DhtMessage {
             nodes: List<CompactNode> = emptyList(),
             nodes6: List<CompactNode> = emptyList(),
         ): Entry = responseEnvelope(transactionId, nodeId) { r ->
-            if (nodes.isNotEmpty()) r["nodes"] = Entry.of(CompactNodes.encode(nodes))
-            if (nodes6.isNotEmpty()) r["nodes6"] = Entry.of(CompactNodes.encode(nodes6))
+            writeNodes(r, nodes, nodes6)
         }
 
         /**
@@ -359,8 +445,7 @@ sealed class DhtMessage {
                 for (ep in values) list.items.add(Entry.of(ep.encode()))
                 r["values"] = list
             }
-            if (nodes.isNotEmpty()) r["nodes"] = Entry.of(CompactNodes.encode(nodes))
-            if (nodes6.isNotEmpty()) r["nodes6"] = Entry.of(CompactNodes.encode(nodes6))
+            writeNodes(r, nodes, nodes6)
         }
 
         /**
@@ -383,8 +468,7 @@ sealed class DhtMessage {
             includeValue: Boolean = true,
         ): Entry = responseEnvelope(transactionId, nodeId) { r ->
             if (token != null) r["token"] = Entry.of(token)
-            if (nodes.isNotEmpty()) r["nodes"] = Entry.of(CompactNodes.encode(nodes))
-            if (nodes6.isNotEmpty()) r["nodes6"] = Entry.of(CompactNodes.encode(nodes6))
+            writeNodes(r, nodes, nodes6)
             when (item) {
                 is MutableItem -> {
                     r["seq"] = Entry.of(item.seq)
@@ -418,6 +502,35 @@ sealed class DhtMessage {
             list.items.add(Entry.of(message))
             e["e"] = list
             return e
+        }
+
+        /**
+         * Build a `sample_infohashes` response: `r{id, interval, num, samples, token?, nodes?,
+         * nodes6?}` (BEP-51). [num] is the total stored, which can exceed the sample.
+         */
+        fun buildSamplesResponse(
+            transactionId: ByteArray,
+            nodeId: Sha1Hash,
+            infoHashes: List<Sha1Hash>,
+            num: Int,
+            intervalSeconds: Int,
+            token: ByteArray? = null,
+            nodes: List<CompactNode> = emptyList(),
+            nodes6: List<CompactNode> = emptyList(),
+        ): Entry = responseEnvelope(transactionId, nodeId) { r ->
+            val samples = ByteArray(infoHashes.size * NODE_ID_SIZE)
+            infoHashes.forEachIndexed { i, hash -> hash.toByteArray().copyInto(samples, i * NODE_ID_SIZE) }
+            r["interval"] = Entry.of(intervalSeconds.toLong())
+            r["num"] = Entry.of(num.toLong())
+            r["samples"] = Entry.of(samples)
+            if (token != null) r["token"] = Entry.of(token)
+            writeNodes(r, nodes, nodes6)
+        }
+
+        /** Each key holds records of one width, so the encoders refuse a node of the other family. */
+        private fun writeNodes(r: Entry, nodes: List<CompactNode>, nodes6: List<CompactNode>) {
+            if (nodes.isNotEmpty()) r["nodes"] = Entry.of(CompactNodes.encodeV4(nodes))
+            if (nodes6.isNotEmpty()) r["nodes6"] = Entry.of(CompactNodes.encodeV6(nodes6))
         }
 
         // --- envelope assembly helpers -------------------------------------------
@@ -464,10 +577,8 @@ sealed class DhtMessage {
          * This is the read side of what [verifyMessage] guards on the wire: it does
          * the same `dict_find`/length checks libtorrent does in `incoming_request`
          * and the various `*_observer::reply` handlers, but rather than dispatching
-         * side effects it returns the structured message. Unknown query names parse
-         * into a [Query] with [Args.Ping] semantics only if they truly carry no
-         * recognised payload; otherwise an unrecognised query yields `null` so the
-         * caller can answer with `incoming_error("unknown message")`.
+         * side effects it returns the structured message. A query with an unknown name or with bad
+         * arguments parses into [Args.Invalid], which carries the error to answer with.
          */
         fun parse(node: BdecodeNode): DhtMessage? {
             if (node.type != BdecodeNode.Type.DICT) return null
@@ -492,75 +603,104 @@ sealed class DhtMessage {
             val id = id20(a, "id") ?: return null
             val readOnly = node.dictFindIntValue("ro", 0L) != 0L
             val name = q.stringValue()
-            val args: Args = when (name) {
-                "ping" -> Args.Ping
-                "find_node" -> {
-                    val target = id20(a, "target") ?: return null
-                    Args.FindNode(target)
-                }
-                "get_peers" -> {
-                    val ih = id20(a, "info_hash") ?: return null
-                    Args.GetPeers(
-                        ih,
-                        noseed = a.dictFindIntValue("noseed", 0L) != 0L,
-                        scrape = a.dictFindIntValue("scrape", 0L) != 0L,
-                    )
-                }
-                "announce_peer" -> {
-                    val ih = id20(a, "info_hash") ?: return null
-                    val portNode = a.dictFindInt("port")
-                    if (!portNode.isValid) return null
-                    val tokenNode = a.dictFindString("token")
-                    if (!tokenNode.isValid) return null
-                    Args.AnnouncePeer(
-                        ih,
-                        port = portNode.intValue().toInt(),
-                        token = tokenNode.stringBytes(),
-                        impliedPort = a.dictFindIntValue("implied_port", 0L) != 0L,
-                        seed = a.dictFindIntValue("seed", 0L) != 0L,
-                        name = a.dictFindString("n").takeIf { it.isValid }?.stringValue(),
-                    )
-                }
-                "get" -> {
-                    val target = id20(a, "target") ?: return null
-                    val seqNode = a.dictFindInt("seq")
-                    Args.Get(target, if (seqNode.isValid) seqNode.intValue() else null)
-                }
-                "put" -> parsePutArgs(a) ?: return null
-                else -> return null
-            }
-            return Query(tid, name, id, args, readOnly)
+            return Query(tid, name, id, parseArgs(name, a), readOnly)
         }
 
-        private fun parsePutArgs(a: BdecodeNode): Args.Put? {
-            val tokenNode = a.dictFindString("token")
-            if (!tokenNode.isValid) return null
+        private val INVALID_ARGUMENTS = Args.Invalid(ERROR_PROTOCOL, "invalid arguments")
+
+        private fun parseArgs(name: String, a: BdecodeNode): Args = when (name) {
+            "ping" -> Args.Ping
+            "find_node" -> id20(a, "target")?.let { Args.FindNode(it) } ?: INVALID_ARGUMENTS
+            "get_peers" -> id20(a, "info_hash")?.let {
+                Args.GetPeers(
+                    it,
+                    noseed = a.dictFindIntValue("noseed", 0L) != 0L,
+                    scrape = a.dictFindIntValue("scrape", 0L) != 0L,
+                )
+            } ?: INVALID_ARGUMENTS
+            "announce_peer" -> parseAnnounceArgs(a)
+            "get" -> id20(a, "target")?.let {
+                Args.Get(it, a.dictFindInt("seq").takeIf { seq -> seq.isValid }?.intValue())
+            } ?: INVALID_ARGUMENTS
+            "put" -> parsePutArgs(a)
+            "sample_infohashes" -> id20(a, "target")?.let {
+                val num = a.dictFindInt("num").takeIf { num -> num.isValid }?.intValue()
+                Args.SampleInfohashes(it, num?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt())
+            } ?: INVALID_ARGUMENTS
+            else -> Args.Invalid(ERROR_METHOD_UNKNOWN, "unknown message")
+        }
+
+        private fun parseAnnounceArgs(a: BdecodeNode): Args {
+            val infoHash = id20(a, "info_hash") ?: return INVALID_ARGUMENTS
+            val token = a.dictFindStringBytes("token") ?: return INVALID_ARGUMENTS
+            val portNode = a.dictFindInt("port")
+            if (!portNode.isValid) return INVALID_ARGUMENTS
+            val impliedPort = a.dictFindIntValue("implied_port", 0L) != 0L
+            // Check the range as a Long: narrowing first would turn 2^32 + 6881 into 6881.
+            val port = portNode.intValue()
+            if (port !in 0L..0xFFFFL || (port == 0L && !impliedPort)) {
+                return Args.Invalid(ERROR_PROTOCOL, "invalid port")
+            }
+            return Args.AnnouncePeer(
+                infoHash,
+                port = port.toInt(),
+                token = token,
+                impliedPort = impliedPort,
+                seed = a.dictFindIntValue("seed", 0L) != 0L,
+                name = a.dictFindString("n").takeIf { it.isValid }?.stringValue(),
+            )
+        }
+
+        /**
+         * Read a `put`. Everything that can be checked by looking is checked here, before
+         * anything is hashed or verified, in the order libtorrent uses.
+         */
+        private fun parsePutArgs(a: BdecodeNode): Args {
+            val token = a.dictFindStringBytes("token") ?: return INVALID_ARGUMENTS
             val v = a.dictFind("v")
-            if (!v.isValid) return null
+            if (!v.isValid) return INVALID_ARGUMENTS
+            if (v.dataSize() > DhtKeySizes.MAX_VALUE_LEN) {
+                return Args.Invalid(ERROR_VALUE_TOO_BIG, "message too big")
+            }
+            if (!isCanonical(v)) return Args.Invalid(ERROR_PROTOCOL, "value is not canonical bencoding")
             val cas = a.dictFindInt("cas").takeIf { it.isValid }?.intValue()
 
-            val k = a.dictFindString("k")
-            val sig = a.dictFindString("sig")
-            val seqNode = a.dictFindInt("seq")
-            val mutablePut = k.isValid && sig.isValid && seqNode.isValid
-
-            return if (!mutablePut) {
-                Args.Put(tokenNode.stringBytes(), ImmutableItem.of(v), cas)
-            } else {
-                if (k.stringLength() != DhtKeySizes.PUBLIC_KEY_LEN) return null
-                if (sig.stringLength() != DhtKeySizes.SIGNATURE_LEN) return null
-                val saltNode = a.dictFindString("salt")
-                val salt = if (saltNode.isValid) saltNode.stringBytes() else DhtItems.EMPTY
-                val item = MutableItem.received(
-                    value = v,
-                    publicKey = k.stringBytes(),
-                    seq = seqNode.intValue(),
-                    signature = sig.stringBytes(),
-                    salt = salt,
-                ) ?: return null
-                Args.Put(tokenNode.stringBytes(), item, cas)
+            // Any of these keys announces a mutable item, and then all three have to be there. Half
+            // a mutable item is a mistake, not an immutable one.
+            val keyNode = a.dictFind("k")
+            val sigNode = a.dictFind("sig")
+            val seqNode = a.dictFind("seq")
+            val saltNode = a.dictFind("salt")
+            if (!keyNode.isValid && !sigNode.isValid && !seqNode.isValid && !saltNode.isValid) {
+                return Args.Put(token, ImmutableItem.of(v), cas)
             }
+            val salt = when (saltNode.type) {
+                BdecodeNode.Type.NONE -> DhtItems.EMPTY
+                BdecodeNode.Type.STRING -> {
+                    if (saltNode.stringLength() > DhtKeySizes.MAX_SALT_LEN) {
+                        return Args.Invalid(ERROR_SALT_TOO_BIG, "salt too big")
+                    }
+                    saltNode.stringBytes()
+                }
+                else -> return INVALID_ARGUMENTS
+            }
+            if (seqNode.type != BdecodeNode.Type.INT) return INVALID_ARGUMENTS
+            if (seqNode.intValue() < 0) {
+                return Args.Invalid(ERROR_PROTOCOL, "invalid (negative) sequence number")
+            }
+            val item = MutableItem.unverified(
+                value = v,
+                publicKey = a.dictFindStringBytes("k") ?: return INVALID_ARGUMENTS,
+                seq = seqNode.intValue(),
+                signature = a.dictFindStringBytes("sig") ?: return INVALID_ARGUMENTS,
+                salt = salt,
+            ) ?: return INVALID_ARGUMENTS
+            return Args.Put(token, item, cas)
         }
+
+        /** A value that is stored and signed as bytes has to have exactly one encoding. */
+        private fun isCanonical(v: BdecodeNode): Boolean =
+            Bdecode.decodeExact(v.dataSection(), BdecodeLimits.DATAGRAM).isCanonical
 
         private fun parseResponse(node: BdecodeNode, tid: ByteArray): DhtMessage? {
             val r = node.dictFindDict("r")
@@ -576,17 +716,26 @@ sealed class DhtMessage {
             val valuesNode = r.dictFindList("values")
             val vNode = r.dictFind("v")
             val seqNode = r.dictFindInt("seq")
+            val samplesNode = r.dictFindString("samples")
 
             val reply: Reply = when {
                 // get_peers reply: a "values" list present.
                 valuesNode.isValid -> Reply.Peers(token, parseValues(valuesNode), nodes, nodes6)
 
+                // BEP-51 sample_infohashes reply.
+                samplesNode.isValid -> Reply.Samples(
+                    parseInfoHashes(samplesNode.stringBytes()),
+                    num = r.dictFindIntValue("num", 0L).coerceAtLeast(0L),
+                    interval = r.dictFindIntValue("interval", 0L).coerceAtLeast(0L),
+                    nodes = nodes,
+                    nodes6 = nodes6,
+                )
+
                 // BEP-44 get reply: a value, or a seq (mutable item, possibly value-withheld).
                 vNode.isValid || seqNode.isValid -> {
-                    val item = parseGetItem(r, vNode, seqNode)
                     Reply.Item(
                         token = token,
-                        item = item,
+                        value = parseReceivedValue(r, vNode, seqNode),
                         nodes = nodes,
                         nodes6 = nodes6,
                         seq = if (seqNode.isValid) seqNode.intValue() else null,
@@ -603,41 +752,26 @@ sealed class DhtMessage {
             return Response(tid, id, reply, r)
         }
 
-        /**
-         * Reconstruct the BEP-44 item from a `get` response's `r` dict. This is the
-         * port of `get_item_observer::reply`: read `k`/`sig`/`seq`/`v`, verify a
-         * mutable item's signature, fall back to an immutable item when no key is
-         * present.
-         * Returns null when `v` is absent or a mutable item fails verification.
-         */
-        private fun parseGetItem(r: BdecodeNode, vNode: BdecodeNode, seqNode: BdecodeNode): DhtItem? {
-            if (!vNode.isValid) return null
-            val k = r.dictFindString("k")
-            val sig = r.dictFindString("sig")
-            return if (k.isValid && sig.isValid &&
-                k.stringLength() == DhtKeySizes.PUBLIC_KEY_LEN &&
-                sig.stringLength() == DhtKeySizes.SIGNATURE_LEN &&
-                seqNode.isValid
-            ) {
-                // libtorrent's `get` reply does not carry the salt; the salt is known
-                // to the requester out-of-band (it asked for SHA1(pk||salt)). With no
-                // salt available here we verify against the empty salt, which is the
-                // common case; callers needing a salted item should verify themselves.
-                MutableItem.received(
-                    value = vNode,
-                    publicKey = k.stringBytes(),
-                    seq = seqNode.intValue(),
-                    signature = sig.stringBytes(),
-                )
-            } else {
-                ImmutableItem.of(vNode)
-            }
+        /** Take the value out of a `get` reply. Null when there is none or it is over a BEP-44 limit. */
+        private fun parseReceivedValue(r: BdecodeNode, v: BdecodeNode, seq: BdecodeNode): ReceivedValue? {
+            if (!v.isValid || v.dataSize() > DhtKeySizes.MAX_VALUE_LEN) return null
+            return ReceivedValue(
+                v,
+                publicKey = r.dictFindStringBytes("k"),
+                signature = r.dictFindStringBytes("sig"),
+                seq = if (seq.isValid) seq.intValue() else null,
+            )
         }
+
+        /** Split a `samples` string into info-hashes, ignoring a partial one at the end. */
+        private fun parseInfoHashes(samples: ByteArray): List<Sha1Hash> =
+            List(samples.size / NODE_ID_SIZE) { Sha1Hash.of(samples, it * NODE_ID_SIZE, NODE_ID_SIZE) }
 
         private fun parseError(node: BdecodeNode, tid: ByteArray): DhtMessage? {
             val e = node.dictFindList("e")
             if (!e.isValid || e.listSize() < 2) return null
-            val code = e.listAt(0).takeIf { it.type == BdecodeNode.Type.INT }?.intValue()?.toInt() ?: return null
+            val code = e.listAt(0).takeIf { it.type == BdecodeNode.Type.INT }?.intValue()
+                ?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt() ?: return null
             val msg = e.listAt(1).takeIf { it.type == BdecodeNode.Type.STRING }?.stringValue() ?: ""
             return ErrorMessage(tid, code, msg)
         }

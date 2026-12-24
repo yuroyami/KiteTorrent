@@ -191,7 +191,7 @@ class ImmutableItem private constructor(
          * bytes are kept verbatim so the target hash matches the sender's.
          */
         fun fromBencoded(bencodedValue: ByteArray): ImmutableItem =
-            ImmutableItem(Entry.from(Bdecode.decode(bencodedValue)), bencodedValue)
+            ImmutableItem(Entry.from(Bdecode.decode(bencodedValue)), bencodedValue.copyOf())
     }
 }
 
@@ -287,7 +287,8 @@ class MutableItem private constructor(
          * which returns false (here: null) when verification fails.
          *
          * [value] is the parsed `v` node; its [BdecodeNode.dataSection] is the exact
-         * bencoding that was signed, so the signature round-trips.
+         * bencoding that was signed, so the signature round-trips. A key, signature, salt, value
+         * or sequence number that BEP-44 does not allow is refused before any cryptography.
          */
         fun received(
             value: BdecodeNode,
@@ -296,10 +297,27 @@ class MutableItem private constructor(
             signature: ByteArray,
             salt: ByteArray = DhtItems.EMPTY,
         ): MutableItem? {
-            val bencoded = value.dataSection()
-            if (!DhtItems.verifyMutableItem(bencoded, salt, seq, publicKey, signature)) return null
+            return unverified(value, publicKey, seq, signature, salt)?.takeIf { it.verify() }
+        }
+
+        /**
+         * Rebuild a mutable item received over the wire after checking its widths, sizes and
+         * sequence number, but **not** its signature. Null if BEP-44 does not allow one of them.
+         * Call [verify] before trusting the result.
+         */
+        fun unverified(
+            value: BdecodeNode,
+            publicKey: ByteArray,
+            seq: Long,
+            signature: ByteArray,
+            salt: ByteArray = DhtItems.EMPTY,
+        ): MutableItem? {
+            if (publicKey.size != DhtKeySizes.PUBLIC_KEY_LEN) return null
+            if (signature.size != DhtKeySizes.SIGNATURE_LEN) return null
+            if (salt.size > DhtKeySizes.MAX_SALT_LEN || seq < 0) return null
+            if (!value.isValid || value.dataSize() > DhtKeySizes.MAX_VALUE_LEN) return null
             return MutableItem(
-                Entry.from(value), bencoded, publicKey.copyOf(), salt.copyOf(), seq, signature.copyOf(),
+                Entry.from(value), value.dataSection(), publicKey.copyOf(), salt.copyOf(), seq, signature.copyOf(),
             )
         }
     }

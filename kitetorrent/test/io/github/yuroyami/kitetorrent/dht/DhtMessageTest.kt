@@ -91,7 +91,7 @@ class DhtMessageTest {
         val ep = DhtEndpoint.of("1.2.3.4", 6881)!!
         val node = CompactNode(id, ep)
 
-        val encoded = CompactNodes.encode(listOf(node))
+        val encoded = CompactNodes.encodeV4(listOf(node))
         // 20-byte id + 6-byte v4 endpoint = 26 bytes
         assertEquals(CompactNodes.V4_NODE_SIZE, encoded.size)
         assertContentEquals(id.toByteArray() + byteArrayOf(1, 2, 3, 4, 0x1A, 0xE1.toByte()), encoded)
@@ -235,7 +235,7 @@ class DhtMessageTest {
         val reply = pr.reply
         assertTrue(reply is DhtMessage.Reply.Item)
         assertContentEquals(token, reply.token)
-        val got = reply.item
+        val got = reply.value?.immutable(item.target)
         assertNotNull(got)
         assertEquals(item.target, got.target)
         assertContentEquals(item.bencodedValue, got.bencodedValue)

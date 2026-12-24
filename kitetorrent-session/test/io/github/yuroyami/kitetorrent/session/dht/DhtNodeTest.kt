@@ -1,0 +1,438 @@
+package io.github.yuroyami.kitetorrent.session.dht
+
+import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.crypto.Ed25519
+import io.github.yuroyami.kitetorrent.dht.CompactNode
+import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
+import io.github.yuroyami.kitetorrent.dht.DhtItems
+import io.github.yuroyami.kitetorrent.dht.DhtMessage
+import io.github.yuroyami.kitetorrent.dht.ImmutableItem
+import io.github.yuroyami.kitetorrent.dht.MutableItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
+
+/** [DhtNode] on an in-memory network, mostly against peers that do not play by the rules. */
+class DhtNodeTest {
+
+    private val network = FakeNetwork()
+    private val tid = byteArrayOf(1, 2)
+    private val hash = id(200)
+
+    private fun id(n: Int): Sha1Hash = Sha1Hash.sha1(ByteArray(20) { (n + it * 7).toByte() })
+
+    /** Runs [block] with a scope for the nodes, which is gone when it returns. */
+    private fun dhtTest(block: suspend CoroutineScope.(nodes: CoroutineScope) -> Unit) = runBlocking {
+        val nodes = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            withTimeout(30_000) { block(nodes) }
+        } finally {
+            nodes.cancel()
+        }
+    }
+
+    private suspend fun node(
+        scope: CoroutineScope,
+        n: Int,
+        timeSource: TimeSource = TimeSource.Monotonic,
+        queryTimeoutMillis: Long = 500,
+    ): DhtNode = DhtNode(
+        network.host(FakeNetwork.address(n)), id(n), scope,
+        timeSource = timeSource, queryTimeoutMillis = queryTimeoutMillis, ownsSocket = true,
+    ).also { it.start() }
+
+    /** Send [query] to node [to] and return the parsed answer, or null if there is none. */
+    private suspend fun FakeNetwork.Host.ask(to: Int, query: ByteArray, waitMillis: Long = 5_000): DhtMessage? {
+        send(query, FakeNetwork.address(to), FakeNetwork.PORT)
+        return withTimeoutOrNull(waitMillis) {
+            // The node may send queries of its own to an address it has heard from.
+            var answer: DhtMessage?
+            do answer = DhtMessage.parse(Bdecode.decode(receive().data)) while (answer is DhtMessage.Query)
+            answer
+        }
+    }
+
+    private suspend fun FakeNetwork.Host.ask(to: Int, query: Entry, waitMillis: Long = 5_000): DhtMessage? =
+        ask(to, Bencode.encode(query), waitMillis)
+
+    private fun ping() = DhtMessage.buildPingQuery(tid, id(100))
+
+    /** A scripted node at address [n]: [answer] sees each query and returns the reply, or null. */
+    private suspend fun CoroutineScope.responder(n: Int, answer: suspend (DhtMessage.Query, FakeNetwork.Host) -> Entry?) {
+        val host = network.host(FakeNetwork.address(n))
+        launch {
+            while (true) {
+                val packet = host.receive()
+                val query = DhtMessage.parse(Bdecode.decode(packet.data)) as? DhtMessage.Query ?: continue
+                answer(query, host)?.let { host.send(Bencode.encode(it), packet.host, packet.port) }
+            }
+        }
+    }
+
+    private suspend fun DhtNode.meet(vararg others: Int) =
+        bootstrap(others.map { FakeNetwork.address(it) to FakeNetwork.PORT })
+
+    // --- malformed input ---------------------------------------------------------
+
+    @Test
+    fun a_malformed_datagram_never_ends_the_receive_loop() = dhtTest { scope ->
+        node(scope, 1)
+        val client = network.host(FakeNetwork.address(100))
+        val keys = Ed25519.createKeypair(ByteArray(32))
+
+        val token = assertIs<DhtMessage.Reply.Item>(
+            assertIs<DhtMessage.Response>(client.ask(1, DhtMessage.buildGetQuery(tid, id(100), hash))).reply,
+        ).token!!
+
+        fun put(value: String, salt: ByteArray, seq: Long, edit: (Entry) -> Unit = {}): ByteArray {
+            val e = DhtMessage.buildPutQuery(tid, id(100), token, ImmutableItem.of(Entry.of("x")))
+            val v = value.encodeToByteArray()
+            e["a"]["v"] = Entry.Preformatted(v)
+            e["a"]["k"] = Entry.of(keys.first)
+            e["a"]["seq"] = Entry.of(seq)
+            e["a"]["salt"] = Entry.of(salt)
+            e["a"]["sig"] = Entry.of(DhtItems.signMutableItem(v, salt, seq, keys.first, keys.second))
+            edit(e["a"])
+            return Bencode.encode(e)
+        }
+
+        val malformed = listOf(
+            put("5:hello", ByteArray(65), 1),
+            put("997:" + "x".repeat(997), ByteArray(0), 1),
+            put("5:hello", ByteArray(0), -1),
+            put("i03e", ByteArray(0), 1),
+            put("5:hello", ByteArray(0), 1) { it.dict().remove("sig") },
+            put("5:hello", ByteArray(0), 1) { it.dict().remove("k") },
+            ByteArray(0),
+            "d".encodeToByteArray(),
+            "de".encodeToByteArray(),
+            "i5e".encodeToByteArray(),
+            ByteArray(2000) { 'l'.code.toByte() },
+            "d1:ad2:id20:aaaaaaaaaaaaaaaaaaaae1:q4:ping1:t0:1:y1:qe".encodeToByteArray(),
+        )
+        for ((i, packet) in malformed.withIndex()) {
+            val sender = network.host(FakeNetwork.address(101 + i))
+            sender.send(packet, FakeNetwork.address(1), FakeNetwork.PORT)
+            // An answer to the bad packet, if any, went to its sender and not to this client.
+            assertIs<DhtMessage.Response>(client.ask(1, ping()), "dead after malformed packet $i")
+        }
+    }
+
+    @Test
+    fun an_unknown_method_and_bad_arguments_get_an_error() = dhtTest { scope ->
+        node(scope, 1)
+        val client = network.host(FakeNetwork.address(100))
+        val unknown = client.ask(1, ping().also { it["q"] = Entry.of("vote") })
+        assertEquals(204, assertIs<DhtMessage.ErrorMessage>(unknown).code)
+        val bad = client.ask(1, ping().also { it["q"] = Entry.of("find_node") })
+        assertEquals(203, assertIs<DhtMessage.ErrorMessage>(bad).code)
+    }
+
+    // --- items -------------------------------------------------------------------
+
+    @Test
+    fun items_come_back_with_and_without_a_salt() = dhtTest { scope ->
+        val writer = node(scope, 1)
+        node(scope, 2)
+        node(scope, 3)
+        val reader = node(scope, 4)
+        writer.meet(2, 3)
+        reader.meet(2, 3)
+        val keys = Ed25519.createKeypair(ByteArray(32) { 5 })
+        val salt = "blog".encodeToByteArray()
+
+        val fixed = ImmutableItem.of(Entry.of("fixed"))
+        assertTrue(writer.putItem(fixed) >= 2)
+        assertContentEquals(fixed.bencodedValue, reader.getItem(fixed.target).item?.bencodedValue)
+
+        for (s in listOf(ByteArray(0), salt)) {
+            val item = MutableItem.of(Entry.of("salt ${s.size}"), keys.first, 7, s).apply { sign(keys.second) }
+            assertTrue(writer.putItem(item) >= 2)
+            val found = reader.getItem(keys.first, s)
+            assertContentEquals(item.bencodedValue, found.item?.bencodedValue)
+            assertEquals(7L, found.observedSeq)
+        }
+
+        assertNull(reader.getItem(keys.first, "other".encodeToByteArray()).item)
+        assertNull(reader.getItem(Ed25519.createKeypair(ByteArray(32) { 6 }).first, salt).item)
+
+        // An update replaces the item, and the nodes refuse to go back afterwards.
+        val newer = MutableItem.of(Entry.of("newer"), keys.first, 8, salt).apply { sign(keys.second) }
+        assertTrue(writer.putItem(newer) >= 2)
+        val older = MutableItem.of(Entry.of("older"), keys.first, 6, salt).apply { sign(keys.second) }
+        assertEquals(0, writer.putItem(older))
+        assertEquals(8L, reader.getItem(keys.first, salt).observedSeq)
+        // Nothing newer than what the reader has, so the value is withheld.
+        assertNull(reader.getItem(keys.first, salt, seq = 8).item)
+    }
+
+    @Test
+    fun the_highest_verified_sequence_number_wins() = dhtTest { scope ->
+        val keys = Ed25519.createKeypair(ByteArray(32) { 5 })
+        val salt = "s".encodeToByteArray()
+        fun signed(seq: Long) = MutableItem.of(Entry.of("v$seq"), keys.first, seq, salt).apply { sign(keys.second) }
+        val replies = mapOf(2 to signed(3), 3 to signed(9), 4 to signed(5))
+        for ((n, item) in replies) responder(n) { q, _ ->
+            DhtMessage.buildItemResponse(q.transactionId, id(n), byteArrayOf(1), item)
+        }
+        // This one claims a higher number than its signature covers.
+        responder(5) { q, _ ->
+            DhtMessage.buildItemResponse(q.transactionId, id(5), byteArrayOf(1), signed(4))
+                .also { it["r"]["seq"] = Entry.of(99L) }
+        }
+        val reader = node(scope, 1)
+        reader.meet(2, 3, 4, 5)
+        assertEquals(9L, reader.getItem(keys.first, salt).observedSeq)
+        coroutineContext.cancelChildren()
+    }
+
+    // --- replies from the wrong place ----------------------------------------------
+
+    @Test
+    fun a_reply_from_another_host_or_port_is_ignored_for_every_query() = dhtTest { scope ->
+        val forger = network.host(FakeNetwork.address(66))
+        val samePlaceOtherPort = network.host(FakeNetwork.address(2), 9999)
+        val poison = CompactNode(id(66), DhtEndpoint.of(FakeNetwork.address(66), FakeNetwork.PORT)!!)
+        val victim = FakeNetwork.address(1)
+        val real = DhtEndpoint.of("20.9.9.9", 1)!!
+        val fake = DhtEndpoint.of("20.66.66.66", 1)!!
+        val seen = HashSet<String>()
+
+        responder(2) { q, _ ->
+            seen += when (q.args) {
+                is DhtMessage.Args.FindNode -> "find_node"
+                is DhtMessage.Args.GetPeers -> "get_peers"
+                is DhtMessage.Args.Get -> "get"
+                is DhtMessage.Args.Put -> "put"
+                is DhtMessage.Args.AnnouncePeer -> "announce_peer"
+                is DhtMessage.Args.SampleInfohashes -> "sample_infohashes"
+                else -> "ping"
+            }
+            val t = q.transactionId
+            for (from in listOf(forger, samePlaceOtherPort)) {
+                for (e in listOf(
+                    DhtMessage.buildError(t, "forged"),
+                    DhtMessage.buildPeersResponse(t, id(2), byteArrayOf(6), listOf(fake), listOf(poison)),
+                )) from.send(Bencode.encode(e), victim, FakeNetwork.PORT)
+            }
+            when (q.args) {
+                is DhtMessage.Args.GetPeers -> DhtMessage.buildPeersResponse(t, id(2), byteArrayOf(1), listOf(real))
+                is DhtMessage.Args.Get -> DhtMessage.buildItemResponse(t, id(2), byteArrayOf(1), null)
+                is DhtMessage.Args.SampleInfohashes -> DhtMessage.buildSamplesResponse(t, id(2), listOf(hash), 1, 60)
+                is DhtMessage.Args.FindNode -> DhtMessage.buildNodesResponse(t, id(2))
+                else -> DhtMessage.buildPingResponse(t, id(2))
+            }
+        }
+
+        val node = node(scope, 1)
+        node.meet(2)
+        node.introduce(FakeNetwork.address(2), FakeNetwork.PORT)
+        assertEquals(listOf(real), node.getPeers(hash).peers)
+        assertEquals(1, node.announce(hash, 6881))
+        assertEquals(1, node.putItem(ImmutableItem.of(Entry.of("x"))))
+        assertEquals(listOf(hash), node.sampleInfohashes(FakeNetwork.address(2), FakeNetwork.PORT)?.infohashes)
+
+        assertEquals(setOf("ping", "find_node", "get_peers", "announce_peer", "get", "put", "sample_infohashes"), seen)
+        val known = ArrayList<Sha1Hash>()
+        node.routingTable.forEachNode { known += it.id }
+        assertEquals(listOf(id(2)), known)
+        coroutineContext.cancelChildren()
+    }
+
+    // --- sample_infohashes ---------------------------------------------------------
+
+    @Test
+    fun a_sample_holds_what_is_stored_up_to_the_requested_number() = dhtTest { scope ->
+        node(scope, 1)
+        val client = network.host(FakeNetwork.address(100))
+        suspend fun sample(num: Int?) = assertIs<DhtMessage.Reply.Samples>(
+            assertIs<DhtMessage.Response>(
+                client.ask(1, DhtMessage.buildSampleInfohashesQuery(tid, id(100), hash, num)),
+            ).reply,
+        )
+
+        sample(null).let {
+            assertEquals(emptyList(), it.infoHashes)
+            assertEquals(0L, it.num)
+        }
+
+        val stored = HashSet<Sha1Hash>()
+        for (i in 0 until 25) {
+            val from = network.host(FakeNetwork.address(300 + i))
+            val h = id(100 + i)
+            val announce = DhtMessage.buildAnnouncePeerQuery(tid, id(50), h, 7000, tokenFor(from, h))
+            assertIs<DhtMessage.Response>(from.ask(1, announce))
+            stored += h
+            if (i == 0) assertEquals(listOf(h), sample(null).infoHashes)
+        }
+
+        val full = sample(null)
+        assertEquals(DhtNode.MAX_SAMPLE, full.infoHashes.size)
+        assertEquals(DhtNode.MAX_SAMPLE, full.infoHashes.toSet().size)
+        assertTrue(stored.containsAll(full.infoHashes))
+        assertEquals(25L, full.num)
+        assertEquals(3, sample(3).infoHashes.size)
+        assertEquals(full.infoHashes, sample(1000).infoHashes)
+    }
+
+    private suspend fun tokenFor(from: FakeNetwork.Host, h: Sha1Hash): ByteArray =
+        when (val r = assertIs<DhtMessage.Response>(from.ask(1, DhtMessage.buildGetPeersQuery(tid, id(50), h))).reply) {
+            is DhtMessage.Reply.Peers -> r.token!!
+            is DhtMessage.Reply.Item -> r.token!!
+            else -> error("no token in $r")
+        }
+
+    // --- time ----------------------------------------------------------------------
+
+    @Test
+    fun a_blocked_source_is_let_back_in_when_the_window_ends() = dhtTest { scope ->
+        val time = TestTimeSource()
+        node(scope, 1, time)
+        val client = network.host(FakeNetwork.address(100))
+        repeat(DhtNode.DEFAULT_MAX_QUERIES_PER_SOURCE) { assertNotNull(client.ask(1, ping())) }
+        assertNull(client.ask(1, ping(), waitMillis = 200))
+        assertNotNull(network.host(FakeNetwork.address(101)).ask(1, ping()))
+        time += DhtNode.DOS_WINDOW_SECONDS.seconds
+        assertNotNull(client.ask(1, ping()))
+    }
+
+    @Test
+    fun a_write_token_and_a_stored_peer_expire() = dhtTest { scope ->
+        val time = TestTimeSource()
+        val node = node(scope, 1, time)
+        val client = network.host(FakeNetwork.address(100))
+        val token = tokenFor(client, hash)
+        val announce = DhtMessage.buildAnnouncePeerQuery(tid, id(50), hash, 7000, token)
+
+        time += 5.minutes
+        node.maintain()
+        assertIs<DhtMessage.Response>(client.ask(1, announce)) // the previous secret still counts
+        time += 5.minutes
+        node.maintain()
+        assertIs<DhtMessage.ErrorMessage>(client.ask(1, announce))
+
+        assertEquals(1, node.storage.torrentCount)
+        time += 50.minutes
+        node.maintain()
+        assertEquals(0, node.storage.torrentCount)
+    }
+
+    @Test
+    fun a_node_built_without_a_time_source_uses_real_time() = dhtTest { scope ->
+        val host = network.host(FakeNetwork.address(1))
+        DhtNode(host, id(1), scope).start()
+        val client = network.host(FakeNetwork.address(100))
+        repeat(DhtNode.DEFAULT_MAX_QUERIES_PER_SOURCE + 5) { client.send(Bencode.encode(ping()), host.host, FakeNetwork.PORT) }
+        delay(DhtNode.DOS_WINDOW_SECONDS * 1000 + 1_100)
+        while (client.inbox.tryReceive().isSuccess) Unit
+        assertNotNull(client.ask(1, ping()))
+    }
+
+    // --- concurrency and lifetime ----------------------------------------------------
+
+    @Test
+    fun concurrent_operations_leave_nothing_behind() = dhtTest { scope ->
+        val nodes = (1..12).map { node(scope, it, queryTimeoutMillis = 2_000) }
+        for (n in nodes) n.meet(1, 2, 3)
+        val keys = Ed25519.createKeypair(ByteArray(32))
+        val worker = CoroutineScope(Dispatchers.Default)
+        (0 until 48).map { i ->
+            worker.async {
+                val n = nodes[i % nodes.size]
+                when (i % 6) {
+                    0 -> n.getPeers(id(i))
+                    1 -> n.announce(id(i), 7000)
+                    2 -> n.meet(4, 5)
+                    3 -> n.maintain()
+                    4 -> n.putItem(MutableItem.of(Entry.of("$i"), keys.first, 1, "$i".encodeToByteArray()).apply { sign(keys.second) })
+                    else -> n.restore(n.serialize())
+                }
+            }
+        }.awaitAll()
+        for (n in nodes) assertEquals(0, n.rpc.outstanding())
+        worker.cancel()
+    }
+
+    @Test
+    fun closing_ends_every_outstanding_query_at_once() = dhtTest { scope ->
+        val host = network.host(FakeNetwork.address(1))
+        val node = DhtNode(host, id(1), scope, ownsSocket = true) // 15 s query timeout
+        val loop = node.start()
+        assertEquals(loop, node.start())
+        val queries = ArrayList<DhtMessage.Query>()
+        responder(2) { q, _ ->
+            if (queries.isEmpty()) DhtMessage.buildNodesResponse(q.transactionId, id(2)).also { queries += q }
+            else null.also { queries += q }
+        }
+        node.introduce(FakeNetwork.address(2), FakeNetwork.PORT)
+
+        val started = TimeSource.Monotonic.markNow()
+        val work = listOf<suspend () -> Any?>(
+            { node.getPeers(hash) },
+            { node.announce(hash, 7000) },
+            { node.getItem(hash) },
+            { node.putItem(ImmutableItem.of(Entry.of("x"))) },
+            { node.sampleInfohashes(FakeNetwork.address(2), FakeNetwork.PORT) },
+            { node.maintain() },
+        ).map { op -> scope.async { assertFailsWith<DhtClosedException> { op() } } }
+        while (node.rpc.outstanding() < work.size) delay(5)
+
+        node.close()
+        node.close()
+        work.awaitAll()
+        assertTrue(started.elapsedNow() < 10.seconds)
+        assertEquals(0, node.rpc.outstanding())
+        assertTrue(loop.isCompleted)
+        assertTrue(host.closed)
+
+        // A late reply changes nothing, and every later call says why it fails.
+        val late = DhtMessage.buildPeersResponse(queries.last().transactionId, id(2), null, listOf(DhtEndpoint.of("20.1.1.1", 1)!!))
+        assertEquals(false, node.rpc.dispatchResponse(DhtMessage.parse(Bdecode.decode(Bencode.encode(late)))!!, FakeNetwork.address(2), FakeNetwork.PORT))
+        assertFailsWith<DhtClosedException> { node.getPeers(hash) }
+        assertFailsWith<DhtClosedException> { node.serialize() }
+        coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun a_borrowed_socket_stays_open() = dhtTest { scope ->
+        val host = network.host(FakeNetwork.address(1))
+        val node = DhtNode(host, id(1), scope)
+        node.start()
+        node.close()
+        assertEquals(false, host.closed)
+    }
+
+    @Test
+    fun cancelling_the_caller_cancels_the_query() = dhtTest { scope ->
+        val node = node(scope, 1, queryTimeoutMillis = 60_000)
+        val call = scope.launch { node.introduce(FakeNetwork.address(9), FakeNetwork.PORT) }
+        while (node.rpc.outstanding() == 0) delay(5)
+        call.cancel()
+        while (node.rpc.outstanding() != 0) delay(5)
+        assertEquals(0, node.getPeers(hash).peers.size) // the node itself is fine
+    }
+}

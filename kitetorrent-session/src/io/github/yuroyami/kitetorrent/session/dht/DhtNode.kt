@@ -6,10 +6,13 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
+import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.dht.CompactNode
-import io.github.yuroyami.kitetorrent.dht.CompactNodes
 import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtItem
+import io.github.yuroyami.kitetorrent.dht.DhtItems
 import io.github.yuroyami.kitetorrent.dht.DhtKeySizes
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.dht.DhtStorage
@@ -23,15 +26,20 @@ import io.github.yuroyami.kitetorrent.dht.generateRandomId
 import io.github.yuroyami.kitetorrent.dht.verifyId
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.UdpPacket
+import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import io.github.yuroyami.kitetorrent.crypto.SecureRandom
-import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 
 /**
  * A live Kademlia DHT node (BEP-5). This is the networked half of the DHT. It wires the
@@ -43,23 +51,34 @@ import io.github.yuroyami.kitetorrent.crypto.SystemRandom
  * discovery ([getPeers]) and re-announcing ourselves ([announce]); plus it answers
  * inbound queries so we are a good citizen of the network.
  *
- * @param clock supplies epoch-seconds for storage expiry and token rotation. The core is
- *   clockless, so the platform passes one in (`{ System.currentTimeMillis()/1000 }`).
+ * **Threading.** libtorrent runs its DHT on one strand. This does the same: every operation, the
+ * receive loop included, runs on a dispatcher limited to one worker, so the routing table, the
+ * storage and the pending queries are never touched by two threads at once. The public suspend
+ * functions hop onto that dispatcher and can be called from anywhere.
+ *
+ * **Lifetime.** The node runs in a child of [scope] and holds that scope open until [close]. After
+ * [close] returns nothing runs any more, and every operation throws [DhtClosedException].
+ *
+ * @param socket carries the datagrams. It stays open after [close] unless [ownsSocket] is set.
+ * @param routingTable belongs to the node once passed in. Do not touch it from outside.
+ * @param storage belongs to the node once passed in. Do not touch it from outside.
+ * @param timeSource measures how long ago things happened, for expiry and rate windows. Nothing
+ *   here needs the time of day.
  */
 class DhtNode(
     private val socket: DatagramTransport,
     nodeId: Sha1Hash,
-    private val scope: CoroutineScope,
-    val routingTable: RoutingTable = RoutingTable(nodeId, K_BUCKET),
-    val storage: DhtStorage = DhtStorage(),
+    scope: CoroutineScope,
+    internal val routingTable: RoutingTable = RoutingTable(nodeId, K_BUCKET),
+    internal val storage: DhtStorage = DhtStorage(),
     private val tokens: DhtTokens = DhtTokens(),
-    private val clock: () -> Long = { 0L },
+    timeSource: TimeSource = TimeSource.Monotonic,
     /**
      * BEP-42 secure node-id enforcement (`enforce_node_id`). When true, a node whose id
-     * does not derive from its source IP is kept out of the routing table. This makes
-     * Sybil attacks harder. It is off by default for compatibility with the many legacy
-     * nodes that do not use secure ids. Hostnames cannot be verified, so they are always
-     * allowed.
+     * does not derive from its source IP is kept out of the routing table and its replies are
+     * ignored. This makes Sybil attacks harder. It is off by default for compatibility with the
+     * many legacy nodes that do not use secure ids. Hostnames cannot be verified, so they are
+     * always allowed.
      */
     private var enforceNodeId: Boolean = false,
     /**
@@ -70,25 +89,83 @@ class DhtNode(
     private var readOnly: Boolean = false,
     /** Source of transaction ids, secure ids and bucket-refresh targets. */
     private val random: SecureRandom = SystemRandom,
+    /** Whether [close] also closes [socket]. */
+    private val ownsSocket: Boolean = false,
+    /** How long to wait for the reply to one query. */
+    queryTimeoutMillis: Long = DhtRpc.DEFAULT_TIMEOUT_MILLIS,
 ) {
-    /** Our own node id (`m_id`). Mutable so [enableSecureId] can re-derive it from our IP. */
+    /** Our own node id (`m_id`). [enableSecureId] re-derives it from our external address. */
+    @Volatile
     var nodeId: Sha1Hash = nodeId
         private set
 
-    private val rpc = DhtRpc(socket, random)
+    private val started = timeSource.markNow()
+
+    /** Seconds since the node was created. */
+    private fun now(): Long = started.elapsedNow().inWholeSeconds
+
+    private val job = SupervisorJob(scope.coroutineContext[Job])
+    private val confined =
+        CoroutineScope(scope.coroutineContext + job + Dispatchers.Default.limitedParallelism(1))
+    private var receiving: Job? = null
+
+    internal val rpc = DhtRpc(socket, random, queryTimeoutMillis)
 
     /**
-     * Per-source datagram counters for a simple denial-of-service guard. This is a
-     * reduced version of the `dos_blocker` in `node.cpp`. [maintain] resets the counters
-     * every [DOS_WINDOW_SECONDS]. A source that exceeds [maxQueriesPerSource] inside one
-     * window is ignored until the next reset.
+     * Per-source query counters for a simple denial-of-service guard. This is a reduced version
+     * of the `dos_blocker` in `node.cpp`. A source that sends more than
+     * [DEFAULT_MAX_QUERIES_PER_SOURCE] queries within [DOS_WINDOW_SECONDS] is ignored until the
+     * window ends.
      */
     private val sourceQueryCounts = HashMap<String, Int>()
-    private var dosWindowStart = clock()
+    private var dosWindowStart = 0L
+    private var lastTokenRotate = 0L
+    private var lastStorageTick = 0L
 
-    /** Add a node to the routing table, subject to the BEP-42 [enforceNodeId] gate. */
-    private fun sawNode(id: Sha1Hash, host: String, port: Int, rtt: Int) {
-        if (dhtNodeAccepted(id, host, enforceNodeId)) routingTable.nodeSeen(id, host, port, rtt)
+    /** The info-hashes given out for BEP-51, kept for [SAMPLE_INFOHASHES_INTERVAL]. */
+    private var sample: List<Sha1Hash> = emptyList()
+    private var sampledAt = 0L
+
+    /** Run [block] on the node's own dispatcher, ending with the node or with the caller. */
+    private suspend fun <T> onNode(block: suspend CoroutineScope.() -> T): T {
+        if (!job.isActive) throw DhtClosedException()
+        val work = confined.async(block = block)
+        try {
+            return work.await()
+        } catch (e: CancellationException) {
+            work.cancel()
+            // Tell a cancelled caller apart from a closed node.
+            currentCoroutineContext().ensureActive()
+            throw if (job.isActive) e else DhtClosedException()
+        }
+    }
+
+    /**
+     * Stop the node: no datagram is read any more, every query and lookup ends at once, and the
+     * call returns when all of it has. Closes the socket if the node owns it. Calling it again
+     * does nothing.
+     */
+    suspend fun close() {
+        cancel()
+        job.join()
+    }
+
+    /** [close] without waiting for the running work to unwind. */
+    internal fun cancel() {
+        job.cancel()
+        if (ownsSocket) socket.close()
+    }
+
+    /**
+     * A node confirmed itself by answering us. Only then is it recorded as seen; anything that
+     * merely arrived from an address, or was named by someone else, goes through [heardAbout].
+     */
+    private fun sawNode(id: Sha1Hash, host: String, port: Int) {
+        if (dhtNodeAccepted(id, host, enforceNodeId)) routingTable.nodeSeen(id, host, port, RTT_OK)
+    }
+
+    private fun heardAbout(id: Sha1Hash, host: String, port: Int) {
+        if (dhtNodeAccepted(id, host, enforceNodeId)) routingTable.heardAbout(id, host, port)
     }
 
     /** Peers found for an info-hash, plus the closest responders + their write tokens (for announce). */
@@ -97,110 +174,120 @@ class DhtNode(
         val closestWithTokens: List<Pair<CompactNode, ByteArray>>,
     )
 
-    /** Start the inbound receive loop. Responses are routed to RPC waiters; queries are answered. */
-    fun start(): Job = scope.launch {
-        while (isActive) {
-            val pkt = try {
+    /**
+     * Start the inbound receive loop. Responses are routed to the queries waiting for them;
+     * queries are answered. Calling it again returns the same loop.
+     */
+    fun start(): Job = receiving ?: confined.launch {
+        while (true) {
+            val packet = try {
                 socket.receive()
             } catch (_: Throwable) {
                 break // socket closed
             }
-            val raw = Bdecode.decodePrefixOrNull(pkt.data, BdecodeLimits.DATAGRAM)?.node
-            val msg = raw?.let { DhtMessage.parse(it) }
-            if (msg != null) rpc.dispatchResponse(msg)
-            if (msg is DhtMessage.Query) {
-                // BEP-43: a read-only node never answers queries (it only listens).
-                if (readOnly) continue
-                // dos_blocker-lite: drop queries from a source flooding us this window.
-                if (!admitQuerySource(pkt.host)) continue
-                runCatching { handleQuery(msg, pkt.host, pkt.port) }
-            } else if (msg == null && raw != null) {
-                // DhtMessage.parse returns null for queries it doesn't model (e.g.
-                // sample_infohashes, BEP-51). Salvage those at the raw level.
-                if (readOnly) continue
-                if (!admitQuerySource(pkt.host)) continue
-                runCatching { handleRawQuery(raw, pkt.host, pkt.port) }
+            // One bad datagram must never end the loop, whatever it managed to trip over.
+            try {
+                handleDatagram(packet)
+            } catch (_: Throwable) {
+                ensureActive()
             }
         }
+    }.also { receiving = it }
+
+    private suspend fun handleDatagram(packet: UdpPacket) {
+        val raw = Bdecode.decodePrefixOrNull(packet.data, BdecodeLimits.DATAGRAM)?.node ?: return
+        val message = DhtMessage.parse(raw) ?: return
+        if (message !is DhtMessage.Query) {
+            rpc.dispatchResponse(message, packet.host, packet.port)
+            return
+        }
+        // BEP-43: a read-only node never answers queries (it only listens).
+        if (readOnly || !admitQuerySource(packet.host)) return
+        handleQuery(message, packet.host, packet.port)
     }
 
     // --- client side -------------------------------------------------------------
 
-    /** Ping the router nodes, pull their neighbours, then self-lookup to fill the table. */
-    suspend fun bootstrap(routers: List<Pair<String, Int>>) {
-        coroutineScope {
-            routers.map { (h, p) ->
-                async {
-                    val resp = rpc.query(h, p) { tid -> DhtMessage.buildFindNodeQuery(tid, nodeId, nodeId) }
-                    if (resp != null) absorbNodes(resp, h, p)
-                }
-            }.awaitAll()
-        }
+    /** Ask the router nodes for their neighbours, then look ourselves up to fill the table. */
+    suspend fun bootstrap(routers: List<Pair<String, Int>>): Unit = onNode {
+        routers.map { (host, port) ->
+            async {
+                val response = ask(host, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
+                if (response != null) absorbNodes(response, host, port)
+            }
+        }.awaitAll()
         lookup(nodeId) // populate the routing table around our own id
     }
 
-    /** Iterative get_peers traversal toward [infoHash]; returns the swarm peers it found. */
-    suspend fun getPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult {
-        val state = TraversalState(infoHash)
-        seed(state, infoHash)
-
-        val peers = LinkedHashSet<DhtEndpoint>()
-        val tokenByNode = HashMap<Sha1Hash, ByteArray>()
-        var rounds = 0
-        while (!state.isDone() && rounds++ < maxRounds) {
-            val batch = state.next()
-            if (batch.isEmpty()) break
-            coroutineScope {
-                batch.map { c ->
-                    async {
-                        val ep = c.node.endpoint
-                        val resp = rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                            withWant(DhtMessage.buildGetPeersQuery(tid, nodeId, infoHash))
-                        }
-                        if (resp == null) {
-                            state.fail(c)
-                            nodeFailed(c.node)
-                        } else {
-                            state.alive(c)
-                            sawNode(resp.nodeId, ep.addressLiteral(), ep.port, RTT_OK)
-                            val reply = resp.reply
-                            if (reply is DhtMessage.Reply.Peers) {
-                                peers.addAll(reply.values)
-                                state.addAll(reply.nodes)
-                                state.addAll(reply.nodes6) // BEP-32: consume nodes6
-                                reply.token?.let { tokenByNode[c.node.id] = it }
-                            } else if (reply is DhtMessage.Reply.Nodes) {
-                                state.addAll(reply.nodes)
-                                state.addAll(reply.nodes6)
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-
-        val closest = state.closestAlive().mapNotNull { node ->
-            tokenByNode[node.id]?.let { node to it }
-        }
-        return GetPeersResult(peers.toList(), closest)
+    /** Ping the node at [host]:[port], and remember it if it answers. */
+    suspend fun introduce(host: String, port: Int): Unit = onNode {
+        val response = ask(host, port) { DhtMessage.buildPingQuery(it, nodeId) }
+        if (response != null) sawNode(response.nodeId, host, port)
     }
 
-    /** Announce that we are a peer for [infoHash] on [port] to the closest nodes that gave us a token. */
-    suspend fun announce(infoHash: Sha1Hash, port: Int) {
-        val result = getPeers(infoHash)
-        coroutineScope {
-            result.closestWithTokens.map { (node, token) ->
-                async {
-                    val ep = node.endpoint
-                    rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                        DhtMessage.buildAnnouncePeerQuery(tid, nodeId, infoHash, port, token)
-                    }
+    /** Iterative get_peers traversal toward [infoHash]; returns the swarm peers it found. */
+    suspend fun getPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult =
+        onNode { findPeers(infoHash, maxRounds) }
+
+    private suspend fun findPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult {
+        val peers = LinkedHashSet<DhtEndpoint>()
+        val tokenByNode = HashMap<Sha1Hash, ByteArray>()
+        val state = traverse(
+            infoHash, maxRounds,
+            query = { withWant(DhtMessage.buildGetPeersQuery(it, nodeId, infoHash)) },
+        ) { node, response ->
+            val reply = response.reply
+            val token = when (reply) {
+                is DhtMessage.Reply.Peers -> reply.token
+                is DhtMessage.Reply.Item -> reply.token // no peers, only closer nodes
+                else -> null
+            }
+            if (token != null) tokenByNode[node.id] = token
+            if (reply is DhtMessage.Reply.Peers) {
+                val fromLocal = node.endpoint.toPeerAddress()?.isLocal == true
+                for (peer in reply.values) {
+                    if (peers.size >= MAX_PEERS_PER_LOOKUP) break
+                    if (TraversalState.isReachable(peer, fromLocal)) peers.add(peer)
                 }
-            }.awaitAll()
+            }
         }
+        return GetPeersResult(peers.toList(), state.closestAlive().withTokens(tokenByNode))
+    }
+
+    /**
+     * Announce that we are a peer for [infoHash] on [port] to the closest nodes that gave us a
+     * token. Returns how many of them accepted.
+     */
+    suspend fun announce(infoHash: Sha1Hash, port: Int): Int = onNode {
+        findPeers(infoHash).closestWithTokens.map { (node, token) ->
+            async {
+                val ep = node.endpoint
+                ask(ep.addressLiteral(), ep.port) {
+                    DhtMessage.buildAnnouncePeerQuery(it, nodeId, infoHash, port, token)
+                }
+            }
+        }.awaitAll().count { it != null }
     }
 
     private suspend fun lookup(target: Sha1Hash, maxRounds: Int = 12) {
+        traverse(
+            target, maxRounds,
+            query = { withWant(DhtMessage.buildFindNodeQuery(it, nodeId, target)) },
+        ) { node, response ->
+            absorbNodes(response, node.endpoint.addressLiteral(), node.endpoint.port)
+        }
+    }
+
+    /**
+     * Walk toward [target], asking the closest known nodes first and following the closer ones
+     * each reply names. [onReply] sees every usable reply.
+     */
+    private suspend fun traverse(
+        target: Sha1Hash,
+        maxRounds: Int,
+        query: (ByteArray) -> Entry,
+        onReply: (CompactNode, DhtMessage.Response) -> Unit,
+    ): TraversalState {
         val state = TraversalState(target)
         seed(state, target)
         var rounds = 0
@@ -208,28 +295,48 @@ class DhtNode(
             val batch = state.next()
             if (batch.isEmpty()) break
             coroutineScope {
-                batch.map { c ->
-                    async {
-                        val ep = c.node.endpoint
-                        val resp = rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                            withWant(DhtMessage.buildFindNodeQuery(tid, nodeId, target))
-                        }
-                        if (resp == null) {
-                            state.fail(c)
-                            nodeFailed(c.node)
-                        } else {
-                            state.alive(c)
-                            absorbNodes(resp, ep.addressLiteral(), ep.port)
-                            (resp.reply as? DhtMessage.Reply.Nodes)?.let {
-                                state.addAll(it.nodes)
-                                state.addAll(it.nodes6) // BEP-32
-                            }
-                        }
+                for (c in batch) launch {
+                    val ep = c.node.endpoint
+                    val host = ep.addressLiteral()
+                    val response = ask(host, ep.port, query)
+                    // A different id is a different node: the one we wanted is gone.
+                    if (response == null || response.nodeId != c.id) {
+                        state.fail(c)
+                        nodeFailed(c.node)
+                        if (response != null) sawNode(response.nodeId, host, ep.port)
+                        return@launch
                     }
-                }.awaitAll()
+                    if (!dhtNodeAccepted(response.nodeId, host, enforceNodeId)) {
+                        state.fail(c)
+                        return@launch
+                    }
+                    state.alive(c)
+                    sawNode(response.nodeId, host, ep.port)
+                    val (nodes, nodes6) = nodesIn(response)
+                    state.addReply(ep, nodes, nodes6) // BEP-32: both families
+                    onReply(c.node, response)
+                }
             }
         }
+        return state
     }
+
+    /**
+     * One query to one node. A timeout, a refusal and a network error all mean the same to a
+     * lookup, that this node was no help, so all of them come back as null.
+     */
+    private suspend fun ask(host: String, port: Int, query: (ByteArray) -> Entry): DhtMessage.Response? =
+        try {
+            rpc.query(host, port) { tid ->
+                query(tid).also { if (readOnly) it["ro"] = Entry.of(1L) }
+            }
+        } catch (_: Throwable) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+
+    private fun List<CompactNode>.withTokens(tokens: Map<Sha1Hash, ByteArray>): List<Pair<CompactNode, ByteArray>> =
+        mapNotNull { node -> tokens[node.id]?.let { node to it } }
 
     private fun seed(state: TraversalState, target: Sha1Hash) {
         for (entry in routingTable.findNode(target, K_BUCKET)) {
@@ -238,15 +345,24 @@ class DhtNode(
         }
     }
 
-    private fun absorbNodes(resp: DhtMessage.Response, host: String, port: Int) {
-        sawNode(resp.nodeId, host, port, RTT_OK)
-        val nodes: List<CompactNode> = when (val r = resp.reply) {
-            is DhtMessage.Reply.Nodes -> r.nodes + r.nodes6
-            is DhtMessage.Reply.Peers -> r.nodes + r.nodes6
-            is DhtMessage.Reply.Item -> r.nodes + r.nodes6
-            else -> emptyList()
+    private fun nodesIn(response: DhtMessage.Response): Pair<List<CompactNode>, List<CompactNode>> =
+        when (val r = response.reply) {
+            is DhtMessage.Reply.Nodes -> r.nodes to r.nodes6
+            is DhtMessage.Reply.Peers -> r.nodes to r.nodes6
+            is DhtMessage.Reply.Item -> r.nodes to r.nodes6
+            is DhtMessage.Reply.Samples -> r.nodes to r.nodes6
+            DhtMessage.Reply.Pong -> emptyList<CompactNode>() to emptyList()
         }
-        for (n in nodes) sawNode(n.id, n.endpoint.addressLiteral(), n.endpoint.port, RTT_UNKNOWN)
+
+    private fun absorbNodes(response: DhtMessage.Response, host: String, port: Int) {
+        sawNode(response.nodeId, host, port)
+        val fromLocal = PeerAddress.parseOrNull(host)?.isLocal == true
+        val (nodes, nodes6) = nodesIn(response)
+        val limit = TraversalState.MAX_NODES_PER_REPLY
+        for (n in nodes.take(limit) + nodes6.take(limit)) {
+            if (n.id == nodeId || !TraversalState.isReachable(n.endpoint, fromLocal)) continue
+            heardAbout(n.id, n.endpoint.addressLiteral(), n.endpoint.port)
+        }
     }
 
     /**
@@ -272,33 +388,36 @@ class DhtNode(
     // --- server side: answer inbound queries -------------------------------------
 
     private suspend fun handleQuery(query: DhtMessage.Query, host: String, port: Int) {
-        sawNode(query.nodeId, host, port, RTT_UNKNOWN)
-        val addrBytes = PeerAddress.parseOrNull(host)?.bytes ?: ByteArray(0)
+        // Anyone can write any source address on a query, so it is hearsay until the node answers us.
+        if (!query.readOnly) heardAbout(query.nodeId, host, port)
+        val address = PeerAddress.parseOrNull(host)?.bytes ?: ByteArray(0)
         val tid = query.transactionId
 
-        val response: io.github.yuroyami.kitetorrent.bencode.Entry = when (val a = query.args) {
+        val response: Entry = when (val a = query.args) {
             DhtMessage.Args.Ping -> DhtMessage.buildPingResponse(tid, nodeId)
 
-            is DhtMessage.Args.FindNode ->
-                DhtMessage.buildNodesResponse(tid, nodeId, closestCompact(a.target))
+            is DhtMessage.Args.FindNode -> {
+                val (nodes, nodes6) = closestCompact(a.target)
+                DhtMessage.buildNodesResponse(tid, nodeId, nodes, nodes6)
+            }
 
             is DhtMessage.Args.GetPeers -> {
-                val token = tokens.generate(addrBytes, a.infoHash)
-                val stored = storage.getPeers(a.infoHash, wantV4 = true, now = clock(), noseed = a.noseed)
+                val peers = storage.getPeers(
+                    a.infoHash, wantV4 = address.size == 4, now = now(), noseed = a.noseed,
+                )?.peers.orEmpty()
+                val (nodes, nodes6) = closestCompact(a.infoHash)
                 DhtMessage.buildPeersResponse(
-                    tid, nodeId, token,
-                    values = stored?.peers ?: emptyList(),
-                    nodes = if (stored?.peers.isNullOrEmpty()) closestCompact(a.infoHash) else emptyList(),
+                    tid, nodeId, tokens.generate(address, a.infoHash), peers, nodes, nodes6,
                 )
             }
 
             is DhtMessage.Args.AnnouncePeer -> {
-                if (tokens.verify(a.token, addrBytes, a.infoHash)) {
-                    val p = if (a.impliedPort) port else a.port
-                    DhtEndpoint.of(host, p)?.let { storage.announcePeer(a.infoHash, it, clock(), a.seed, a.name) }
+                if (tokens.verify(a.token, address, a.infoHash)) {
+                    val endpoint = DhtEndpoint.of(host, if (a.impliedPort) port else a.port)
+                    if (endpoint != null) storage.announcePeer(a.infoHash, endpoint, now(), a.seed, a.name)
                     DhtMessage.buildPingResponse(tid, nodeId) // bare {id} ack
                 } else {
-                    DhtMessage.buildError(tid, "bad token", 203)
+                    DhtMessage.buildError(tid, "bad token")
                 }
             }
 
@@ -306,8 +425,6 @@ class DhtNode(
             // a write token, and the closest nodes. Port of the `get` branch of
             // node::incoming_request.
             is DhtMessage.Args.Get -> {
-                val token = tokens.generate(addrBytes, a.target)
-                val nodes = closestCompact(a.target)
                 val item: DhtItem? = if (a.seq == null) {
                     storage.getImmutableItem(a.target) ?: storage.getMutableItem(a.target)
                 } else {
@@ -317,176 +434,156 @@ class DhtNode(
                 val storedSeq: Long? = (item as? MutableItem)?.seq
                 val reqSeq = a.seq
                 val includeValue = reqSeq == null || storedSeq == null || storedSeq > reqSeq
-                DhtMessage.buildItemResponse(tid, nodeId, token, item, nodes, includeValue = includeValue)
+                val (nodes, nodes6) = closestCompact(a.target)
+                DhtMessage.buildItemResponse(
+                    tid, nodeId, tokens.generate(address, a.target), item, nodes, nodes6, includeValue,
+                )
             }
 
             // BEP-44 put: verify the write token, validate the item, store it (with
             // CAS / old-sequence checks for a mutable put). Port of the `put` branch.
-            is DhtMessage.Args.Put -> handlePut(tid, a, addrBytes)
+            is DhtMessage.Args.Put -> handlePut(tid, a, address)
 
-            else -> DhtMessage.buildError(tid, "method unknown", 204)
+            is DhtMessage.Args.SampleInfohashes -> {
+                val (nodes, nodes6) = closestCompact(a.target)
+                DhtMessage.buildSamplesResponse(
+                    tid, nodeId, sampleStored().take(a.num ?: MAX_SAMPLE), storage.torrentCount,
+                    SAMPLE_INFOHASHES_INTERVAL, tokens.generate(address, a.target), nodes, nodes6,
+                )
+            }
+
+            is DhtMessage.Args.Invalid -> DhtMessage.buildError(tid, a.reason, a.code)
         }
         socket.send(Bencode.encode(response), host, port)
     }
 
     /**
-     * Answer a BEP-44 `put`. Mirrors `node::incoming_request`'s `put` branch: token
-     * verification first (against the item's target), then a size/salt sanity pass, then
-     * the immutable/mutable store. A mutable put honours `cas` (301 mismatch) and the
-     * monotonic-sequence rule (302 old sequence). On success the bare `{id}` ack is sent.
+     * Up to [MAX_SAMPLE] of the stored info-hashes, picked at random. BEP-51 wants the same
+     * answer for the whole advertised interval, so the pick is redrawn only when the interval is
+     * over, or when it was short and there is more to give now.
+     */
+    private fun sampleStored(): List<Sha1Hash> {
+        val stale = now() - sampledAt >= SAMPLE_INFOHASHES_INTERVAL
+        val short = sample.size < minOf(MAX_SAMPLE, storage.torrentCount)
+        if (stale || short) {
+            val pool = storage.infoHashes().toMutableList()
+            val count = minOf(MAX_SAMPLE, pool.size)
+            for (i in 0 until count) {
+                val j = i + random.nextInt(pool.size - i)
+                pool[i] = pool[j].also { pool[j] = pool[i] }
+            }
+            sample = pool.subList(0, count).toList()
+            sampledAt = now()
+        }
+        return sample
+    }
+
+    /**
+     * Answer a BEP-44 `put`. Mirrors `node::incoming_request`'s `put` branch. The parser has
+     * already checked shape and sizes; here the write token comes first, because it is cheap
+     * and only then is a signature worth checking. A mutable put honours `cas` (301 mismatch)
+     * and the monotonic-sequence rule (302 old sequence). On success the bare `{id}` ack is sent.
      */
     private fun handlePut(tid: ByteArray, a: DhtMessage.Args.Put, addrBytes: ByteArray): Entry {
         val item = a.item
         // The token is bound to the item's target (info-hash slot), as in libtorrent.
         if (!tokens.verify(a.token, addrBytes, item.target)) {
-            return DhtMessage.buildError(tid, "invalid token", 203)
-        }
-        if (item.bencodedValue.isEmpty() || item.bencodedValue.size > DhtKeySizes.MAX_VALUE_LEN) {
-            return DhtMessage.buildError(tid, "message too big", 205)
+            return DhtMessage.buildError(tid, "invalid token")
         }
         when (item) {
-            is ImmutableItem -> storage.putImmutableItem(item, clock())
+            is ImmutableItem -> storage.putImmutableItem(item, now())
             is MutableItem -> {
-                if (item.salt.size > DhtKeySizes.MAX_SALT_LEN) {
-                    return DhtMessage.buildError(tid, "salt too big", 207)
-                }
-                if (item.seq < 0L) {
-                    return DhtMessage.buildError(tid, "invalid (negative) sequence number", 203)
-                }
                 if (!item.verify()) {
-                    return DhtMessage.buildError(tid, "invalid signature", 206)
+                    return DhtMessage.buildError(tid, "invalid signature", DhtMessage.ERROR_INVALID_SIGNATURE)
                 }
                 val itemSeq = storage.getMutableItemSeq(item.target)
                 if (itemSeq != null) {
                     if (a.cas != null && itemSeq != a.cas) {
-                        return DhtMessage.buildError(tid, "CAS mismatch", 301)
+                        return DhtMessage.buildError(tid, "CAS mismatch", DhtMessage.ERROR_CAS_MISMATCH)
                     }
                     if (itemSeq > item.seq) {
-                        return DhtMessage.buildError(tid, "old sequence number", 302)
+                        return DhtMessage.buildError(tid, "old sequence number", DhtMessage.ERROR_OLD_SEQUENCE)
                     }
                 }
-                storage.putMutableItem(item, clock())
+                storage.putMutableItem(item, now())
             }
         }
         return DhtMessage.buildPingResponse(tid, nodeId) // bare {id} ack
     }
 
-    private fun closestCompact(target: Sha1Hash): List<CompactNode> =
-        routingTable.findNode(target, K_BUCKET).mapNotNull { e ->
-            DhtEndpoint.of(e.host, e.port)?.let { CompactNode(e.id, it) }
-        }
-
-    /**
-     * Answer a query [DhtMessage.parse] could not model. The only such query is
-     * `sample_infohashes` (BEP-51). The reply carries `interval`, `num` (how many
-     * info-hashes we track), an empty `samples` blob, the write token and the closest
-     * nodes. That is a valid response even when we cannot enumerate the stored
-     * info-hashes.
-     */
-    private suspend fun handleRawQuery(raw: BdecodeNode, host: String, port: Int) {
-        if (raw.type != BdecodeNode.Type.DICT) return
-        if (raw.dictFindStringValue("y") != "q") return
-        val name = raw.dictFindStringValue("q")
-        val tNode = raw.dictFindString("t")
-        if (!tNode.isValid) return
-        val tid = tNode.stringBytes()
-        val a = raw.dictFindDict("a")
-        if (!a.isValid) return
-        val idNode = a.dictFindString("id")
-        if (idNode.isValid && idNode.stringLength() == NODE_ID_SIZE) {
-            sawNode(Sha1Hash.of(idNode.stringBytes()), host, port, RTT_UNKNOWN)
-        }
-        if (name != "sample_infohashes") {
-            socket.send(Bencode.encode(DhtMessage.buildError(tid, "unknown message", 204)), host, port)
-            return
-        }
-        val targetNode = a.dictFindString("target")
-        if (!targetNode.isValid || targetNode.stringLength() != NODE_ID_SIZE) {
-            socket.send(Bencode.encode(DhtMessage.buildError(tid, "invalid arguments", 203)), host, port)
-            return
-        }
-        val target = Sha1Hash.of(targetNode.stringBytes())
-        val addrBytes = PeerAddress.parseOrNull(host)?.bytes ?: ByteArray(0)
-        val reply = Entry.dict()
-        reply["t"] = Entry.of(tid)
-        reply["y"] = Entry.of("r")
-        val r = Entry.dict()
-        r["id"] = Entry.of(nodeId.toByteArray())
-        r["token"] = Entry.of(tokens.generate(addrBytes, target))
-        r["interval"] = Entry.of(SAMPLE_INFOHASHES_INTERVAL.toLong())
-        r["num"] = Entry.of(storage.torrentCount.toLong())
-        r["samples"] = Entry.of(ByteArray(0)) // we don't enumerate stored info-hashes
-        val nodes = closestCompact(target)
-        if (nodes.isNotEmpty()) r["nodes"] = Entry.of(CompactNodes.encode(nodes))
-        reply["r"] = r
-        socket.send(Bencode.encode(reply), host, port)
-    }
+    /** The closest nodes we know, split into the lists for `nodes` and `nodes6`. */
+    private fun closestCompact(target: Sha1Hash): Pair<List<CompactNode>, List<CompactNode>> =
+        routingTable.findNode(target, K_BUCKET)
+            .mapNotNull { e -> DhtEndpoint.of(e.host, e.port)?.let { CompactNode(e.id, it) } }
+            .partition { it.endpoint.isV4 }
 
     // --- BEP-44 immutable / mutable get & put ------------------------------------
 
     /**
-     * Fetch a BEP-44 item from the DHT. This is the client port of `node::get_item`
-     * and its traversal. Runs a `get` traversal toward [target], merging closer
-     * nodes from each reply, and returns the best item found (the highest-`seq` verified
-     * mutable item, or the immutable item) together with the closest responders and their
-     * write tokens (so a follow-up [putItem] can re-publish without a second lookup).
-     *
-     * @param mutableSeq if non-null, an optional `seq` hint to add to the query so peers
-     *   may withhold a value the caller already has.
+     * Fetch the immutable BEP-44 item stored under [target]. A value counts only if it hashes to
+     * [target].
      */
-    suspend fun getItem(target: Sha1Hash, mutableSeq: Long? = null, maxRounds: Int = 12): GetItemResult {
-        val state = TraversalState(target)
-        seed(state, target)
-
-        var best: DhtItem? = null
-        var bestSeq = Long.MIN_VALUE
-        val tokenByNode = HashMap<Sha1Hash, ByteArray>()
-        var rounds = 0
-        while (!state.isDone() && rounds++ < maxRounds) {
-            val batch = state.next()
-            if (batch.isEmpty()) break
-            coroutineScope {
-                batch.map { c ->
-                    async {
-                        val ep = c.node.endpoint
-                        val resp = rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                            withWant(DhtMessage.buildGetQuery(tid, nodeId, target, mutableSeq))
-                        }
-                        if (resp == null) {
-                            state.fail(c)
-                            nodeFailed(c.node)
-                        } else {
-                            state.alive(c)
-                            sawNode(resp.nodeId, ep.addressLiteral(), ep.port, RTT_OK)
-                            val reply = resp.reply
-                            if (reply is DhtMessage.Reply.Item) {
-                                state.addAll(reply.nodes)
-                                state.addAll(reply.nodes6)
-                                reply.token?.let { tokenByNode[c.node.id] = it }
-                                reply.item?.let { item ->
-                                    val seq = (item as? MutableItem)?.seq ?: 0L
-                                    if (best == null || seq > bestSeq) {
-                                        best = item
-                                        bestSeq = seq
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-        val closest = state.closestAlive().mapNotNull { node ->
-            tokenByNode[node.id]?.let { node to it }
-        }
-        return GetItemResult(best, closest, if (bestSeq == Long.MIN_VALUE) null else bestSeq)
+    suspend fun getItem(target: Sha1Hash, maxRounds: Int = 12): GetItemResult = onNode {
+        val found = findItem(target, null, maxRounds) { it.immutable(target) }
+        GetItemResult(found.item, found.nodes.map { it.node to it.token }, null)
     }
 
     /**
-     * Result of [getItem]: the best item found (or null), the closest token-bearing nodes,
-     * and [observedSeq], the highest mutable sequence number seen across responders. Use
-     * that as the `cas` value for a following mutable [putItem]. It is null if nothing
-     * was found.
+     * Fetch the mutable BEP-44 item that [publicKey] signed under [salt]. Replies do not carry the
+     * salt, so it has to be known here; the target follows from the two. Of the replies whose
+     * signature checks out, the one with the highest sequence number wins.
+     *
+     * @param seq if given, nodes that hold nothing newer than this withhold the value.
+     */
+    suspend fun getItem(
+        publicKey: ByteArray,
+        salt: ByteArray = ByteArray(0),
+        seq: Long? = null,
+        maxRounds: Int = 12,
+    ): GetItemResult {
+        require(salt.size <= DhtKeySizes.MAX_SALT_LEN) { "salt must be at most ${DhtKeySizes.MAX_SALT_LEN} bytes" }
+        val target = DhtItems.mutableTargetId(publicKey, salt)
+        return onNode {
+            val found = findItem(target, seq, maxRounds) { it.mutable(publicKey, salt) }
+            GetItemResult(
+                found.item,
+                found.nodes.map { it.node to it.token },
+                (found.item as MutableItem?)?.seq,
+            )
+        }
+    }
+
+    /** A node that will take a `put`, and the sequence number it says it holds. */
+    private class StorageNode(val node: CompactNode, val token: ByteArray, val seq: Long?)
+
+    private class FoundItem(val item: DhtItem?, val nodes: List<StorageNode>)
+
+    /** Run a `get` traversal. [authenticate] turns a received value into the wanted item, or null. */
+    private suspend fun findItem(
+        target: Sha1Hash,
+        seq: Long?,
+        maxRounds: Int,
+        authenticate: (DhtMessage.ReceivedValue) -> DhtItem?,
+    ): FoundItem {
+        var best: DhtItem? = null
+        val storageNodes = HashMap<Sha1Hash, StorageNode>()
+        val state = traverse(
+            target, maxRounds,
+            query = { withWant(DhtMessage.buildGetQuery(it, nodeId, target, seq)) },
+        ) { node, response ->
+            val reply = response.reply as? DhtMessage.Reply.Item ?: return@traverse
+            reply.token?.let { storageNodes[node.id] = StorageNode(node, it, reply.seq) }
+            val bestSeq = (best as? MutableItem)?.seq
+            // Do not pay for a signature that cannot change the answer.
+            if (best != null && (bestSeq == null || (reply.seq ?: -1L) <= bestSeq)) return@traverse
+            reply.value?.let(authenticate)?.let { best = it }
+        }
+        return FoundItem(best, state.closestAlive().mapNotNull { storageNodes[it.id] })
+    }
+
+    /**
+     * Result of [getItem]: the item (or null), the closest token-bearing nodes, and
+     * [observedSeq], the sequence number of a mutable item that was found.
      */
     class GetItemResult(
         val item: DhtItem?,
@@ -495,75 +592,49 @@ class DhtNode(
     )
 
     /**
-     * Store a BEP-44 item in the DHT. This is the client port of `node::put_item`. It runs a
-     * get→(optional cas)→put: a [getItem] traversal locates the closest nodes and their
-     * write tokens, then a `put` is fired to each. For a mutable [item], the discovered
-     * highest stored sequence number is supplied as `cas` so a concurrent writer can't be
-     * silently clobbered (libtorrent's compare-and-swap). Returns the number of nodes the
-     * put was accepted by (a non-error reply).
+     * Store a BEP-44 item in the DHT, the client port of `node::put_item`: a `get` traversal
+     * locates the closest nodes and their write tokens, then a `put` goes to each. For a mutable
+     * [item] each put carries the sequence number that very node reported as `cas`, so a writer
+     * that got there in between is not overwritten.
+     *
+     * @return the number of nodes that accepted the item.
      */
     suspend fun putItem(item: DhtItem): Int {
-        val seqHint = (item as? MutableItem)?.seq
-        val lookup = getItem(item.target, mutableSeq = seqHint)
-        // For a mutable put, bind the put to the sequence we observed so a racing writer
-        // with a newer value triggers a CAS mismatch rather than an overwrite.
-        val cas: Long? = if (item is MutableItem) lookup.observedSeq else null
-        var accepted = 0
-        coroutineScope {
-            lookup.closestWithTokens.map { (node, token) ->
-                async {
-                    val ep = node.endpoint
-                    val resp = runCatching {
-                        rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                            DhtMessage.buildPutQuery(tid, nodeId, token, item, cas)
-                        }
-                    }.getOrNull()
-                    if (resp != null) accepted++
-                }
-            }.awaitAll()
+        require(item.bencodedValue.size <= DhtKeySizes.MAX_VALUE_LEN) {
+            "a DHT value must be at most ${DhtKeySizes.MAX_VALUE_LEN} bytes, was ${item.bencodedValue.size}"
         }
-        return accepted
+        require(item !is MutableItem || item.isSigned) { "sign the item before putting it" }
+        return onNode {
+            // The value itself is not needed, so the traversal does not check any.
+            findItem(item.target, (item as? MutableItem)?.seq, 12) { null }.nodes.map { storageNode ->
+                async {
+                    val ep = storageNode.node.endpoint
+                    val cas = if (item is MutableItem) storageNode.seq else null
+                    ask(ep.addressLiteral(), ep.port) {
+                        DhtMessage.buildPutQuery(it, nodeId, storageNode.token, item, cas)
+                    }
+                }
+            }.awaitAll().count { it != null }
+        }
     }
 
     /**
      * BEP-51 client: ask [host]:[port] for a sample of the info-hashes it tracks. Returns
      * the decoded sample (20-byte info-hashes) plus the closest nodes it pointed us at, or
-     * null on timeout/parse failure. This is the querier half; most callers only need it
-     * for DHT-wide content indexing.
+     * null if it did not answer the question.
      */
-    suspend fun sampleInfohashes(host: String, port: Int, target: Sha1Hash = generateRandomId(random)): SampleResult? {
-        val build: (ByteArray) -> Entry = { tid ->
-            val e = Entry.dict()
-            e["t"] = Entry.of(tid)
-            e["y"] = Entry.of("q")
-            e["q"] = Entry.of("sample_infohashes")
-            val a = Entry.dict()
-            a["id"] = Entry.of(nodeId.toByteArray())
-            a["target"] = Entry.of(target.toByteArray())
-            e["a"] = a
-            e
+    suspend fun sampleInfohashes(host: String, port: Int, target: Sha1Hash = generateRandomId(random)): SampleResult? =
+        onNode {
+            val response = ask(host, port) { DhtMessage.buildSampleInfohashesQuery(it, nodeId, target) }
+            val reply = response?.reply as? DhtMessage.Reply.Samples ?: return@onNode null
+            sawNode(response.nodeId, host, port)
+            SampleResult(
+                infohashes = reply.infoHashes,
+                nodes = reply.nodes + reply.nodes6,
+                num = reply.num.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                interval = reply.interval.coerceAtMost(SAMPLE_INFOHASHES_INTERVAL.toLong()).toInt(),
+            )
         }
-        val resp = rpc.query(host, port, build) ?: return null
-        sawNode(resp.nodeId, host, port, RTT_OK)
-        val r = resp.raw ?: return SampleResult(emptyList(), emptyList(), 0, 0)
-        val samplesBytes = r.dictFindString("samples").takeIf { it.isValid }?.stringBytes() ?: ByteArray(0)
-        val infohashes = ArrayList<Sha1Hash>(samplesBytes.size / NODE_ID_SIZE)
-        var off = 0
-        while (off + NODE_ID_SIZE <= samplesBytes.size) {
-            infohashes.add(Sha1Hash.of(samplesBytes, off, NODE_ID_SIZE))
-            off += NODE_ID_SIZE
-        }
-        val nodes = r.dictFindString("nodes").takeIf { it.isValid }
-            ?.let { CompactNodes.decodeV4(it.stringBytes()) } ?: emptyList()
-        val nodes6 = r.dictFindString("nodes6").takeIf { it.isValid }
-            ?.let { CompactNodes.decodeV6(it.stringBytes()) } ?: emptyList()
-        return SampleResult(
-            infohashes = infohashes,
-            nodes = nodes + nodes6,
-            num = r.dictFindIntValue("num", 0L).toInt(),
-            interval = r.dictFindIntValue("interval", 0L).toInt(),
-        )
-    }
 
     /** Result of a BEP-51 `sample_infohashes` query. */
     class SampleResult(
@@ -588,20 +659,13 @@ class DhtNode(
      *     a timeout drives [RoutingTable.nodeFailed] so they evict/replace.
      *  4. **Token + storage ticks.** Rotates the write-token secret every
      *     [TOKEN_ROTATE_SECONDS] and ages out the storage every [STORAGE_TICK_SECONDS].
-     *  5. **DoS window reset.** Clears the per-source query counters once per window.
      *
      * All RPC work is best-effort; a dead node simply marks failed.
      */
-    suspend fun maintain() {
-        val now = clock()
+    suspend fun maintain(): Unit = onNode {
+        val now = now()
 
-        // 5. DoS window reset.
-        if (now - dosWindowStart >= DOS_WINDOW_SECONDS) {
-            sourceQueryCounts.clear()
-            dosWindowStart = now
-        }
-
-        // 4. token rotation + storage expiry (time-driven; clock() supplies seconds).
+        // 4. token rotation + storage expiry.
         if (now - lastTokenRotate >= TOKEN_ROTATE_SECONDS) {
             tokens.rotateSecret()
             lastTokenRotate = now
@@ -614,7 +678,7 @@ class DhtNode(
         // 1. self-refresh when the table is shallow.
         if (routingTable.numActiveBuckets() < 4 || routingTable.depth() < 4) {
             val target = randomIdInBucket(minOf(routingTable.numActiveBuckets(), 4))
-            runCatching { lookup(target, maxRounds = 6) }
+            lookup(target, maxRounds = 6)
         }
 
         // 2 + 3. refresh stale buckets and re-ping questionable nodes.
@@ -642,11 +706,9 @@ class DhtNode(
             questionable.take(MAX_REFRESH_PINGS).map { node ->
                 async {
                     val ep = node.endpoint
-                    val resp = rpc.query(ep.addressLiteral(), ep.port) { tid ->
-                        DhtMessage.buildPingQuery(tid, nodeId)
-                    }
+                    val resp = ask(ep.addressLiteral(), ep.port) { DhtMessage.buildPingQuery(it, nodeId) }
                     if (resp == null) nodeFailed(node)
-                    else sawNode(resp.nodeId, ep.addressLiteral(), ep.port, RTT_OK)
+                    else sawNode(resp.nodeId, ep.addressLiteral(), ep.port)
                 }
             }.awaitAll()
         }
@@ -664,7 +726,7 @@ class DhtNode(
             (0 until numBuckets).map { bucket ->
                 async {
                     val target = randomIdInBucket(bucket)
-                    runCatching { lookup(target, maxRounds = 4) }
+                    lookup(target, maxRounds = 4)
                 }
             }.awaitAll()
         }
@@ -698,7 +760,11 @@ class DhtNode(
      */
     suspend fun reannounce(infoHashes: Iterable<Sha1Hash>, port: Int) {
         for (ih in infoHashes) {
-            runCatching { announce(ih, port) }
+            try {
+                announce(ih, port)
+            } catch (_: DhtClosedException) {
+                return
+            }
         }
     }
 
@@ -713,8 +779,8 @@ class DhtNode(
      * @param externalIp our external address literal (IPv4 dotted-quad or IPv6 colon-hex).
      * @param enforce whether to also enable the BEP-42 admission gate from now on.
      */
-    fun enableSecureId(externalIp: String, enforce: Boolean = true) {
-        val ip = PeerAddress.parseOrNull(externalIp) ?: return
+    suspend fun enableSecureId(externalIp: String, enforce: Boolean = true): Unit = onNode {
+        val ip = PeerAddress.parseOrNull(externalIp) ?: return@onNode
         val newId = generateId(ip, random)
         nodeId = newId
         routingTable.updateNodeId(newId)
@@ -722,7 +788,7 @@ class DhtNode(
     }
 
     /** Turn BEP-43 read-only mode on/off at runtime (`dht_read_only`). */
-    fun setReadOnly(enabled: Boolean) { readOnly = enabled }
+    suspend fun setReadOnly(enabled: Boolean): Unit = onNode { readOnly = enabled }
 
     // --- state persistence -------------------------------------------------------
 
@@ -733,7 +799,7 @@ class DhtNode(
      * Only the id and `(host, port)` of every live node is kept; ids are re-confirmed on the next
      * bootstrap, so a stale node simply fails to answer and is dropped.
      */
-    fun serialize(): ByteArray {
+    suspend fun serialize(): ByteArray = onNode {
         val root = Entry.dict()
         root["node_id"] = Entry.of(nodeId.toByteArray())
         val list = Entry.list()
@@ -746,7 +812,7 @@ class DhtNode(
             }
         }
         root["nodes"] = list
-        return Bencode.encode(root)
+        Bencode.encode(root)
     }
 
     /**
@@ -757,9 +823,9 @@ class DhtNode(
      *
      * @return the persisted node id, or null if [data] was not a valid blob.
      */
-    fun restore(data: ByteArray): Sha1Hash? {
-        val root = Bdecode.decodeOrNull(data) ?: return null
-        if (root.type != BdecodeNode.Type.DICT) return null
+    suspend fun restore(data: ByteArray): Sha1Hash? = onNode {
+        val root = Bdecode.decodePrefixOrNull(data, BdecodeLimits.METAINFO)?.node
+        if (root?.type != BdecodeNode.Type.DICT) return@onNode null
         val list = root.dictFindList("nodes")
         if (list.isValid) {
             for (i in 0 until list.listSize()) {
@@ -775,36 +841,46 @@ class DhtNode(
                     DhtEndpoint.V6_SIZE -> DhtEndpoint.decodeV6(epBytes, 0)
                     else -> null
                 } ?: continue
-                if (dhtNodeAccepted(id, ep.addressLiteral(), enforceNodeId)) {
-                    routingTable.heardAbout(id, ep.addressLiteral(), ep.port)
-                }
+                heardAbout(id, ep.addressLiteral(), ep.port)
             }
         }
         val savedId = root.dictFindString("node_id")
-        return if (savedId.isValid && savedId.stringLength() == NODE_ID_SIZE) {
+        if (savedId.isValid && savedId.stringLength() == NODE_ID_SIZE) {
             Sha1Hash.of(savedId.stringBytes())
         } else null
     }
 
     // --- DoS guard ---------------------------------------------------------------
 
-    /** `true` if [host] is within its per-window query budget; bumps its counter. */
+    /**
+     * Whether [host] is still within its query budget. The source address of a datagram costs
+     * nothing to forge, so the table of counters is bounded: once it is full, a new source goes
+     * uncounted until the window ends.
+     */
     private fun admitQuerySource(host: String): Boolean {
-        val count = (sourceQueryCounts[host] ?: 0) + 1
-        sourceQueryCounts[host] = count
-        return count <= maxQueriesPerSource
+        val now = now()
+        if (now - dosWindowStart >= DOS_WINDOW_SECONDS) {
+            sourceQueryCounts.clear()
+            dosWindowStart = now
+        }
+        val count = sourceQueryCounts[host] ?: 0
+        if (count == 0 && sourceQueryCounts.size >= MAX_COUNTED_SOURCES) return true
+        sourceQueryCounts[host] = count + 1
+        return count < DEFAULT_MAX_QUERIES_PER_SOURCE
     }
-
-    private var lastTokenRotate = clock()
-    private var lastStorageTick = clock()
-
-    /** Per-source query budget per [DOS_WINDOW_SECONDS] window (`dos_blocker` analogue). */
-    private val maxQueriesPerSource = DEFAULT_MAX_QUERIES_PER_SOURCE
 
     companion object {
         const val K_BUCKET = 8
         private const val RTT_OK = 50
-        private const val RTT_UNKNOWN = 0xffff
+
+        /** Most info-hashes in one BEP-51 reply (`dht_max_infohashes_sample_count`). */
+        const val MAX_SAMPLE: Int = 20
+
+        /** Most peers one lookup collects. */
+        private const val MAX_PEERS_PER_LOOKUP = 2000
+
+        /** Most sources counted within one [DOS_WINDOW_SECONDS] window. */
+        private const val MAX_COUNTED_SOURCES = 4096
 
         /** Write-token secret rotation cadence (libtorrent: 5 minutes). */
         const val TOKEN_ROTATE_SECONDS: Long = 5L * 60L

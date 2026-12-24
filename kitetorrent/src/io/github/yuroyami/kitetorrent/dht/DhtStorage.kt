@@ -15,7 +15,7 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  *
  * **Time.** libtorrent calls `aux::time_now()` internally; per this module's
  * contract that ambient clock is replaced by an explicit `now` parameter
- * (epoch **seconds** as a [Long]) threaded through [announcePeer], [getPeers],
+ * (**seconds** since any fixed moment, as a [Long]) threaded through [announcePeer], [getPeers],
  * [putImmutableItem], [putMutableItem] and [tick]. This keeps the structure pure
  * and deterministically testable.
  *
@@ -39,7 +39,7 @@ class DhtStorage(
     class PeerEntry(
         /** The peer's endpoint (address + port). */
         val endpoint: DhtEndpoint,
-        /** Epoch-seconds the announce was last (re)heard; drives expiry. */
+        /** The time in seconds the announce was last (re)heard; drives expiry. */
         var added: Long,
         /** True if the peer announced itself as a seed (`a["seed"]`). */
         var seed: Boolean,
@@ -59,7 +59,7 @@ class DhtStorage(
         fun isEmpty(): Boolean = peers4.isEmpty() && peers6.isEmpty()
     }
 
-    /** The last time (epoch-seconds) an item was seen. [tick] uses it to expire items. */
+    /** The last time (seconds) an item was seen. [tick] uses it to expire items. */
     private class ItemSlot(val item: DhtItem, var lastSeen: Long)
 
     private val torrents = LinkedHashMap<Sha1Hash, TorrentEntry>()
@@ -80,6 +80,9 @@ class DhtStorage(
     /** Number of stored mutable items. */
     val mutableCount: Int get() = mutableTable.size
 
+    /** Every info-hash with at least one stored peer. */
+    fun infoHashes(): List<Sha1Hash> = torrents.keys.toList()
+
     // --- peers (announce_peer / get_peers) ---------------------------------------
 
     /**
@@ -88,7 +91,7 @@ class DhtStorage(
      * timestamp/seed flag in place. A new torrent is created unless [maxTorrents] is
      * reached, and a new peer is added unless [maxPeersPerTorrent] is reached.
      *
-     * @param now current time in epoch-seconds, used as the peer's `added` stamp.
+     * @param now current time in seconds, used as the peer's `added` stamp.
      */
     fun announcePeer(
         infoHash: Sha1Hash,
@@ -164,7 +167,7 @@ class DhtStorage(
      * popularity heuristic is a node-layer concern, so here a full table simply
      * refuses new targets).
      *
-     * @param now current time in epoch-seconds (the item's last-seen stamp).
+     * @param now current time in seconds (the item's last-seen stamp).
      */
     fun putImmutableItem(item: ImmutableItem, now: Long) {
         val target = item.target
@@ -199,7 +202,7 @@ class DhtStorage(
      * this), mirroring libtorrent verifying in `incoming_request` before
      * `put_mutable_item`.
      *
-     * @param now current time in epoch-seconds (the item's last-seen stamp).
+     * @param now current time in seconds (the item's last-seen stamp).
      * @return true if the item was inserted or replaced; false if an equal/older
      *   sequence number left the stored item unchanged or the table was full.
      */
@@ -244,7 +247,7 @@ class DhtStorage(
      * peers are removed; immutable/mutable items not heard about within
      * [itemLifetimeSeconds] are dropped.
      *
-     * @param now current time in epoch-seconds.
+     * @param now current time in seconds.
      * @param itemLifetimeSeconds item lifetime; libtorrent clamps this to a minimum
      *   of 120 minutes, which we replicate.
      */

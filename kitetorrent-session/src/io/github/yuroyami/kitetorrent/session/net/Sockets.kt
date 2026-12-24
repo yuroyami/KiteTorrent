@@ -10,9 +10,12 @@ import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlin.coroutines.CoroutineContext
 
@@ -146,6 +149,15 @@ interface DatagramTransport {
     /** Suspend until a datagram arrives; return its bytes and sender host/port. */
     suspend fun receive(): UdpPacket
 
+    /**
+     * The address [host] stands for, as a literal, so that a reply can be matched to the host
+     * that was asked. Null when only the far end of a proxy can look the name up: asking the
+     * local resolver would tell it where the proxied traffic is going.
+     *
+     * @throws IOException if the name does not resolve.
+     */
+    suspend fun resolve(host: String): String? = canonicalAddress(host)
+
     fun close()
 }
 
@@ -202,13 +214,24 @@ class UdpSocket(
             // datagrams arrive from the relay; unwrap to recover the true origin. A malformed /
             // fragmented packet (unwrap == null) is dropped and we wait for the next, exactly as
             // libtorrent's socks5_unwrap returns false and the caller loops.
+            // Anything that did not come from the relay itself is forged.
+            val relayAddress = canonicalAddress(s.relayHost)
             while (true) {
                 val raw = receiveRaw()
+                if (raw.port != s.relayPort || (relayAddress != null && raw.host != relayAddress)) continue
                 val dg = s.unwrap(raw.data) ?: continue
                 return UdpPacket(dg.payload, dg.host, dg.port)
             }
         }
         return receiveRaw()
+    }
+
+    override suspend fun resolve(host: String): String? {
+        canonicalAddress(host)?.let { return it }
+        if (socks5 != null) return null
+        // The resolver call blocks, so keep it off the caller's dispatcher.
+        val address = withContext(Dispatchers.Default) { InetSocketAddress(host, 0).resolveAddress() }
+        return addressLiteral(address ?: throw IOException("cannot resolve $host"))
     }
 
     /** Raw (un-proxied) send straight to [host]:[port]. It also reaches the proxy relay. */
@@ -220,7 +243,9 @@ class UdpSocket(
     private suspend fun receiveRaw(): UdpPacket {
         val dg = socket.receive()
         val from = dg.address as InetSocketAddress
-        return UdpPacket(dg.packet.readByteArray(), from.hostname, from.port)
+        // The raw address, not the hostname: on the JVM that asks reverse DNS who the sender is.
+        val host = from.resolveAddress()?.let { addressLiteral(it) } ?: from.hostname
+        return UdpPacket(dg.packet.readByteArray(), host, from.port)
     }
 
     /**
@@ -235,7 +260,7 @@ class UdpSocket(
     }
 }
 
-/** A received datagram: payload [data] and the sender's [host]:[port]. */
+/** A received datagram: payload [data] and the sender's [host]:[port]. The host is an address, not a name. */
 class UdpPacket(val data: ByteArray, val host: String, val port: Int)
 
 /**

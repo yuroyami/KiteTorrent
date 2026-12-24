@@ -113,6 +113,7 @@ class UtpSocketManager(
         override suspend fun send(data: ByteArray, host: String, port: Int) =
             socket.send(data, host, port)
         override suspend fun receive(): UdpPacket = otherInbox.receive()
+        override suspend fun resolve(host: String): String? = socket.resolve(host)
         override fun close() {}
     }
 

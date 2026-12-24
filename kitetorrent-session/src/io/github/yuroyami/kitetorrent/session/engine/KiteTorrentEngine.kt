@@ -56,6 +56,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -77,7 +78,7 @@ import kotlinx.coroutines.sync.withLock
  * that socket through the manager's demultiplexer. This is libtorrent's
  * single-listen-socket model.
  *
- * @param clock epoch-seconds provider for DHT expiry (`{ System.currentTimeMillis()/1000 }`).
+ * @param timeSource measures elapsed time for DHT and tracker expiry. Only tests need to pass one.
  */
 class KiteTorrentEngine(
     private val scope: CoroutineScope,
@@ -86,7 +87,7 @@ class KiteTorrentEngine(
     private val httpTracker: HttpTracker? = null,
     private val enableDht: Boolean = false,
     private val enableUtp: Boolean = false,
-    private val clock: () -> Long = { 0L },
+    private val timeSource: TimeSource = TimeSource.Monotonic,
     val settings: SettingsPack = SettingsPack(),
     /**
      * Optional ktor [HttpClient] used to drive the UPnP IGD SOAP control flow (port mapping). When
@@ -188,7 +189,7 @@ class KiteTorrentEngine(
                 // share the µTP socket when there is one (session_impl routes both over the listen
                 // socket); otherwise the shared socket goes straight to the DHT.
                 val transport = utpManager?.dhtTransport() ?: shared
-                dht = DhtNode(transport, generateRandomId(), scope, clock = clock).also { it.start() }
+                dht = DhtNode(transport, generateRandomId(), scope, timeSource = timeSource).also { it.start() }
                 startDhtMaintenance()
             }
         }
@@ -737,7 +738,7 @@ class KiteTorrentEngine(
     /** Introduce a DHT node learned from a peer's BEP-5 `port` message into our routing table. */
     private suspend fun feedDhtNode(host: String, port: Int) {
         if (port !in 1..0xffff) return
-        dht?.bootstrap(listOf(host to port))
+        dht?.introduce(host, port)
     }
 
     // --- external-IP voter (session_impl::external_ip / ip_voter) -------------------
@@ -749,7 +750,7 @@ class KiteTorrentEngine(
      * inline [io.github.yuroyami.kitetorrent.session.dht] `ip_voter`: the address with the
      * most votes wins.
      */
-    fun voteExternalIp(address: String) {
+    suspend fun voteExternalIp(address: String) {
         if (address.isBlank()) return
         val n = (ipVotes[address] ?: 0) + 1
         ipVotes[address] = n
@@ -941,10 +942,10 @@ class KiteTorrentEngine(
     }
 
     /** Serialize live DHT routing state for the platform to persist; null when the DHT is off. */
-    fun saveDhtState(): ByteArray? = dht?.serialize()
+    suspend fun saveDhtState(): ByteArray? = dht?.serialize()
 
     /** Re-seed the DHT routing table from a [saveDhtState] blob; no-op when the DHT is off. */
-    fun restoreDhtState(data: ByteArray) {
+    suspend fun restoreDhtState(data: ByteArray) {
         dht?.restore(data)
     }
 
@@ -954,10 +955,11 @@ class KiteTorrentEngine(
      * Complements the synchronous [shutdown]. Returns the serialized DHT state (or null).
      */
     suspend fun shutdownGraceful(): ByteArray? {
-        val dhtState = saveDhtState()
+        val dhtState = runCatching { saveDhtState() }.getOrNull()
         teardownNatTraversal()
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
         for (t in torrents.values) runCatching { t.shutdown() }
+        dht?.close()
         socks5Udp?.close(); socks5Udp = null
         shutdown()
         return dhtState
@@ -968,6 +970,7 @@ class KiteTorrentEngine(
         rateLimiter.close()
         natTimerJob?.cancel(); natTimerJob = null
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
+        dht?.cancel()
         socks5Udp?.close(); socks5Udp = null
         utpManager?.close()
         utpManager = null

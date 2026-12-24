@@ -55,12 +55,10 @@ class SecretSourcesTest {
     @Test
     fun dhtTransactionIdsAreTheRandomBytes() = runBlocking {
         val transport = ScriptedTransport()
-        // nextInt(65536) keeps the top 31 bits of four bytes modulo 2^16, so this draws 0xbeef.
-        val value = 0xbeef shl 1
-        val rpc = DhtRpc(transport, Script(0, value ushr 16, value ushr 8, value), timeoutMillis = 1)
+        val rpc = DhtRpc(transport, Script(0xde, 0xad, 0xbe, 0xef), timeoutMillis = 1)
         rpc.query("127.0.0.1", 6881) { DhtMessage.buildPingQuery(it, infoHash) }
         val message = DhtMessage.parse(Bdecode.decode(transport.sent.single().data))!!
-        assertContentEquals(byteArrayOf(0xbe.toByte(), 0xef.toByte()), message.transactionId)
+        assertContentEquals(byteArrayOf(0xde.toByte(), 0xad.toByte(), 0xbe.toByte(), 0xef.toByte()), message.transactionId)
     }
 
     @Test

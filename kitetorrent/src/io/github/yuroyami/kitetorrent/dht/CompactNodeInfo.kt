@@ -199,14 +199,25 @@ object CompactNodes {
     const val V6_NODE_SIZE = 38
 
     /**
-     * Concatenate the compact form of every node in [nodes] into one byte string: a
-     * direct port of `write_nodes_entry`. Each record is `id || write_endpoint(ep)`.
-     * The nodes may freely mix v4/v6 (libtorrent keeps them in separate keys, but
-     * the encoding itself is just self-describing-width records).
+     * The `nodes` string for [nodes]: one 26-byte `id || endpoint` record per node, a port of
+     * `write_nodes_entry`. The records carry no length or family, so a reader steps through
+     * them at a fixed width.
+     *
+     * @throws IllegalArgumentException if a node has an IPv6 address.
      */
-    fun encode(nodes: List<CompactNode>): ByteArray {
-        val out = ByteArrayBuilder(nodes.sumOf { 20 + it.endpoint.compactSize })
+    fun encodeV4(nodes: List<CompactNode>): ByteArray = encode(nodes, V4_NODE_SIZE)
+
+    /**
+     * The `nodes6` string for [nodes] (BEP 32): one 38-byte `id || endpoint` record per node.
+     *
+     * @throws IllegalArgumentException if a node has an IPv4 address.
+     */
+    fun encodeV6(nodes: List<CompactNode>): ByteArray = encode(nodes, V6_NODE_SIZE)
+
+    private fun encode(nodes: List<CompactNode>, recordSize: Int): ByteArray {
+        val out = ByteArrayBuilder(nodes.size * recordSize)
         for (n in nodes) {
+            require(20 + n.endpoint.compactSize == recordSize) { "${n.endpoint} is of the wrong address family" }
             out.append(n.id.toByteArray())
             n.endpoint.encodeInto(out)
         }

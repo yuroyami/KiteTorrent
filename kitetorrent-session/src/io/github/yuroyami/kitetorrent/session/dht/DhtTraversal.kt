@@ -2,8 +2,10 @@ package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.dht.CompactNode
+import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.compareRef
 import io.github.yuroyami.kitetorrent.dht.distance
+import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 
 /**
  * The pure candidate bookkeeping of an iterative Kademlia lookup. This is the
@@ -34,10 +36,13 @@ import io.github.yuroyami.kitetorrent.dht.distance
  *    a 1-second timeout and temporarily widens α; here a node either responds (→ alive)
  *    or is marked failed by the caller ([fail]) when its RPC returns null. The flat per-
  *    query timeout lives in [DhtRpc].
- *  - **No per-IP/CIDR spread or `restrict_routing_ips` filtering of candidates.** Those
- *    guard the *routing table*; the in-flight result list takes any node it's told about.
  *  - **No address-family split.** Candidates carry a [CompactNode] (which already knows
  *    its v4/v6 endpoint); the caller decides which family to query.
+ *
+ * **Bounds.** A reply is written by a stranger, so what it can add is limited. Only
+ * [MAX_NODES_PER_REPLY] nodes of each family are read from one reply ([addReply]), an address no
+ * one can reach is dropped, one subnet (a /24 or an IPv6 /64) gets one candidate as in
+ * libtorrent's `restrict_search_ips`, and the list keeps the [maxCandidates] closest.
  *
  * This class is intentionally synchronous and allocation-light so it can be unit-tested
  * without a socket: drive it with hand-built [CompactNode]s and assert the ordering /
@@ -49,12 +54,18 @@ import io.github.yuroyami.kitetorrent.dht.distance
  *   done. This is Kademlia's `k` (libtorrent uses `m_table.bucket_size()`, default 8).
  * @param branchFactor the maximum number of concurrent in-flight queries among the top
  *   candidates. This is Kademlia's α (libtorrent's `m_branch_factor`, default 3).
+ * @param maxCandidates the most nodes remembered at once (libtorrent keeps 100).
  */
 class TraversalState(
     val target: Sha1Hash,
     val resultsTarget: Int = DEFAULT_RESULTS_TARGET,
     val branchFactor: Int = DEFAULT_BRANCH_FACTOR,
+    private val maxCandidates: Int = DEFAULT_MAX_CANDIDATES,
 ) {
+    init {
+        require(maxCandidates >= resultsTarget) { "maxCandidates must be at least resultsTarget" }
+    }
+
     /** Per-candidate progress: the subset of `observer`'s flags the traversal needs. */
     enum class Status { UNQUERIED, IN_FLIGHT, ALIVE, FAILED }
 
@@ -67,6 +78,7 @@ class TraversalState(
     // m_results, kept sorted nearest-first by distance(target, id) and unique by id.
     private val results = ArrayList<Candidate>()
     private val seenIds = HashSet<Sha1Hash>()
+    private val seenSubnets = HashSet<List<Byte>>()
 
     /** Read-only snapshot of the current result list (nearest-first). */
     val candidates: List<Candidate> get() = results
@@ -78,16 +90,46 @@ class TraversalState(
      * carry a real id from a compact-nodes reply). Returns `true` if it was added.
      */
     fun add(node: CompactNode): Boolean {
-        if (!seenIds.add(node.id)) return false
+        if (node.id in seenIds) return false
         val pos = insertionIndex(node.id)
+        if (pos >= maxCandidates) return false
+        seenIds.add(node.id)
+        subnetOf(node.endpoint)?.let { seenSubnets.add(it) }
         results.add(pos, Candidate(node))
+        if (results.size > maxCandidates) {
+            val dropped = results.removeAt(results.size - 1)
+            // Forget a node that was never asked, so that both sets stay as small as the list.
+            if (dropped.status == Status.UNQUERIED) {
+                seenIds.remove(dropped.id)
+                subnetOf(dropped.node.endpoint)?.let { seenSubnets.remove(it) }
+            }
+        }
         return true
     }
 
-    /** Bulk [add], for seeding from a `find_node` or `nodes` reply. */
+    /** Bulk [add], for seeding from our own routing table. */
     fun addAll(nodes: Iterable<CompactNode>) {
         for (n in nodes) add(n)
     }
+
+    /**
+     * Add the nodes that [responder] sent in one reply, within the bounds in the class
+     * description. A local address is believed only from a node that is local itself.
+     */
+    fun addReply(responder: DhtEndpoint, nodes: List<CompactNode>, nodes6: List<CompactNode>) {
+        val fromLocal = responder.toPeerAddress()?.isLocal == true
+        for (n in nodes.take(MAX_NODES_PER_REPLY) + nodes6.take(MAX_NODES_PER_REPLY)) {
+            if (n.id in seenIds || !isReachable(n.endpoint, fromLocal)) continue
+            val subnet = subnetOf(n.endpoint)
+            if (subnet != null && subnet in seenSubnets) continue
+            add(n)
+        }
+    }
+
+    /** The /24 or IPv6 /64 of [ep]. Null for a local address: a home network is one subnet. */
+    private fun subnetOf(ep: DhtEndpoint): List<Byte>? =
+        if (ep.toPeerAddress()?.isLocal == true) null
+        else ep.address.copyOf(if (ep.isV4) 3 else 8).asList()
 
     /**
      * The next batch of candidates to query: the unqueried nodes nearest the target,
@@ -187,6 +229,25 @@ class TraversalState(
 
         /** Kademlia α, libtorrent's `m_branch_factor` default. */
         const val DEFAULT_BRANCH_FACTOR: Int = 3
+
+        /** libtorrent truncates `m_results` to this many. */
+        const val DEFAULT_MAX_CANDIDATES: Int = 100
+
+        /** Nodes read from one `nodes` or `nodes6` list. A bucket holds 8; some clients send 16. */
+        const val MAX_NODES_PER_REPLY: Int = 16
+
+        /** Whether a stranger's word for [ep] is worth a datagram. */
+        internal fun isReachable(ep: DhtEndpoint, allowLocal: Boolean): Boolean {
+            val address = ep.toPeerAddress() ?: return false
+            if (ep.port == 0 || address.isUnspecified) return false
+            val first = ep.address[0].toInt() and 0xff
+            // 224.0.0.0 and up is multicast, reserved or broadcast; so is ff00::/8. 0.0.0.0/8 is "this network".
+            if (ep.isV4 && (first >= 224 || first == 0)) return false
+            if (ep.isV6 && first == 0xff) return false
+            // An IPv4 address dressed up as IPv6 has no place in nodes6 and would hide what it is.
+            if (ep.isV6 && canonicalAddress(ep.addressLiteral())?.contains(':') != true) return false
+            return allowLocal || !address.isLocal
+        }
     }
 }
 

@@ -76,6 +76,7 @@ class DhtTokens(random: SecureRandom = SystemRandom) {
      * a timer (libtorrent every ~5 minutes) so a leaked token expires.
      */
     fun rotateSecret() {
+        previous.fill(0)
         previous = current
         current = rng.nextBytes(SECRET_SIZE)
     }

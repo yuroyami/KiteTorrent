@@ -1,69 +1,31 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
-import io.github.yuroyami.kitetorrent.bencode.Bdecode
-import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
-import io.github.yuroyami.kitetorrent.dht.DhtMessage
-import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.CancellationException
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
-import io.github.yuroyami.kitetorrent.crypto.nextInt
+import io.github.yuroyami.kitetorrent.crypto.nextBytes
+import io.github.yuroyami.kitetorrent.dht.DhtMessage
+import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The live KRPC request and response manager. This is the coroutine port of libtorrent's
- * `rpc_manager` (`src/kademlia/rpc_manager.cpp`) reduced to the one job that a
- * `commonMain` engine can carry: match an outgoing query to its reply.
+ * Matches outgoing DHT queries to their replies: the port of libtorrent's `rpc_manager`
+ * (`src/kademlia/rpc_manager.cpp`). [query] sends one datagram and suspends until
+ * [dispatchResponse] is given the reply or the timeout passes.
  *
- * libtorrent's `rpc_manager::invoke` tags every query with a 2-byte transaction id
- * (`std::uint16_t`, written big-endian into `t`, see `rpc_manager.cpp` `m_transactions`
- * keyed by `aux::read_uint16`) and parks an `observer` until either the reply with the
- * matching `t` arrives (`incoming`) or the 15-second timeout fires (`check_timeouts`).
- * Here the observer collapses to a [CompletableDeferred]: [query] sends the datagram,
- * registers the deferred under the freshly-minted id, and suspends on it under a
- * [withTimeout]. The receive side ([dispatchResponse]) looks the id up and completes
- * the waiter.
+ * A reply counts only if it echoes the random transaction id **and** comes from the address and
+ * port that was asked, so knowing or guessing the id is not enough to answer for another node.
  *
- * **Threading model: the libtorrent strand.** libtorrent runs the whole DHT on one
- * `io_context` (effectively a single-threaded strand): there are never two concurrent
- * touches of `m_transactions`. We reproduce that contract rather than locking: this
- * manager and the [DhtNode] receive loop that drives it MUST share one
- * [kotlinx.coroutines.CoroutineScope] backed by a **single-threaded** dispatcher
- * confinement (e.g. `Dispatchers.Default.limitedParallelism(1)`, which [DhtNode]
- * arranges). All access to the [pending] map happens in non-suspending sections
- * between suspension points, so on that confined dispatcher it is race-free without a
- * mutex, and `commonMain` has no portable lock primitive anyway. The
- * only suspension inside [query] (the `socket.send` and the `await`) happens *after*
- * the id is registered and *before* it is removed, so a reply can never arrive at an
- * unregistered waiter.
+ * It holds no lock. Every call has to come from one thread at a time, which [DhtNode] arranges
+ * by running everything on a dispatcher limited to one worker. It owns neither the socket nor
+ * the receive loop.
  *
- * **What this owns vs. what [DhtNode] owns.** This class is purely the *outgoing-query
- * bookkeeping*: the `m_transactions` map and the wire encoding and decoding of one datagram.
- * It does **not** run the socket receive loop and it does **not** answer inbound
- * queries; [DhtNode] owns the single `udp.receive()` loop and routes each parsed
- * [DhtMessage] either to [dispatchResponse] (responses/errors) or to its own
- * query-handler (inbound queries). This mirrors libtorrent, where `dht_tracker`
- * pumps packets into `node::incoming`, which in turn hands responses to
- * `rpc_manager::incoming`.
- *
- * **Simplifications vs. libtorrent (each deliberate):**
- *  - **No RTT / short-timeout escalation.** libtorrent bumps an observer to a 1-second
- *    "short timeout" and adjusts the traversal branch factor; we use a single flat
- *    [timeoutMillis] per query and surface a timeout as a `null` result. The traversal
- *    in [DhtNode] simply treats a `null` as "this node didn't answer".
- *  - **No per-endpoint observer identity / address spoof check.** `rpc_manager::incoming`
- *    verifies the reply's source endpoint matches the observer's; because we key only
- *    on the transaction id (which is what actually demultiplexes the socket), a reply
- *    from an unexpected address that happens to echo a live id would be accepted. With
- *    2-byte ids drawn at random per in-flight query the collision window is tiny, and
- *    [DhtNode] re-validates the responder's node id against its routing-table slot.
- *  - **Errors resolve the waiter too.** A `y:"e"` reply for a live id completes the
- *    deferred exceptionally with a [DhtProtocolException] rather than dropping it. The
- *    caller decides how to treat a protocol error (libtorrent logs and drops it).
+ * libtorrent also shortens the timeout for a slow node and widens the search meanwhile. Here
+ * every query has the same [timeoutMillis].
  */
 class DhtRpc(
     private val socket: DatagramTransport,
@@ -73,124 +35,79 @@ class DhtRpc(
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
     /**
-     * In-flight queries keyed by the 16-bit transaction id. Confined to the DHT's
-     * single dispatcher (see the class threading note); never touched from a second
-     * thread, so a plain map suffices.
+     * A query waiting for its reply. [host] is null when the query went to a name that only a
+     * proxy can resolve; the reply is then matched on port and transaction id alone.
      */
-    private val pending = HashMap<Int, CompletableDeferred<DhtMessage.Response>>()
+    private class Pending(val host: String?, val port: Int) {
+        val reply = CompletableDeferred<DhtMessage.Response>()
+    }
+
+    private val pending = HashMap<List<Byte>, Pending>()
 
     /**
-     * Send the query [build] produced (a bencodable [Entry] envelope from
-     * `DhtMessage.build*Query(transactionId, …)`) to [host]:[port], then suspend until
-     * the matching response arrives or [timeoutMillis] elapses.
+     * Send the query [build] produces to [host]:[port] and wait for the reply.
      *
-     * The caller does **not** supply the transaction id: [query] mints a fresh unused
-     * one, hands it to [build], and uses the same bytes as the map key. That is exactly the
-     * `rpc_manager::invoke` contract where the manager, not the algorithm, owns `t`.
-     *
-     * @param build given the freshly-minted 2-byte transaction id, returns the full
-     *   query [Entry] (e.g. `{ tid -> DhtMessage.buildGetPeersQuery(tid, myId, ih) }`).
-     * @return the matching [DhtMessage.Response], or `null` on timeout. A protocol
-     *   error reply is surfaced as a thrown [DhtProtocolException] so a `null`
-     *   unambiguously means "no answer".
-     * @throws DhtProtocolException if the peer answered with a KRPC error.
+     * @param build given a fresh transaction id, returns the query envelope
+     *   (e.g. `{ tid -> DhtMessage.buildGetPeersQuery(tid, myId, ih) }`).
+     * @return the reply, or null if none came in time.
+     * @throws DhtProtocolException if the node answered with a KRPC error.
      */
     suspend fun query(host: String, port: Int, build: (ByteArray) -> Entry): DhtMessage.Response? {
-        val (tid, key) = allocateTransaction()
-        val deferred = CompletableDeferred<DhtMessage.Response>()
-        pending[key] = deferred
-
-        val bytes = Bencode.encode(build(tid))
+        val address = socket.resolve(host)
+        val transactionId = newTransactionId()
+        val key = transactionId.asList()
+        val waiting = Pending(address, port)
+        pending[key] = waiting
         try {
-            socket.send(bytes, host, port)
-            return withTimeout(timeoutMillis) { deferred.await() }
-        } catch (_: TimeoutCancellationException) {
-            return null
+            socket.send(Bencode.encode(build(transactionId)), address ?: host, port)
+            return withTimeoutOrNull(timeoutMillis) { waiting.reply.await() }
         } finally {
             pending.remove(key)
         }
     }
 
     /**
-     * Feed one already-parsed inbound [message] to the waiter table. Returns `true` if
-     * it was a response/error that matched a live transaction id (and so was consumed
-     * here), and `false` otherwise. On `false` the caller ([DhtNode]) should treat it as
-     * an inbound query, or as a stray or late reply, and handle it itself.
-     *
-     * Port of the response branch of `rpc_manager::incoming`: look the id up, and if a
-     * waiter exists complete it (or, for `y:"e"`, fail it with a [DhtProtocolException]).
-     * A response whose id is not in the table is a late/duplicate reply and is dropped
-     * (`return false`; libtorrent logs "unknown transaction id").
+     * Give a parsed message from [host]:[port] to the query it answers. Returns false if it
+     * answers none: it is a query itself, it came too late, or it came from somewhere else.
      */
-    fun dispatchResponse(message: DhtMessage): Boolean {
-        when (message) {
-            is DhtMessage.Response -> {
-                val waiter = takeWaiter(message.transactionId) ?: return false
-                waiter.complete(message)
-                return true
-            }
-            is DhtMessage.ErrorMessage -> {
-                val waiter = takeWaiter(message.transactionId) ?: return false
-                waiter.completeExceptionally(DhtProtocolException(message.code, message.message))
-                return true
-            }
-            is DhtMessage.Query -> return false
+    fun dispatchResponse(message: DhtMessage, host: String, port: Int): Boolean {
+        if (message is DhtMessage.Query) return false
+        val waiting = pending[message.transactionId.asList()] ?: return false
+        if (waiting.port != port) return false
+        if (waiting.host != null && waiting.host != canonicalAddress(host)) return false
+        return when (message) {
+            is DhtMessage.Response -> waiting.reply.complete(message)
+            is DhtMessage.ErrorMessage ->
+                waiting.reply.completeExceptionally(DhtProtocolException(message.code, message.message))
+            is DhtMessage.Query -> false
         }
     }
 
-    /**
-     * Decode a raw datagram payload and route it. Convenience used by [DhtNode]'s
-     * receive loop when it wants the RPC manager to claim responses before it inspects
-     * the message as a possible inbound query. Returns the parsed [DhtMessage] (so the
-     * caller can handle queries / refresh its routing table from a response's node id),
-     * or `null` if the bytes were not a well-formed KRPC envelope.
-     */
-    fun parseAndDispatch(data: ByteArray): DhtMessage? {
-        val node = Bdecode.decodePrefixOrNull(data, BdecodeLimits.DATAGRAM)?.node ?: return null
-        val message = DhtMessage.parse(node) ?: return null
-        dispatchResponse(message)
-        return message
-    }
-
-    /** Fail every outstanding waiter (e.g. on socket close). Port of `rpc_manager::~`. */
+    /** Cancel every query that is still waiting. */
     fun cancelAll() {
-        val snapshot = pending.values.toList()
+        val waiting = pending.values.toList()
         pending.clear()
-        for (d in snapshot) d.cancel(CancellationException("DHT RPC manager closed"))
+        for (w in waiting) w.reply.cancel(CancellationException("the DHT node was closed"))
     }
 
-    /** Number of queries currently awaiting a reply (`rpc_manager::num_allocated`-ish). */
+    /** Number of queries currently waiting for a reply. */
     fun outstanding(): Int = pending.size
 
-    // --- internals ---------------------------------------------------------------
-
-    private fun takeWaiter(tid: ByteArray): CompletableDeferred<DhtMessage.Response>? {
-        if (tid.size != TRANSACTION_ID_SIZE) return null
-        val key = ((tid[0].toInt() and 0xff) shl 8) or (tid[1].toInt() and 0xff)
-        return pending[key]
-    }
-
-    /**
-     * Mint a 2-byte transaction id not currently in flight. libtorrent draws a random
-     * `std::uint16_t`; we do the same and, in the (vanishingly rare) event of a live
-     * collision, redraw. The attempts are capped so a near-full table cannot spin forever.
-     */
-    private fun allocateTransaction(): Pair<ByteArray, Int> {
+    private fun newTransactionId(): ByteArray {
         repeat(MAX_TID_ATTEMPTS) {
-            val key = random.nextInt(0x1_0000)
-            if (!pending.containsKey(key)) {
-                val bytes = byteArrayOf(((key ushr 8) and 0xff).toByte(), (key and 0xff).toByte())
-                return bytes to key
-            }
+            val id = random.nextBytes(TRANSACTION_ID_SIZE)
+            if (id.asList() !in pending) return id
         }
-        // 65 536 ids all in flight is absurd for a single node; fail loudly rather than
-        // hand back a colliding id that would cross-wire two waiters.
-        throw IllegalStateException("DHT transaction id space exhausted (too many in-flight queries)")
+        // Only a broken random source gets here.
+        throw IllegalStateException("could not draw an unused DHT transaction id")
     }
 
     companion object {
-        /** Transaction-id width libtorrent uses (`write_uint16` into `t`). */
-        const val TRANSACTION_ID_SIZE: Int = 2
+        /**
+         * Transaction id width in bytes. BEP 5 lets the sender choose the length and has the
+         * responder echo it. libtorrent uses 2, which is few enough to guess by sending them all.
+         */
+        const val TRANSACTION_ID_SIZE: Int = 4
 
         /** Default reply timeout: `rpc_manager`'s `timeout = seconds(15)`. */
         const val DEFAULT_TIMEOUT_MILLIS: Long = 15_000L
@@ -200,7 +117,7 @@ class DhtRpc(
 }
 
 /**
- * Raised when a DHT peer answers a query with a KRPC error (`y:"e"`, `e:[code, msg]`),
+ * Raised when a DHT node answers a query with a KRPC error (`y:"e"`, `e:[code, msg]`),
  * the read side of `incoming_error`. Carries the numeric [code] (201 generic, 203
  * protocol, 204 method-unknown, …) and the human-readable [message].
  */
@@ -209,3 +126,6 @@ class DhtProtocolException(
     val code: Int,
     message: String,
 ) : Exception("DHT error $code: $message")
+
+/** Thrown by a [DhtNode] operation that was called after, or interrupted by, [DhtNode.close]. */
+class DhtClosedException : IllegalStateException("the DHT node is closed")
