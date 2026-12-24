@@ -92,7 +92,7 @@ class DiscoveryRulesTest {
         var failed = false
         session.onAlert = { if ("hash" in it.message().lowercase()) failed = true }
         ScriptedPeer.seed(session, "10.0.0.1:1", done = { failed }) { ByteArray(it.length) { 1 } }
-        assertTrue(session.bytesDownloaded >= ScriptedPeer.PIECE)
+        assertTrue(session.bytesDownloaded >= 1000) // the last piece, which has only that much, may come first
         delay(20)
         assertTrue(session.bytesLeft() in size - 3 * 16384..size, "${session.bytesLeft()}")
     }

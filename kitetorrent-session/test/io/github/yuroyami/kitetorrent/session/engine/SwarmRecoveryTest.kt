@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -10,6 +11,7 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +24,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
+import io.github.yuroyami.kitetorrent.settings.IntSetting
+import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -72,11 +76,12 @@ class SwarmRecoveryTest {
     private fun swarm(
         pieces: Int,
         disk: (ByteArray, InMemoryDiskIo) -> DiskIo = { _, memory -> memory },
+        settings: SettingsPack = SettingsPack(),
         block: suspend (TorrentSession, CoroutineScope, ByteArray) -> Unit,
     ) = runBlocking {
         val data = ScriptedPeer.data(pieces * ScriptedPeer.PIECE)
         val torrent = ScriptedPeer.v1(data)
-        ScriptedPeer.withSession(torrent, disk(data, InMemoryDiskIo(torrent.storage))) { session ->
+        ScriptedPeer.withSession(torrent, disk(data, InMemoryDiskIo(torrent.storage)), settings) { session ->
             val peers = CoroutineScope(coroutineContext + Job())
             try {
                 withTimeout(40_000) { block(session, peers, data) }
@@ -111,6 +116,60 @@ class SwarmRecoveryTest {
         delay(100)
         a.duplex.end()
         withTimeout(10_000) { until { session.numHave() == 1 } }
+    }
+
+    /** A piece that failed is fetched from one peer alone. That one may not keep it for good. */
+    @Test
+    fun aQuietPeerDoesNotKeepAFailedPieceFromTheOthers() {
+        val settings = SettingsPack().also {
+            it.setInt(IntSetting.PIECE_TIMEOUT, 1)
+            it.setInt(IntSetting.REQUEST_TIMEOUT, 2)
+        }
+        swarm(4, settings = settings) { session, scope, data ->
+            session.start()
+            var failed = false
+            session.onAlert = { if (it is HashFailedAlert) failed = true }
+            val first = PeerMessage.Bitfield(Bitfield(4).also { it.setBit(0) })
+            // spoils the piece together with the other one, so that neither is certain to be guilty
+            val quiet = Peer(session, "10.6.6.6:1", scope, first, PeerMessage.Unchoke) { r ->
+                when {
+                    failed || r.begin == 0 -> null
+                    else -> PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length) { 1 })
+                }
+            }
+            until { quiet.requests().size >= 4 }
+            Peer(session, "10.0.0.1:1", scope, *seedScript) { r -> if (failed || r.piece == 0) good(data)(r) else null }
+            withTimeout(20_000) { until { failed } }
+            withTimeout(15_000) { until { session.isSeeding() } }
+        }
+    }
+
+    /** Whoever stops while a block is on its way to the disk leaves the piece checked. */
+    @Test
+    fun aPieceIsCheckedEvenIfItsPeerIsCancelledInBetween() = runBlocking {
+        for (cancelAtWrite in listOf(true, false)) {
+            val entered = CompletableDeferred<Unit>()
+            val go = CompletableDeferred<Unit>()
+            fun slow(memory: InMemoryDiskIo) = object : DiskIo by memory {
+                var writes = 0
+                private suspend fun stop() { entered.complete(Unit); go.await() }
+                override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
+                    memory.write(piece, offset, data)
+                    if (++writes == 4 && cancelAtWrite) stop()
+                }
+                override suspend fun hashPiece(piece: Int): PieceHashes {
+                    if (!cancelAtWrite && writes == 4) stop()
+                    return memory.hashPiece(piece)
+                }
+            }
+            swarm(1, { _, memory -> slow(memory) }) { session, scope, data ->
+                val peer = Peer(session, "10.0.0.1:1", scope, *seedScript, answer = good(data))
+                entered.await()
+                peer.job.cancel()
+                go.complete(Unit)
+                until { session.isSeeding() }
+            }
+        }
     }
 
     @Test

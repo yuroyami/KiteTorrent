@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.protocol.PeerWireException
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -38,10 +39,8 @@ import kotlinx.coroutines.CancellationException
  * [PeerMessage.Piece] it hands the block to disk. See the per-message notes below
  * for what is handled here vs. deferred.
  *
- * Threading. A [PeerConnection] is single-reader/single-writer like its C++ original
- * (`is_single_thread()`): run [receiveLoop] in one coroutine and call the `send*`
- * helpers from the orchestrator's coroutine. Concurrent writers would interleave
- * frames on the wire.
+ * Threading. Run [receiveLoop] in one coroutine. The `send*` functions may be called from
+ * any number of them: each message goes out in one piece, see [Outbox].
  */
 class PeerConnection(
     private val conn: ByteStream,
@@ -58,7 +57,11 @@ class PeerConnection(
     private val hasV2: Boolean = false,
     /** Whether we take part in the DHT with this torrent. A private one does not (BEP 27). */
     dht: Boolean = false,
+    /** How long the peer may take to accept a message before it counts as gone, or 0 for no limit. */
+    writeTimeoutMs: Long = 0,
 ) {
+    private val outbox = Outbox(conn, writeTimeoutMs)
+
     /** The mutable choke/interest/availability state for this connection. */
     val state: PeerState = PeerState(numPieces)
 
@@ -98,6 +101,7 @@ class PeerConnection(
         private set
 
     /** Set once [disconnect] is called or the receive loop terminates; blocks further sends. */
+    @Volatile
     var disconnected: Boolean = false
         private set
 
@@ -157,7 +161,7 @@ class PeerConnection(
         // 1. write our handshake (write_handshake). [ourReserved] advertises DHT +
         //    Fast + extension protocol (always honoured) plus the BEP-52 v2-upgrade bit
         //    when our torrent has v2 metadata, exactly as libtorrent's write_handshake().
-        conn.write(Handshake.encode(infoHash, ourPeerId, ourReserved))
+        outbox.send(Handshake.encode(infoHash, ourPeerId, ourReserved))
 
         // 2. read exactly the 68 fixed bytes (read_info_hash: 28 bytes, then
         //    read_peer_id: 20 bytes). We read the whole frame in one call.
@@ -229,7 +233,7 @@ class PeerConnection(
                 "info-hash mismatch: peer offered ${remote.infoHash.toHex()}, expected ${infoHash.toHex()}",
             )
         }
-        conn.write(Handshake.encode(infoHash, ourPeerId, ourReserved))
+        outbox.send(Handshake.encode(infoHash, ourPeerId, ourReserved))
         recordRemoteCaps(remote)
         return HandshakeResult(remote.peerId, remote.reserved, remote.supportsDht, remote.supportsFast, remote.supportsExtended)
     }
@@ -413,39 +417,54 @@ class PeerConnection(
     // our advertised state also flip the matching flag, like the C++ senders do.
     // ============================================================================
 
+    /**
+     * Every message leaves through here. Large ones wait for the others, see [Outbox]. The frame
+     * is complete before it is queued, and the outbox never starts one inside another.
+     */
+    private suspend fun send(message: PeerMessage, bulk: Boolean = false) {
+        ensureWritable()
+        val frame = message.encode()
+        if (bulk) outbox.sendBulk(frame) else outbox.send(frame)
+    }
+
+    /**
+     * Give this connection a coroutine that does its writing while [block] runs. From then on most
+     * messages are only queued, and a peer that does not read holds up nobody. If it stops reading
+     * for good, [block] is cancelled and this throws a [ProtocolException].
+     */
+    internal suspend fun <T> withWriter(block: suspend () -> T): T = outbox.running(block)
+
+    /** Wait until all messages so far are out. */
+    internal suspend fun flush() = outbox.flush()
+
     /** Send `interested` and set [PeerState.amInterested] (`write_interested`). */
     suspend fun sendInterested() {
-        ensureWritable()
         if (!state.amInterested) state.amInterested = true
-        conn.write(PeerMessage.Interested.encode())
+        send(PeerMessage.Interested)
     }
 
     /** Send `not_interested` and clear [PeerState.amInterested] (`write_not_interested`). */
     suspend fun sendNotInterested() {
-        ensureWritable()
         if (state.amInterested) state.amInterested = false
-        conn.write(PeerMessage.NotInterested.encode())
+        send(PeerMessage.NotInterested)
     }
 
     /** Send `choke` and set [PeerState.amChoking] (`write_choke`). */
     suspend fun sendChoke() {
-        ensureWritable()
         if (!state.amChoking) state.amChoking = true
-        conn.write(PeerMessage.Choke.encode())
+        send(PeerMessage.Choke)
     }
 
     /** Send `unchoke` and clear [PeerState.amChoking] (`write_unchoke`). */
     suspend fun sendUnchoke() {
-        ensureWritable()
         if (state.amChoking) state.amChoking = false
-        conn.write(PeerMessage.Unchoke.encode())
+        send(PeerMessage.Unchoke)
     }
 
     /** Send `have` for [piece] (`write_have`), announcing we just completed it. */
     suspend fun sendHave(piece: Int) {
-        ensureWritable()
         require(piece in 0 until numPieces) { "have piece $piece out of range [0,$numPieces)" }
-        conn.write(PeerMessage.Have(piece).encode())
+        send(PeerMessage.Have(piece))
     }
 
     /**
@@ -454,8 +473,7 @@ class PeerConnection(
      * should match the torrent's piece count.
      */
     suspend fun sendBitfield(bitfield: Bitfield) {
-        ensureWritable()
-        conn.write(PeerMessage.Bitfield(bitfield).encode())
+        send(PeerMessage.Bitfield(bitfield))
     }
 
     /**
@@ -475,28 +493,24 @@ class PeerConnection(
 
     /** Send `have_all` (BEP-6, `write_have_all`). It replaces a full bitfield when seeding. */
     suspend fun sendHaveAll() {
-        ensureWritable()
         requireNegotiated(supportsFast, "fast extension")
-        conn.write(PeerMessage.HaveAll.encode())
+        send(PeerMessage.HaveAll)
     }
 
     /** Send `have_none` (BEP-6, `write_have_none`). It replaces an empty bitfield. */
     suspend fun sendHaveNone() {
-        ensureWritable()
         requireNegotiated(supportsFast, "fast extension")
-        conn.write(PeerMessage.HaveNone.encode())
+        send(PeerMessage.HaveNone)
     }
 
     /** Send `request` for [length] bytes at [begin] within [piece] (`write_request`). */
     suspend fun sendRequest(piece: Int, begin: Int, length: Int) {
-        ensureWritable()
-        conn.write(PeerMessage.Request(piece, begin, length).encode())
+        send(PeerMessage.Request(piece, begin, length))
     }
 
     /** Send `cancel` for a previously requested block (`write_cancel`). */
     suspend fun sendCancel(piece: Int, begin: Int, length: Int) {
-        ensureWritable()
-        conn.write(PeerMessage.Cancel(piece, begin, length).encode())
+        send(PeerMessage.Cancel(piece, begin, length))
     }
 
     /**
@@ -505,28 +519,30 @@ class PeerConnection(
      * request from an unchoked, interested peer.
      */
     suspend fun sendPiece(piece: Int, begin: Int, block: ByteArray) {
+        sendPiece(piece, begin, block) { true }
+    }
+
+    /** The same, unless [stillWanted] says no when its turn comes. Returns whether it was sent. */
+    internal suspend fun sendPiece(piece: Int, begin: Int, block: ByteArray, stillWanted: () -> Boolean): Boolean {
         ensureWritable()
-        conn.write(PeerMessage.Piece(piece, begin, block).encode())
+        return outbox.sendBulk(PeerMessage.Piece(piece, begin, block).encode(), stillWanted)
     }
 
     /** Send `reject_request` (BEP-6, `write_reject_request`) to refuse a request we will not serve. */
     suspend fun sendRejectRequest(piece: Int, begin: Int, length: Int) {
-        ensureWritable()
         requireNegotiated(supportsFast, "fast extension")
-        conn.write(PeerMessage.RejectRequest(piece, begin, length).encode())
+        send(PeerMessage.RejectRequest(piece, begin, length))
     }
 
     /** Send `port` (BEP-5, `write_dht_port`) advertising our DHT UDP [port]. */
     suspend fun sendPort(port: Int) {
-        ensureWritable()
         requireNegotiated(supportsDht, "DHT port message")
-        conn.write(PeerMessage.Port(port).encode())
+        send(PeerMessage.Port(port))
     }
 
     /** Send a `keep-alive` (four zero bytes, `write_keepalive`). */
     suspend fun sendKeepAlive() {
-        ensureWritable()
-        conn.write(PeerMessage.KeepAlive.encode())
+        send(PeerMessage.KeepAlive)
     }
 
     /**
@@ -535,30 +551,29 @@ class PeerConnection(
      * bencoded (+ optional appended data) extension message body.
      */
     suspend fun sendExtended(extId: Int, payload: ByteArray) {
-        ensureWritable()
         requireNegotiated(supportsExtended, "extension protocol")
-        conn.write(PeerMessage.Extended(extId, payload).encode())
+        send(PeerMessage.Extended(extId, payload), bulk = payload.size > MAX_CONTROL_PAYLOAD)
     }
 
     /** Send `hash_request` (id 21, BEP-52) to ask for merkle hashes (`write_hash_request`). */
     suspend fun sendHashRequest(msg: PeerMessage.HashRequest) {
-        ensureWritable()
-        conn.write(msg.encode())
+        send(msg)
     }
 
     /** Send `hashes` (id 22, BEP-52): the merkle hashes answering a request (`write_hashes`). */
     suspend fun sendHashes(msg: PeerMessage.Hashes) {
-        ensureWritable()
-        conn.write(msg.encode())
+        send(msg, bulk = true)
     }
 
     /** Send `hash_reject` (id 23, BEP-52) to decline a `hash_request` (`write_hash_reject`). */
     suspend fun sendHashReject(msg: PeerMessage.HashReject) {
-        ensureWritable()
-        conn.write(msg.encode())
+        send(msg)
     }
 
     companion object {
+        /** An extended message with more than this does not count as a control message. */
+        private const val MAX_CONTROL_PAYLOAD = 1024
+
         /**
          * Default ceiling on a single decoded message body. A `piece` message is
          * `9 + block_size`; with the protocol-max 16 KiB block plus headroom for an
