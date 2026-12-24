@@ -20,8 +20,5 @@ Things that cost someone time already.
   no recorded upstream revision. A comparison against it is valid for the copy on
   that machine and cannot be reproduced from a commit. Do not call it pinned. See
   #85.
-- `IdentifyClientTest.kt` contains literal NUL bytes, so ripgrep treats it as
-  binary and skips it. Any test count taken by text search is 28 short. Use the
-  result files or a binary-aware search. See #83.
 - The x64 simulator tests cannot run on an Apple silicon host; only the x64
   frameworks link there. A missing x64 result is the host, not a failure. See #54.

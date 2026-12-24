@@ -75,6 +75,12 @@ Publication metadata. This command writes both modules, with their POM and Gradl
 That last command is the whole verification lifecycle. It runs the tests in debug and release on
 every platform this machine can run, plus the plugin checks. It does not run the JS tests.
 
+Source files stay plain text. A stray control byte makes search tools skip the whole file:
+
+```bash
+python3 .github/scripts/check_text.py
+```
+
 ## Documentation
 
 The guide site and the API reference both build locally:
