@@ -4,62 +4,81 @@ import io.github.yuroyami.kitetorrent.Digest32
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
+import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.generatePeerId
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.session.dht.DhtNode
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
-import io.github.yuroyami.kitetorrent.session.net.hostOf
+import io.github.yuroyami.kitetorrent.session.net.Destinations
+import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
 import io.github.yuroyami.kitetorrent.session.net.HttpProxyConfig
-import io.github.yuroyami.kitetorrent.session.net.IgdControl
 import io.github.yuroyami.kitetorrent.session.net.NatPmp
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
+import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.Socks4Config
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
-import io.github.yuroyami.kitetorrent.session.net.Socks5UdpAssociation
+import io.github.yuroyami.kitetorrent.session.net.TcpConnection
+import io.github.yuroyami.kitetorrent.session.net.TcpServer
+import io.github.yuroyami.kitetorrent.session.net.Traffic
+import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.Upnp
 import io.github.yuroyami.kitetorrent.session.net.UpnpMapping
-import io.github.yuroyami.kitetorrent.session.net.UdpSocket
+import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
-import io.github.yuroyami.kitetorrent.session.net.socks5UdpAssociate
+import io.github.yuroyami.kitetorrent.session.net.hostOf
+import io.github.yuroyami.kitetorrent.session.net.openUdp
+import io.github.yuroyami.kitetorrent.session.net.openUdpRelay
+import io.github.yuroyami.kitetorrent.session.net.parseUdpTrackerUrl
+import io.github.yuroyami.kitetorrent.session.net.resolveChecked
+import io.github.yuroyami.kitetorrent.session.net.urlRules
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.MetadataExchange
 import io.github.yuroyami.kitetorrent.session.peer.Mse
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.PrefixedByteStream
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
-import io.github.yuroyami.kitetorrent.settings.BoolSetting
-import io.github.yuroyami.kitetorrent.settings.EncPolicy
-import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.session.tracker.ScrapeResponse
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerEvent
+import io.github.yuroyami.kitetorrent.session.tracker.TrackerKey
 import io.github.yuroyami.kitetorrent.session.tracker.UdpTracker
+import io.github.yuroyami.kitetorrent.settings.BoolSetting
+import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
+import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetLink
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.AddTorrentParams
 import io.ktor.client.HttpClient
+import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The top-level engine, the KiteTorrent equivalent of libtorrent's `session`. It owns
@@ -85,15 +104,14 @@ class KiteTorrentEngine(
     private val scope: CoroutineScope,
     val peerId: Sha1Hash = generatePeerId(),
     val listenPort: Int = 6881,
-    private val httpTracker: HttpTracker? = null,
+    httpTracker: HttpTracker? = null,
     private val enableDht: Boolean = false,
     private val enableUtp: Boolean = false,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     val settings: SettingsPack = SettingsPack(),
     /**
-     * Optional ktor [HttpClient] used to drive the UPnP IGD SOAP control flow (port mapping). When
-     * null, UPnP is skipped even if `enable_upnp` is set; NAT-PMP (which needs no HTTP) still runs
-     * when [gateway] is supplied. Kept optional so existing callers compile unchanged.
+     * The ktor client for `https` trackers and web seeds. The one inside [httpTracker] is used when
+     * this is null. Plain `http` needs neither. Port mapping over UPnP runs only when it is set.
      */
     private val httpClient: HttpClient? = null,
     /**
@@ -101,6 +119,11 @@ class KiteTorrentEngine(
      * no portable route-table query, so the platform supplies it; null disables NAT-PMP.
      */
     private val gateway: String? = null,
+    /**
+     * Your promise that [httpClient] goes through a proxy of its own. An engine with a proxy, or in
+     * anonymous mode, refuses `https` without it, because it cannot see where the client connects.
+     */
+    httpClientUsesProxy: Boolean = false,
 ) {
     val network = NetworkRuntime(scope.coroutineContext)
 
@@ -141,15 +164,46 @@ class KiteTorrentEngine(
     private val maxAlertQueue = 4096
 
     // --- NAT traversal bookkeeping --------------------------------------------------
-    private var upnpIgd: IgdControl? = null
-    private var upnpMapping: UpnpMapping? = null
-    private var natpmp: NatPmp? = null
-    private var natpmpTcpLifetime: Long = 0
-    private var natTimerJob: Job? = null
+    private var natJob: Job? = null
 
-    // --- DHT maintenance + UDP-proxy association ------------------------------------
+    /** Gateways are not asked more often than this, however short their leases. Tests lower it. */
+    internal var minLeaseRefreshMs = 60_000L
+    private var upnpMapping: UpnpMapping? = null
+    private var natpmpSocket: UdpSocket? = null
+    private var natpmpTcp: NatPmp.MapGrant? = null
+    private var natpmpUdp: NatPmp.MapGrant? = null
+
+    // --- DHT maintenance, the shared UDP socket and its way out ---------------------
     private var dhtMaintainJob: Job? = null
-    private var socks5Udp: Socks5UdpAssociation? = null
+    private var sharedUdp: UdpSocket? = null
+    private var routeJob: Job? = null
+    private var server: TcpServer? = null
+
+    /**
+     * Why peers and the DHT cannot use UDP right now: the proxy refuses or cannot carry it, or
+     * anonymous mode has no proxy. Null when all is well. Nothing is sent around the problem, and
+     * [UdpErrorAlert] reports it as well.
+     */
+    @Volatile
+    var proxyError: String? = null
+        private set
+
+    /** Keeps announce keys of different installations and runs apart. See [TrackerKey.derive]. */
+    private val keySecret = ByteArray(20).also(SystemRandom::nextBytes)
+
+    private val fetcher = HttpFetcher(
+        client = httpClient ?: httpTracker?.client,
+        network = network,
+        clientUsesProxy = if (httpClient != null) httpClientUsesProxy else httpTracker?.clientUsesProxy == true,
+        userAgent = ::userAgent,
+        rules = settings::urlRules,
+    )
+    private val httpTracker: HttpTracker =
+        (httpTracker ?: HttpTracker(httpClient, clientUsesProxy = httpClientUsesProxy))
+            .through(network, ::userAgent, settings::urlRules)
+
+    /** Requests to the router. It is on this network by nature, and [Upnp] checks where it is. */
+    private val gatewayFetcher = HttpFetcher(client = null, network = network) { UrlRules(publicOnly = false) }
 
     // --- external-IP voter (port of session_impl::ip_voter / external_ip) -----------
     private val ipVotes = HashMap<String, Int>()
@@ -165,7 +219,19 @@ class KiteTorrentEngine(
     /** True when libtorrent's `anonymous_mode` is set: force-proxy, suppress identity, gate listen/LSD. */
     private fun anonymousMode(): Boolean = settings.getBool(BoolSetting.ANONYMOUS_MODE)
 
-    /** Bring up the listen socket(s) and the DHT (if enabled). Call [bootstrapDht] to join the DHT. */
+    /** An anonymous client does not say what it is. */
+    private fun userAgent(): String = when {
+        anonymousMode() -> ""
+        settings.hasVal(StringSetting.USER_AGENT) -> settings.getString(StringSetting.USER_AGENT)
+        else -> "KiteTorrent"
+    }
+
+    /**
+     * Bring up the listen socket(s) and the DHT (if enabled). Call [bootstrapDht] to join the DHT.
+     *
+     * When there is a proxy, this waits until UDP can go through it or has failed to, which
+     * [proxyError] tells. It keeps trying after that.
+     */
     suspend fun start() {
         // map settings_pack PROXY_* onto the runtime proxy before any dial happens.
         applyProxyFromSettings()
@@ -174,12 +240,13 @@ class KiteTorrentEngine(
         rateLimiter.start()
         // UDP (µTP + DHT) binds the same port number TCP resolved to, so peers reach
         // both transports on the one advertised port. This is libtorrent's listen model.
-        // When a SOCKS5 proxy is configured we first open the UDP ASSOCIATE relay and route the
-        // shared socket through it, so the real destination IP is hidden (libtorrent's
-        // udp_socket wraps/unwraps on the same listen socket when a socks5 relay is up). The relay
-        // socket *is* the shared uTP/DHT socket: one physical socket carries the wrapped traffic.
+        // Its socket stays the same for good. Only its route changes, see [rerouteUdp].
         if (enableUtp || enableDht) {
-            val shared = openSharedUdpSocket()
+            val shared = sharedUdp ?: network.bindUdp(boundListenPort, host = listenBindHost()).also {
+                it.block()
+                sharedUdp = it
+            }
+            rerouteUdp()
             if (enableUtp && utpManager == null) {
                 utpManager = UtpSocketManager(shared, scope).also { mgr ->
                     mgr.onIncomingConnection = { stream -> acceptUtpPeer(mgr, stream) }
@@ -196,6 +263,63 @@ class KiteTorrentEngine(
         }
         // NAT traversal (UPnP + NAT-PMP). Never in anonymous mode: it would reveal our presence.
         if (!anonymousMode()) startNatTraversal()
+    }
+
+    /**
+     * Point the shared UDP socket where the current proxy settings want it, and wait for the
+     * outcome. Nothing goes in or out in between, so no datagram takes the old way.
+     */
+    private suspend fun rerouteUdp() {
+        val socket = sharedUdp ?: return
+        socket.block()
+        val previous = routeJob
+        val settled = CompletableDeferred<Unit>()
+        routeJob = scope.launch {
+            previous?.cancelAndJoin()
+            routeUdp(socket) { settled.complete(Unit) }
+        }.also { job -> job.invokeOnCompletion { settled.complete(Unit) } }
+        settled.await()
+    }
+
+    /** Keep [socket] on its way through the proxy for as long as this runs. It is blocked whenever there is none. */
+    private suspend fun routeUdp(socket: UdpSocket, onSettled: () -> Unit) {
+        var fails = 0
+        while (true) {
+            val problem = try {
+                val proxy = network.proxyFor(Traffic.PEER)
+                if (proxy == null) {
+                    socket.goDirect()
+                    proxyError = null
+                    return
+                }
+                val relay = network.openUdpRelay(proxy)
+                socket.goThrough(relay)
+                proxyError = null
+                fails = 0
+                onSettled()
+                relay.awaitEnd()
+                "the proxy closed the UDP relay"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutboundBlockedException) {
+                // Trying again will not help. A change of the settings starts this over.
+                socket.block()
+                proxyFailed(e.message ?: "UDP is blocked")
+                return
+            } catch (e: Exception) {
+                e.message ?: "the proxy failed"
+            }
+            socket.block()
+            proxyFailed(problem)
+            onSettled()
+            delay(minOf(MAX_PROXY_RETRY_MS, 1_000L shl minOf(fails++, 6)))
+        }
+    }
+
+    private fun proxyFailed(message: String) {
+        proxyError = message
+        val proxy = network.proxy
+        postAlert(UdpErrorAlert(proxy?.let { "${it.host}:${it.port}" } ?: "", "proxy", message))
     }
 
     /**
@@ -216,45 +340,75 @@ class KiteTorrentEngine(
     }
 
     /**
-     * Route all outbound TCP peer/tracker dials through a SOCKS5 proxy (RFC 1928; RFC-1929
-     * username/password auth when [username] is given). Pass null to go direct. UDP transports
-     * (µTP/DHT) are not yet proxied. The port of `settings_pack`'s proxy_* knobs.
+     * Route peers, trackers, web seeds and the DHT through a SOCKS5 proxy (RFC 1928; RFC-1929
+     * username/password auth when [username] is given). Pass null to go direct. UDP goes through
+     * the proxy's relay. The port of `settings_pack`'s proxy_* knobs.
+     *
+     * Open connections stay as they are, as in libtorrent.
      */
-    fun setSocks5Proxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
-        network.proxy = if (host == null) null else Socks5Config(host, port, username, password)
+    suspend fun setSocks5Proxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
+        useProxy(ProxyType.SOCKS5, host, port, username, password)
     }
 
-    /** Route all outbound TCP dials through an HTTP CONNECT proxy (HTTP Basic auth when given). */
-    fun setHttpProxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
-        network.proxy = if (host == null) null else HttpProxyConfig(host, port, username, password)
+    /**
+     * Route all TCP connections through an HTTP CONNECT proxy (HTTP Basic auth when given). It
+     * cannot carry UDP, so µTP, the DHT and UDP trackers stop.
+     */
+    suspend fun setHttpProxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
+        useProxy(ProxyType.HTTP, host, port, username, password)
     }
 
-    /** Route all outbound TCP dials through a SOCKS4/4a proxy ([username] = SOCKS4 USERID). */
-    fun setSocks4Proxy(host: String?, port: Int = 0, username: String? = null) {
-        network.proxy = if (host == null) null else Socks4Config(host, port, username)
+    /**
+     * Route all TCP connections through a SOCKS4/4a proxy ([username] = SOCKS4 USERID). It cannot
+     * carry UDP, so µTP, the DHT and UDP trackers stop.
+     */
+    suspend fun setSocks4Proxy(host: String?, port: Int = 0, username: String? = null) {
+        useProxy(ProxyType.SOCKS4, host, port, username, null)
+    }
+
+    /** This goes by way of the settings, so that the next [applySettings] or [start] keeps it. */
+    private suspend fun useProxy(type: Int, host: String?, port: Int, username: String?, password: String?) {
+        settings.setInt(IntSetting.PROXY_TYPE, if (host == null) ProxyType.NONE else type)
+        settings.setString(StringSetting.PROXY_HOSTNAME, host.orEmpty())
+        settings.setInt(IntSetting.PROXY_PORT, port)
+        settings.setString(StringSetting.PROXY_USERNAME, username.orEmpty())
+        settings.setString(StringSetting.PROXY_PASSWORD, password.orEmpty())
+        applyProxyFromSettings()
     }
 
     /**
      * Map the `settings_pack` PROXY_* knobs (proxy_type / proxy_hostname / proxy_port /
-     * proxy_username / proxy_password) onto [NetworkRuntime.proxy], the port of
-     * `session_impl::update_proxy`. proxy_type NONE clears any proxy; SOCKS4/SOCKS5(/_pw)/HTTP(_pw)
-     * build the matching [ProxyConfig]. Empty hostnames leave the proxy untouched (incomplete config).
+     * proxy_username / proxy_password, and which traffic uses the proxy) onto [network], the port
+     * of `session_impl::update_proxy`. proxy_type NONE clears any proxy. Anonymous mode makes a
+     * proxy mandatory.
+     *
+     * @throws IllegalArgumentException if a proxy type is set that has no host or is not supported.
+     *   The previous proxy stays, so a mistake here does not expose anything.
      */
-    fun applyProxyFromSettings() {
+    suspend fun applyProxyFromSettings() {
         val type = settings.getInt(IntSetting.PROXY_TYPE)
         val host = settings.getString(StringSetting.PROXY_HOSTNAME)
         val port = settings.getInt(IntSetting.PROXY_PORT)
         val user = settings.getString(StringSetting.PROXY_USERNAME).ifEmpty { null }
         val pass = settings.getString(StringSetting.PROXY_PASSWORD).ifEmpty { null }
-        network.proxy = when (type) {
+        require(type == ProxyType.NONE || host.isNotBlank()) { "proxy_type is set and proxy_hostname is not" }
+        val proxy = when (type) {
             ProxyType.NONE -> null
-            ProxyType.SOCKS4 -> if (host.isBlank()) network.proxy else Socks4Config(host, port, user)
-            ProxyType.SOCKS5, ProxyType.SOCKS5_PW ->
-                if (host.isBlank()) network.proxy else Socks5Config(host, port, user, pass)
-            ProxyType.HTTP, ProxyType.HTTP_PW ->
-                if (host.isBlank()) network.proxy else HttpProxyConfig(host, port, user, pass)
-            else -> network.proxy // i2p / unknown: leave as-is
+            ProxyType.SOCKS4 -> Socks4Config(host, port, user)
+            ProxyType.SOCKS5, ProxyType.SOCKS5_PW -> Socks5Config(host, port, user, pass)
+            ProxyType.HTTP, ProxyType.HTTP_PW -> HttpProxyConfig(host, port, user, pass)
+            else -> throw IllegalArgumentException("proxy_type $type is not supported")
         }
+        val before = listOf(network.requireProxy, network.proxyPeers)
+        // The strict part first: at no point may there be less protection than before or after.
+        network.requireProxy = network.requireProxy || anonymousMode()
+        network.proxyPeers = settings.getBool(BoolSetting.PROXY_PEER_CONNECTIONS)
+        network.proxyTrackers = settings.getBool(BoolSetting.PROXY_TRACKER_CONNECTIONS)
+        network.proxyHostnames = settings.getBool(BoolSetting.PROXY_HOSTNAMES)
+        val changed = proxy != network.proxy
+        network.proxy = proxy
+        network.requireProxy = anonymousMode()
+        if (changed || before != listOf(network.requireProxy, network.proxyPeers)) rerouteUdp()
     }
 
     /** Cap session-wide upload at [bytesPerSecond] (0 = unlimited). `upload_rate_limit`. */
@@ -305,9 +459,17 @@ class KiteTorrentEngine(
         if (pack.hasVal(IntSetting.CONNECTIONS_LIMIT)) {
             setConnectionsLimit(settings.getInt(IntSetting.CONNECTIONS_LIMIT))
         }
-        // proxy_* re-mapping (and tear the UDP relay if the proxy changed away from socks5)
         applyProxyFromSettings()
-        if (network.proxy !is Socks5Config) { socks5Udp?.close(); socks5Udp = null }
+        if (pack.hasVal(BoolSetting.ANONYMOUS_MODE)) {
+            if (anonymousMode()) {
+                stopNatTraversal()
+                server?.close()
+                server = null
+            } else if (server == null && sharedUdp != null) {
+                startListening()
+                startNatTraversal()
+            }
+        }
         // per-torrent live knobs: unchoke slots (max_uploads) + connection cap (max_connections)
         val slots = settings.getInt(IntSetting.UNCHOKE_SLOTS_LIMIT)
         val connLimit = settings.getInt(IntSetting.CONNECTIONS_LIMIT)
@@ -360,7 +522,7 @@ class KiteTorrentEngine(
 
     /** Accept inbound TCP peers and route each to the matching torrent by info-hash. */
     private suspend fun startListening() {
-        val server = network.bindTcp(listenPort, host = listenBindHost())
+        val server = network.bindTcp(listenPort, host = listenBindHost()).also { server = it }
         boundListenPort = server.localPort
         scope.launch {
             while (isActive) {
@@ -376,6 +538,7 @@ class KiteTorrentEngine(
 
     /** Accept one inbound µTP peer: detect plaintext/MSE and route by info-hash. */
     private suspend fun acceptUtpPeer(mgr: UtpSocketManager, stream: UtpStream) {
+        if (anonymousMode()) return mgr.disconnect(stream) // it does not accept anyone over TCP either
         routeInbound(stream) { mgr.disconnect(stream) }
     }
 
@@ -446,7 +609,7 @@ class KiteTorrentEngine(
             network = network,
             scope = scope,
             peerId = sessionPeerId,
-            listenPort = listenPort,
+            listenPort = boundListenPort,
             httpTracker = httpTracker,
             settings = settings,
             utp = utpManager,
@@ -455,6 +618,12 @@ class KiteTorrentEngine(
             connections = connections,
             resumeData = resume,
             ipFilter = ipFilter,
+        )
+        session.links = EngineLinks(
+            fetcher = fetcher,
+            advertisedPort = ::advertisedPort,
+            dhtPort = { if (dht == null || anonymousMode()) 0 else natpmpUdp?.externalPort ?: boundListenPort },
+            trackerKey = TrackerKey.derive(keySecret, torrent.wireInfoHash()),
         )
         // funnel per-torrent events into the session-wide alert queue.
         session.onAlert = { a -> postAlert(a) }
@@ -467,20 +636,24 @@ class KiteTorrentEngine(
 
         registerForQueue(session)
 
-        val node = dht
         // the DHT keys torrents by the 20-byte hash: v1, or truncated v2 for a v2-only torrent
-        val ih = torrent.wireInfoHash()
-        if (node != null) {
-            scope.launch {
-                // a failure here must not kill the coroutine and lose the announce
-                runCatching {
-                    val result = node.getPeers(ih)
-                    session.connect(result.peers.map { PeerEndpoint(it.addressLiteral(), it.port) })
-                    node.announce(ih, listenPort)
-                }
-            }
-        }
+        if (dht != null && !torrent.isPrivate) scope.launch { findOnDht(session) }
         return session
+    }
+
+    /** The TCP port peers can reach us on. A NAT-PMP gateway may have given us another than ours. */
+    private fun advertisedPort(): Int = natpmpTcp?.externalPort ?: boundListenPort
+
+    /** Look [session] up in the DHT, connect to what is found, and announce it there. */
+    private suspend fun findOnDht(session: TorrentSession) {
+        val node = dht ?: return
+        val infoHash = session.torrent.wireInfoHash()
+        // a failure here must not lose the announce
+        runCatching {
+            val result = node.getPeers(infoHash)
+            session.connectDiscovered(result.peers.map { PeerEndpoint(it.addressLiteral(), it.port) })
+            if (!anonymousMode()) node.announce(infoHash, advertisedPort())
+        }
     }
 
     /**
@@ -598,22 +771,39 @@ class KiteTorrentEngine(
         }
 
         if (trackers.isNotEmpty()) {
-            val req = AnnounceRequest(
-                infoHash = infoHash,
-                peerId = peerId,
-                port = boundListenPort,
-                uploaded = 0L,
-                downloaded = 0L,
-                left = Long.MAX_VALUE, // metadata not yet known, so announce as a leecher
-                event = TrackerEvent.STARTED,
-            )
+            // metadata not yet known, so announce as a leecher
+            val req = requestFor(infoHash, left = Long.MAX_VALUE, event = TrackerEvent.STARTED)
             for (url in trackers) {
                 runCatching { announceForPeers(url, req) }.getOrNull()?.let { pooled += it.peers }
             }
         }
 
-        return pooled.toList()
+        return pooled.asSequence().take(MAX_DISCOVERED_PEERS).toList().mapNotNull { checkedPeer(it) }
     }
+
+    /** [peer] with its name looked up, or null if it is nowhere a peer can be. */
+    private suspend fun checkedPeer(peer: PeerEndpoint): PeerEndpoint? {
+        if (!settings.getBool(BoolSetting.SSRF_MITIGATION)) return peer
+        return try {
+            peer.copy(host = network.resolveChecked(peer.host, Traffic.PEER, Destinations::isPeer))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Who we are to a tracker outside of any session. An anonymous client is someone else every time. */
+    private fun requestFor(infoHash: Sha1Hash, left: Long, event: TrackerEvent = TrackerEvent.NONE) = AnnounceRequest(
+        infoHash = infoHash,
+        peerId = if (anonymousMode()) generateRandomId() else peerId,
+        port = if (anonymousMode()) 1 else advertisedPort(),
+        uploaded = 0L,
+        downloaded = 0L,
+        left = left,
+        event = event,
+        key = if (anonymousMode()) TrackerKey.generate() else TrackerKey.derive(keySecret, infoHash),
+    )
 
     /**
      * Scrape swarm statistics (seeders / completed / leechers) for [infoHash] from the first
@@ -622,25 +812,13 @@ class KiteTorrentEngine(
      * libtorrent's `tracker_manager` scrape path.
      */
     suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse? {
-        val req = AnnounceRequest(
-            infoHash = infoHash, peerId = peerId, port = boundListenPort,
-            uploaded = 0L, downloaded = 0L, left = 0L,
-        )
+        val req = requestFor(infoHash, left = 0L)
         for (url in trackers) {
             val resp = runCatching {
-                when {
-                    url.startsWith("udp://", ignoreCase = true) -> {
-                        val hp = parseUdpHostPort(url) ?: return@runCatching null
-                        val sock = bindUdpTracker()
-                        try {
-                            UdpTracker(sock, timeSource = timeSource).scrape(hp.first, hp.second, req)
-                        } finally {
-                            sock.close()
-                        }
-                    }
-                    url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) ->
-                        httpTracker?.scrape(url, listOf(infoHash))?.get(infoHash)
-                    else -> null
+                if (url.startsWith("udp://", ignoreCase = true)) {
+                    withUdpTracker(url) { tracker, host, port -> tracker.scrape(host, port, req) }
+                } else {
+                    httpTracker.scrape(url, listOf(infoHash))[infoHash]
                 }
             }.getOrNull()
             if (resp != null) return resp
@@ -648,47 +826,25 @@ class KiteTorrentEngine(
         return null
     }
 
-    /** Route an announce to the right tracker transport by URL scheme; null if unsupported. */
-    private suspend fun announceForPeers(url: String, req: AnnounceRequest): AnnounceResponse? = when {
-        url.startsWith("udp://", ignoreCase = true) -> {
-            val hostPort = parseUdpHostPort(url) ?: return null
-            val sock = bindUdpTracker()
-            try {
-                UdpTracker(sock, timeSource = timeSource).announce(hostPort.first, hostPort.second, req)
-            } finally {
-                sock.close()
-            }
+    /** Route an announce to the right tracker transport by URL scheme. */
+    private suspend fun announceForPeers(url: String, req: AnnounceRequest): AnnounceResponse =
+        if (url.startsWith("udp://", ignoreCase = true)) {
+            withUdpTracker(url) { tracker, host, port -> tracker.announce(host, port, req) }
+        } else {
+            httpTracker.announce(url, req)
         }
-        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) ->
-            httpTracker?.announce(url, req)
-        else -> null
-    }
 
-    /**
-     * Bind an ephemeral UDP socket for a one-shot UDP-tracker announce/scrape, routing it through
-     * the proxy when one is configured: for a SOCKS5 proxy a fresh UDP ASSOCIATE relay is opened
-     * over this socket (its own short-lived control connection, torn down when the socket closes)
-     * so the tracker datagrams are wrapped and the real tracker IP is hidden. libtorrent runs
-     * UDP trackers over the same proxied `udp_socket` path. Without a SOCKS5 proxy the plain socket is
-     * returned unchanged. The proxied view shares this socket, so closing it ends the association.
-     */
-    private suspend fun bindUdpTracker(): UdpSocket {
-        val raw = network.bindUdp(0)
-        val cfg = network.proxy as? Socks5Config ?: return raw
-        val control = runCatching { network.connectTcp(cfg.host, cfg.port, bypassProxy = true) }.getOrNull() ?: return raw
-        val assoc = runCatching { socks5UdpAssociate(control, raw, cfg) }.getOrNull()
-            ?: run { control.close(); return raw }
-        return raw.proxiedThrough(assoc)
-    }
-
-    /** Pull host + port out of a `udp://host:port/...` tracker URL. */
-    private fun parseUdpHostPort(url: String): Pair<String, Int>? {
-        val rest = url.substringAfter("://").substringBefore('/')
-        val idx = rest.lastIndexOf(':')
-        if (idx <= 0 || idx == rest.length - 1) return null
-        val host = rest.substring(0, idx)
-        val port = rest.substring(idx + 1).toIntOrNull() ?: return null
-        return host to port
+    /** Run [block] with a UDP tracker client on a socket of its own, which goes through the proxy if it has to. */
+    private suspend fun <T> withUdpTracker(url: String, block: suspend (UdpTracker, host: String, port: Int) -> T): T {
+        val (host, port) = parseUdpTrackerUrl(url) ?: throw TorrentException(LibtorrentError.URL_PARSE_ERROR)
+        val rules = settings.urlRules()
+        rules.check(host)
+        val socket = network.openUdp(Traffic.TRACKER)
+        try {
+            return block(UdpTracker(socket, timeSource = timeSource, allow = rules.allow), host, port)
+        } finally {
+            socket.close()
+        }
     }
 
     /**
@@ -702,13 +858,44 @@ class KiteTorrentEngine(
         wireHash: Sha1Hash,
         verifyHash: Digest32 = wireHash,
     ): ByteArray? {
-        val conn = try {
-            network.connectTcp(peer.host, peer.port)
-        } catch (_: Exception) {
-            return null
+        // The same rules as for the peers of a torrent, see TorrentSession.runPeer.
+        val policy = settings.getInt(IntSetting.OUT_ENC_POLICY)
+        if (policy != EncPolicy.PE_DISABLED) {
+            val conn = dialForMetadata(peer) ?: return null
+            val secured = try {
+                Mse.initiate(conn.asByteStream(), wireHash, allowedEncLevel = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL))
+            } catch (e: CancellationException) {
+                conn.close()
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (secured != null) return fetchMetadataOver(secured, conn, wireHash, verifyHash)
+            conn.close()
+            if (policy == EncPolicy.PE_FORCED) return null
         }
+        val conn = dialForMetadata(peer) ?: return null
+        return fetchMetadataOver(conn.asByteStream(), conn, wireHash, verifyHash)
+    }
+
+    private suspend fun dialForMetadata(peer: PeerEndpoint): TcpConnection? = try {
+        network.connectTcp(peer.host, peer.port)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Fetch over [stream], which runs on [conn], and close it. */
+    private suspend fun fetchMetadataOver(
+        stream: ByteStream,
+        conn: TcpConnection,
+        wireHash: Sha1Hash,
+        verifyHash: Digest32,
+    ): ByteArray? {
         return try {
-            val pc = PeerConnection(conn.asByteStream(), wireHash, peerId, numPieces = 0)
+            val ourId = if (anonymousMode()) generateRandomId() else peerId
+            val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
             pc.performHandshake()
             MetadataExchange(pc, verifyHash).fetch()
         } catch (_: Exception) {
@@ -734,7 +921,7 @@ class KiteTorrentEngine(
 
     /** Introduce a DHT node learned from a peer's BEP-5 `port` message into our routing table. */
     private suspend fun feedDhtNode(host: String, port: Int) {
-        if (port !in 1..0xffff) return
+        if (port !in 1..0xffff || checkedPeer(PeerEndpoint(host, port)) == null) return
         dht?.introduce(host, port)
     }
 
@@ -759,156 +946,107 @@ class KiteTorrentEngine(
         }
     }
 
-    // --- SOCKS5 UDP ASSOCIATE (route uTP/DHT/UDP-tracker UDP through the proxy) ------
-
-    /**
-     * Open the single UDP socket the engine shares between µTP and the DHT, bound to the resolved
-     * listen port (libtorrent's one-listen-socket model). When the configured proxy is SOCKS5 it
-     * first negotiates a UDP ASSOCIATE relay *over that very socket* and returns a proxied view that
-     * SOCKS5-wraps every send and unwraps every receive, so the destination IP never leaves
-     * the host in clear. Any proxy-negotiation failure falls back to the direct socket (best-effort, matching
-     * the rest of start()'s `runCatching` posture), keeping the non-proxy path byte-identical.
-     */
-    private suspend fun openSharedUdpSocket(): UdpSocket {
-        val raw = network.bindUdp(boundListenPort, host = listenBindHost())
-        val cfg = network.proxy as? Socks5Config ?: return raw
-        val assoc = runCatching { ensureSocks5Udp(raw) }.getOrNull() ?: return raw
-        return raw.proxiedThrough(assoc)
-    }
-
-    /**
-     * Lazily open a SOCKS5 UDP ASSOCIATE relay over the configured proxy so UDP transports
-     * (uTP/DHT/UDP-trackers) can be tunnelled, the port of libtorrent's `socks5::socks_forward_udp`.
-     * Returns the live association (also stored for teardown), or null if the proxy isn't SOCKS5 or
-     * the negotiation failed. The relay socket and control connection are owned by the association.
-     *
-     * [relay] is the UDP socket the wrapped datagrams physically transit; when the engine wires the
-     * shared listen socket through the proxy it passes that socket here so there is one physical
-     * socket. Callers with no socket of their own omit it and an ephemeral relay is bound.
-     */
-    suspend fun ensureSocks5Udp(
-        relay: UdpSocket? = null,
-    ): Socks5UdpAssociation? {
-        socks5Udp?.let { return it }
-        val cfg = network.proxy as? Socks5Config ?: return null
-        return runCatching {
-            // the control connection reaches the proxy itself, so dial it DIRECTLY, never through
-            // the proxy we are about to establish (that would make the negotiation recurse forever).
-            val control = network.connectTcp(cfg.host, cfg.port, bypassProxy = true)
-            val relaySock = relay ?: network.bindUdp(0)
-            socks5UdpAssociate(control, relaySock, cfg).also { socks5Udp = it }
-        }.getOrNull()
-    }
-
     // --- NAT traversal: UPnP + NAT-PMP (session_impl start_natpmp/start_upnp) -------
 
     /**
-     * Discover the gateway and open TCP+UDP listen-port mappings via UPnP (when an [httpClient] is
-     * available) and NAT-PMP (when a [gateway] literal was supplied), then schedule a lease-refresh
-     * timer at roughly half the lease so the mapping never lapses. Best-effort; failures are
-     * swallowed. Any external address learned from NAT-PMP feeds the IP voter.
+     * Map the listen port on the gateway via UPnP (when an [httpClient] is available) and NAT-PMP
+     * (when a [gateway] literal was supplied), and do it again at half the lease, so that the
+     * mappings never lapse. Best-effort: a gateway that does not play along changes nothing.
      */
     private fun startNatTraversal() {
-        val wantUpnp = settings.getBool(BoolSetting.ENABLE_UPNP)
-        val wantNatpmp = settings.getBool(BoolSetting.ENABLE_NATPMP)
-        if (!wantUpnp && !wantNatpmp) return
-        scope.launch {
-            var leaseSeconds = Upnp.DEFAULT_LEASE_SECONDS
-            val client = httpClient
-            // UPnP: SSDP-discover an IGD then map TCP+UDP for our listen port.
-            if (wantUpnp && client != null) {
-                runCatching {
-                    val ssdp = network.bindUdp(0)
-                    try {
-                        val igd = Upnp.discoverIgd(client, ssdp)
-                        if (igd != null) {
-                            upnpIgd = igd
-                            val lease = settings.getInt(IntSetting.UPNP_LEASE_DURATION)
-                                .takeIf { it > 0 } ?: Upnp.DEFAULT_LEASE_SECONDS
-                            leaseSeconds = lease
-                            upnpMapping = Upnp.mapTcpAndUdp(
-                                client, igd,
-                                externalPort = boundListenPort,
-                                internalPort = boundListenPort,
-                                internalClient = listenBindHost(),
-                                leaseSeconds = lease,
-                            )
-                        }
-                    } finally {
-                        ssdp.close()
-                    }
-                }
+        val wantUpnp = settings.getBool(BoolSetting.ENABLE_UPNP) && httpClient != null
+        val natpmpGateway = gateway?.takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
+        if ((!wantUpnp && natpmpGateway == null) || natJob?.isActive == true) return
+        natJob = scope.launch {
+            while (true) {
+                var leaseSeconds = Upnp.DEFAULT_LEASE_SECONDS.toLong()
+                if (wantUpnp) bestEffort { leaseSeconds = minOf(leaseSeconds, mapOverUpnp()) }
+                if (natpmpGateway != null) bestEffort { leaseSeconds = minOf(leaseSeconds, mapOverNatPmp(natpmpGateway)) }
+                delay(maxOf(minLeaseRefreshMs, leaseSeconds * 1000 / 2))
             }
-            // NAT-PMP: query the gateway external address (vote it) and map TCP+UDP.
-            val gw = gateway
-            if (wantNatpmp && gw != null) {
-                runCatching {
-                    val sock = network.bindUdp(0)
-                    val pmp = NatPmp(sock, gw).also { natpmp = it }
-                    pmp.externalAddress()?.let { voteExternalIp(it) }
-                    val tcp = pmp.mapDetailed(boundListenPort, boundListenPort, tcp = true)
-                    val udp = pmp.mapDetailed(boundListenPort, boundListenPort, tcp = false)
-                    val lt = listOfNotNull(tcp?.lifetimeSeconds, udp?.lifetimeSeconds).minOrNull()
-                    if (lt != null && lt > 0) {
-                        natpmpTcpLifetime = lt
-                        leaseSeconds = minOf(leaseSeconds.toLong(), lt).toInt()
-                    }
-                }
-            }
-            scheduleNatRefresh(leaseSeconds)
         }
     }
 
-    /** Re-issue the port mappings at ~half the lease so they never expire (upnp::update_map cadence). */
-    private fun scheduleNatRefresh(leaseSeconds: Int) {
-        natTimerJob?.cancel()
-        val half = maxOf(60L, leaseSeconds / 2L)
-        natTimerJob = scope.launch {
-            try {
-                while (isActive) {
-                    delay(half * 1000)
-                    val igd = upnpIgd
-                    val client = httpClient
-                    if (igd != null && client != null) {
-                        runCatching {
-                            upnpMapping = Upnp.mapTcpAndUdp(
-                                client, igd,
-                                externalPort = boundListenPort,
-                                internalPort = boundListenPort,
-                                internalClient = listenBindHost(),
-                                leaseSeconds = settings.getInt(IntSetting.UPNP_LEASE_DURATION)
-                                    .takeIf { it > 0 } ?: Upnp.DEFAULT_LEASE_SECONDS,
-                            )
-                        }
-                    }
-                    natpmp?.let { pmp ->
-                        runCatching {
-                            pmp.map(boundListenPort, boundListenPort, tcp = true)
-                            pmp.map(boundListenPort, boundListenPort, tcp = false)
-                        }
-                    }
-                }
-            } catch (_: Throwable) { /* scope cancelled */ }
+    private suspend fun bestEffort(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // no gateway, or one that misbehaves
         }
     }
 
-    /** Delete any NAT mappings we created (best-effort) and stop the refresh timer. */
-    private suspend fun teardownNatTraversal() {
-        natTimerJob?.cancel(); natTimerJob = null
-        val mapping = upnpMapping
-        val client = httpClient
-        if (mapping != null && client != null) {
-            runCatching { Upnp.removeMapping(client, mapping) }
+    /** Create or renew the UPnP mappings. Returns the lease in seconds. */
+    private suspend fun mapOverUpnp(): Long {
+        val lease = settings.getInt(IntSetting.UPNP_LEASE_DURATION).takeIf { it > 0 } ?: Upnp.DEFAULT_LEASE_SECONDS
+        val known = upnpMapping?.igd
+        if (known != null) {
+            val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known, boundListenPort, lease)
+            upnpMapping = renewed
+            if (renewed.tcpMapped || renewed.udpMapped) return lease.toLong()
         }
+        // The first time, or the gateway or our address has changed since.
+        val socket = network.openUdp(Traffic.GATEWAY)
+        try {
+            val igd = Upnp.discoverIgd(gatewayFetcher, socket) ?: return lease.toLong()
+            upnpMapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease)
+        } finally {
+            socket.close()
+        }
+        return lease.toLong()
+    }
+
+    /** Create or renew the NAT-PMP mappings and learn our public address. Returns the lease in seconds. */
+    private suspend fun mapOverNatPmp(gateway: String): Long {
+        val socket = natpmpSocket ?: network.openUdp(Traffic.GATEWAY).also { natpmpSocket = it }
+        val natpmp = NatPmp(socket, gateway)
+        natpmp.externalAddress()?.let { voteExternalIp(it) }
+        val before = advertisedPort()
+        // Ask for the port we were given last time, so that it stays the same if it can.
+        val tcp = natpmp.map(boundListenPort, natpmpTcp?.externalPort ?: boundListenPort, tcp = true)
+        val udp = natpmp.map(boundListenPort, natpmpUdp?.externalPort ?: boundListenPort, tcp = false)
+        natpmpTcp = tcp
+        natpmpUdp = udp
+        if (advertisedPort() != before) {
+            for (session in torrents.values.toList()) {
+                session.announceAgain()
+                if (dht != null && !session.torrent.isPrivate) scope.launch { findOnDht(session) }
+            }
+        }
+        return listOfNotNull(tcp?.lifetimeSeconds, udp?.lifetimeSeconds).minOrNull() ?: Upnp.DEFAULT_LEASE_SECONDS.toLong()
+    }
+
+    /** Stop renewing the mappings, and forget them. */
+    private fun forgetNatTraversal() {
+        natJob?.cancel()
+        natJob = null
         upnpMapping = null
-        // NAT-PMP delete = a map request with lifetime 0.
-        natpmp?.let { pmp ->
-            runCatching {
-                pmp.map(boundListenPort, boundListenPort, tcp = true, lifetimeSeconds = 0)
-                pmp.map(boundListenPort, boundListenPort, tcp = false, lifetimeSeconds = 0)
+        natpmpTcp = null
+        natpmpUdp = null
+        natpmpSocket?.close()
+        natpmpSocket = null
+    }
+
+    /**
+     * Take the mappings off the gateway, as far as it answers. One that is gone must not hold up a
+     * shutdown, and the lease ends the mappings anyway.
+     */
+    private suspend fun stopNatTraversal() {
+        natJob?.cancelAndJoin()
+        val mapping = upnpMapping
+        val socket = natpmpSocket
+        val granted = listOfNotNull(natpmpTcp, natpmpUdp)
+        withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
+            if (mapping != null) bestEffort { Upnp.removeMapping(gatewayFetcher, mapping) }
+            if (socket != null && gateway != null) {
+                // A mapping is removed by asking for it with no lifetime, and port 0 as RFC 6886 wants.
+                for (grant in granted) bestEffort {
+                    NatPmp(socket, gateway).map(grant.internalPort, 0, grant.tcp, lifetimeSeconds = 0)
+                }
             }
         }
-        natpmp = null
+        forgetNatTraversal()
     }
 
     // --- DHT maintenance + state persistence ----------------------------------------
@@ -930,8 +1068,8 @@ class KiteTorrentEngine(
                     sinceAnnounce++
                     if (sinceAnnounce >= DHT_REANNOUNCE_EVERY_TICKS) {
                         sinceAnnounce = 0
-                        val hashes = torrents.values.map { it.torrent.wireInfoHash() }
-                        if (hashes.isNotEmpty()) runCatching { node.reannounce(hashes, listenPort) }
+                        val hashes = torrents.values.filter { !it.torrent.isPrivate }.map { it.torrent.wireInfoHash() }
+                        if (hashes.isNotEmpty() && !anonymousMode()) runCatching { node.reannounce(hashes, advertisedPort()) }
                     }
                 }
             } catch (_: Throwable) { /* scope cancelled */ }
@@ -953,11 +1091,10 @@ class KiteTorrentEngine(
      */
     suspend fun shutdownGraceful(): ByteArray? {
         val dhtState = runCatching { saveDhtState() }.getOrNull()
-        teardownNatTraversal()
+        stopNatTraversal()
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
         for (t in torrents.values) runCatching { t.shutdown() }
         dht?.close()
-        socks5Udp?.close(); socks5Udp = null
         shutdown()
         return dhtState
     }
@@ -965,12 +1102,16 @@ class KiteTorrentEngine(
     /** Stop everything and release the sockets. */
     fun shutdown() {
         rateLimiter.close()
-        natTimerJob?.cancel(); natTimerJob = null
+        forgetNatTraversal()
+        routeJob?.cancel()
         dhtMaintainJob?.cancel(); dhtMaintainJob = null
         dht?.cancel()
-        socks5Udp?.close(); socks5Udp = null
         utpManager?.close()
         utpManager = null
+        sharedUdp?.close()
+        sharedUdp = null
+        server?.close()
+        server = null
         network.close()
         torrents.clear()
         managedOrder.clear()
@@ -979,6 +1120,11 @@ class KiteTorrentEngine(
     }
 
     companion object {
+        /** The most peers taken from one [discoverPeers]. */
+        private const val MAX_DISCOVERED_PEERS = 1000
+        private const val MAX_PROXY_RETRY_MS = 60_000L
+        private const val NAT_TEARDOWN_TIMEOUT_MS = 5_000L
+
         /** How often the engine drives [DhtNode.maintain] (libtorrent's ~6s node tick, scaled up). */
         const val DHT_MAINTAIN_INTERVAL_MS = 60_000L
 

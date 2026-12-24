@@ -43,7 +43,7 @@ class MetadataExchange(
         var transfer: MetadataTransfer? = null
 
         // 1. send our extension handshake (we advertise ut_metadata = id 1).
-        pc.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build())
+        pc.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build(supportUtPex = false))
 
         // 2. drive the peer's messages; we only care about `extended` ones.
         val loop = launch {

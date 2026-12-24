@@ -100,6 +100,7 @@ object ResumeData {
         // complete_sent / torrent::m_complete_sent). Not a libtorrent resume key, but an
         // additive 0/1 flag libtorrent harmlessly ignores; preserved for lossless resume.
         d["complete_sent"] = boolEntry(atp.completeSent)
+        if (atp.trackerKey != 0) d["tracker_key"] = Entry.of(atp.trackerKey.toLong())
 
         d["added_time"] = Entry.of(atp.addedTime)
         d["completed_time"] = Entry.of(atp.completedTime)
@@ -374,6 +375,7 @@ object ResumeData {
         }
 
         val completeSent = rd.dictFindIntValue("complete_sent", 0) != 0L
+        val trackerKey = rd.dictFindIntValue("tracker_key", 0).toInt()
 
         val totalUploaded = rd.dictFindIntValue("total_uploaded")
         val totalDownloaded = rd.dictFindIntValue("total_downloaded")
@@ -570,6 +572,7 @@ object ResumeData {
             verifiedLeafHashes = verifiedLeafHashes,
             dhtNodes = dhtNodes,
             completeSent = completeSent,
+            trackerKey = trackerKey,
             flags = flags,
             storageModeAllocate = storageAllocate,
             maxUploads = maxUploads,

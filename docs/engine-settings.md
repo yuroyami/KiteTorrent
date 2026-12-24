@@ -38,13 +38,14 @@ engine.start()
 | `scope` | required | The `CoroutineScope` every engine coroutine runs in. |
 | `peerId` | random | The 20-byte peer ID advertised in handshakes. |
 | `listenPort` | `6881` | Requested TCP/UDP listen port. The actual port lands in `boundListenPort`. |
-| `httpTracker` | `null` | The `HttpTracker` used for `http://` and `https://` announces. Left null, those announces are skipped silently (see [Trackers](#trackers)). |
+| `httpTracker` | `null` | An `HttpTracker` to use instead of the built-in one. Left null, `http://` trackers work and `https://` ones need `httpClient` (see [Trackers](#trackers)). |
 | `enableDht` | `false` | Brings up the live DHT node. |
 | `enableUtp` | `false` | Enables the uTP transport (BEP-29). |
 | `timeSource` | `TimeSource.Monotonic` | Measures elapsed time for DHT and tracker expiry. Only tests need to pass one. |
 | `settings` | `SettingsPack()` | The settings pack the engine reads live. |
-| `httpClient` | `null` | ktor client for the UPnP SOAP flow. Null skips UPnP; NAT-PMP still runs when `gateway` is set. |
+| `httpClient` | `null` | ktor client for `https://` trackers and web seeds. The one in `httpTracker` is used when this is null. UPnP runs only when this is set. |
 | `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. Null disables NAT-PMP. |
+| `httpClientUsesProxy` | `false` | Your promise that `httpClient` has a proxy of its own (see [Proxies](#proxies)). |
 
 !!! note
     The session engine lives in `:kitetorrent-session`. It targets Android, iOS, and the JVM. There is no JS target: browsers have no raw TCP/UDP sockets, so a live engine cannot run there. The pure `:kitetorrent` core (which is where `SettingsPack` is defined) does compile for JS, so you can build and inspect a settings pack anywhere.
@@ -216,8 +217,7 @@ The engine announces over both tracker transports:
 - **HTTP/HTTPS** trackers via `HttpTracker`, which you pass to the constructor.
 - **UDP** trackers via `UdpTracker` (BEP-15), which the engine builds itself.
 
-!!! warning "`httpTracker` defaults to null"
-    There are two announce paths: the per-session one, and `announceForPeers`, which backs `discoverPeers` and the single-argument `addMagnet`. Both call the tracker null-safely. An engine constructed without an `HttpTracker` therefore skips every `http://` and `https://` announce. There is no exception, no alert, no log entry, and no peers from those trackers. A magnet whose tracker list is entirely HTTP then finds nothing, and `addMagnet` returns `null`.
+The engine speaks `udp://` and plain `http://` by itself. An `https://` tracker needs a ktor client, because the library has no TLS of its own. Without one, each `https://` announce fails with a `TrackerErrorAlert` that says so.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
@@ -231,7 +231,11 @@ val engine = KiteTorrentEngine(
 )
 ```
 
-`HttpTracker(client, maxResponseBytes, network)` takes the ktor `HttpClient` from you, so the platform engine is your choice: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build (Ktor 3.6.0). `maxResponseBytes` bounds a tracker reply body at 2 MiB by default and rejects anything larger with `PACKET_TOO_LARGE`. `network` is what lets a plain `http://` announce go through a proxy. See [Proxies](#proxies).
+`HttpTracker(client)` takes the ktor `HttpClient` from you, so the platform engine is your choice: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build (Ktor 3.6.3). `maxResponseBytes` bounds a tracker reply body at 2 MiB by default. A larger one is given up on, not read to the end.
+
+Trackers are tried as BEP 12 describes. The trackers of a tier are asked in order until one answers, and that one is asked first from then on. Every tier is announced to. A tracker that fails is left alone for a while that grows with each failure, and each failure raises a `TrackerErrorAlert` with the cause.
+
+The URLs in a torrent come from strangers, so by default (`BoolSetting.SSRF_MITIGATION`) only public addresses are contacted for them, redirects included. Turn it off to use a tracker or a web seed on your own network. Peers on your network are fine either way, but peers on this machine are not unless you pass them to `connect` yourself.
 
 For most flows you do not touch the tracker classes directly; you add a torrent and the engine announces to the trackers in its metadata. When you do want to drive discovery by hand, the engine exposes it:
 
@@ -249,7 +253,7 @@ Both are `suspend` functions. `ScrapeResponse` carries `seeders`, `leechers`, an
 
 ## Proxies
 
-Outbound TCP dials, both peers and trackers, can go through a proxy. Three kinds are implemented in `session.net`: SOCKS5 (RFC 1928, with RFC 1929 username/password auth), SOCKS4/4a, and HTTP CONNECT.
+Peers, trackers, web seeds and the DHT can go through a proxy. Three kinds are implemented in `session.net`: SOCKS5 (RFC 1928, with RFC 1929 username/password auth), SOCKS4/4a, and HTTP CONNECT.
 
 The declarative path is the settings pack, which the engine maps onto its runtime proxy in `applyProxyFromSettings()`:
 
@@ -266,9 +270,9 @@ val pack = SettingsPack().apply {
 }
 ```
 
-`ProxyType` values are `NONE`, `SOCKS4`, `SOCKS5`, `SOCKS5_PW`, `HTTP`, `HTTP_PW` and `I2P_PROXY`. `NONE` clears any proxy; the I2P type is not wired and leaves the current proxy untouched, as does a blank hostname.
+`ProxyType` values are `NONE`, `SOCKS4`, `SOCKS5`, `SOCKS5_PW`, `HTTP`, `HTTP_PW` and `I2P_PROXY`. `NONE` clears any proxy. The I2P type is not supported. Setting it, or a type without a hostname, throws an `IllegalArgumentException` and leaves the proxy as it was.
 
-There are imperative setters as well:
+There are setters as well. They write the same settings:
 
 ```kotlin
 engine.setSocks5Proxy("127.0.0.1", 1080, username = "user", password = "secret")
@@ -276,22 +280,30 @@ engine.setSocks4Proxy("127.0.0.1", 1080, username = "user")
 engine.setHttpProxy("proxy.example", 3128)
 ```
 
-!!! warning "The settings pack overrides the setters"
-    `start()` and `applySettings()` both call `applyProxyFromSettings()`, and `proxy_type` defaults to `NONE`, which clears the proxy. A proxy set with `setSocks5Proxy` before `start()`, or before an `applySettings` call whose pack does not carry `PROXY_TYPE`, is discarded. Either set the proxy through the settings pack, or call the setter after `start()` and after every `applySettings`.
+A configured proxy is never gone around:
 
-With a SOCKS5 proxy the engine also opens a UDP ASSOCIATE relay and routes the shared UDP socket through it, so DHT traffic and uTP travel over the proxy on the same physical socket. SOCKS4 and HTTP CONNECT have no UDP mode, so UDP stays direct with those.
+- With SOCKS5, UDP goes through the proxy's relay: uTP, the DHT and UDP trackers. If the relay cannot be opened or breaks, UDP stops until it is back. The engine keeps trying.
+- SOCKS4 and HTTP CONNECT cannot carry UDP, so uTP, the DHT and UDP trackers do not work with them.
+- `https://` goes through your ktor client, and the engine cannot see where that connects. So with a proxy set, `https://` trackers and web seeds are refused unless you give the client the same proxy and say so with `httpClientUsesProxy = true` on the engine, or `clientUsesProxy = true` on an `HttpTracker` of your own.
 
-`HttpTracker` tunnels an announce through the proxy only for plain `http://` URLs, and only when it was constructed with a `NetworkRuntime` as its third argument. An `https://` announce always goes out directly on the injected ktor client, because TLS is not run over the raw tunnel. The engine builds its own `NetworkRuntime` (`engine.network`) during construction, so an `HttpTracker` handed to the constructor has `network = null` and every announce takes the ktor client's own path.
+`engine.proxyError` says why UDP does not work, and is null when it does. A `UdpErrorAlert` reports it too.
+
+`BoolSetting.PROXY_PEER_CONNECTIONS` and `PROXY_TRACKER_CONNECTIONS` choose what uses the proxy, and web seeds count as trackers. `PROXY_HOSTNAMES` (on by default) leaves name lookups to the proxy. Changing the proxy does not affect connections that are already open.
 
 ### anonymous_mode
 
-`BoolSetting.ANONYMOUS_MODE` does three things and no more:
+`BoolSetting.ANONYMOUS_MODE` hides who you are, as far as the library can:
 
-- `start()` opens no listen socket, so there are no inbound connections and no identifying listen port.
-- UPnP and NAT-PMP are skipped.
-- Each torrent gets a freshly generated random peer ID instead of the engine-wide `peerId`.
+- Everything has to go through a proxy. Without one, nothing is sent at all.
+- There is no listen socket and no port mapping, so nobody can connect to you.
+- Each torrent gets a random peer ID and announce key of its own.
+- Trackers, web seeds and peers are not told the client's name, its version or a listen port.
 
-It does not require or force a proxy. With no proxy configured, the engine still dials out directly; nothing refuses to connect. Configure a proxy yourself if that is what you are after.
+Set it before you add torrents. One that was added earlier keeps its peer ID.
+
+### Private torrents
+
+A torrent with the private flag (BEP 27) finds peers through its trackers alone. It is not looked up or announced in the DHT, and does not exchange peers with others.
 
 ## Encryption (MSE)
 
@@ -313,7 +325,7 @@ To accept inbound connections behind a home router, the listen port needs to be 
 - **UPnP**: `io.github.yuroyami.kitetorrent.session.net.Upnp`
 - **NAT-PMP**: `io.github.yuroyami.kitetorrent.session.net.NatPmp`
 
-Both are gated on settings (`enable_upnp`, `enable_natpmp`) and on constructor wiring. UPnP needs an `httpClient` to drive the IGD SOAP flow, and is skipped when that is null. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
+Both are gated on settings (`enable_upnp`, `enable_natpmp`) and on constructor wiring. UPnP runs only when you pass an `httpClient`. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
 
 ```kotlin
 val engine = KiteTorrentEngine(
@@ -324,6 +336,8 @@ val engine = KiteTorrentEngine(
     gateway     = "192.168.1.1",     // NAT-PMP is skipped without this
 )
 ```
+
+The mappings are renewed at half their lease and removed by `shutdownGraceful()`. A NAT-PMP gateway may give out another port than the one asked for. Trackers, peers and the DHT are told the port that was given.
 
 After `start()`, the actual bound port is available as `boundListenPort` (it may differ from the requested `listenPort` if that port was taken). The engine's discovered public address, when known, is `externalIp`.
 
@@ -388,9 +402,9 @@ engine.bootstrapDht(
 
 ## Status
 
-The settings model, rate limiter, both transports, the DHT node, both tracker types, and port mapping all run today and are exercised by the loopback integration suite, with dedicated tests for a rate-limited download and for the connection cap.
+The settings model, rate limiter, both transports, the DHT node, both tracker types, and port mapping all run today and are exercised by tests on loopback, port mapping against a simulated gateway, with dedicated tests for a rate-limited download and for the connection cap.
 
-uTP congestion control is in: LEDBAT against a 100 ms target delay, a retransmission timer with exponential backoff, go-back-N resend, selective ACK both ways, and duplicate-ACK fast resend, covered by `UtpLedbatTest`, `UtpCongestionTest`, `UtpRetransmitTest`, `UtpFastResendTest` and `UtpFlowControlTest`. Proxies are in: SOCKS5 including UDP ASSOCIATE, SOCKS4/4a and HTTP CONNECT, covered by `Socks5Test`, `Socks5UdpTest`, `Socks4Test`, `HttpProxyTest` and `HttpTrackerProxyTest`. MSE runs on live connections in both directions with plaintext sniffing on the inbound path, covered by `MseHandshakeTest` and `TwoEngineExchangeTest.twoEnginesExchangeWithEncryptionForced`.
+uTP congestion control is in: LEDBAT against a 100 ms target delay, a retransmission timer with exponential backoff, go-back-N resend, selective ACK both ways, and duplicate-ACK fast resend, covered by `UtpLedbatTest`, `UtpCongestionTest`, `UtpRetransmitTest`, `UtpFastResendTest` and `UtpFlowControlTest`. Proxies are in: SOCKS5 including UDP ASSOCIATE, SOCKS4/4a and HTTP CONNECT, covered by `Socks5Test`, `Socks5UdpTest`, `Socks4Test`, `HttpProxyTest`, `HttpTrackerProxyTest` and `PrivacyTest`. MSE runs on live connections in both directions with plaintext sniffing on the inbound path, covered by `MseHandshakeTest` and `TwoEngineExchangeTest.twoEnginesExchangeWithEncryptionForced`.
 
 What is not here: there is no threaded disk cache, so writes go straight through to the file handle with no batching. The alert catalogue has 51 concrete classes, so some events have no alert you can observe. The full list of limits is in [About and status](about.md).
 

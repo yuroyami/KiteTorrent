@@ -124,8 +124,8 @@ object UtPex {
     }
 
     /**
-     * The default cap on how many `added` peers a single PEX message carries, so a
-     * packet stays small. libtorrent uses `max_peer_entries = 100`
+     * The default cap on how many `added` peers of each address family a single PEX
+     * message carries, so a packet stays small. libtorrent uses `max_peer_entries = 100`
      * (`ut_pex.cpp:61`); this port caps at 50 per the session policy. `dropped`
      * peers are *not* counted against this limit. Only newly-added ones count, matching
      * `if (num_added >= max_peer_entries) break;` in `ut_pex_plugin::tick`.
@@ -257,10 +257,10 @@ object UtPex {
      * materializes `added`/`dropped`/`added.f` (and the v6 variants) even when no
      * peers fall into a bucket. Pass [includeEmpty] = false to omit empty keys.
      *
-     * At most [maxAdded] peers from [added] are written (across both families,
-     * combined), reproducing the `num_added >= max_peer_entries` break in
-     * `ut_pex_plugin::tick`. [dropped] is never truncated. The default cap is
-     * [MAX_ADDED_ENTRIES]; pass a larger value to lift it.
+     * At most [maxAdded] peers of each address family are written from [added], so that
+     * a crowd of one family cannot push out the other, as BEP 11 has it. [dropped] is
+     * never truncated. The default cap is [MAX_ADDED_ENTRIES]; pass a larger value to
+     * lift it.
      */
     fun encode(
         added: List<PexPeer>,
@@ -273,18 +273,13 @@ object UtPex {
         val flags4 = ByteArrayBuilder(16)
         val added6 = ByteArrayBuilder(64)
         val flags6 = ByteArrayBuilder(16)
-        var numAdded = 0
-        for (p in added) {
-            if (numAdded >= maxAdded) break
-            if (p.isV4) {
-                writeEndpoint(added4, p)
-                flags4.append(p.flags.toByte())
-                numAdded++
-            } else {
-                writeEndpoint(added6, p)
-                flags6.append(p.flags.toByte())
-                numAdded++
-            }
+        for (p in added.filter { it.isV4 }.take(maxAdded)) {
+            writeEndpoint(added4, p)
+            flags4.append(p.flags.toByte())
+        }
+        for (p in added.filter { it.isV6 }.take(maxAdded)) {
+            writeEndpoint(added6, p)
+            flags6.append(p.flags.toByte())
         }
 
         val dropped4 = ByteArrayBuilder(64)
@@ -447,7 +442,8 @@ object UtPex {
      * into the fresh `m_old_peers`, treats those absent from the previous
      * `m_old_peers` as added, and treats the leftover previous entries as dropped.
      *
-     * The `added` list is capped at [maxAdded] ([MAX_ADDED_ENTRIES] by default);
+     * The `added` list is capped at [maxAdded] for each address family
+     * ([MAX_ADDED_ENTRIES] by default);
      * peers that don't fit this tick stay un-sent and will be picked up next tick
      * (they remain absent from the recorded "old" set). `dropped` is never capped.
      *
@@ -484,7 +480,8 @@ object UtPex {
             // start from the previous "old" set; we'll carve dropped out of it.
             val dropped = HashMap<EndpointKey, PexPeer>(old)
             val added = ArrayList<PexPeer>()
-            var numAdded = 0
+            var added4 = 0
+            var added6 = 0
 
             for (p in current) {
                 val key = EndpointKey(p)
@@ -493,9 +490,9 @@ object UtPex {
                     dropped.remove(key)
                 } else {
                     // new since last message -> added, subject to the cap
-                    if (numAdded >= maxAdded) continue
+                    if ((if (p.isV4) added4 else added6) >= maxAdded) continue
                     added.add(p)
-                    numAdded++
+                    if (p.isV4) added4++ else added6++
                 }
             }
 

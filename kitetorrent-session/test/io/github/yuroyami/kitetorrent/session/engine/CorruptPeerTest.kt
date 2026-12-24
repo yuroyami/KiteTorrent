@@ -17,10 +17,10 @@ import kotlin.test.assertTrue
 /** Corrupt data is held against the host that sent it, connected or not. */
 class CorruptPeerTest {
 
-    private val data = ScriptedPeer.data(ScriptedPeer.PIECE)
+    private val data = ScriptedPeer.data(16 * ScriptedPeer.PIECE)
     private val torrent = ScriptedPeer.v1(data)
 
-    private fun good(r: PeerMessage.Request) = data.copyOfRange(r.begin, r.begin + r.length)
+    private fun good(r: PeerMessage.Request) = (r.piece * ScriptedPeer.PIECE + r.begin).let { data.copyOfRange(it, it + r.length) }
 
     @Test
     fun hangingUpDoesNotWashOffTheBlame() = runBlocking {
@@ -29,17 +29,19 @@ class CorruptPeerTest {
             session.onAlert = { alerts.add(it) }
             fun failures() = alerts.count { it is HashFailedAlert }
 
+            // Three pieces, and in each of them one corrupt block from the same host.
             repeat(TorrentSession.MAX_HASH_FAILS_BEFORE_BAN) { round ->
-                // One corrupt block, then gone, from another port each time.
                 var sent = 0
                 ScriptedPeer.seed(session, "10.0.0.1:${4000 + round}", done = { sent > 0 && settled() }) { r ->
                     if (sent++ == 0) ByteArray(r.length) { 1 } else null
                 }
-                // A different good peer finishes the piece.
+                // A good peer finishes the piece, which is then found to be wrong.
                 ScriptedPeer.seed(session, "10.0.1.$round:5000", done = { failures() > round }, answer = ::good)
             }
+            // Once the pieces are right, it shows whose blocks were not.
+            ScriptedPeer.seed(session, "10.0.2.1:5000", done = { session.isSeeding() }, answer = ::good)
             val banned = alerts.filterIsInstance<PeerBanAlert>()
-            assertEquals(1, banned.size, "only the host present in every failure is banned: $banned")
+            assertEquals(1, banned.size, "only the host that sent the wrong blocks is banned: $banned")
             assertTrue("10.0.0.1" in banned.single().message(), banned.single().message())
 
             // It cannot come back, not even written as IPv6 and from a new port.
@@ -48,8 +50,6 @@ class CorruptPeerTest {
                 withTimeout(5_000) { session.acceptInbound(duplex, { duplex.end() }, hello(7)) }
                 assertEquals(0, session.numPeers(), address)
             }
-            // Anyone else can still finish the download.
-            ScriptedPeer.seed(session, "10.0.2.1:5000", done = { session.isSeeding() }, answer = ::good)
             assertEquals(TorrentSession.MAX_HASH_FAILS_BEFORE_BAN, failures())
         }
     }

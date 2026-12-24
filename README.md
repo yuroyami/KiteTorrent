@@ -31,7 +31,7 @@ a DHT node. It adds coroutines, `ktor-network` and `kotlinx-io`. There is no
 stdlib-only way to open a socket, so the core does not have one.
 
 Downloads, seeding and magnet links all work end to end between two real engines over
-real sockets. Two defaults fail silently, with no exception, no alert and no log entry.
+real sockets. One default fails silently, with no exception, no alert and no log entry.
 Read [Limits](#limits) before you build against it.
 
 ```kotlin
@@ -51,7 +51,7 @@ val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 val engine = KiteTorrentEngine(
     scope,
-    // Leave this null and every http:// and https:// announce is skipped, silently.
+    // For https:// trackers. The engine speaks http:// and udp:// by itself.
     httpTracker = HttpTracker(HttpClient(CIO)),
     enableDht = true,
     enableUtp = true,
@@ -97,10 +97,10 @@ kotlin {
 
             // Only needed to construct an HttpTracker: the session module depends on
             // ktor-client-core with `implementation`, so it is not on your classpath.
-            implementation("io.ktor:ktor-client-core:3.6.0")
+            implementation("io.ktor:ktor-client-core:3.6.3")
         }
-        jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.0") }
-        iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.6.0") }
+        jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
+        iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.6.3") }
     }
 }
 ```
@@ -163,10 +163,9 @@ cannot encrypt. `PE_FORCED` refuses plaintext. `PE_DISABLED` refuses encryption.
 ### Go through a proxy
 
 SOCKS5, SOCKS4/4a and HTTP CONNECT are all implemented. Configure them through
-`SettingsPack` before `start()`. The engine also negotiates a SOCKS5 UDP ASSOCIATE
-relay for the shared UDP socket, so the DHT and µTP travel through the proxy as well.
-The imperative setters (`engine.setSocks5Proxy(...)` and the equivalents for the other
-kinds) only affect outbound TCP dials.
+`SettingsPack`, or with `engine.setSocks5Proxy(...)` and the like. With SOCKS5, the DHT,
+µTP and UDP trackers go through the proxy as well. The other two cannot carry UDP, so
+these stop. Nothing ever goes around a proxy that is set.
 
 ```kotlin
 val settings = SettingsPack().apply {
@@ -177,8 +176,8 @@ val settings = SettingsPack().apply {
 val engine = KiteTorrentEngine(scope, settings = settings, enableDht = true, enableUtp = true)
 ```
 
-HTTP tracker announces are tunnelled only for `http://` URLs. An `https://`
-announce always goes out directly on the ktor client you injected.
+`https://` trackers and web seeds use your ktor client. With a proxy set they are refused,
+unless the client has the same proxy and you pass `httpClientUsesProxy = true`.
 
 ### Read and build torrents without an engine
 
@@ -212,13 +211,6 @@ hashing and torrent creation work in the browser.
 
 ## Limits
 
-**HTTP and HTTPS tracker announces do nothing unless you pass an `HttpTracker`.**
-The `httpTracker` constructor parameter defaults to `null`. Both announce paths are
-null-safe calls (`TorrentSession.kt:685`, `KiteTorrentEngine.kt:656`), so the announce
-never happens. Nothing throws, nothing is logged and no alert is posted. Most public
-torrents list HTTP trackers. You see an engine that finds no peers and reports no
-error. Construct an `HttpTracker` as in the example above.
-
 **`FileDiskIo` cannot resume or seed from data already on disk.** Point it at a
 complete copy and the session reports zero pieces. It then downloads the whole torrent
 again, over the files that are already there. Its `checkExistingFiles()` returns an
@@ -243,9 +235,6 @@ argument, avoids the problem completely, because it takes a different branch.
   observe.
 - µTP does no path-MTU probing. The MSS starts at 1400 and only shrinks, by 64
   bytes after two consecutive timeout rounds, down to 1212. It never grows back.
-- `anonymous_mode` does not force a proxy. It skips the inbound listen socket,
-  skips UPnP and NAT-PMP, and gives each torrent a fresh random peer id. Nothing
-  refuses to dial when no proxy is configured.
 - `LocalInterfaces` returns loopback only on iOS; it needs an `<ifaddrs.h>`
   cinterop.
 - Nothing is published to Maven Central, and no CI runs the tests.

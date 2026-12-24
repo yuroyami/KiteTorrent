@@ -2,11 +2,9 @@ package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
-import io.github.yuroyami.kitetorrent.session.net.Socks5UdpAssociation
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
-import io.github.yuroyami.kitetorrent.session.net.connectTcp
-import io.github.yuroyami.kitetorrent.session.net.socks5UdpAssociate
+import io.github.yuroyami.kitetorrent.session.net.openUdpRelay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,9 +78,8 @@ class Socks5UdpTest {
         val (origin, payload, target) = withTimeout(15_000) {
             // open the association over the listen socket and route it through the proxy
             val clientRelay = runtime.bindUdp(0, "127.0.0.1")
-            val control = runtime.connectTcp("127.0.0.1", controlServer.localPort, bypassProxy = true)
-            val assoc: Socks5UdpAssociation = socks5UdpAssociate(control, clientRelay, Socks5Config("127.0.0.1", controlServer.localPort))
-            val proxied = clientRelay.proxiedThrough(assoc)
+            clientRelay.goThrough(runtime.openUdpRelay(runtime.proxy!!))
+            val proxied = clientRelay
 
             proxied.send("hello".encodeToByteArray(), "9.8.7.6", 1234)
             val back = proxied.receive()

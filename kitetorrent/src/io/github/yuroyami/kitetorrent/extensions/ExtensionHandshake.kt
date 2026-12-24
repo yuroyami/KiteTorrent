@@ -32,10 +32,14 @@ object ExtensionHandshake {
     const val UT_METADATA = "ut_metadata"
     const val UT_PEX = "ut_pex"
 
-    /** Build our handshake payload. [metadataSize] is included only when we know the info size. */
+    /** What we call ourselves in `v`. */
+    const val CLIENT_VERSION = "KiteTorrent"
+
+    /** Build our handshake payload. [metadataSize] is included only when we know the info size, and an empty
+     * [clientVersion] is left out. */
     fun build(
         metadataSize: Long? = null,
-        clientVersion: String = "KiteTorrent",
+        clientVersion: String = CLIENT_VERSION,
         listenPort: Int? = null,
         supportUtPex: Boolean = true,
     ): ByteArray {
@@ -47,7 +51,7 @@ object ExtensionHandshake {
         val d = Entry.dict()
         d["m"] = m
         if (metadataSize != null) d["metadata_size"] = Entry.of(metadataSize)
-        d["v"] = Entry.of(clientVersion)
+        if (clientVersion.isNotEmpty()) d["v"] = Entry.of(clientVersion)
         if (listenPort != null) d["p"] = Entry.of(listenPort.toLong())
         return Bencode.encode(d)
     }

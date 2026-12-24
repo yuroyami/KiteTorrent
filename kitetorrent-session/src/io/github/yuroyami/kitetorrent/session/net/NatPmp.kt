@@ -228,7 +228,7 @@ internal object NatPmpCodec {
  *   as libtorrent obtains from `get_gateway` / `enum_routes`.
  */
 class NatPmp(
-    private val udp: UdpSocket,
+    private val udp: DatagramTransport,
     private val gateway: String,
     private val maxAttempts: Int = 9,
     private val retryStepMs: Long = 250L,
@@ -253,38 +253,7 @@ class NatPmp(
     }
 
     /**
-     * Request a port mapping (opcode 1 for UDP, 2 for TCP). Mirrors the
-     * `version_natpmp` branch of `natpmp::send_map_request` → the map branch of
-     * `on_reply`.
-     *
-     * On success returns the **public port the gateway actually granted** (which can
-     * differ from the requested [externalPort]: NAT-PMP routers may assign a
-     * different port, and `on_reply` adopts `public_port` from the response). Returns
-     * `null` if the gateway never answered within [maxAttempts] retransmissions or
-     * replied with a non-zero result code.
-     *
-     * @param lifetimeSeconds the requested lease duration; libtorrent defaults to
-     *   3600s (`configured_ttl > 0 ? configured_ttl : 3600`). Pass 0 to delete the
-     *   mapping.
-     */
-    suspend fun map(
-        internalPort: Int,
-        externalPort: Int,
-        tcp: Boolean,
-        lifetimeSeconds: Int = 3600,
-    ): Int? {
-        val request = NatPmpCodec.buildMapRequest(internalPort, externalPort, tcp, lifetimeSeconds)
-        val reply = transact(request) { packet ->
-            // only accept a response whose protocol matches the request, mirroring the
-            // (protocol != i->protocol) filter in on_reply's mapping lookup
-            val parsed = NatPmpCodec.parseMapResponse(packet)
-            if (parsed != null && parsed.tcp == tcp && parsed.internalPort == internalPort) parsed else null
-        } ?: return null
-        return if (reply.isSuccess) reply.externalPort else null
-    }
-
-    /**
-     * The outcome of a successful [mapDetailed]: the public port the gateway granted
+     * The outcome of a successful [map]: the public port the gateway granted
      * and the lease lifetime it actually assigned (which may differ from what was
      * requested: `on_reply` adopts both `public_port` and `lifetime` from the
      * response). The engine schedules its lease-refresh timer from [lifetimeSeconds].
@@ -297,14 +266,15 @@ class NatPmp(
     )
 
     /**
-     * Like [map], but returns the full grant (the granted external port **and** the
-     * lifetime the gateway assigned), so the engine can drive its refresh timer.
-     * Mirrors the same `send_map_request` → `on_reply` transaction.
+     * Request a port mapping (opcode 1 for UDP, 2 for TCP). Mirrors the
+     * `version_natpmp` branch of `natpmp::send_map_request` → the map branch of
+     * `on_reply`. Asking again before the lease ends renews it, and creates it anew
+     * if the gateway restarted and forgot it.
      *
      * Returns `null` if the gateway never answered within [maxAttempts] retransmissions
      * or replied with a non-zero result code. Pass [lifetimeSeconds] = 0 to delete.
      */
-    suspend fun mapDetailed(
+    suspend fun map(
         internalPort: Int,
         externalPort: Int,
         tcp: Boolean,
@@ -315,7 +285,7 @@ class NatPmp(
             val parsed = NatPmpCodec.parseMapResponse(packet)
             if (parsed != null && parsed.tcp == tcp && parsed.internalPort == internalPort) parsed else null
         } ?: return null
-        if (!reply.isSuccess) return null
+        if (!reply.isSuccess || (lifetimeSeconds > 0 && reply.externalPort == 0)) return null
         return MapGrant(reply.tcp, reply.internalPort, reply.externalPort, reply.lifetimeSeconds)
     }
 
@@ -345,14 +315,15 @@ class NatPmp(
 
     /**
      * Suspend, draining datagrams, until one arrives *from the gateway* that [accept]
-     * recognises. Datagrams from a different host are discarded (the
-     * `received packet from wrong IP` guard in `on_reply`); the enclosing
+     * recognises. Datagrams from a different host or port are discarded (the
+     * `received packet from wrong IP` guard in `on_reply`), because anyone on this
+     * machine or network can send to the socket; the enclosing
      * [withTimeout] bounds the wait.
      */
     private suspend fun <T> awaitMatching(accept: (ByteArray) -> T?): T {
         while (true) {
             val datagram: UdpPacket = udp.receive()
-            if (datagram.host != gateway) continue
+            if (datagram.port != natPort || canonicalAddress(datagram.host) != canonicalAddress(gateway)) continue
             val parsed = accept(datagram.data)
             if (parsed != null) return parsed
         }

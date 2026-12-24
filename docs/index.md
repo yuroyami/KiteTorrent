@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 
 val engine = KiteTorrentEngine(
     scope,
-    // Leave this null and every http:// and https:// announce is skipped, silently.
+    // For https:// trackers. The engine speaks http:// and udp:// by itself.
     httpTracker = HttpTracker(HttpClient(CIO)),
     enableDht = true,
 )
@@ -35,8 +35,8 @@ scope.launch {
 }
 ```
 
-!!! warning "Two defaults fail silently"
-    `httpTracker` defaults to `null`, and every HTTP or HTTPS announce is a null-safe call. With that default there is no exception, no alert and no log, and a torrent whose trackers are all HTTP finds no peers. `FileDiskIo` reports nothing already on disk, so it cannot resume or seed an existing copy without an explicit `session.recheck(full = true)`. Both are covered in [Getting started](getting-started.md) and [Seeding](seeding.md).
+!!! warning "One default fails silently"
+    `FileDiskIo` reports nothing already on disk, so it cannot resume or seed an existing copy without an explicit `session.recheck(full = true)`. See [Seeding](seeding.md).
 
 <div class="grid cards" markdown>
 
@@ -85,9 +85,9 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
     }
     ```
 
-Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.11.0, `ktor-network` 3.6.0, `ktor-client-core` 3.6.0 and `kotlinx-io-core` 0.9.1.
+Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.11.0, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.1.
 
-`ktor-client-core` is an `implementation` dependency, so it is not on your compile classpath. To construct an `HttpTracker` you also need `io.ktor:ktor-client-core:3.6.0` plus a client engine of your own: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
+`ktor-client-core` is an `implementation` dependency, so it is not on your compile classpath. To construct an `HttpTracker` you also need `io.ktor:ktor-client-core:3.6.3` plus a client engine of your own: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
 
 !!! warning "No browser engine"
     `:kitetorrent` targets the browser (JS), but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser with the core module alone.

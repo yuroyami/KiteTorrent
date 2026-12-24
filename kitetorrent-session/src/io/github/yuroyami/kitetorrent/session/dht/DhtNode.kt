@@ -303,6 +303,8 @@ class DhtNode(
     ): TraversalState {
         val state = TraversalState(target)
         seed(state, target)
+        val silent = ArrayList<CompactNode>()
+        val before = answers
         var rounds = 0
         while (!state.isDone() && rounds++ < maxRounds) {
             val batch = state.next()
@@ -315,7 +317,7 @@ class DhtNode(
                     // A different id is a different node: the one we wanted is gone.
                     if (response == null || response.nodeId != c.id) {
                         state.fail(c)
-                        nodeFailed(c.node)
+                        silent += c.node
                         if (response != null) sawNode(response.nodeId, host, ep.port)
                         return@launch
                     }
@@ -331,6 +333,7 @@ class DhtNode(
                 }
             }
         }
+        if (answers != before) silent.forEach(::nodeFailed)
         return state
     }
 
@@ -342,7 +345,7 @@ class DhtNode(
         try {
             rpc.query(host, port) { tid ->
                 query(tid).also { if (readOnly) it["ro"] = Entry.of(1L) }
-            }
+            }.also { if (it != null) answers++ }
         } catch (_: Throwable) {
             currentCoroutineContext().ensureActive()
             null
@@ -395,6 +398,13 @@ class DhtNode(
         (query.findKey("a") ?: query)["want"] = list
         return query
     }
+
+    /**
+     * How many queries were answered. When it did not move while nodes were asked, nobody was
+     * heard, and then it is more likely that we are offline than that they are all gone. That is
+     * no reason to forget them, or an app started without a network would lose its saved table.
+     */
+    private var answers = 0L
 
     /** Drive [RoutingTable.nodeFailed] for a node whose RPC timed out, so it can evict/replace. */
     private fun nodeFailed(node: CompactNode) {
@@ -720,16 +730,18 @@ class DhtNode(
             }
         }
         if (questionable.isEmpty()) return
-        coroutineScope {
+        val before = answers
+        val silent = coroutineScope {
             questionable.take(MAX_REFRESH_PINGS).map { node ->
                 async {
                     val ep = node.endpoint
                     val resp = ask(ep.addressLiteral(), ep.port) { DhtMessage.buildPingQuery(it, nodeId) }
-                    if (resp == null) nodeFailed(node)
-                    else sawNode(resp.nodeId, ep.addressLiteral(), ep.port)
+                    if (resp != null) sawNode(resp.nodeId, ep.addressLiteral(), ep.port)
+                    node.takeIf { resp == null }
                 }
-            }.awaitAll()
+            }.awaitAll().filterNotNull()
         }
+        if (answers != before) silent.forEach(::nodeFailed)
     }
 
     /**

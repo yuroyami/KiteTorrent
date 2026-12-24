@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import kotlin.time.TimeMark
@@ -40,6 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @property random the source of transaction ids (and so, indirectly, of the
  *   anti-spoofing guarantee). A test can pass a deterministic one.
  * @property timeSource measures the age of cached connection ids.
+ * @property allow decides whether a tracker's address, as 4 or 16 bytes, may be contacted. Null allows any.
  */
 class UdpTracker(
     private val udp: DatagramTransport,
@@ -49,6 +51,7 @@ class UdpTracker(
     private val connectionIdTtlMs: Long = 60_000L,
     private val operationTimeoutMs: Long = DEFAULT_OPERATION_TIMEOUT_MS,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val allow: ((ByteArray) -> Boolean)? = null,
 ) {
 
     /** A tracker as it is reached: [address] is null when only a proxy can resolve [host]. */
@@ -107,6 +110,7 @@ class UdpTracker(
         val result = withTimeoutOrNull(operationTimeoutMs) {
             operation.withLock {
                 val target = Target(host, udp.resolve(host), port)
+                if (allow != null) Destinations.requireAllowedName(target.sendHost, allow)
                 try {
                     var answer: T? = null
                     while (answer == null) {

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import kotlinx.coroutines.CancellationException
 
 /** Raised when a proxy negotiation fails. */
 class ProxyException(message: String) : Exception(message)
@@ -46,6 +47,35 @@ data class Socks4Config(
     override val password: String? = null,
 ) : ProxyConfig
 
+/** Offer the methods [auth] allows and go through the one the proxy picks (RFC 1928 §3, RFC 1929). */
+private suspend fun socks5Authenticate(proxy: TcpConnection, auth: Socks5Config) {
+    val credentials = auth.username?.let { name ->
+        byteArrayOf(0x01, *lengthPrefixed("user name", name), *lengthPrefixed("password", auth.password ?: ""))
+    }
+    proxy.write(if (credentials != null) byteArrayOf(0x05, 2, 0x00, 0x02) else byteArrayOf(0x05, 1, 0x00))
+
+    val sel = proxy.readExactly(2)
+    if (sel[0].toInt() != 0x05) throw ProxyException("SOCKS5: bad version in method reply")
+    when (sel[1].toInt() and 0xFF) {
+        0x00 -> {} // no auth
+        0x02 -> {
+            if (credentials == null) throw ProxyException("SOCKS5: the proxy picked a method that was not offered")
+            proxy.write(credentials)
+            val ar = proxy.readExactly(2)
+            if (ar[1].toInt() != 0x00) throw ProxyException("SOCKS5: username/password auth rejected")
+        }
+        0xFF -> throw ProxyException("SOCKS5: no acceptable auth method")
+        else -> throw ProxyException("SOCKS5: unexpected auth method ${sel[1]}")
+    }
+}
+
+/** [value] in UTF-8 behind its length. The length is one byte, and a longer value has no encoding. */
+private fun lengthPrefixed(what: String, value: String): ByteArray {
+    val bytes = value.encodeToByteArray()
+    if (bytes.size > 255) throw ProxyException("SOCKS5: the $what is ${bytes.size} bytes long, and 255 is the limit")
+    return byteArrayOf(bytes.size.toByte(), *bytes)
+}
+
 /**
  * Perform a SOCKS5 (RFC 1928) CONNECT handshake over an already-open connection to the proxy,
  * tunnelling to [targetHost]:[targetPort]. After this returns the [proxy] connection carries
@@ -59,26 +89,10 @@ internal suspend fun socks5Connect(
     targetPort: Int,
     auth: Socks5Config,
 ) {
-    // greeting: version 5, the auth methods we offer (no-auth, and user/pass if we have creds)
-    val methods = if (auth.username != null) byteArrayOf(0x00, 0x02) else byteArrayOf(0x00)
-    proxy.write(byteArrayOf(0x05, methods.size.toByte(), *methods))
-
-    val sel = proxy.readExactly(2)
-    if (sel[0].toInt() != 0x05) throw ProxyException("SOCKS5: bad version in method reply")
-    when (sel[1].toInt() and 0xFF) {
-        0x00 -> {} // no auth
-        0x02 -> { // RFC 1929 username/password
-            val u = (auth.username ?: "").encodeToByteArray()
-            val p = (auth.password ?: "").encodeToByteArray()
-            proxy.write(byteArrayOf(0x01, u.size.toByte(), *u, p.size.toByte(), *p))
-            val ar = proxy.readExactly(2)
-            if (ar[1].toInt() != 0x00) throw ProxyException("SOCKS5: username/password auth rejected")
-        }
-        0xFF -> throw ProxyException("SOCKS5: no acceptable auth method")
-        else -> throw ProxyException("SOCKS5: unexpected auth method ${sel[1]}")
-    }
+    socks5Authenticate(proxy, auth)
 
     // CONNECT request: VER, CMD=connect, RSV, ATYP, DST.ADDR, DST.PORT
+    requirePort(targetPort)
     val addr = encodeSocksAddr(targetHost)
     proxy.write(byteArrayOf(0x05, 0x01, 0x00, *addr, (targetPort ushr 8).toByte(), targetPort.toByte()))
 
@@ -105,10 +119,14 @@ internal suspend fun httpConnect(
     targetPort: Int,
     auth: HttpProxyConfig,
 ) {
+    requireHost(targetHost)
+    requirePort(targetPort)
+    val authority = if (':' in targetHost) "[$targetHost]:$targetPort" else "$targetHost:$targetPort"
     val req = StringBuilder()
-    req.append("CONNECT $targetHost:$targetPort HTTP/1.1\r\n")
-    req.append("Host: $targetHost:$targetPort\r\n")
+    req.append("CONNECT $authority HTTP/1.1\r\n")
+    req.append("Host: $authority\r\n")
     if (auth.username != null) {
+        if (':' in auth.username) throw ProxyException("HTTP proxy: a user name cannot contain a colon")
         val creds = base64("${auth.username}:${auth.password ?: ""}".encodeToByteArray())
         req.append("Proxy-Authorization: Basic $creds\r\n")
     }
@@ -140,7 +158,11 @@ internal suspend fun socks4Connect(
     targetPort: Int,
     auth: Socks4Config,
 ) {
+    requireHost(targetHost)
+    requirePort(targetPort)
     val userId = (auth.username ?: "").encodeToByteArray()
+    // A zero byte ends the field, so one inside it would start the next.
+    if (userId.any { it.toInt() == 0 }) throw ProxyException("SOCKS4: the user id contains a zero byte")
     val ip = PeerAddress.parseOrNull(targetHost)
     val portHi = (targetPort ushr 8).toByte()
     val portLo = targetPort.toByte()
@@ -159,25 +181,16 @@ internal suspend fun socks4Connect(
 }
 
 /**
- * A live SOCKS5 UDP ASSOCIATE relay (RFC 1928 §6–§7). The control TCP connection ([control]) is
- * held open for the lifetime of the association (the proxy shuts the UDP relay down when that
- * connection closes), while datagrams flow over [relay], a plain [UdpSocket].
+ * A live SOCKS5 UDP ASSOCIATE relay (RFC 1928 §6–§7). The proxy ends it when the [control]
+ * connection closes, so that is held open for as long as the relay is used.
  *
- * The engine routes uTP / DHT / UDP-tracker traffic through this object: it [wrap]s an outbound
- * payload with the SOCKS5 request header and sends it to [relayHost]:[relayPort], and [unwrap]s
- * inbound datagrams (which carry the SOCKS5 reply header) back into (host, port, payload).
- *
- * This mirrors libtorrent's `socks5` helper in `udp_socket.cpp`, whose `wrap`/`socks5_unwrap`
- * functions build and parse the exact same `RSV[2] FRAG ATYP ADDR PORT DATA` framing.
+ * [wrap] and [unwrap] mirror the functions of those names in libtorrent's `udp_socket.cpp`: they
+ * build and parse the `RSV[2] FRAG ATYP ADDR PORT DATA` framing. [UdpSocket] does the sending.
  */
 class Socks5UdpAssociation internal constructor(
-    /** The kept-alive control connection; closing it ends the association. */
-    val control: TcpConnection,
-    /** The UDP socket all relayed datagrams are sent on / received from. */
-    val relay: UdpSocket,
-    /** The relay endpoint host the proxy told us to send wrapped datagrams to. */
+    private val control: TcpConnection,
+    /** Where the proxy told us to send wrapped datagrams. */
     val relayHost: String,
-    /** The relay endpoint port the proxy told us to send wrapped datagrams to. */
     val relayPort: Int,
 ) {
     /**
@@ -186,6 +199,7 @@ class Socks5UdpAssociation internal constructor(
      * to [relayHost]:[relayPort]. FRAG is always 0 (no fragmentation), matching libtorrent.
      */
     fun wrap(targetHost: String, targetPort: Int, payload: ByteArray): ByteArray {
+        requirePort(targetPort)
         val addr = encodeSocksAddr(targetHost)
         val header = byteArrayOf(
             0x00, 0x00,                 // RSV
@@ -196,13 +210,8 @@ class Socks5UdpAssociation internal constructor(
         return header + payload
     }
 
-    /** Send [payload] to [targetHost]:[targetPort] through the relay (a thin [wrap] + UDP send). */
-    suspend fun send(targetHost: String, targetPort: Int, payload: ByteArray) {
-        relay.send(wrap(targetHost, targetPort, payload), relayHost, relayPort)
-    }
-
     /**
-     * Parse a datagram received on [relay] off the relay, stripping the SOCKS5 reply header
+     * Parse a datagram that came from the relay, stripping the SOCKS5 reply header
      * (`RSV[2] FRAG ATYP ADDR PORT`). Returns the origin (host, port) and the inner payload, or
      * `null` if the datagram is too short, fragmented (FRAG != 0), or otherwise malformed: the
      * same packets libtorrent's `socks5_unwrap` returns `false` for and the caller drops.
@@ -236,61 +245,38 @@ class Socks5UdpAssociation internal constructor(
         return Socks5UdpDatagram(host, port, payload)
     }
 
-    /**
-     * Receive one datagram from the relay and unwrap it. Returns `null` when the datagram is not a
-     * valid SOCKS5-wrapped packet (e.g. fragmented), so the caller can simply loop again.
-     */
-    suspend fun receive(): Socks5UdpDatagram? = unwrap(relay.receive().data)
-
-    /** Close the relay socket and the control connection, ending the UDP association. */
-    fun close() {
-        relay.close()
-        control.close()
+    /** Suspend until the proxy ends the association. */
+    suspend fun awaitEnd() {
+        val ignored = ByteArray(64)
+        try {
+            while (control.readSome(ignored) >= 0) { /* nothing is expected here */ }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // a reset ends it as well
+        }
     }
+
+    /** End the association. */
+    fun close() = control.close()
 }
 
 /** The decoded origin and payload of an inbound SOCKS5-wrapped UDP datagram (see [Socks5UdpAssociation.unwrap]). */
 class Socks5UdpDatagram(val host: String, val port: Int, val payload: ByteArray)
 
 /**
- * Open a SOCKS5 UDP ASSOCIATE (RFC 1928 §7) relay through [config]: perform the auth handshake and
- * the `CMD=UDP ASSOCIATE` exchange on a freshly-dialled control connection, then learn the relay
- * `BND.ADDR:BND.PORT` from the reply. [relay] is the local UDP socket relayed datagrams travel on;
- * the returned [Socks5UdpAssociation] adopts it and closes it. The control connection
- * is kept alive (the proxy drops the relay if it closes), so the caller must keep the association
- * object reachable and [Socks5UdpAssociation.close] it on shutdown.
+ * Open a SOCKS5 UDP ASSOCIATE relay (RFC 1928 §7) over [control], a fresh connection to the proxy.
+ * The returned association owns it.
  *
- * Per RFC 1928, the DST.ADDR/DST.PORT in the request is the local UDP endpoint the client will send
- * from; `0.0.0.0:0` ("don't restrict") is sent here. libtorrent does the same unless it has a
- * concrete local endpoint to advertise. If the returned `BND.ADDR` is the wildcard `0.0.0.0`, the
- * proxy means "reuse my address", so [config].host is substituted (a standard client behaviour).
+ * The request names the local endpoint the datagrams will come from. `0.0.0.0:0` ("don't
+ * restrict") is sent, as libtorrent does when it has nothing better. A wildcard address in the
+ * reply means "the address you already reached me at", so the proxy's own host is used.
  *
  * Cross-ref `socks5::on_connected` → `socks_forward_udp` → `connect2`/`read_bindaddr` in
  * `udp_socket.cpp`. Throws [ProxyException] on any negotiation failure.
  */
-internal suspend fun socks5UdpAssociate(
-    control: TcpConnection,
-    relay: UdpSocket,
-    config: Socks5Config,
-): Socks5UdpAssociation {
-    // --- auth method negotiation (identical to socks5Connect) ---
-    val methods = if (config.username != null) byteArrayOf(0x00, 0x02) else byteArrayOf(0x00)
-    control.write(byteArrayOf(0x05, methods.size.toByte(), *methods))
-
-    val sel = control.readExactly(2)
-    if (sel[0].toInt() != 0x05) throw ProxyException("SOCKS5: bad version in method reply")
-    when (sel[1].toInt() and 0xFF) {
-        0x00 -> {} // no auth
-        0x02 -> { // RFC 1929 username/password
-            val u = (config.username ?: "").encodeToByteArray()
-            val pw = (config.password ?: "").encodeToByteArray()
-            control.write(byteArrayOf(0x01, u.size.toByte(), *u, pw.size.toByte(), *pw))
-            val ar = control.readExactly(2)
-            if (ar[1].toInt() != 0x00) throw ProxyException("SOCKS5: username/password auth rejected")
-        }
-        0xFF -> throw ProxyException("SOCKS5: no acceptable auth method")
-        else -> throw ProxyException("SOCKS5: unexpected auth method ${sel[1]}")
-    }
+internal suspend fun socks5UdpAssociate(control: TcpConnection, config: Socks5Config): Socks5UdpAssociation {
+    socks5Authenticate(control, config)
 
     // --- UDP ASSOCIATE request: VER, CMD=3, RSV, ATYP=IPv4, 0.0.0.0, port 0 ---
     control.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
@@ -317,7 +303,8 @@ internal suspend fun socks5UdpAssociate(
         if (parsed != null && parsed.isUnspecified) config.host else relayHost
     }
 
-    return Socks5UdpAssociation(control, relay, effectiveHost, relayPort)
+    if (relayPort == 0) throw ProxyException("SOCKS5: the relay has no port")
+    return Socks5UdpAssociation(control, effectiveHost, relayPort)
 }
 
 /** Render the 4 bytes at [off] of [b] as a dotted-quad IPv4 string. */
@@ -363,8 +350,8 @@ private fun encodeSocksAddr(host: String): ByteArray {
         ip != null && !ip.isV6 -> byteArrayOf(0x01, *ip.bytes)        // IPv4 literal
         ip != null && ip.isV6 -> byteArrayOf(0x04, *ip.bytes)         // IPv6 literal
         else -> {                                                     // hostname → let the proxy resolve
-            val h = host.encodeToByteArray()
-            byteArrayOf(0x03, h.size.toByte(), *h)
+            requireHost(host)
+            byteArrayOf(0x03, *lengthPrefixed("host name", host))
         }
     }
 }

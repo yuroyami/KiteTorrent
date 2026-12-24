@@ -22,16 +22,16 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
         sourceSets {
             commonMain.dependencies {
                 implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
-                implementation("io.ktor:ktor-client-core:3.6.0")
+                implementation("io.ktor:ktor-client-core:3.6.3")
             }
             androidMain.dependencies {
-                implementation("io.ktor:ktor-client-cio:3.6.0")
+                implementation("io.ktor:ktor-client-cio:3.6.3")
             }
             jvmMain.dependencies {
-                implementation("io.ktor:ktor-client-cio:3.6.0")
+                implementation("io.ktor:ktor-client-cio:3.6.3")
             }
             iosMain.dependencies {
-                implementation("io.ktor:ktor-client-darwin:3.6.0")
+                implementation("io.ktor:ktor-client-darwin:3.6.3")
             }
         }
     }
@@ -42,8 +42,8 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     ```kotlin
     dependencies {
         implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
-        implementation("io.ktor:ktor-client-core:3.6.0")
-        implementation("io.ktor:ktor-client-cio:3.6.0")
+        implementation("io.ktor:ktor-client-core:3.6.3")
+        implementation("io.ktor:ktor-client-cio:3.6.3")
     }
     ```
 
@@ -91,9 +91,9 @@ engine.start()
 
 `enableDht = true` brings up a live DHT node so you can find peers without a tracker. Leave it off (the default) if you only ever talk to trackers. `start()` is a `suspend` function: it binds the listen socket and starts the engine loop, so call it from a coroutine.
 
-!!! warning "Without an `HttpTracker`, HTTP tracker announces do nothing"
+!!! note "What the ktor client is for"
 
-    The `httpTracker` parameter defaults to `null`, and both announce paths call it with `?.`, as `httpTracker?.announce(url, req)`. With the default, an announce to an `http://` or `https://` tracker returns `null`. No request is sent, no exception is thrown, no alert is raised, and nothing is logged. Most public torrents list HTTP trackers. An engine built as `KiteTorrentEngine(scope, enableDht = true)` therefore finds no peers through them and reports no error. Pass an `HttpTracker` as above. UDP trackers (`udp://`) work either way, because the engine binds those sockets itself.
+    The engine speaks `udp://` and `http://` by itself. `https://` trackers and web seeds need the ktor client inside the `HttpTracker`, because the library has no TLS of its own. Without one, each `https://` announce raises a `TrackerErrorAlert` that says so.
 
 !!! note "The scope is the engine's lifetime"
 

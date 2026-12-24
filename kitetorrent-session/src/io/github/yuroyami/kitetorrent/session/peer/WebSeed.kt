@@ -1,12 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
-import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
+import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
+import io.github.yuroyami.kitetorrent.session.net.Traffic
+import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.util.UrlEscape
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.statement.readRawBytes
 
 /**
  * One HTTP byte range to fetch from a web seed: the fully-qualified [url] plus an
@@ -23,12 +24,25 @@ data class HttpRange(
     val firstByte: Long,
     /** Last byte of the range *within that file* (inclusive), i.e. `offset + size - 1`. */
     val lastByte: Long,
+    /** True for a BEP-47 padding file, which is all zeroes and is not on the server. */
+    val isPadding: Boolean = false,
+    /** The size of the whole file. */
+    val fileSize: Long = lastByte + 1,
 ) {
     /** Number of bytes this range covers. */
     val length: Long get() = lastByte - firstByte + 1
 
     /** The HTTP/1.1 byte-range spec value, e.g. `bytes=0-16383` (RFC 7233 §2.1). */
     val rangeHeaderValue: String get() = "bytes=$firstByte-$lastByte"
+
+    /** True if [contentRange], as in `bytes 0-16383/20000`, is this range. */
+    internal fun isDescribedBy(contentRange: String): Boolean {
+        val value = contentRange.trim()
+        if (!value.startsWith("bytes ", ignoreCase = true)) return false
+        val total = value.substringAfter('/', "").trim()
+        return value.substring(6).substringBefore('/').trim() == "$firstByte-$lastByte" &&
+            (total == "*" || total == fileSize.toString())
+    }
 }
 
 /**
@@ -42,9 +56,8 @@ data class HttpRange(
  * lets the normal piece picker schedule blocks, then in `write_request` turns each
  * BitTorrent block request into one or more HTTP `GET … Range: bytes=a-b` requests, one
  * per file the block overlaps, and re-assembles the response bytes back into the piece.
- * This class keeps that *request-mapping + fetch* core and drops the peer-connection
- * machinery (choke/interest, the receive-buffer state machine, redirect-following,
- * pad-file zero-filling), which belong to the orchestrator above.
+ * This class is that request mapping and the checks on the answers. `TorrentSession` does the
+ * scheduling: it picks the blocks to ask for and stores what comes back, as it does for a peer.
  *
  * **URL construction** mirrors `web_peer_connection`'s constructor and `write_request`:
  *  - **Single-file torrent**: the file *is* the torrent. libtorrent uses the seed URL
@@ -53,8 +66,9 @@ data class HttpRange(
  *    `baseUrl + escapedName`, otherwise [baseUrl] verbatim.
  *  - **Multi-file torrent**: the seed URL is a directory. libtorrent ensures a
  *    trailing slash (web_peer_connection.cpp:101-107) then appends each file's
- *    percent-encoded path (`escape_file_path`, web_peer_connection.cpp:497). So here,
- *    each URL is `baseUrl(/) + escapePath(relativeFilePath)`.
+ *    percent-encoded path (`escape_file_path`, web_peer_connection.cpp:497), which starts
+ *    with the torrent's name. So here, as BEP 19 has it, each URL is
+ *    `baseUrl(/) + escapePath(name/dir/file)`.
  *
  * **Block → range mapping** ([rangesFor]) reproduces `file_storage::map_block`
  * (src/file_storage.cpp:485): the request's absolute torrent offset is
@@ -63,19 +77,35 @@ data class HttpRange(
  * file boundary therefore produces multiple ranges, fetched and concatenated in
  * order. libtorrent does the same: it issues multiple `GET`s and joins the payloads.
  *
- * Threading. [fetchBlock]/[downloadPiece] suspend on the injected [client] only; they
- * hold no mutable state, so a single [WebSeed] may be shared across coroutines.
+ * A server is only believed when it sends exactly the bytes that were asked for. It holds no
+ * mutable state, so a single [WebSeed] may be shared across coroutines.
  *
- * @param client the ktor [HttpClient] (engine chosen by the caller: CIO on
- *   JVM/Android, Darwin on iOS), injected so it can be mocked.
+ * BEP 17 seeds (`httpseeds`) are a different protocol that hardly any server speaks. They are kept
+ * in the metadata and never contacted.
+ *
  * @param baseUrl the web-seed URL from the torrent's `url-list`.
  * @param torrent the parsed torrent whose files this seed serves.
  */
-class WebSeed(
-    private val client: HttpClient,
+class WebSeed internal constructor(
+    private val fetcher: HttpFetcher,
     baseUrl: String,
     private val torrent: TorrentInfo,
+    private val timeoutMs: Long,
 ) {
+    /**
+     * A seed for use without an engine. Its URL is not trusted, so only public addresses are
+     * contacted unless [allowPrivateAddresses] is set.
+     *
+     * @param client the ktor [HttpClient] (engine chosen by the caller: CIO on JVM/Android, Darwin on iOS).
+     */
+    constructor(
+        client: HttpClient,
+        baseUrl: String,
+        torrent: TorrentInfo,
+        allowPrivateAddresses: Boolean = false,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    ) : this(HttpFetcher(client, network = null) { UrlRules(publicOnly = !allowPrivateAddresses) }, baseUrl, torrent, timeoutMs)
+
     /**
      * The seed URL, normalised once up-front the way libtorrent does in the
      * `web_peer_connection` constructor: a trailing slash is ensured for the
@@ -97,10 +127,8 @@ class WebSeed(
      * yields ≥2 ranges); the per-byte offsets in each range are *file-relative*, as
      * HTTP `Range` demands.
      *
-     * Padding files (BEP-47) are included as ranges against their synthesised URL for
-     * completeness, but a real fetch would supply zeroes for them rather than hitting
-     * the network (libtorrent's `handle_padfile`); callers that fetch over HTTP should
-     * skip [io.github.yuroyami.kitetorrent.torrent.FileEntry.isPadFile] entries.
+     * Padding files (BEP-47) are listed too, marked as [HttpRange.isPadding]. They hold nothing but
+     * zeroes and no server has them, so [fetchBlock] fills them in.
      *
      * @throws IllegalArgumentException on an out-of-range or negative request.
      */
@@ -113,19 +141,17 @@ class WebSeed(
      * concatenating the bodies in order. Mirrors how `web_peer_connection` re-assembles
      * `incoming_payload` fragments into a single block.
      *
-     * The returned array is exactly [length] bytes when the server honours every
-     * range; a misbehaving server is the caller's concern (libtorrent validates the
-     * `Content-Range` against the request in `on_receive`, web_peer_connection.cpp:949).
+     * @return exactly [length] bytes.
+     * @throws TorrentException if the server answers with anything other than the requested range.
      */
     suspend fun fetchBlock(piece: Int, offset: Int, length: Int): ByteArray {
-        val ranges = rangesFor(piece, offset, length)
-        if (ranges.isEmpty()) return ByteArray(0)
-        // The common single-range case avoids the builder copy.
-        if (ranges.size == 1) return fetchRange(ranges[0])
-
-        val out = ByteArrayBuilder(length)
-        for (range in ranges) out.append(fetchRange(range))
-        return out.toByteArray()
+        val out = ByteArray(length)
+        var at = 0
+        for (range in rangesFor(piece, offset, length)) {
+            if (!range.isPadding) fetchRange(range).copyInto(out, at)
+            at += range.length.toInt()
+        }
+        return out
     }
 
     /**
@@ -138,11 +164,30 @@ class WebSeed(
     suspend fun downloadPiece(piece: Int): ByteArray =
         fetchBlock(piece, 0, torrent.storage.pieceSize(piece))
 
-    /** Issue the ranged GET for a single [HttpRange] and return the raw body. */
-    private suspend fun fetchRange(range: HttpRange): ByteArray =
-        client.get(range.url) {
-            header("Range", range.rangeHeaderValue)
-        }.readRawBytes()
+    /** Fetch one [range], and accept nothing but exactly that range. */
+    private suspend fun fetchRange(range: HttpRange): ByteArray {
+        val answer = fetcher.fetch(
+            range.url,
+            Traffic.WEB_SEED,
+            maxBytes = range.length.toInt(),
+            timeoutMs = timeoutMs,
+            headers = mapOf("Range" to range.rangeHeaderValue),
+        )
+        val matches = when (answer.status) {
+            206 -> answer.headers["content-range"]?.let(range::isDescribedBy) == true
+            // The whole file, which is as good if the whole file is what was asked for. A longer
+            // one would not have fit into maxBytes.
+            200 -> range.firstByte == 0L
+            else -> throw TorrentException(LibtorrentError.HTTP_ERROR)
+        }
+        if (!matches || answer.body.size.toLong() != range.length) throw TorrentException(LibtorrentError.INVALID_RANGE)
+        return answer.body
+    }
+
+    companion object {
+        /** The time for one request: `urlseed_timeout`'s default. */
+        const val DEFAULT_TIMEOUT_MS = 20_000L
+    }
 }
 
 /**
@@ -202,7 +247,7 @@ internal object WebSeedMapper {
         // .cpp:421): the whole request is one range against the single file URL, whose
         // byte offsets ARE the torrent offsets.
         if (torrent.storage.isSingleFile) {
-            return listOf(HttpRange(normalizedUrl, absStart, absStart + length - 1))
+            return listOf(HttpRange(normalizedUrl, absStart, absStart + length - 1, fileSize = torrent.totalSize))
         }
 
         // Multi-file: walk the file list, slicing the [absStart, absStart+length) span
@@ -223,9 +268,11 @@ internal object WebSeedMapper {
                 val take = minOf(file.size - inFileStart, remaining)
                 out.add(
                     HttpRange(
-                        url = fileUrl(normalizedUrl, torrent.name, file.path),
+                        url = normalizedUrl + UrlEscape.escapePath(file.path),
                         firstByte = inFileStart,
                         lastByte = inFileStart + take - 1,
+                        isPadding = file.isPadFile,
+                        fileSize = file.size,
                     ),
                 )
                 cursor += take
@@ -234,24 +281,5 @@ internal object WebSeedMapper {
             i++
         }
         return out
-    }
-
-    /**
-     * The URL for a multi-file entry whose torrent-relative [filePath] is
-     * `name/dir/file`. libtorrent strips the implied root directory (it appends
-     * `file_path(index)`, which is already relative to the save dir, not the torrent
-     * name) and percent-encodes it with `escape_path` (web_peer_connection.cpp:497),
-     * preserving `/` separators. [normalizedUrl] already carries a trailing slash.
-     */
-    private fun fileUrl(normalizedUrl: String, torrentName: String, filePath: String): String =
-        normalizedUrl + UrlEscape.escapePath(relativePath(torrentName, filePath))
-
-    private fun relativePath(torrentName: String, filePath: String): String {
-        // FileEntry.path includes the torrent name as the leading directory for
-        // multi-file torrents (see FileStorage / TorrentInfo.parseFiles). The web-seed
-        // path is relative to the directory the base URL points at, which already
-        // corresponds to that root, so drop the leading "name/".
-        val prefix = "$torrentName/"
-        return if (filePath.startsWith(prefix)) filePath.substring(prefix.length) else filePath
     }
 }

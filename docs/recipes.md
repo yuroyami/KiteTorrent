@@ -44,7 +44,7 @@ scope.launch {
 
 `onPieceVerified` fires after a piece passes its hash check and lands on disk. It is a plain `((Int) -> Unit)?`, so the suspending `progress()` has to be polled from a coroutine instead. `progress()` returns a `Float` from `0f` to `1f`, counting verified pieces over the torrent's total piece count.
 
-The `httpTracker` argument matters. Leave it at its `null` default and announces to `http://` and `https://` trackers are skipped without an error. [Getting started, Step 2](getting-started.md#step-2-create-the-engine) explains that and lists the ktor dependencies `HttpTracker` needs.
+The `httpTracker` argument is there for `https://` trackers. [Getting started, Step 2](getting-started.md#step-2-create-the-engine) lists the ktor dependencies `HttpTracker` needs.
 
 ## Magnet to a folder
 

@@ -1,28 +1,21 @@
 package io.github.yuroyami.kitetorrent.session.net
 
-import io.ktor.client.HttpClient
-import io.ktor.client.request.header
-import io.ktor.client.request.get
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * UPnP IGD port mapping: a port of the SSDP-discovery + SOAP-control half of
  * libtorrent's `upnp` (upnp.cpp). Opens an inbound port on a NAT gateway so peers can
  * reach us. SSDP runs over UDP multicast; the control step is plain SOAP-over-HTTP.
  *
- * The codec functions ([mSearchRequest], [parseLocation], [findControlUrl],
- * [resolveControlUrl], [addPortMappingBody], [deletePortMappingBody]) are total
- * functions of their arguments with no I/O. The driver functions ([discover],
- * [describe], [openIgd], [mapTcpAndUdp], [removeMapping], …) layer the UDP/HTTP
- * round-trips on top. The engine schedules them (initial map plus a lease-refresh
- * timer); this file owns the protocol.
+ * The codec functions, such as [mSearchRequest] and [findControlUrl], do no I/O. The others
+ * layer the UDP and HTTP round trips on top. The engine decides when to call them.
  *
  * XML is built/scanned as strings (no XML library, because the documents are tiny and fixed),
  * exactly as libtorrent does with its hand-rolled `xml_parse` / `find_control_url`.
  */
-object Upnp {
+internal object Upnp {
 
     const val SSDP_HOST = "239.255.255.250"
     const val SSDP_PORT = 1900
@@ -56,20 +49,35 @@ object Upnp {
     }.encodeToByteArray()
 
     /**
-     * Broadcast an `M-SEARCH` and collect the `LOCATION` URLs of responding gateways
-     * (the device-description XML URLs). Sends a few times since UDP multicast is lossy.
+     * Broadcast an `M-SEARCH` and collect the `LOCATION` URLs of the gateways that answer within
+     * [timeoutMs]. The request goes out a few times since multicast is lossy.
+     *
+     * Anyone on the network can answer, so a location only counts if it is on the host that sent
+     * the answer, and that host passes [isGateway].
      */
-    suspend fun discover(udp: UdpSocket, attempts: Int = 3): List<String> {
-        val req = mSearchRequest()
-        repeat(attempts) { udp.send(req, SSDP_HOST, SSDP_PORT) }
+    internal suspend fun discover(
+        udp: DatagramTransport,
+        attempts: Int = 3,
+        timeoutMs: Long = DISCOVERY_TIMEOUT_MS,
+        isGateway: (ByteArray) -> Boolean = ::isLanAddress,
+    ): List<String> {
+        val request = mSearchRequest()
+        repeat(attempts) { udp.send(request, SSDP_HOST, SSDP_PORT) }
         val locations = LinkedHashSet<String>()
-        // best-effort: drain whatever has arrived by the time the caller stops us
-        repeat(attempts * 4) {
-            val pkt = runCatching { udp.receive() }.getOrNull() ?: return locations.toList()
-            parseLocation(pkt.data.decodeToString())?.let { locations.add(it) }
+        withTimeoutOrNull(timeoutMs) {
+            while (locations.size < MAX_GATEWAYS) {
+                val packet = udp.receive()
+                val location = parseLocation(packet.data.decodeToString()) ?: continue
+                val url = HttpUrl.parse(location) ?: continue
+                val sender = PeerAddress.parseOrNull(packet.host) ?: continue
+                if (canonicalAddress(url.host) == canonicalAddress(packet.host) && isGateway(sender.bytes)) locations += location
+            }
         }
         return locations.toList()
     }
+
+    /** True for an address that a home router has: private, and not this machine. */
+    private fun isLanAddress(address: ByteArray): Boolean = !Destinations.isPublic(address) && Destinations.isPeer(address)
 
     /** Pull the `LOCATION:` header out of an SSDP response. */
     fun parseLocation(response: String): String? {
@@ -301,7 +309,7 @@ object Upnp {
             "<NewExternalPort>$externalPort</NewExternalPort>" +
             "<NewProtocol>$proto</NewProtocol>" +
             "<NewInternalPort>$internalPort</NewInternalPort>" +
-            "<NewInternalClient>$internalClient</NewInternalClient>" +
+            "<NewInternalClient>${encodeEntities(internalClient)}</NewInternalClient>" +
             "<NewEnabled>1</NewEnabled>" +
             "<NewPortMappingDescription>${encodeEntities(description)}</NewPortMappingDescription>" +
             "<NewLeaseDuration>$leaseSeconds</NewLeaseDuration>" +
@@ -333,167 +341,124 @@ object Upnp {
     // --- HTTP drivers ------------------------------------------------------------
 
     /**
-     * GET the device-description XML from a `LOCATION` URL discovered via SSDP and parse
-     * out the WAN(IP|PPP)Connection control endpoint. Returns a fully-resolved
-     * [IgdControl] (absolute control URL + service type) or `null` if the device has no
-     * usable IGD service. Ports the GET + `on_upnp_xml` step of `upnp.cpp`.
+     * GET the device description from a [location] that [discover] returned, and find the
+     * WAN(IP|PPP)Connection control endpoint in it. Null if the device has no usable service, or
+     * names a control URL on some other host. Ports the GET + `on_upnp_xml` step of `upnp.cpp`.
      */
-    suspend fun describe(client: HttpClient, locationUrl: String): IgdControl? {
-        val xml = runCatching { client.get(locationUrl).bodyAsText() }.getOrNull() ?: return null
-        val info = findControlUrl(xml) ?: return null
-        val controlUrl = resolveControlUrl(locationUrl, info)
-        return IgdControl(controlUrl, info.serviceType, info.modelName)
+    internal suspend fun describe(fetcher: HttpFetcher, location: String): IgdControl? {
+        val answer = ask(fetcher, location) ?: return null
+        if (answer.status != 200) return null
+        val info = findControlUrl(answer.body.decodeToString()) ?: return null
+        val controlUrl = resolveControlUrl(location, info)
+        if (HttpUrl.parse(controlUrl)?.host != HttpUrl.parse(location)?.host) return null
+        return IgdControl(controlUrl, info.serviceType, info.modelName, answer.localAddress ?: return null)
     }
+
+    /** The first gateway on the network that can map ports, or null. */
+    internal suspend fun discoverIgd(
+        fetcher: HttpFetcher,
+        udp: DatagramTransport,
+        attempts: Int = 3,
+        timeoutMs: Long = DISCOVERY_TIMEOUT_MS,
+        isGateway: (ByteArray) -> Boolean = ::isLanAddress,
+    ): IgdControl? = discover(udp, attempts, timeoutMs, isGateway).firstNotNullOfOrNull { describe(fetcher, it) }
 
     /**
-     * Run the full IGD flow against a single discovered LOCATION: GET + parse the device
-     * description, returning a usable control handle. Convenience over [describe].
+     * One request to a gateway, or null if it did not work out. The gateway was checked when it
+     * was found, so a redirect to somewhere else is an error.
      */
-    suspend fun openIgd(client: HttpClient, locationUrl: String): IgdControl? =
-        describe(client, locationUrl)
-
-    /**
-     * Discover gateways via SSDP on [udp] and return the control handle of the first one
-     * that exposes a WAN(IP|PPP)Connection service. The engine typically calls this once,
-     * caches the [IgdControl], then drives [mapTcpAndUdp]/[removeMapping] against it.
-     */
-    suspend fun discoverIgd(client: HttpClient, udp: UdpSocket, attempts: Int = 3): IgdControl? {
-        for (loc in discover(udp, attempts)) {
-            describe(client, loc)?.let { return it }
-        }
-        return null
-    }
-
-    /** POST an `AddPortMapping` SOAP action to the gateway's control URL. Returns true on success. */
-    suspend fun addPortMapping(
-        client: HttpClient,
-        controlUrl: String,
-        externalPort: Int,
-        internalPort: Int,
-        internalClient: String,
-        tcp: Boolean,
-        leaseSeconds: Int = DEFAULT_LEASE_SECONDS,
-        description: String = "KiteTorrent",
-        serviceType: String = WAN_IP_SERVICE,
-    ): Boolean {
-        val body = addPortMappingBody(externalPort, internalPort, internalClient, tcp, leaseSeconds, description, serviceType)
-        return runCatching {
-            val resp = client.post(controlUrl) {
-                header("Content-Type", "text/xml; charset=\"utf-8\"")
-                header("SOAPAction", "\"$serviceType#AddPortMapping\"")
-                setBody(body)
-            }
-            !resp.bodyAsText().contains("UPnPError", ignoreCase = true)
-        }.getOrDefault(false)
-    }
-
-    /** POST a `DeletePortMapping` SOAP action to the gateway's control URL. Returns true on success. */
-    suspend fun deletePortMapping(
-        client: HttpClient,
-        controlUrl: String,
-        externalPort: Int,
-        tcp: Boolean,
-        serviceType: String = WAN_IP_SERVICE,
-    ): Boolean {
-        val body = deletePortMappingBody(externalPort, tcp, serviceType)
-        return runCatching {
-            val resp = client.post(controlUrl) {
-                header("Content-Type", "text/xml; charset=\"utf-8\"")
-                header("SOAPAction", "\"$serviceType#DeletePortMapping\"")
-                setBody(body)
-            }
-            !resp.bodyAsText().contains("UPnPError", ignoreCase = true)
-        }.getOrDefault(false)
-    }
-
-    /**
-     * (Re)map both the TCP and UDP halves of a peer port on the gateway described by
-     * [igd]. The call is idempotent: re-issuing the same AddPortMapping refreshes the
-     * lease (this is exactly how the engine's lease-refresh timer keeps the mapping alive,
-     * mirroring `upnp::update_map` re-adding before expiry).
-     *
-     * Returns an [UpnpMapping] handle recording which protocols succeeded; the engine
-     * keeps it to drive [removeMapping] on shutdown and to schedule the next refresh
-     * after [leaseSeconds].
-     */
-    suspend fun mapTcpAndUdp(
-        client: HttpClient,
-        igd: IgdControl,
-        externalPort: Int,
-        internalPort: Int,
-        internalClient: String,
-        leaseSeconds: Int = DEFAULT_LEASE_SECONDS,
-        description: String = "KiteTorrent",
-    ): UpnpMapping {
-        val tcpOk = addPortMapping(
-            client, igd.controlUrl, externalPort, internalPort, internalClient,
-            tcp = true, leaseSeconds = leaseSeconds, description = description,
-            serviceType = igd.serviceType,
+    private suspend fun ask(
+        fetcher: HttpFetcher,
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null,
+    ): HttpAnswer? = try {
+        fetcher.fetch(
+            url, Traffic.GATEWAY, MAX_ANSWER_BYTES, ANSWER_TIMEOUT_MS, headers, body?.encodeToByteArray(), redirects = 0,
         )
-        val udpOk = addPortMapping(
-            client, igd.controlUrl, externalPort, internalPort, internalClient,
-            tcp = false, leaseSeconds = leaseSeconds, description = description,
-            serviceType = igd.serviceType,
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Run the SOAP [action] and report whether the gateway did it: status 200, no fault, and the
+     * response element of this very action.
+     */
+    private suspend fun control(fetcher: HttpFetcher, igd: IgdControl, action: String, body: String): Boolean {
+        val answer = ask(
+            fetcher, igd.controlUrl, body = body,
+            headers = mapOf(
+                "Content-Type" to "text/xml; charset=\"utf-8\"",
+                "SOAPAction" to "\"${igd.serviceType}#$action\"",
+            ),
+        ) ?: return false
+        if (answer.status != 200) return false
+        val names = tokenize(answer.body.decodeToString()).filterIsInstance<Token.Start>().map { it.name }
+        return "fault" !in names && "${action}response".lowercase() in names
+    }
+
+    /** Ask the gateway for one mapping to [port] on this machine. */
+    private suspend fun addPortMapping(fetcher: HttpFetcher, igd: IgdControl, port: Int, tcp: Boolean, leaseSeconds: Int): Boolean =
+        control(
+            fetcher, igd, "AddPortMapping",
+            addPortMappingBody(port, port, igd.localAddress, tcp, leaseSeconds, "KiteTorrent", igd.serviceType),
         )
-        return UpnpMapping(
+
+    /**
+     * Map [port] for TCP and UDP to the same port on this machine, or renew the mappings that are
+     * there. Like `upnp::update_map`, the engine calls this again before [leaseSeconds] run out.
+     */
+    internal suspend fun mapTcpAndUdp(fetcher: HttpFetcher, igd: IgdControl, port: Int, leaseSeconds: Int): UpnpMapping =
+        UpnpMapping(
             igd = igd,
-            externalPort = externalPort,
-            internalPort = internalPort,
-            internalClient = internalClient,
+            port = port,
             leaseSeconds = leaseSeconds,
-            tcpMapped = tcpOk,
-            udpMapped = udpOk,
+            tcpMapped = addPortMapping(fetcher, igd, port, tcp = true, leaseSeconds = leaseSeconds),
+            udpMapped = addPortMapping(fetcher, igd, port, tcp = false, leaseSeconds = leaseSeconds),
         )
-    }
 
-    /**
-     * Remove a mapping previously created by [mapTcpAndUdp], deleting whichever of the
-     * TCP/UDP halves were established. Returns true if every previously-mapped protocol
-     * was successfully deleted.
-     */
-    suspend fun removeMapping(client: HttpClient, mapping: UpnpMapping): Boolean {
+    /** Remove what [mapping] holds. True if the gateway confirmed all of it. */
+    internal suspend fun removeMapping(fetcher: HttpFetcher, mapping: UpnpMapping): Boolean {
         var ok = true
-        if (mapping.tcpMapped) {
-            ok = deletePortMapping(
-                client, mapping.igd.controlUrl, mapping.externalPort,
-                tcp = true, serviceType = mapping.igd.serviceType,
-            ) && ok
-        }
-        if (mapping.udpMapped) {
-            ok = deletePortMapping(
-                client, mapping.igd.controlUrl, mapping.externalPort,
-                tcp = false, serviceType = mapping.igd.serviceType,
-            ) && ok
+        for ((mapped, tcp) in listOf(mapping.tcpMapped to true, mapping.udpMapped to false)) {
+            if (!mapped) continue
+            val body = deletePortMappingBody(mapping.port, tcp, mapping.igd.serviceType)
+            ok = control(fetcher, mapping.igd, "DeletePortMapping", body) && ok
         }
         return ok
     }
+
+    /** How long gateways get to answer the broadcast. `MX` lets them take 2 seconds. */
+    private const val DISCOVERY_TIMEOUT_MS = 4_000L
+    private const val ANSWER_TIMEOUT_MS = 10_000L
+
+    /** Device descriptions are a few KiB. */
+    private const val MAX_ANSWER_BYTES = 256 * 1024
+    private const val MAX_GATEWAYS = 8
 }
 
 /**
  * A resolved IGD control endpoint: the absolute SOAP control URL and the service type
  * (`WANIPConnection`/`WANPPPConnection`) to use as the SOAP namespace and SOAPAction
- * prefix. The engine caches this after [Upnp.discoverIgd] / [Upnp.describe].
+ * prefix.
+ *
+ * @property localAddress our address as the gateway sees it. It is where a mapping has to lead,
+ *   and is read off the connection to the gateway, so it is right on a machine with many.
  */
-data class IgdControl(
+internal data class IgdControl(
     val controlUrl: String,
     val serviceType: String,
-    val modelName: String? = null,
+    val modelName: String?,
+    val localAddress: String,
 )
 
-/**
- * The handle returned by [Upnp.mapTcpAndUdp]: enough state for the engine to refresh
- * the lease (re-call `mapTcpAndUdp` before [leaseSeconds] elapses) and to tear the
- * mapping down ([Upnp.removeMapping]) on shutdown.
- */
-data class UpnpMapping(
+/** What [Upnp.mapTcpAndUdp] achieved: enough to renew the lease, and to remove it again. */
+internal data class UpnpMapping(
     val igd: IgdControl,
-    val externalPort: Int,
-    val internalPort: Int,
-    val internalClient: String,
+    val port: Int,
     val leaseSeconds: Int,
     val tcpMapped: Boolean,
     val udpMapped: Boolean,
-) {
-    /** True when at least one protocol half was successfully mapped. */
-    val anyMapped: Boolean get() = tcpMapped || udpMapped
-}
+)

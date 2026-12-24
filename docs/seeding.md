@@ -269,7 +269,9 @@ val creator = CreateTorrent.Builder("dataset.bin", pieceLength = 1 shl 20)
     .addTracker("udp://tracker.example.org:1337/announce")
 ```
 
-The URLs survive parsing: `TorrentInfo.parse(...).webSeeds` returns the list back. On the download side, the session treats each web seed as a "GetRight" style HTTP source. It fetches the byte ranges that cover the pieces it needs. No extra wiring is required, because the engine reads the torrent's `webSeeds` automatically when it downloads.
+The URLs survive parsing: `TorrentInfo.parse(...).webSeeds` returns the list back. On the download side, the session treats each web seed as a "GetRight" style HTTP source. It fetches the byte ranges that cover the pieces it needs, next to what the peers send, and checks every piece against its hash. The engine does this by itself for `http://` URLs. For `https://` ones, pass it an `httpClient`. For a torrent with several files, the URL is the folder that holds the torrent's own folder, as in BEP 19: with `https://cdn.example.org/files/` and a torrent named `album`, a file is fetched from `https://cdn.example.org/files/album/track.flac`.
+
+A server has to support range requests. If it sends anything but the bytes that were asked for, the answer is thrown away and a `UrlSeedAlert` says so. BEP 17 seeds (`httpseeds`) are kept in the metadata and not used.
 
 !!! note "Web seeds are a download source"
     There is nothing to "turn on" for serving via a web seed: the web seed *is* the HTTP server hosting your files. KiteTorrent's job is to let downloaders use it. You point `addUrlSeed` at wherever those files are reachable and host them with any ordinary HTTP server that supports range requests.

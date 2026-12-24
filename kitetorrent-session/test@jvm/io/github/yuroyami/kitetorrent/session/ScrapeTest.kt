@@ -6,6 +6,11 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
+import io.github.yuroyami.kitetorrent.settings.BoolSetting
+import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,9 +18,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 
 /**
  * Live UDP tracker scrape (BEP-15): the engine performs the connect → scrape exchange against
@@ -69,7 +71,10 @@ class ScrapeTest {
             trackerSock.send(scrapeResp, scrapeReq.host, scrapeReq.port)
         }
 
-        val engine = KiteTorrentEngine(workers, listenPort = 0)
+        val engine = KiteTorrentEngine(
+            workers, listenPort = 0,
+            settings = SettingsPack().apply { setBool(BoolSetting.SSRF_MITIGATION, false) }, // a tracker on loopback
+        )
         engine.start()
         val infoHash: Sha1Hash = Digest32.of(ByteArray(20) { (it + 1).toByte() })
 

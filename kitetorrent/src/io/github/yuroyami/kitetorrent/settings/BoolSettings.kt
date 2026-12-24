@@ -186,7 +186,11 @@ object BoolSetting {
     /** Validate HTTPS tracker/web-seed certificates against the system store. */
     const val VALIDATE_HTTPS_TRACKERS = B + 79
 
-    /** Apply SSRF mitigations to tracker and web-seed requests. */
+    /**
+     * Contact only public addresses for the trackers and web seeds a torrent names, redirects
+     * included, and drop peers that others place on this machine, on a link-local address or in
+     * a multicast group. Turn it off to use a tracker on your own network.
+     */
     const val SSRF_MITIGATION = B + 80
 
     /** Allow IDNA (internationalised) hostnames for trackers/web seeds. */

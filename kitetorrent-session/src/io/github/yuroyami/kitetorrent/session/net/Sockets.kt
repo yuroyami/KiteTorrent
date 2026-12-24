@@ -8,16 +8,16 @@ import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 
 /**
@@ -28,8 +28,48 @@ import kotlin.coroutines.CoroutineContext
 class NetworkRuntime(context: CoroutineContext) {
     val selector = SelectorManager(context)
 
-    /** When set, all outbound TCP [connectTcp] dials are tunnelled through this proxy (SOCKS5/HTTP). */
+    /** When set, outbound connections are tunnelled through this proxy, as [proxyFor] decides. */
+    @Volatile
     var proxy: ProxyConfig? = null
+
+    /**
+     * Refuse anything that cannot go through [proxy], and everything when there is none. This is
+     * what anonymous mode turns on. Without it, traffic that has no proxy setting goes direct.
+     */
+    @Volatile
+    var requireProxy: Boolean = false
+
+    /** Send peer and DHT traffic through [proxy]. */
+    @Volatile
+    var proxyPeers: Boolean = true
+
+    /** Send tracker and web seed traffic through [proxy]. */
+    @Volatile
+    var proxyTrackers: Boolean = true
+
+    /** Let the proxy look names up. Otherwise they are looked up here first. */
+    @Volatile
+    var proxyHostnames: Boolean = true
+
+    /**
+     * The proxy [traffic] has to go through, or null when it goes direct.
+     *
+     * @throws OutboundBlockedException when it may do neither.
+     */
+    fun proxyFor(traffic: Traffic): ProxyConfig? {
+        val throughProxy = when (traffic) {
+            Traffic.PROXY -> return null
+            Traffic.GATEWAY -> {
+                if (requireProxy) throw OutboundBlockedException("the gateway cannot be reached through a proxy")
+                return null
+            }
+            Traffic.PEER -> proxyPeers
+            Traffic.TRACKER, Traffic.WEB_SEED -> proxyTrackers
+        }
+        val current = proxy
+        if (requireProxy && current == null) throw OutboundBlockedException("a proxy is required and none is configured")
+        return current.takeIf { throughProxy || requireProxy }
+    }
 
     fun close() = selector.close()
 }
@@ -44,7 +84,19 @@ class TcpConnection(private val socket: Socket) {
     private val readCh = socket.openReadChannel()
     private val writeCh = socket.openWriteChannel(autoFlush = false)
 
-    val remoteAddress: String get() = socket.remoteAddress.toString()
+    /** `host:port`, with an IPv6 host in brackets. */
+    val remoteAddress: String = when (val address = socket.remoteAddress) {
+        is InetSocketAddress -> {
+            // Built by hand, because the text form of a socket address differs between platforms.
+            val host = address.resolveAddress()?.let(::addressLiteral) ?: address.hostname
+            if (':' in host) "[$host]:${address.port}" else "$host:${address.port}"
+        }
+        else -> address.toString()
+    }
+
+    /** Our side of the connection: the address of the interface that leads to the other side. */
+    internal val localAddress: String?
+        get() = (socket.localAddress as? InetSocketAddress)?.resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
     /** Suspends until exactly [n] bytes have been read, then returns them. */
     suspend fun readExactly(n: Int): ByteArray {
@@ -52,6 +104,9 @@ class TcpConnection(private val socket: Socket) {
         readCh.readFully(buf, 0, n)
         return buf
     }
+
+    /** Read whatever is there into [into], waiting for at least one byte. Returns -1 at the end. */
+    suspend fun readSome(into: ByteArray): Int = readCh.readAvailable(into, 0, into.size)
 
     /** Write [bytes] and flush. */
     suspend fun write(bytes: ByteArray) {
@@ -65,44 +120,55 @@ class TcpConnection(private val socket: Socket) {
 }
 
 /**
- * Open a TCP connection to [host]:[port], tunnelling through [NetworkRuntime.proxy] if set.
+ * Open a TCP connection to [host]:[port], through the proxy if [traffic] has to use one.
  *
- * [connectTimeoutMs], when positive, caps the time spent establishing the connection (and, for a
- * proxied dial, the proxy negotiation too); a non-positive value (the default) waits indefinitely,
- * preserving the previous behaviour. This mirrors libtorrent's `socks5::on_connect_timeout`
- * 10-second guard on the control connection. On expiry the partially-opened socket is closed and a
- * [kotlinx.coroutines.TimeoutCancellationException] propagates.
+ * [connectTimeoutMs], when positive, caps the time spent establishing the connection, including
+ * the proxy negotiation. Otherwise it waits for as long as the system does. On expiry a
+ * [kotlinx.coroutines.TimeoutCancellationException] is thrown.
+ *
+ * [allow] decides whether an address may be connected to. A direct connection resolves the name
+ * once and connects to that very address, so a name cannot pass the check and then point
+ * somewhere else. Through a proxy only [host] itself can be judged.
+ *
+ * @throws OutboundBlockedException if the proxy settings or [allow] forbid it.
  */
 suspend fun NetworkRuntime.connectTcp(
     host: String,
     port: Int,
     connectTimeoutMs: Long = 0L,
-    /**
-     * Dial [host]:[port] *directly*, ignoring [NetworkRuntime.proxy]. Used to reach the proxy
-     * itself (for example when opening a SOCKS5 UDP-ASSOCIATE control connection). That dial must
-     * not be tunnelled through the proxy it is establishing, or the negotiation recurses forever.
-     */
-    bypassProxy: Boolean = false,
+    traffic: Traffic = Traffic.PEER,
+    allow: ((ByteArray) -> Boolean)? = null,
 ): TcpConnection {
+    requireHost(host)
+    requirePort(port)
+    val proxy = proxyFor(traffic)
+
     suspend fun dial(): TcpConnection {
-        val p = if (bypassProxy) null else proxy
-        if (p != null) {
-            val sock = aSocket(selector).tcp().connect(InetSocketAddress(p.host, p.port))
-            val conn = TcpConnection(sock)
-            try {
-                when (p) {
-                    is Socks5Config -> socks5Connect(conn, host, port, p)
-                    is Socks4Config -> socks4Connect(conn, host, port, p)
-                    is HttpProxyConfig -> httpConnect(conn, host, port, p)
-                }
-            } catch (e: Throwable) {
-                conn.close()
-                throw e
-            }
-            return conn
+        if (proxy == null) {
+            if (allow == null) return TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port)))
+            val address = lookUp(host)
+            if (!allow(address)) throw Destinations.blocked(host)
+            return TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)))
         }
-        val socket = aSocket(selector).tcp().connect(InetSocketAddress(host, port))
-        return TcpConnection(socket)
+        var target = host
+        if (allow != null) Destinations.requireAllowedName(host, allow)
+        if (!proxyHostnames && !requireProxy && canonicalAddress(host) == null) {
+            val address = lookUp(host)
+            if (allow != null && !allow(address)) throw Destinations.blocked(host)
+            target = addressLiteral(address)
+        }
+        val conn = TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port)))
+        try {
+            when (proxy) {
+                is Socks5Config -> socks5Connect(conn, target, port, proxy)
+                is Socks4Config -> socks4Connect(conn, target, port, proxy)
+                is HttpProxyConfig -> httpConnect(conn, target, port, proxy)
+            }
+        } catch (e: Throwable) {
+            conn.close()
+            throw e
+        }
+        return conn
     }
 
     if (connectTimeoutMs <= 0L) return dial()
@@ -165,83 +231,74 @@ interface DatagramTransport {
 /**
  * A real UDP socket, for UDP trackers, the DHT, and uTP.
  *
- * When [socks5] is set, this socket is *proxied*: outbound datagrams are SOCKS5-wrapped (RFC 1928
- * §7) and physically sent to the proxy's UDP relay, and inbound datagrams are unwrapped so the
- * caller sees the true origin `(host, port)`. The destination IP never leaves the host in clear.
- * This is the seam that routes the engine's shared uTP/DHT/UDP-tracker socket through the proxy
- * without touching [UtpSocketManager]/[UtpStream] (they keep sending/receiving on a [UdpSocket]).
- * Mirrors libtorrent's `udp_socket`, which wraps/unwraps via its embedded `socks5` helper on the
- * exact same datagrams when a SOCKS5 proxy with an open UDP association is configured.
- *
- * When [socks5] is null the behaviour is byte-identical to a plain unproxied socket.
+ * It sends and receives directly, unless a SOCKS5 relay is put in between (RFC 1928 §7). Then
+ * outbound datagrams are wrapped and sent to the relay, inbound ones are unwrapped, and callers
+ * keep seeing the true origin. Its users never notice, so the proxy can be changed under them.
  */
-class UdpSocket(
-    private val socket: BoundDatagramSocket,
-    /**
-     * The live SOCKS5 UDP association whose relay this socket sends through; null = direct.
-     * The association owns its *own* relay [UdpSocket] (created without an association, so there
-     * is no recursion): wrapped datagrams physically transit `relay`, while this socket's
-     * send/receive present the un-proxied (host, port, payload) view to callers.
-     */
-    private val socks5: Socks5UdpAssociation? = null,
-) : DatagramTransport {
-    /** The raw ktor socket, so a proxied view can be layered over an already-bound socket. */
-    internal val bound: BoundDatagramSocket get() = socket
+class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
 
-    /**
-     * Return a *proxied* view of this socket that SOCKS5-wraps every send through [association]'s
-     * relay and unwraps every receive. It reuses this socket's underlying ktor socket, so there is
-     * exactly one physical socket (the association's relay) carrying the wrapped traffic. The
-     * non-proxy [UdpSocket] is left untouched. Used by the engine to hand uTP/DHT a proxied socket.
-     */
-    internal fun proxiedThrough(association: Socks5UdpAssociation): UdpSocket =
-        UdpSocket(socket, association)
+    private sealed interface Route {
+        data object Direct : Route
+        data object Blocked : Route
+        class Relay(val association: Socks5UdpAssociation) : Route {
+            /** Null when the relay was given by name, and then only its port can be compared. */
+            val address = canonicalAddress(association.relayHost)
+        }
+    }
+
+    @Volatile
+    private var route: Route = Route.Direct
+
+    /** Send and receive without a proxy. */
+    internal fun goDirect() = switchTo(Route.Direct)
+
+    /** Send and receive through [association], which this socket now owns and closes. */
+    internal fun goThrough(association: Socks5UdpAssociation) = switchTo(Route.Relay(association))
+
+    /** Drop everything, in both directions, until there is a way to send it that is allowed. */
+    internal fun block() = switchTo(Route.Blocked)
+
+    private fun switchTo(next: Route) {
+        val old = route
+        route = next
+        if (old is Route.Relay) old.association.close()
+    }
 
     override val localPort: Int get() = (socket.localAddress as InetSocketAddress).port
 
     override suspend fun send(data: ByteArray, host: String, port: Int) {
-        val s = socks5
-        if (s != null) {
-            // wrap with the SOCKS5 UDP request header and forward to the proxy relay endpoint.
-            sendRaw(s.wrap(host, port, data), s.relayHost, s.relayPort)
-        } else {
-            sendRaw(data, host, port)
+        when (val r = route) {
+            Route.Direct -> sendRaw(data, host, port)
+            is Route.Relay -> sendRaw(r.association.wrap(host, port, data), r.association.relayHost, r.association.relayPort)
+            Route.Blocked -> {}
         }
     }
 
     override suspend fun receive(): UdpPacket {
-        val s = socks5
-        if (s != null) {
-            // datagrams arrive from the relay; unwrap to recover the true origin. A malformed /
-            // fragmented packet (unwrap == null) is dropped and we wait for the next, exactly as
-            // libtorrent's socks5_unwrap returns false and the caller loops.
-            // Anything that did not come from the relay itself is forged.
-            val relayAddress = canonicalAddress(s.relayHost)
-            while (true) {
-                val raw = receiveRaw()
-                if (raw.port != s.relayPort || (relayAddress != null && raw.host != relayAddress)) continue
-                val dg = s.unwrap(raw.data) ?: continue
-                return UdpPacket(dg.payload, dg.host, dg.port)
+        while (true) {
+            val raw = receiveRaw()
+            when (val r = route) {
+                Route.Direct -> return raw
+                is Route.Relay -> {
+                    // Anything that did not come from the relay itself is forged.
+                    if (raw.port != r.association.relayPort || (r.address != null && raw.host != r.address)) continue
+                    val inner = r.association.unwrap(raw.data) ?: continue
+                    return UdpPacket(inner.payload, inner.host, inner.port)
+                }
+                Route.Blocked -> continue
             }
         }
-        return receiveRaw()
     }
 
     override suspend fun resolve(host: String): String? {
         canonicalAddress(host)?.let { return it }
-        if (socks5 != null) return null
-        // The resolver call blocks and cannot be interrupted. It runs outside the caller's job, so
-        // that a caller which is cancelled or out of time can leave without waiting for it.
-        val address = CoroutineScope(Dispatchers.Default).async { InetSocketAddress(host, 0).resolveAddress() }.await()
-        return addressLiteral(address ?: throw IOException("cannot resolve $host"))
+        return if (route == Route.Direct) addressLiteral(lookUp(host)) else null
     }
 
-    /** Raw (un-proxied) send straight to [host]:[port]. It also reaches the proxy relay. */
     private suspend fun sendRaw(data: ByteArray, host: String, port: Int) {
         socket.send(Datagram(Buffer().apply { write(data) }, InetSocketAddress(host, port)))
     }
 
-    /** Raw (un-proxied) receive of the next datagram off the wire. */
     private suspend fun receiveRaw(): UdpPacket {
         val dg = socket.receive()
         val from = dg.address as InetSocketAddress
@@ -250,14 +307,9 @@ class UdpSocket(
         return UdpPacket(dg.packet.readByteArray(), host, from.port)
     }
 
-    /**
-     * Close the socket. For a proxied socket this also tears down the SOCKS5 association (its kept-
-     * alive control connection, since the proxy drops the relay when it closes anyway), so an ephemeral
-     * proxied socket leaks nothing. The association's `close()` re-closes this same underlying
-     * socket, which is harmless. A direct socket just closes the socket.
-     */
+    /** Close the socket, and the relay it goes through. */
     override fun close() {
-        socks5?.control?.close()
+        block()
         socket.close()
     }
 }
@@ -272,3 +324,37 @@ class UdpPacket(val data: ByteArray, val host: String, val port: Int)
  */
 suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
     UdpSocket(aSocket(selector).udp().bind(InetSocketAddress(host, port)))
+
+/**
+ * Bind a UDP socket for [traffic], routed through the proxy if it has to be.
+ *
+ * @throws OutboundBlockedException if the proxy cannot carry UDP.
+ * @throws ProxyException if the proxy refuses the relay.
+ */
+suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String = "0.0.0.0"): UdpSocket {
+    val proxy = proxyFor(traffic)
+    val socket = bindUdp(port, host)
+    try {
+        if (proxy != null) socket.goThrough(openUdpRelay(proxy))
+    } catch (e: Throwable) {
+        socket.close()
+        throw e
+    }
+    return socket
+}
+
+/** Ask [proxy] for a UDP relay. Only SOCKS5 has them. */
+internal suspend fun NetworkRuntime.openUdpRelay(proxy: ProxyConfig): Socks5UdpAssociation {
+    if (proxy !is Socks5Config) throw OutboundBlockedException("only a SOCKS5 proxy can carry UDP")
+    val control = connectTcp(proxy.host, proxy.port, PROXY_TIMEOUT_MS, Traffic.PROXY)
+    try {
+        return withTimeoutOrNull(PROXY_TIMEOUT_MS) { socks5UdpAssociate(control, proxy) }
+            ?: throw ProxyException("SOCKS5: no answer to UDP ASSOCIATE")
+    } catch (e: Throwable) {
+        control.close()
+        throw e
+    }
+}
+
+/** How long a proxy may take to answer, as in libtorrent. */
+private const val PROXY_TIMEOUT_MS = 10_000L

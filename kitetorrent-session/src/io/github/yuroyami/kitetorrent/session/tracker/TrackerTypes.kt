@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.tracker
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
+import io.github.yuroyami.kitetorrent.crypto.Sha1
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 
@@ -293,9 +294,22 @@ object TrackerBackoff {
  * recognise us across IP changes. libtorrent derives it deterministically from
  * object addresses; that is impossible (and pointless) on KMP, so we generate a
  * random 32-bit value once per torrent and reuse it. The wire semantics are
- * identical: the same opaque key travels on every announce for this torrent. The old default of `0` is replaced by [generate].
+ * identical: the same opaque key travels on every announce for this torrent.
  */
 object TrackerKey {
     /** Draw a fresh random 32-bit announce key for a torrent. */
-    fun generate(random: SecureRandom = SystemRandom): Int = random.nextInt()
+    fun generate(random: SecureRandom = SystemRandom): Int {
+        while (true) random.nextInt().let { if (it != 0) return it } // 0 is what a client without a key sends
+    }
+
+    /**
+     * The key for [infoHash] out of a client's [secret]. The same torrent gets the same key every
+     * time, and nobody without the secret can tell that two keys belong together.
+     */
+    internal fun derive(secret: ByteArray, infoHash: Sha1Hash): Int {
+        val digest = Sha1.hash(secret + infoHash.toByteArray())
+        var key = 0
+        for (i in 0 until 4) key = (key shl 8) or (digest[i].toInt() and 0xFF)
+        return if (key == 0) 1 else key
+    }
 }

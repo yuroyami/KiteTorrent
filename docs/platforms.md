@@ -84,7 +84,7 @@ session.onPieceVerified = { piece -> println("piece $piece verified") }
 
 The session module covers the engine, the per-torrent session, peer connections, HTTP and UDP trackers, a live DHT node, µTP (BEP-29), UPnP, and NAT-PMP. It targets Android, iOS, and the JVM.
 
-`httpTracker` defaults to `null`, and with no `HttpTracker` the engine skips every `http://` and `https://` announce silently. The ktor client it wraps is yours to supply, because `ktor-client-core` is an `implementation` dependency of the session module rather than an `api` one. See [Getting started](getting-started.md) for the dependency set.
+`https://` trackers and web seeds need a ktor client, which you supply inside an `HttpTracker` or as `httpClient`. `ktor-client-core` is an `implementation` dependency of the session module rather than an `api` one, so add it yourself. See [Getting started](getting-started.md) for the dependency set.
 
 ## Disk I/O
 

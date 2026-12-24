@@ -56,6 +56,8 @@ class PeerConnection(
      * Defaults to `false` so existing call sites keep emitting the prior wire bytes.
      */
     private val hasV2: Boolean = false,
+    /** Whether we take part in the DHT with this torrent. A private one does not (BEP 27). */
+    dht: Boolean = false,
 ) {
     /** The mutable choke/interest/availability state for this connection. */
     val state: PeerState = PeerState(numPieces)
@@ -63,14 +65,14 @@ class PeerConnection(
     private val numPieces: Int get() = state.numPieces
 
     /**
-     * The 8 reserved/capability bytes we advertise on this connection. DHT + Fast +
-     * Extension-protocol are always set (the engine honours all three: BEP-5 `port`
-     * messages, BEP-6 fast hints, BEP-10 `extended`), plus the BEP-52 v2-upgrade bit
+     * The 8 reserved/capability bytes we advertise on this connection. Fast and
+     * Extension-protocol are always set (BEP-6 fast hints, BEP-10 `extended`), the DHT bit
+     * (BEP-5 `port` messages) when there is a DHT node, and the BEP-52 v2-upgrade bit
      * when [hasV2]. We deliberately advertise *only* bits the engine acts on, so a
      * peer ANDing reserved blocks never over-negotiates a capability we ignore.
      */
     private val ourReserved: ByteArray =
-        Handshake.buildReserved(dht = true, fast = true, extended = true, v2 = hasV2)
+        Handshake.buildReserved(dht = dht, fast = true, extended = true, v2 = hasV2)
 
     /** The remote peer's id, set once [performHandshake] succeeds; null before. */
     var remotePeerId: Sha1Hash? = null

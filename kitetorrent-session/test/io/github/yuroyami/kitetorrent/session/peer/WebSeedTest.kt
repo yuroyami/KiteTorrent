@@ -106,13 +106,13 @@ class WebSeedTest {
 
         assertEquals(2, ranges.size, "block crossing one boundary → two ranges")
 
-        assertEquals("http://host/path/a.bin", ranges[0].url)
+        assertEquals("http://host/path/stuff/a.bin", ranges[0].url)
         assertEquals(5L, ranges[0].firstByte)
         assertEquals(9L, ranges[0].lastByte)
         assertEquals("bytes=5-9", ranges[0].rangeHeaderValue)
         assertEquals(5L, ranges[0].length)
 
-        assertEquals("http://host/path/b.bin", ranges[1].url)
+        assertEquals("http://host/path/stuff/b.bin", ranges[1].url)
         assertEquals(0L, ranges[1].firstByte)
         assertEquals(6L, ranges[1].lastByte)
         assertEquals("bytes=0-6", ranges[1].rangeHeaderValue)
@@ -138,9 +138,9 @@ class WebSeedTest {
         val ranges = rangesFor(t, "http://host/d/", piece = 0, offset = 8, length = 16)
         assertEquals(3, ranges.size)
 
-        assertEquals(Triple("http://host/d/a.bin", 8L, 9L), ranges[0].triple())
-        assertEquals(Triple("http://host/d/b.bin", 0L, 9L), ranges[1].triple())
-        assertEquals(Triple("http://host/d/c.bin", 0L, 3L), ranges[2].triple())
+        assertEquals(Triple("http://host/d/stuff/a.bin", 8L, 9L), ranges[0].triple())
+        assertEquals(Triple("http://host/d/stuff/b.bin", 0L, 9L), ranges[1].triple())
+        assertEquals(Triple("http://host/d/stuff/c.bin", 0L, 3L), ranges[2].triple())
         assertEquals(16L, ranges.sumOf { it.length })
     }
 
@@ -155,7 +155,7 @@ class WebSeedTest {
         // absolute [11,14) sits entirely inside file b [10,20) → rel 1..3
         val ranges = rangesFor(t, "http://host/d/", piece = 0, offset = 11, length = 3)
         assertEquals(1, ranges.size)
-        assertEquals(Triple("http://host/d/b.bin", 1L, 3L), ranges[0].triple())
+        assertEquals(Triple("http://host/d/stuff/b.bin", 1L, 3L), ranges[0].triple())
     }
 
     @Test
@@ -168,7 +168,7 @@ class WebSeedTest {
         // piece 1, offset 0, length 4 → absolute [16,20): inside file b → rel 6..9
         val ranges = rangesFor(t, "http://host/d/", piece = 1, offset = 0, length = 4)
         assertEquals(1, ranges.size)
-        assertEquals(Triple("http://host/d/b.bin", 6L, 9L), ranges[0].triple())
+        assertEquals(Triple("http://host/d/stuff/b.bin", 6L, 9L), ranges[0].triple())
     }
 
     // ---- nested paths get percent-encoded with separators preserved -----------
@@ -185,7 +185,7 @@ class WebSeedTest {
         val ranges = rangesFor(t, "http://host/base/", piece = 0, offset = 0, length = 8)
         assertEquals(1, ranges.size)
         // escape_path keeps '/' but encodes the spaces → %20
-        assertEquals("http://host/base/sub%20dir/my%20file.bin", ranges[0].url)
+        assertEquals("http://host/base/root/sub%20dir/my%20file.bin", ranges[0].url)
         assertEquals("bytes=0-7", ranges[0].rangeHeaderValue)
     }
 
@@ -198,7 +198,7 @@ class WebSeedTest {
             files = listOf("a.bin" to 20L),
         )
         assertEquals("http://host/base/", WebSeedMapper.normalizeBaseUrl("http://host/base", t))
-        assertEquals("http://host/base/a.bin", rangesFor(t, "http://host/base", 0, 0, 4)[0].url)
+        assertEquals("http://host/base/root/a.bin", rangesFor(t, "http://host/base", 0, 0, 4)[0].url)
     }
 
     // ---- single-file torrent URL rules ----------------------------------------

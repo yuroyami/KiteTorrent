@@ -186,6 +186,11 @@ data class AddTorrentParams(
      * the `complete_sent` resume key (an additive key libtorrent ignores when absent).
      */
     val completeSent: Boolean = false,
+    /**
+     * The `key` sent with every announce, so that a tracker recognises this client after its
+     * address changes. 0 means none. Stored under the additive resume key `tracker_key`.
+     */
+    val trackerKey: Int = 0,
 ) {
     /** True if this flag (a single-bit mask from [TorrentFlags]) is set. */
     fun hasFlag(flag: Long): Boolean = (flags and flag) != 0L
@@ -210,6 +215,7 @@ data class AddTorrentParams(
             unfinishedPieces == o.unfinishedPieces && renamedFiles == o.renamedFiles &&
             merkleTrees == o.merkleTrees && merkleTreeMask == o.merkleTreeMask &&
             verifiedLeafHashes == o.verifiedLeafHashes && completeSent == o.completeSent &&
+            trackerKey == o.trackerKey &&
             flags == o.flags && storageModeAllocate == o.storageModeAllocate &&
             maxUploads == o.maxUploads && maxConnections == o.maxConnections &&
             uploadLimit == o.uploadLimit && downloadLimit == o.downloadLimit &&

@@ -29,7 +29,7 @@ val disk = FileDiskIo(torrent.storage, "/downloads", Dispatchers.IO)
 val session = engine.addTorrent(torrent, disk, resume = null)
 ```
 
-The `httpTracker` argument is not optional in practice: it defaults to `null`, and announces to `http://` and `https://` trackers are then skipped without an error. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the details and the ktor dependencies you need.
+The `httpTracker` argument is there for `https://` trackers. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the ktor dependencies it needs.
 
 `FileDiskIo`'s `dispatcher` parameter defaults to `Dispatchers.Default`, which runs blocking file syscalls on the CPU dispatcher. On JVM and Android pass `Dispatchers.IO`, as above.
 

@@ -39,11 +39,9 @@ Correctness is checked against published reference data:
 
 These ship today and fail silently. If you are building against KiteTorrent, read this section first.
 
-- **HTTP and HTTPS tracker announces do nothing unless you pass an `HttpTracker`.** `KiteTorrentEngine`'s `httpTracker` parameter defaults to `null`, and both announce paths are null-safe calls. Nothing throws, nothing is logged, no alert is posted. Most public torrents list HTTP trackers, so you see an engine that finds no peers and gives no reason. See [Getting started](getting-started.md).
 - **`FileDiskIo` cannot resume or seed from data already on disk.** Its `checkExistingFiles()` returns an all-`false` array, and the recheck that `addTorrent` runs internally reads exactly that array. Point it at a complete copy and the session reports zero pieces and downloads the whole torrent again over the existing files. Call `session.recheck(full = true)` after `addTorrent`. See [Seeding](seeding.md).
 - **`progress()` counts pieces, not bytes, and does not exclude filtered pieces.** Any file set to `IGNORE` priority means `progress()` can never reach `1.0`, and `isSeeding()` never becomes true either.
 - **`FileDiskIo`'s `dispatcher` parameter defaults to `Dispatchers.Default`**, putting blocking file syscalls on the CPU dispatcher. Pass `Dispatchers.IO`.
-- **`anonymous_mode` does not force a proxy.** It skips the inbound listen socket, skips UPnP and NAT-PMP, and randomizes the per-torrent peer id. Nothing refuses to dial when no proxy is configured.
 
 ## Current limits
 

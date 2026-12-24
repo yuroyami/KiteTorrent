@@ -129,10 +129,22 @@ class DhtNodeTest {
     @Test
     fun hearsay_that_does_not_answer_is_forgotten() = dhtTest { scope ->
         val me = node(scope, 60, queryTimeoutMillis = 50)
-        me.restore(swarm(scope)[2].serialize().also { network.disconnect() })
-        assertTrue(me.routingTable.size().second > 0)
+        me.restore(swarm(scope)[2].serialize().also { network.disconnect(*listOf(1, 2, 60).map(FakeNetwork::address).toTypedArray()) })
+        assertTrue(me.routingTable.size().second > 1)
         me.getPeers(hash)
         assertEquals(0, me.routingTable.size().second)
+    }
+
+    @Test
+    fun being_offline_does_not_empty_the_table() = dhtTest { scope ->
+        val saved = swarm(scope)[2].serialize()
+        network.disconnect()
+        val me = node(scope, 60, queryTimeoutMillis = 50)
+        me.restore(saved)
+        val before = me.routingTable.size()
+        repeat(3) { me.getPeers(hash) }
+        me.maintain()
+        assertEquals(before, me.routingTable.size())
     }
 
     @Test

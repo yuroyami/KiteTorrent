@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeException
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.net.requireHost
 import io.github.yuroyami.kitetorrent.util.UrlEscape
 
 /**
@@ -46,6 +47,12 @@ import io.github.yuroyami.kitetorrent.util.UrlEscape
  *    also reads the 18-byte compact `peers6` string.
  */
 internal object HttpTrackerCodec {
+
+    /**
+     * How many peers are taken from each list in an answer. We ask for 200, and a session connects to far
+     * fewer, so a longer list is either a mistake or an attempt to fill our memory.
+     */
+    const val MAX_PEERS = 1000
 
     /**
      * The BEP-15 / HTTP event token for each [TrackerEvent], or `null` for
@@ -279,7 +286,7 @@ internal object HttpTrackerCodec {
         when (node.type) {
             BdecodeNode.Type.STRING -> decodeCompactPeers4(node, out)
             BdecodeNode.Type.LIST -> {
-                for (i in 0 until node.listSize()) {
+                for (i in 0 until minOf(node.listSize(), MAX_PEERS)) {
                     decodeDictPeer(node.listAt(i))?.let(out::add)
                 }
             }
@@ -291,7 +298,7 @@ internal object HttpTrackerCodec {
     private fun decodeCompactPeers4(node: BdecodeNode, out: MutableList<PeerEndpoint>) {
         val b = node.stringBytes()
         var i = 0
-        while (i + 6 <= b.size) {
+        while (i + 6 <= b.size && i / 6 < MAX_PEERS) {
             val host = "${b[i].toInt() and 0xFF}.${b[i + 1].toInt() and 0xFF}." +
                 "${b[i + 2].toInt() and 0xFF}.${b[i + 3].toInt() and 0xFF}"
             val port = ((b[i + 4].toInt() and 0xFF) shl 8) or (b[i + 5].toInt() and 0xFF)
@@ -305,7 +312,7 @@ internal object HttpTrackerCodec {
         if (node.type != BdecodeNode.Type.STRING) return
         val b = node.stringBytes()
         var i = 0
-        while (i + 18 <= b.size) {
+        while (i + 18 <= b.size && i / 18 < MAX_PEERS) {
             val sb = StringBuilder(39)
             for (group in 0 until 8) {
                 if (group > 0) sb.append(':')
@@ -330,7 +337,9 @@ internal object HttpTrackerCodec {
         val port = node.dictFindInt("port")
         if (!ip.isValid || ip.stringLength() == 0 || !port.isValid) return null
         if (port.intValue() !in 1L..0xffffL) return null
-        return PeerEndpoint(ip.stringValue(), port.intValue().toInt())
+        val host = ip.stringValue()
+        if (runCatching { requireHost(host) }.isFailure) return null
+        return PeerEndpoint(host, port.intValue().toInt())
     }
 
     /** Format [v]'s low 32 bits as upper-case 8-digit hex, the `key=%08X` field. */

@@ -19,8 +19,8 @@ class FakeNetwork {
     suspend fun host(host: String, port: Int = PORT): Host =
         lock.withLock { Host(host, port).also { hosts[host to port] = it } }
 
-    /** From now on every datagram is lost. */
-    suspend fun disconnect() = lock.withLock { hosts.clear() }
+    /** From now on every datagram is lost, but for those to [except]. */
+    suspend fun disconnect(vararg except: String) = lock.withLock { hosts.keys.retainAll { it.first in except } }
 
     suspend fun deliver(data: ByteArray, from: Pair<String, Int>, to: Pair<String, Int>) {
         lock.withLock { hosts[to] }?.inbox?.trySend(UdpPacket(data, from.first, from.second))

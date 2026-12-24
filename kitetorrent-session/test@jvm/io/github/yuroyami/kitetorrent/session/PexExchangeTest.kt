@@ -17,10 +17,13 @@ import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,8 +32,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /**
  * Live PEX (BEP-11) proof: a downloader connected to ONE peer that has no data but
@@ -119,7 +120,10 @@ class PexExchangeTest {
             torrent = torrent, disk = disk, network = runtime,
             scope = workers, peerId = peerId("KT-leecher"), listenPort = introPort,
             // fake introducer/seeder speak plaintext only: exercise the plaintext dial path
-            settings = SettingsPack().apply { setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED) },
+            settings = SettingsPack().apply {
+                setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED)
+                setBool(BoolSetting.SSRF_MITIGATION, false) // the seeder is on loopback
+            },
         )
         session.connect(listOf(PeerEndpoint("127.0.0.1", introPort)))
 
