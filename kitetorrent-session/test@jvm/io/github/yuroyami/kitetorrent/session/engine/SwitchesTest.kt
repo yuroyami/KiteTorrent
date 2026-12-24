@@ -147,7 +147,8 @@ class SwitchesTest {
     @Test
     fun aTakenPortIsTriedAgain() = engineTest { scope ->
         FakeSocks5().use { proxy ->
-            val port = ServerSocket(0).use { it.localPort }
+            // Not one that the system gives out by itself. Some connection could have it before we do.
+            val port = (20_000..32_000).shuffled().first { runCatching { ServerSocket(it).close() }.isSuccess }
             val engine = KiteTorrentEngine(scope, listenPort = port, settings = localSettings())
             engine.start()
             engine.applySettings(anonymousOver(proxy.port))
