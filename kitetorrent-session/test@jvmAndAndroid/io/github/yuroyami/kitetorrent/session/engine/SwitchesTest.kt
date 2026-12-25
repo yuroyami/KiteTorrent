@@ -86,7 +86,7 @@ class SwitchesTest {
 
     /** Passes datagrams on between one client and [target], and notes the connection ids of uTP. */
     private class Relay(private val target: Int) : AutoCloseable {
-        private val local = InetAddress.getLoopbackAddress()
+        private val local = InetAddress.getByName("127.0.0.1")
         private val front = DatagramSocket(0, local)
         private val back = DatagramSocket(0, local)
         val ids: MutableSet<Int> = ConcurrentHashMap.newKeySet()
@@ -234,7 +234,7 @@ class SwitchesTest {
     @Test
     fun aSilentPeerIsGivenUp() = engineTest { scope ->
         val calls = AtomicInteger()
-        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { server ->
             thread(isDaemon = true) { runCatching { while (true) { server.accept(); calls.incrementAndGet() } } }
             val settings = localSettings {
                 setInt(IntSetting.MIN_RECONNECT_TIME, 1)
@@ -598,7 +598,7 @@ class SwitchesTest {
         val network = NetworkRuntime(Dispatchers.IO)
         val session = TorrentSession(torrent, complete(), network, scope, peerId = id(9), listenPort = 0, settings = localSettings())
         session.start()
-        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
             answerHandshake(server, id(10))
             session.connect(listOf(HostPort("127.0.0.1", server.localPort)))
             until("the peer") { session.numPeers() == 1 }
@@ -621,7 +621,7 @@ class SwitchesTest {
             val session = TorrentSession(torrent, complete(), network, scope, peerId = id(9), listenPort = 0, settings = localSettings())
             session.start()
             session.updateOptions { it.copy(superSeeding = true) } // it sends two messages at first
-            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
                 answerHandshake(server, id(10))
                 session.connect(listOf(HostPort("127.0.0.1", server.localPort)))
                 until("the peer") { session.numPeers() == 1 }
@@ -699,7 +699,7 @@ class SwitchesTest {
 
     /** Passes datagrams on to [target] and back, until it is [silent]. */
     private class SilentRelay(target: Int) : AutoCloseable {
-        private val local = InetAddress.getLoopbackAddress()
+        private val local = InetAddress.getByName("127.0.0.1")
         private val front = DatagramSocket(0, local)
         private val back = DatagramSocket(0, local)
 

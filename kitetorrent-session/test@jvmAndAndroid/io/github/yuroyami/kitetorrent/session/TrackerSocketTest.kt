@@ -33,7 +33,7 @@ class TrackerSocketTest {
 
     /** A tracker on loopback that remembers which ports it was asked from. */
     private class Tracker(private val answers: Boolean) : AutoCloseable {
-        private val socket = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        private val socket = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
         val clientPorts: MutableSet<Int> = ConcurrentHashMap.newKeySet()
         val url = "udp://127.0.0.1:${socket.localPort}/announce"
 

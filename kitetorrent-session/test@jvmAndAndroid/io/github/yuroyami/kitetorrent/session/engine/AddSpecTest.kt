@@ -22,6 +22,7 @@ import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
@@ -37,7 +38,6 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.Modifier
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -51,7 +51,7 @@ import kotlin.test.assertTrue
 
 /** Everything that can be said about a torrent when it is added has an effect, or is refused. */
 class AddSpecTest {
-    private val dir = Files.createTempDirectory("kite-add").toFile()
+    private val dir = temporaryFolder()
     private val data = ScriptedPeer.data(200_000)
 
     /** Two files. The second one begins with the third piece of 32 KiB. */

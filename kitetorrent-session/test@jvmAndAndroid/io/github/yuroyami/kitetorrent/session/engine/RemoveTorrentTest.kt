@@ -23,6 +23,7 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -45,7 +46,6 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.Socket
-import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -208,7 +208,7 @@ class RemoveTorrentTest {
     @Test
     fun theResumeDataOfTheLastMomentIsExact() = engineTest { scope ->
         val torrent = testTorrent(data)
-        val dir = Files.createTempDirectory("kite").toFile()
+        val dir = temporaryFolder()
         try {
             val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
             seeder.start()
@@ -253,7 +253,7 @@ class RemoveTorrentTest {
         assertTrue(engine.torrents().isEmpty())
 
         // then the resume data must not say that the files are as they should be
-        val dir = Files.createTempDirectory("kite").toFile()
+        val dir = temporaryFolder()
         val files = FileDiskIo(torrent.storage, dir.path).also { ScriptedPeer.fill(it, torrent, data) }
         val session = engine.addTorrent(torrent, object : DiskIo by files {
             override suspend fun flush() = throw IOException("the disk is full")

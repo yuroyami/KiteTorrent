@@ -91,7 +91,7 @@ class FileDiskIoTest {
             "d", 16384,
             listOf(FileEntry("d/a", 10_000, 0), middle, FileEntry("d/c", 10_000, 20_000)),
         )
-        val dir = Files.createTempDirectory("kitetorrent-disk").toFile()
+        val dir = temporaryFolder()
         try {
             runBlocking {
                 val disk = FileDiskIo(storage, dir.absolutePath).also { d -> priorities?.let { d.setFilePriorities(it) } }
@@ -137,7 +137,7 @@ class FileDiskIoTest {
 
     @Test
     fun aLinkDoesNotLeadOutOfTheDirectory() = withDisk(FileEntry("d/b", 10_000, 10_000)) { dir, disk ->
-        val outside = Files.createTempDirectory("kitetorrent-outside").toFile()
+        val outside = temporaryFolder()
         try {
             File(outside, "secret").writeText("secret")
             Files.createSymbolicLink(File(dir, "d").toPath(), outside.toPath()) // a directory

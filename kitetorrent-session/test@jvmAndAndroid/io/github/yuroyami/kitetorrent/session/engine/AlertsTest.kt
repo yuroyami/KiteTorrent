@@ -71,6 +71,7 @@ import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
+import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
@@ -84,18 +85,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import java.io.File
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.net.Socket
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.attribute.FileTime
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.io.path.deleteRecursively
-import kotlin.io.path.exists
-import kotlin.io.path.readBytes
-import kotlin.io.path.writeBytes
-import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -485,12 +479,11 @@ class AlertsTest {
 
     // --- files ----------------------------------------------------------------------
 
-    private suspend fun inDirectory(block: suspend (Path) -> Unit) {
-        val dir = Files.createTempDirectory("kt-alerts")
+    private suspend fun inDirectory(block: suspend (File) -> Unit) {
+        val dir = temporaryFolder()
         try {
             block(dir)
         } finally {
-            @OptIn(kotlin.io.path.ExperimentalPathApi::class)
             dir.deleteRecursively()
         }
     }
@@ -498,13 +491,13 @@ class AlertsTest {
     @Test
     fun filesThatMove() = alerts {
         inDirectory { dir ->
-            Files.createDirectory(dir.resolve("one")).resolve("t.bin").writeBytes(data)
+            dir.resolve("one").apply { mkdir() }.resolve("t.bin").writeBytes(data)
             val engine = engine().also { it.start() }
             val session = add(engine, torrent, FileDiskIo(torrent.storage, "$dir/one"))
             session.resume()
             session.moveStorage("$dir/two")
             assertEquals("$dir/two", await<StorageMovedAlert>(engine, session).newPath)
-            Files.createDirectory(dir.resolve("three")).resolve("t.bin").writeText("mine")
+            dir.resolve("three").apply { mkdir() }.resolve("t.bin").writeText("mine")
             assertFailsWith<IOException> { session.moveStorage("$dir/three") }
             assertEquals("$dir/three/t.bin", await<StorageMovedFailedAlert>(engine, session).filePath)
 
@@ -542,7 +535,7 @@ class AlertsTest {
             assertTrue(of(engine).none { it is FastresumeRejectedAlert }, "nothing has changed")
 
             file.writeBytes(file.readBytes().also { it[0] = 77 })
-            Files.setLastModifiedTime(file, FileTime.fromMillis(1_000_000_000))
+            assertTrue(file.setLastModified(1_000_000_000))
             val changed = add(saved)
             // Nobody can observe the torrent as early as that.
             val alert = await<FastresumeRejectedAlert>(engine)

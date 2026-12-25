@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -38,7 +39,7 @@ import kotlin.test.assertTrue
 
 /** A torrent over real files, which may have been there before it. */
 class FilesOnDiskTest {
-    private val dir = Files.createTempDirectory("kitetorrent-files").toFile()
+    private val dir = temporaryFolder()
     private val piece = ScriptedPeer.PIECE
 
     /** Three files. The one in the middle shares its first and its last piece with the others. */

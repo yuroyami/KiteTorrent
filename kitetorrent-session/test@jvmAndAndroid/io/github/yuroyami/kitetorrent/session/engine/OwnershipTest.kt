@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngineBase
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -24,7 +25,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -159,7 +159,7 @@ class OwnershipTest {
 
     @Test
     fun theTorrentMovesItsFilesItself() = engineTest { scope ->
-        val dir = Files.createTempDirectory("kite").toFile()
+        val dir = temporaryFolder()
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         engine.start()
         val disk = FileDiskIo(torrent.storage, "$dir/one").also { ScriptedPeer.fill(it, torrent, data) }
@@ -227,7 +227,7 @@ class OwnershipTest {
 
     @Test
     fun olderResumeDataDoesNotUndoAMove() = engineTest { scope ->
-        val dir = Files.createTempDirectory("kite").toFile()
+        val dir = temporaryFolder()
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         engine.start()
         val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "$dir/one").also { ScriptedPeer.fill(it, torrent, data) })

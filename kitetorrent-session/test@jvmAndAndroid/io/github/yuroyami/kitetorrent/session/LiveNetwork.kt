@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -23,4 +24,9 @@ fun liveTest(block: suspend CoroutineScope.(NetworkRuntime, CoroutineScope) -> U
         workers.coroutineContext.job.cancelAndJoin()
         network.close()
     }
+}
+
+/** An empty folder for a test, which has to delete it. `java.nio.file` is not there before Android 8. */
+fun temporaryFolder(): File = File.createTempFile("kitetorrent", "").apply {
+    check(delete() && mkdir()) { "cannot make $this" }
 }
