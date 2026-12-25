@@ -372,6 +372,8 @@ class RemoveTorrentTest {
         )
         val network = NetworkRuntime(Dispatchers.IO)
         val session = TorrentSession(torrent, full(torrent), network, scope, listenPort = 0, resumeData = saved)
+        // the engine shows it before it starts, so somebody can ask then
+        assertEquals(saved.copy(savePath = "/there"), session.saveResumeData("/there"))
         val data = session.end(RemoveTorrentOptions(saveResumeData = true))!!.resumeData!!
         assertEquals(torrent.numPieces, data.havePieces.count())
         assertEquals(listOf(2), data.filePriorities)

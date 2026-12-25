@@ -801,18 +801,17 @@ public class TorrentSession internal constructor(
     private suspend fun adoptOwnResumeDataLocked() {
         if (resumeAdopted) return
         resumeAdopted = true
-        try {
-            resumeData?.let { adoptResumeData(it, resumeCheck) }
-        } catch (e: Throwable) {
-            adoptionFailed = true
-            throw e
-        }
+        resumeData?.let { adoptResumeData(it, resumeCheck) }
     }
 
     private var resumeAdopted = false
 
-    /** What [resumeData] says could not be taken over, and has to be kept as it is. */
-    private var adoptionFailed = false
+    /**
+     * Nothing has been done with [resumeData] yet, or it could not be taken over. Then it is the best that
+     * we know, until the files have been checked.
+     */
+    @Volatile
+    private var isAsGiven = resumeData != null
 
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
@@ -965,6 +964,7 @@ public class TorrentSession internal constructor(
         if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
         andPolicy()
         lock.withLock {
+            isAsGiven = false
             val hp = atp.havePieces
             val have = verified.copy()
             changedFiles = changed ?: BooleanArray(torrent.numFiles)
@@ -1026,7 +1026,10 @@ public class TorrentSession internal constructor(
         // The end waits for this lock before it closes the storage, which is asked for its files here.
         return priorityChanges.withLock {
             requireOpen()
-            resumeDataNow(savePath, isPaused = pausedByUser).also { requireOpen() }
+            // The engine shows a torrent before it starts, and what is saved then must not lose what it was given.
+            val given = resumeData?.takeIf { isAsGiven }
+            val saved = given?.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: given.savePath, isPaused = pausedByUser)
+            (saved ?: resumeDataNow(savePath, isPaused = pausedByUser)).also { requireOpen() }
         }
     }
 
@@ -1174,6 +1177,7 @@ public class TorrentSession internal constructor(
         // Not half of this: whoever goes on after a pause sees that it is checked, and does not do the rest.
         nonCancellable {
             checked = true
+            isAsGiven = false
             unchecked = null
             claimed = emptyList()
             checkAll = false
@@ -1514,7 +1518,7 @@ public class TorrentSession internal constructor(
         // It may never have started, and then all we know is in what it was given.
         if (options.saveResumeData) put { adoptOwnResumeDataLocked() }
         // If that has failed, nothing was done with the files, and what it was given is still the best we know.
-        val isAsGiven = adoptionFailed && !checked
+        val isAsGiven = isAsGiven
         var saved = if (!options.saveResumeData) null else if (isAsGiven) resumeData else resumeDataNow(null, pausedByUser)
         put { disk.close() }
         // Nobody knows what has reached the disk, so all of it has to be hashed the next time.

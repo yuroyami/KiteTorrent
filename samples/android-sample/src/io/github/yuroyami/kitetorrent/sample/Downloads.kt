@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** The engine of the app. It lives as long as the process, not as long as a screen. */
@@ -27,6 +29,7 @@ class Downloads private constructor(private val context: Context) {
     private val files = File(context.filesDir, "downloads").path
     private val saved = File(context.filesDir, "resume").apply { mkdirs() }
 
+    private val saving = Mutex()
     private var starting: Deferred<KiteTorrentEngine>? = null
 
     /** The engine with everything that an earlier run has saved. A screen that goes does not stop it from starting. */
@@ -66,7 +69,8 @@ class Downloads private constructor(private val context: Context) {
     suspend fun add(link: String, folder: Uri?): TorrentSession {
         val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = {
             // Before it begins, because saveAll may save it before addMagnet returns.
-            if (folder != null) File(saved, "${it.infoHashHex()}.folder").writeText("$folder")
+            val picked = File(saved, "${it.infoHashHex()}.folder")
+            if (folder != null) picked.writeText("$folder") else picked.delete() // one from before may not be there any more
             diskFor(it, folder)
         })
         save(session)
@@ -79,10 +83,11 @@ class Downloads private constructor(private val context: Context) {
         started.await().torrents().forEach { save(it) }
     }
 
-    private suspend fun save(session: TorrentSession) {
+    /** One at a time, because each is written next to the old one first. */
+    private suspend fun save(session: TorrentSession) = saving.withLock {
         val new = File(saved, name(session) + ".new")
         new.writeBytes(ResumeData.write(session.saveResumeData(files)))
-        new.renameTo(File(saved, name(session)))
+        if (!new.renameTo(File(saved, name(session)))) Log.w("Downloads", "cannot save ${name(session)}")
     }
 
     private fun name(session: TorrentSession) = session.torrent.infoHashHex()

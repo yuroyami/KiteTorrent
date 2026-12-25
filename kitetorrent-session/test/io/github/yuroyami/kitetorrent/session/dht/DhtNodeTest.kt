@@ -60,7 +60,7 @@ class DhtNodeTest {
         scope: CoroutineScope,
         n: Int,
         timeSource: TimeSource = TimeSource.Monotonic,
-        queryTimeoutMillis: Long = 500,
+        queryTimeoutMillis: Long = DhtRpc.DEFAULT_TIMEOUT_MILLIS,
     ): DhtNode = DhtNode(
         network.host(FakeNetwork.address(n)), id(n), scope,
         timeSource = timeSource, queryTimeoutMillis = queryTimeoutMillis, ownsSocket = true,
@@ -411,7 +411,8 @@ class DhtNodeTest {
     @Test
     fun a_write_token_and_a_stored_peer_expire() = dhtTest { scope ->
         val time = TestTimeSource()
-        val node = node(scope, 1, time)
+        // the client answers nothing, and that is waited for
+        val node = node(scope, 1, time, queryTimeoutMillis = 500)
         val client = network.host(FakeNetwork.address(100))
         val token = tokenFor(client, hash)
         val announce = DhtMessage.buildAnnouncePeerQuery(tid, id(50), hash, 7000, token)

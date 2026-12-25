@@ -21,7 +21,6 @@
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine.kt onThisRoute
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine.kt orAlert
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/RateLimiter.kt acquire
-1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt adoptOwnResumeDataLocked
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt adoptResumeDataLocked
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt checkAnew
 1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt checkFiles
