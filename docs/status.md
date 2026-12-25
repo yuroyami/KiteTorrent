@@ -4,19 +4,19 @@
 
 Each line names the tests that show it. A check in CI fails if one of them is gone or does not pass.
 
-- **Alone** has unit tests: no sockets, no clock.
-- **Together** has tests in which it works over real sockets or files on this machine, most of them with whole engines.
+- **Alone** has tests without the network. Those for files do use real files.
+- **Together** has tests in which it works over real sockets on one machine, most of them with whole engines.
 - **Hostile input** has tests with wrong and malicious input. *Fuzzed* means that a program also makes up such input, guided by the code that it reaches.
 
-All of this is about Kotlin/JVM. [Platform support](platforms.md#how-each-target-is-tested) says what has been run on the other targets. No test talks to the public network.
+These tests run on Kotlin/JVM, except for `FullDiskTest`, which is for iOS, and `DocumentDiskIoTest`, which is for Android. [Platform support](platforms.md#how-each-target-is-tested) says what has been run on the other targets. No test talks to the public network.
 
 ## The core
 
 | | Alone | Together | Hostile input | What is missing |
 |---|---|---|---|---|
 | Bencoding | `BencodeTest`, `BencodeKeyTest` | no | fuzzed, `BdecodeLimitsTest` |  |
-| SHA-1, SHA-256 and SHA-512 | `CoreFoundationTest`, `Sha512Test` | no | `CryptoBudgetTest` | Not hardened: the time it takes is not promised to say nothing. |
-| Ed25519, RC4 and Diffie-Hellman | `Ed25519Test`, `Rc4Test`, `DiffieHellmanTest` | no | `CryptoBudgetTest` | Not hardened: RC4 reads a table at places that depend on the key. |
+| SHA-1, SHA-256 and SHA-512 | `CoreFoundationTest`, `Sha512Test` | no | no | Not hardened: the time it takes is not promised to say nothing. |
+| Ed25519, RC4 and Diffie-Hellman | `Ed25519Test`, `Rc4Test`, `DhKeyExchangeTest` | no | no | Not hardened: RC4 reads a table at places that depend on the key. |
 | Torrent files, v1, v2 and hybrid | `TorrentInfoTest`, `TorrentInfoV2Test` | no | fuzzed, `MetainfoRulesTest`, `RelativePathTest` |  |
 | Making torrents | `CreateTorrentTest` | no | no |  |
 | Magnet links | `MagnetUriTest` | no | fuzzed |  |
@@ -64,7 +64,7 @@ All of this is about Kotlin/JVM. [Platform support](platforms.md#how-each-target
 
 Results are not written down here, because they would be old tomorrow. Each run of [ci.yml](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) keeps its reports for 90 days, with a `manifest.json` that names the commit, the command, the machine and every test class. A release keeps those files for good.
 
-The workflows cannot start at the moment, so there is no such run of the latest commit. [About](about.md#current-limits) says more. Until then, run the tests yourself:
+To make the same on your machine:
 
 ```bash
 python3 .github/scripts/evidence.py jvm -- ./kotlin test -p jvm

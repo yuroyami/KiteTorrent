@@ -3,21 +3,16 @@
 
   status.py                       the page fits to the list, and every class, target and file in it exists
   status.py --write               write the page
-  status.py --evidence DIR...     each class in it has also run and passed, says a manifest that evidence.py wrote
+  status.py --evidence DIR...     each class in it has also passed at this commit, says a manifest that evidence.py wrote
 
-A capability is on one of four levels, and the script works out which one from the tests that are named:
-
-  modeled     the code is there and has unit tests
-  connected   a test uses it over real sockets or files, in the engine
-  hardened    connected or not, tests or the fuzzer throw wrong and hostile input at it, and there is a unit or socket test
-  untested    nothing of that
-
-So a new line without a test says so on the page, and a class that is renamed or deleted fails the check.
+Which tests are "alone" and which are "together" is worked out from what they use, see loopback() in repeat.py. A line
+without a test says on the page that it is untested, and a class that is renamed or deleted fails the check.
 """
 import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from repeat import loopback
@@ -32,18 +27,18 @@ HEAD = """# What works, and how that is known
 
 Each line names the tests that show it. A check in CI fails if one of them is gone or does not pass.
 
-- **Alone** has unit tests: no sockets, no clock.
-- **Together** has tests in which it works over real sockets or files on this machine, most of them with whole engines.
+- **Alone** has tests without the network. Those for files do use real files.
+- **Together** has tests in which it works over real sockets on one machine, most of them with whole engines.
 - **Hostile input** has tests with wrong and malicious input. *Fuzzed* means that a program also makes up such input, guided by the code that it reaches.
 
-All of this is about Kotlin/JVM. [Platform support](platforms.md#how-each-target-is-tested) says what has been run on the other targets. No test talks to the public network.
+These tests run on Kotlin/JVM, except for `FullDiskTest`, which is for iOS, and `DocumentDiskIoTest`, which is for Android. [Platform support](platforms.md#how-each-target-is-tested) says what has been run on the other targets. No test talks to the public network.
 """
 TAIL = """
 ## Where the results are
 
 Results are not written down here, because they would be old tomorrow. Each run of [ci.yml](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) keeps its reports for 90 days, with a `manifest.json` that names the commit, the command, the machine and every test class. A release keeps those files for good.
 
-The workflows cannot start at the moment, so there is no such run of the latest commit. [About](about.md#current-limits) says more. Until then, run the tests yourself:
+To make the same on your machine:
 
 ```bash
 python3 .github/scripts/evidence.py jvm -- ./kotlin test -p jvm
@@ -52,13 +47,9 @@ python3 .github/scripts/evidence.py jvm -- ./kotlin test -p jvm
 
 
 def tests():
-    """Each test class with the text of its file."""
-    found = {}
-    for module in MODULES:
-        for folder in (ROOT / module).glob("test*"):
-            for file in folder.rglob("*Test.kt"):
-                found[file.stem] = file
-    return found
+    """The names of all test classes."""
+    files = [file for module in MODULES for folder in (ROOT / module).glob("test*") for file in folder.rglob("*.kt")]
+    return {name for file in files for name in re.findall(r"^class (\w+Test)\b", file.read_text(), re.M)}
 
 
 def fuzz_targets():
@@ -174,6 +165,8 @@ def main():
         problems.append("docs/status.md is not what status.txt says, run status.py --write")
     if args.evidence:
         manifests = [json.loads((one / "manifest.json").read_text()) for one in args.evidence]
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, capture_output=True, check=True).stdout.strip()
+        problems += [f"{one['name']} is about {one['commit']} and not about {head}" for one in manifests if one["commit"] != head]
         problems += [f"nothing says that {name} has passed" for name in unproven(rows, manifests)]
     sys.exit("\n".join(problems) or 0)
 

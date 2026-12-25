@@ -227,14 +227,14 @@ code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you w
 - There is no threaded disk cache. Writes go straight through to the file handle
   under a per-file mutex. There is no batching either.
 - There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
-- Nothing has been run on a phone lately. [Platform support](docs/platforms.md#how-each-target-is-tested)
+- Nothing has been run on a real phone. [Platform support](docs/platforms.md#how-each-target-is-tested)
   says what is tested where.
-- Nothing is published to Maven Central, and CI [cannot start](#testing) at the moment.
+- Nothing is published to Maven Central yet.
 
 ## Testing
 
-The tests of both modules run on the JVM and, as far as a build machine can, on Android. Those of the
-core also run on Kotlin/JS. [What works](docs/status.md) names the tests for each capability.
+The tests of both modules run on the JVM and, as far as a build machine can, on Android. On an
+iOS simulator run all but those that need Java, and on Kotlin/JS those of the core. [What works](docs/status.md) names the tests for each capability.
 
 The suites check their results against published reference data: FIPS vectors for
 SHA-1/256/512, RFC 8032 for ed25519, real `.torrent` files whose info-hashes are
@@ -250,8 +250,8 @@ The second suite has the tests in which whole engines exchange torrents over rea
 machine: over TCP and µTP, encrypted, through proxies, from magnet links and with peers that misbehave.
 Parsers and state machines are fuzzed as well. [CONTRIBUTING.md](CONTRIBUTING.md#the-gate) has the rest.
 
-[ci.yml](.github/workflows/ci.yml) runs these and all other tests on push, but the account cannot start
-any workflow at the moment.
+[ci.yml](.github/workflows/ci.yml) runs these and all other tests on push, and keeps the
+[results](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml).
 
 ## License and credits
 

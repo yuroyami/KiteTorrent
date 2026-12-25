@@ -18,7 +18,7 @@ other. A vulnerability goes to [SECURITY.md](SECURITY.md) and never into an issu
 3. Pick an issue. Those with the label `good first issue` need no knowledge of the rest. Say in it that you work on
    it. For something that has no issue yet and changes how the library behaves, open one first.
 4. Make the change with a test, run [the gate](#the-gate), and open a pull request. The template asks for what a
-   reviewer needs. CI runs the rest, once it can start again, and the maintainer reviews it.
+   reviewer needs. CI runs the rest, and the maintainer reviews it.
 
 A review looks at whether the change does what the issue asks, what happens with hostile input, whether a test
 would notice if it broke, and whether the documentation still says what is true. If you used an AI tool, say so,
@@ -166,7 +166,8 @@ python3 .github/scripts/lint.py code
 ```
 
 `lint/baseline.txt` next to that has what is all right, and why. It fails if there is less than that too, and
-`--write` records it, so the list only grows if somebody agrees to it in a review.
+`--write` records it, so the list only grows if somebody agrees to it in a review. It also fails if a module
+depends on something that it does not use, or exports something that its API does not name.
 
 Android lint looks at the libraries and the sample as an app for Android 5 would have them. It needs
 `ANDROID_HOME` with the command line tools, and `./kotlin build -m android-sample` before it:
@@ -182,7 +183,8 @@ python3 .github/scripts/lint.py style
 ```
 
 There are three kinds of tests. Unit tests open no socket and wait for no clock, and what depends on time gets a
-clock of its own there. Loopback tests, which are the classes that use `liveTest`, talk to this machine only. The
+clock of its own there. Loopback tests, which are the classes that use `liveTest`, `engineTest` or
+sockets of their own, talk to this machine only. The
 long ones are the two below, and `long.yml` runs them twice a week. No test is tried again when it fails, and none
 is switched off for failing now and then.
 

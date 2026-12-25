@@ -40,3 +40,8 @@ settings:
         url: https://github.com/yuroyami/KiteTorrent
         connection: scm:git:https://github.com/yuroyami/KiteTorrent.git
         developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git
+
+# The toolchain passes arguments to the native compiler that it warns about, so nothing would compile for iOS.
+settings@ios:
+  kotlin:
+    allWarningsAsErrors: false

@@ -44,6 +44,27 @@ def classes(files):
     return dict(sorted(found.items()))
 
 
+def said(text):
+    """The same from the output of tests that write no report: those for iOS name each one, those for JS only count."""
+    found, now = {}, None
+    for line in text.splitlines():
+        line = re.sub(r"\x1b\[[\d;]*m", "", line).strip()
+        if one := re.fullmatch(r"(Started|Completed) ((?:[a-z]\w*\.)+[A-Z]\w*)", line):
+            now = one[2] if one[1] == "Started" else None
+        elif now and (one := re.fullmatch(r"(Passed|Failed|Ignored|Skipped) \S.*", line)):
+            its = found.setdefault(now, {"tests": 0, "failed": 0, "skipped": 0})
+            its["tests"] += 1
+            its["failed"] += one[1] == "Failed"
+            its["skipped"] += one[1] in ("Ignored", "Skipped")
+        elif one := re.fullmatch(r"(\d+) passed, (\d+) failed, (\d+) ignored", line):
+            its = found.setdefault("all", {"tests": 0, "failed": 0, "skipped": 0})
+            passed, failed, skipped = map(int, one.groups())
+            its["tests"] += passed + failed + skipped
+            its["failed"] += failed
+            its["skipped"] += skipped
+    return dict(sorted(found.items()))
+
+
 def without_environment(text):
     """A JUnit report has every property of the machine in it, down to its paths and proxies. Nobody needs those."""
     return re.sub(r"<properties>.*?</properties>\s*", "", text, flags=re.S)
@@ -79,10 +100,10 @@ def record(name, command):
             log.write(line)
     code = running.returncode
     copies = collect(REPORTS, since, out)
-    tests = classes(copies)
-    if code == 0 and copies and not tests:
+    tests = classes(copies) or said((out / "log.txt").read_text(errors="replace"))
+    if code == 0 and not tests:
         code = 1
-        print("the reports have no test in them")
+        print("it says that all is well, but not that any test has run")
     env = os.environ
     run = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{env['GITHUB_RUN_ATTEMPT']}" if "GITHUB_RUN_ID" in env else None
     manifest = {
@@ -116,6 +137,10 @@ def self_test():
         assert copies == [out / "reports/m/new.xml"] and "secret" not in copies[0].read_text()
         assert classes(copies) == {"A": {"tests": 2, "failed": 1, "skipped": 0}, "B": {"tests": 1, "failed": 0, "skipped": 1}}
         assert collect(Path(folder, "none"), 0, out) == []
+        ios = "Started a.b.CTest\nStarted x\nPassed x\nStarted y\nFailed y\nCompleted a.b.CTest\nPassed nobody\n"
+        assert said(ios) == {"a.b.CTest": {"tests": 2, "failed": 1, "skipped": 0}}
+        assert said("\x1b[32m3 passed, 0 failed, 1 ignored\x1b[0m\n") == {"all": {"tests": 4, "failed": 0, "skipped": 1}}
+        assert said("BUILD SUCCESSFUL") == {}
 
 
 if __name__ == "__main__":

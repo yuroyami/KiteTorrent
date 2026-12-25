@@ -33,7 +33,7 @@ Correctness is checked against published reference data:
 - **BEP golden bytes** for the DHT, ut_pex, and the UDP tracker
 
 !!! note "What end-to-end means here"
-    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local runs. The workflow that runs the test suites on push cannot start at the moment.
+    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. All of it happens on one machine. [CI](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) runs these tests on every push.
 
 ## Current limits
 
@@ -41,7 +41,7 @@ What you should know before you build against it. [Platform support](platforms.m
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **Fewer alerts than libtorrent.** [All that there are](alerts.md) are sent, but libtorrent has more.
-- **CI does not run.** There are workflows for all targets, but the account cannot start any at the moment. So there is no public record of a test run yet, and what these pages say comes from runs on the machines of those who work on it.
+- **No real devices.** CI has simulators and build machines. Nobody has run it on a phone, and no test talks to the public network.
 - **`progress()` counts pieces, not bytes.** The last piece of a torrent is usually smaller than the others, and counts the same.
 
 ## Reporting bugs

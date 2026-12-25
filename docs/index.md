@@ -102,7 +102,7 @@ KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** **[Wh
 - the proxy suite
 - adversarial runs against a scripted peer that withholds blocks
 
-The workflow that runs the tests on every push [cannot start](about.md#current-limits) at the moment.
+[CI](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) runs these on every push.
 
 **Pure core (`:kitetorrent`):**
 

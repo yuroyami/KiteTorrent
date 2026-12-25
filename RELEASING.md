@@ -22,7 +22,7 @@ This is not final. The next version is to be published in the kar format, with t
 
 ## Each time
 
-1. See that no confirmed vulnerability is open, and that CI is green for `main`.
+1. See that no confirmed vulnerability is open, and that CI is green for `main`. Look at what the job `coverage` says that no test reaches, and at the last run of `long.yml`. If the tests reach more than `coverage.txt` asks for, raise it with `coverage.py --write`.
 2. Set the version. The script then names each place that still says that there is no release. `api.py` has to find nothing.
 
     ```bash

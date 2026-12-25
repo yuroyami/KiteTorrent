@@ -38,10 +38,10 @@ A target in the first table compiles and is published. That is not the same as p
 |---|---|---|---|
 | **Kotlin/JVM** | all | all | the tests in `consumer/`, also from Java |
 | **Android** | all, on the build machine | all, on the build machine, with substitutes for a few calls to the system | `consumer/` on the build machine. The sample app is built, but has not been run on a device |
-| **iOS** | written, but the project has not run them since they were last changed | written: two engines that exchange a torrent, files, a full disk. Not run either. | `consumer/` compiles |
+| **iOS** | all, on an arm64 simulator | two engines that exchange a torrent, files, a full disk, on an arm64 simulator. Most of the tests with sockets need Java. | `consumer/` compiles |
 | **Kotlin/JS** | all of the core, in Node and Chrome | none, there are none | the tests in `consumer/`, in Node |
 
-So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). There is no device lab, and the workflow that runs the tests when the code changes [cannot start](about.md#current-limits) at the moment.
+So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). There is no device lab. [CI](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) runs all of this on every push.
 
 [Android and iOS apps](mobile.md) says what an app has to bring: permissions, places for files, and what happens in the background.
 

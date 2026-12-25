@@ -46,7 +46,7 @@ val disk = DocumentDiskIo(torrent.storage) { file, forWriting ->
 }
 ```
 
-If a document is not there any more, the function has to return null and not throw, or the file is not fetched again. Do not keep the address of a document without a way to look again: once it is deleted, opening it throws a `FileNotFoundException` or an `IllegalArgumentException`, depending on who has the documents. `Folder.kt` in the sample has the part that finds and makes the documents. Three things are different from `FileDiskIo`:
+If a document is not there any more, the function has to return null and not throw, or the file is not fetched again. Do not keep the address of a document without a way to look again: once it is deleted, opening it throws a `FileNotFoundException`, an `IllegalArgumentException` or a `SecurityException`, depending on who has the documents. `Folder.kt` in the sample has the part that finds and makes the documents. Three things are different from `FileDiskIo`:
 
 - `moveStorage` and `renameFile` fail, because there are no paths.
 - There is no part file. If you do not want a file, and it shares a piece with one that you want, it is made anyway and gets the bytes of that piece.

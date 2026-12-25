@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # One for each commit on main, or the next push would cancel one that waits and nobody would know how it went.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -107,7 +108,7 @@ jobs:
 
   status:
     name: What docs/status.md names has passed
-    needs: [jvm, android]
+    needs: [jvm, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -118,7 +119,8 @@ jobs:
         with:
           pattern: evidence-*
           path: build/evidence
-      - run: python3 .github/scripts/status.py --evidence build/evidence/evidence-jvm build/evidence/evidence-android
+          merge-multiple: true
+      - run: python3 .github/scripts/status.py --evidence build/evidence/jvm build/evidence/android build/evidence/ios
 
   format:
     name: Format
@@ -143,6 +145,8 @@ jobs:
       - run: ./kotlin build -p jvm
       - run: python3 .github/scripts/lint.py code
       - run: ./kotlin build -m android-sample
+      # The version that lint.py wants, whatever the machine has
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'cmdline-tools;24.0'
       - run: python3 .github/scripts/lint.py android
       - run: python3 .github/scripts/lint.py self-test
 

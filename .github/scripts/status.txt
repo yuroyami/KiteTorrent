@@ -3,8 +3,8 @@
 
 ## The core
 Bencoding | bencode/Bdecode.kt | BencodeTest, BencodeKeyTest | fuzz:bdecode, BdecodeLimitsTest |
-SHA-1, SHA-256 and SHA-512 | crypto/Sha1.kt | CoreFoundationTest, Sha512Test | CryptoBudgetTest | Not hardened: the time it takes is not promised to say nothing.
-Ed25519, RC4 and Diffie-Hellman | crypto/Ed25519.kt | Ed25519Test, Rc4Test, DiffieHellmanTest | CryptoBudgetTest | Not hardened: RC4 reads a table at places that depend on the key.
+SHA-1, SHA-256 and SHA-512 | crypto/Sha1.kt | CoreFoundationTest, Sha512Test | | Not hardened: the time it takes is not promised to say nothing.
+Ed25519, RC4 and Diffie-Hellman | crypto/Ed25519.kt | Ed25519Test, Rc4Test, DhKeyExchangeTest | | Not hardened: RC4 reads a table at places that depend on the key.
 Torrent files, v1, v2 and hybrid | torrent/TorrentInfo.kt | TorrentInfoTest, TorrentInfoV2Test | fuzz:torrent, MetainfoRulesTest, RelativePathTest |
 Making torrents | torrent/CreateTorrent.kt | CreateTorrentTest | |
 Magnet links | torrent/MagnetUri.kt | MagnetUriTest | fuzz:magnet |
