@@ -744,7 +744,9 @@ class TorrentSession(
         checking = false
         lock.withLock {
             dialing.clear()
-            await(called.values.toList())
+            // First those that we were connected to. They are the best that we know, and many others may be waiting.
+            val again = called.values.sortedByDescending { it.settledAt != null }
+            if (!ended) waiting.update { (again + it).take(MAX_QUEUED_DIALS) }
             called.clear()
         }
     }
@@ -1332,6 +1334,8 @@ class TorrentSession(
         isQueued = false
         lock.withLock { paused = true }
         deactivateLocked()
+        // A change that has begun goes on to its end, and one that comes later sees that it is closed.
+        priorityChanges.withLock { }
         if (options.tellTrackers) announceStopped()
         val failures = ArrayList<Failure>()
         suspend fun put(away: suspend () -> Unit) = try {
@@ -1340,13 +1344,17 @@ class TorrentSession(
             failures += links.failures.record(Area.STORAGE, e)
         }
         put { disk.flush() }
-        val resumeData = if (options.saveResumeData) resumeDataNow(null, wasPaused) else null
+        // It may never have started, and then all we know is in what it was given.
+        if (options.saveResumeData) put { adoptOwnResumeDataLocked() }
+        var resumeData = if (options.saveResumeData) resumeDataNow(null, wasPaused) else null
         put { disk.close() }
+        // Nobody knows what has reached the disk, so all of it has to be hashed the next time.
+        if (failures.isNotEmpty()) resumeData = resumeData?.copy(fileFingerprints = emptyList())
         waiting.value = emptyList()
         ended = true
+        alert(TorrentRemovedAlert(torrent.name, id)) // whoever sees the state may add it again at once
         publishState()
         checkDone?.complete(Unit)
-        alert(TorrentRemovedAlert(torrent.name, id))
         return RemoveTorrentResult.Removed(id, resumeData, failures)
     }
 
@@ -1360,10 +1368,12 @@ class TorrentSession(
 
     /** Set a single piece's priority (0 = don't download, 7 = highest). */
     suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
-        requireOpen()
-        val changed = lock.withLock { picker.setPiecePriority(piece, priority) }
-        wantedChanged()
-        return changed
+        return priorityChanges.withLock {
+            requireOpen()
+            withContext(NonCancellable) {
+                lock.withLock { picker.setPiecePriority(piece, priority) }.also { wantedChanged() }
+            }
+        }
     }
 
     /**

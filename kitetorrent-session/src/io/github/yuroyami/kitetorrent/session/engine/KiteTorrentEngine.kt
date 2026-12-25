@@ -1039,8 +1039,8 @@ class KiteTorrentEngine(
 
     /**
      * Add a torrent with its [disk], and begin downloading it. This is short for a [TorrentAddSpec] with
-     * nothing else in it. If it is not added, because this threw one of the exceptions of the other
-     * [addTorrent] and not because of the storage, [disk] is still yours.
+     * nothing else in it. If it is refused, because it is a duplicate, the engine is not running, or
+     * [resume] is not acceptable, [disk] is still yours. Later exceptions come after it was closed.
      */
     suspend fun addTorrent(
         torrent: TorrentInfo,
@@ -1055,7 +1055,9 @@ class KiteTorrentEngine(
         while (true) {
             val old = registryLock.withLock {
                 check(phase == EnginePhase.RUNNING) { "the engine is not running" }
-                val old = leaving[infoHash] ?: registry.sessions[infoHash]
+                // One that has ended is still in there for a moment, while a new one may have taken its place.
+                val gone = leaving[infoHash]?.takeIf { it.state != TorrentState.CLOSED }
+                val old = gone ?: registry.sessions[infoHash]
                 if (old == null || old.state == TorrentState.CLOSED) {
                     val others = registry.sessions - infoHash
                     val limit = activeLimit
@@ -1066,7 +1068,7 @@ class KiteTorrentEngine(
                         postAlert(AddTorrentAlert(torrent.name, torrent.id))
                     }
                 }
-                val isLeaving = old.isClosed || infoHash in leaving
+                val isLeaving = old.isClosed || old === gone
                 if (!isLeaving && ifPresent == IfPresent.RETURN_EXISTING) return old
                 old.takeIf { isLeaving }
             }
@@ -1159,7 +1161,9 @@ class KiteTorrentEngine(
 
     /** Remove the torrent [id], see the other [removeTorrent]. */
     suspend fun removeTorrent(id: TorrentId, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult =
-        torrentFor(id)?.let { removeTorrent(it, options) } ?: RemoveTorrentResult.NotFound(id)
+        // also one that somebody else is removing, because then this has to wait
+        registryLock.withLock { listOfNotNull(registry.sessions[id.wire], leaving[id.wire]).firstOrNull { it.id == id } }
+            ?.let { removeTorrent(it, options) } ?: RemoveTorrentResult.NotFound(id)
 
     /** Take [session] out, so that nothing leads to it any more. */
     private suspend fun unregister(session: TorrentSession) {
@@ -1745,7 +1749,7 @@ class KiteTorrentEngine(
         if (advertisedPort() != before) {
             for (session in torrents()) if (session.isActive) {
                 session.announceAgain()
-                if (session.usesDht) work.launch { findOnDht(session) }
+                if (session.usesDht) work.launch { session.whileActive { findOnDht(session) } }
             }
         }
         // One answer was lost and we still have the port: ask again soon, before the lease ends.
@@ -1842,7 +1846,9 @@ class KiteTorrentEngine(
     /**
      * End the engine for good. This says goodbye to the trackers and the router, closes all
      * torrents with their storage, releases the sockets, and returns when nothing of it is running
-     * any more. None of the others get more than a few seconds, so it does not take long.
+     * any more. None of the others get more than a few seconds, so it does not take long. There is a
+     * [io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert] for each torrent here too, which does
+     * not mean that the user wants to be rid of it.
      *
      * Returns the state of the DHT for [restoreDhtState], or null when there is none. Calling this
      * again returns the same. Do not call it from a coroutine of the engine itself.

@@ -27,6 +27,8 @@ class SpyDisk(private val inner: DiskIo) : DiskIo by inner {
     override suspend fun read(piece: Int, offset: Int, length: Int) = used().let { inner.read(piece, offset, length) }
     override suspend fun hashPiece(piece: Int) = used().let { inner.hashPiece(piece) }
     override suspend fun checkExistingFiles() = used().let { inner.checkExistingFiles() }
+    override suspend fun setFilePriorities(priorities: IntArray) = used().let { inner.setFilePriorities(priorities) }
+    override suspend fun fingerprints() = used().let { inner.fingerprints() }
     override suspend fun flush() = used().let { inner.flush() }
     override suspend fun write(piece: Int, offset: Int, data: ByteArray) {
         used()

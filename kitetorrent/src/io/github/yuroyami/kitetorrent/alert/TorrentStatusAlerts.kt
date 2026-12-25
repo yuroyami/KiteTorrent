@@ -47,7 +47,8 @@ data class AddTorrentAlert(
 
 /**
  * Posted when a torrent is gone, whoever has removed or closed it, and after everything of it is
- * over. It is the last alert about that torrent. Ported from `libtorrent::torrent_removed_alert`
+ * over. It is the last alert about that torrent. The end of the engine is the end of its torrents, so
+ * it does not have to mean that the user has removed it. Ported from `libtorrent::torrent_removed_alert`
  * (alert_type 4).
  */
 data class TorrentRemovedAlert(

@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** Pauses, checks and new settings that come at a bad moment. */
 class SwitchesTest {
@@ -488,6 +489,31 @@ class SwitchesTest {
         assertEquals(1, disk.atOnce.get())
         assertTrue(session.isSeeding()) // the check was not forgotten either
         session.close()
+        network.close()
+    }
+
+    /** A resume cancels the check. If that comes when the check is all but done, whoever waits for it must still hear. */
+    @Test
+    fun aResumeAtTheLastMomentOfACheckDoesNotLoseIt() = engineTest { scope ->
+        val network = NetworkRuntime(Dispatchers.IO)
+        repeat(100) { round ->
+            val last = CompletableDeferred<Unit>()
+            val full = complete()
+            val left = AtomicInteger(torrent.numPieces)
+            val disk = object : DiskIo by full {
+                override suspend fun hashPiece(piece: Int) = full.hashPiece(piece).also { if (left.decrementAndGet() == 0) last.complete(Unit) }
+            }
+            val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
+            session.pause()
+            session.start()
+            val busy = List(3) { scope.launch(Dispatchers.Default) { while (true) { session.numHave(); yield() } } }
+            val check = scope.launch(Dispatchers.Default) { session.recheck() }
+            last.await()
+            session.resume()
+            assertNotNull(withTimeoutOrNull(5_000) { check.join() }, "round $round: the check never ends")
+            for (job in busy) job.cancel()
+            session.close()
+        }
         network.close()
     }
 

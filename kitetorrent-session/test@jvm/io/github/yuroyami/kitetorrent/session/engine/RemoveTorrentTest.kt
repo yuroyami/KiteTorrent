@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.alert.AddTorrentAlert
@@ -7,14 +8,19 @@ import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
 import io.github.yuroyami.kitetorrent.alert.TorrentAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert
+import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.Bencode
+import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
+import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.IntSetting
@@ -22,12 +28,15 @@ import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import java.io.IOException
 import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,11 +45,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
@@ -235,7 +248,190 @@ class RemoveTorrentTest {
         val result = assertIs<RemoveTorrentResult.Removed>(engine.removeTorrent(engine.addTorrent(torrent, disk)))
         assertEquals(Area.STORAGE, result.failures.single().area)
         assertTrue(engine.torrents().isEmpty())
+
+        // then the resume data must not say that the files are as they should be
+        val dir = Files.createTempDirectory("kite").toFile()
+        val files = FileDiskIo(torrent.storage, dir.path).also { ScriptedPeer.fill(it, torrent, data) }
+        val session = engine.addTorrent(torrent, object : DiskIo by files {
+            override suspend fun flush() = throw IOException("the disk is full")
+        })
+        val saved = assertIs<RemoveTorrentResult.Removed>(engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true))).resumeData!!
+        assertEquals(torrent.numPieces, saved.havePieces.count())
+        val hashed = ConcurrentHashMap.newKeySet<Int>()
+        val again = FileDiskIo(torrent.storage, dir.path)
+        engine.addTorrent(torrent, object : DiskIo by again {
+            override suspend fun hashPiece(piece: Int) = again.hashPiece(piece.also { hashed += it })
+        }, saved)
+        assertEquals(torrent.numPieces, hashed.size)
         engine.close()
+        dir.deleteRecursively()
+    }
+
+    private suspend fun removeSlowly(scope: CoroutineScope, body: suspend (KiteTorrentEngine, TorrentInfo, SpyDisk, Deferred<RemoveTorrentResult>, goOn: () -> Unit) -> Unit) {
+        val hang = CountDownLatch(1)
+        HttpOrigin { if ("event=stopped" in it.target) hang.await(); HttpOrigin.announce() }.use { tracker ->
+            val torrent = create(TorrentFormat.V1, tracker.port)
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+            engine.start()
+            val disk = SpyDisk(torrent)
+            val session = engine.addTorrent(torrent, disk)
+            val removing = scope.async(Dispatchers.Default) { engine.removeTorrent(session) }
+            until("the goodbye") { tracker.requests.any { "event=stopped" in it.target } }
+            try {
+                body(engine, torrent, disk, removing) { hang.countDown() }
+            } finally {
+                hang.countDown()
+                engine.close()
+            }
+        }
+    }
+
+    @Test
+    fun onlyOneOfThoseWhoWaitForTheRemovalCanAddIt() = engineTest { scope ->
+        repeat(20) { removeSlowly(scope) { engine, torrent, _, removing, goOn ->
+            val adding = List(2) { scope.async(Dispatchers.Default) { runCatching { engine.addTorrent(torrent, SpyDisk(torrent)) } } }
+            delay(20)
+            goOn()
+            removing.await()
+            val (added, refused) = adding.awaitAll().partition { it.isSuccess }
+            assertSame(added.single().getOrThrow(), engine.torrents().single())
+            assertEquals(LibtorrentError.DUPLICATE_TORRENT, assertIs<TorrentException>(refused.single().exceptionOrNull()).error)
+        } }
+    }
+
+    @Test
+    fun aSecondRemovalWaitsForTheFirst() = engineTest { scope ->
+        removeSlowly(scope) { engine, torrent, disk, removing, goOn ->
+            val second = scope.async { engine.removeTorrent(torrent.id) }
+            delay(200)
+            assertTrue(second.isActive && disk.closes.get() == 0)
+            goOn()
+            assertEquals(RemoveTorrentResult.NotFound(torrent.id), second.await())
+            assertEquals(1, disk.closes.get())
+            assertIs<RemoveTorrentResult.Removed>(removing.await())
+        }
+    }
+
+    @Test
+    fun aChangeOfPrioritiesIsOverBeforeTheTorrentIsGone() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.ALERT_MASK, AlertCategory.all) })
+        engine.start()
+        val inside = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val spy = SpyDisk(torrent)
+        val session = engine.addTorrent(torrent, object : DiskIo by spy {
+            override suspend fun setFilePriorities(priorities: IntArray) {
+                inside.complete(Unit)
+                gate.await()
+                spy.setFilePriorities(priorities)
+            }
+        })
+        val change = scope.async { session.setFilePriority(0, 0) }
+        inside.await()
+        val removing = scope.async { engine.removeTorrent(session) }
+        delay(200)
+        val waits = removing.isActive
+        gate.complete(Unit)
+        assertTrue(waits)
+        change.await()
+        removing.await()
+        assertEquals(0, spy.late.get())
+        assertIs<TorrentRemovedAlert>(engine.popAlerts().last())
+        engine.close()
+    }
+
+    @Test
+    fun thePeersWeWereConnectedToAreSavedBeforeTheOthers() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        seeder.start()
+        seeder.addTorrent(torrent, full(torrent))
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.DOWNLOAD_RATE_LIMIT, 50_000) })
+        engine.start()
+        val session = engine.addTorrent(TorrentAddSpec(torrent, ::SpyDisk, options = TorrentRuntimeOptions(maxConnections = 1)))
+        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        until("the peer") { session.numPeers() == 1 }
+        session.connect((1..300).map { PeerEndpoint("127.0.1.${it % 250 + 1}", 1000 + it) })
+        session.pause()
+        assertEquals(seeder.boundListenPort, session.saveResumeData().peers.first().port)
+        val removed = assertIs<RemoveTorrentResult.Removed>(engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)))
+        assertEquals(seeder.boundListenPort, removed.resumeData!!.peers.first().port)
+        engine.close()
+        seeder.close()
+    }
+
+    @Test
+    fun whatATorrentWasGivenIsNotLostIfItNeverStarts() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val saved = ResumeSnapshot(
+            torrent, havePieces = Bitfield(torrent.numPieces, true), filePriorities = listOf(2), completeSent = true, history = TorrentHistory(totalUploaded = 12_345),
+        )
+        val network = NetworkRuntime(Dispatchers.IO)
+        val session = TorrentSession(torrent, full(torrent), network, scope, listenPort = 0, resumeData = saved)
+        val data = session.end(RemoveTorrentOptions(saveResumeData = true))!!.resumeData!!
+        assertEquals(torrent.numPieces, data.havePieces.count())
+        assertEquals(listOf(2), data.filePriorities)
+        assertEquals(12_345, data.history.totalUploaded)
+        assertTrue(data.completeSent)
+        network.close()
+    }
+
+    @Test
+    fun theAlertOfTheEndComesBeforeTheNextBeginning() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.ALERT_MASK, AlertCategory.all) })
+        engine.start()
+        val session = engine.addTorrent(torrent, SpyDisk(torrent))
+        session.onStateChanged = { if (it == TorrentState.CLOSED) Thread.sleep(200) }
+        val again = scope.async(Dispatchers.Default) {
+            session.states.first { it == TorrentState.CLOSED }
+            engine.addTorrent(torrent, SpyDisk(torrent))
+        }
+        engine.removeTorrent(session)
+        again.await()
+        val order = engine.popAlerts().filter { it is AddTorrentAlert || it is TorrentRemovedAlert }.map { it.what }
+        assertEquals(listOf("add_torrent", "torrent_removed", "add_torrent"), order)
+        engine.close()
+    }
+
+    /** The router gives us another port, the torrent is announced to the DHT anew, and it is removed just then. */
+    @Test
+    fun aNewPortDoesNotAnnounceATorrentThatIsGone() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
+        val asked = AtomicInteger()
+        val router = UdpSink(port = 5351) { ask ->
+            if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4) else {
+                val port = if (asked.incrementAndGet() > 2) 40_001 else 40_000
+                byteArrayOf(0, (128 + ask[1]).toByte(), 0, 0, 0, 0, 0, 1, ask[4], ask[5], (port shr 8).toByte(), port.toByte(), 0, 0, 0, 2)
+            }
+        }
+        val node = UdpSink { query ->
+            val message = Bdecode.decodeExact(query).node
+            if (message.dictFindStringValue("q") == "get_peers" && asked.get() > 2) Thread.sleep(400)
+            Bencode.encode(Entry.dict().apply {
+                this["r"] = Entry.dict().apply { this["id"] = Entry.of(ByteArray(20) { 5 }); this["token"] = Entry.of(byteArrayOf(1, 2, 3)) }
+                this["t"] = Entry.of(message.dictFindStringBytes("t")!!)
+                this["y"] = Entry.of("r")
+            })
+        }
+        router.use { node.use {
+            val engine = KiteTorrentEngine(scope, listenPort = 0, enableDht = true, settings = localSettings(), gateway = "127.0.0.1")
+            engine.minLeaseRefreshMs = 500
+            engine.start()
+            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            val session = engine.addTorrent(torrent, SpyDisk(torrent))
+            fun asks(what: String) = node.received.count { val text = String(it.data, Charsets.ISO_8859_1); hash in text && what in text }
+            until("the first announce") { asks("announce_peer") > 0 }
+            val before = asks("get_peers")
+            until("the lookup for the new port") { asked.get() > 3 && asks("get_peers") > before }
+            engine.removeTorrent(session)
+            val then = asks("")
+            delay(1_500)
+            assertEquals(then, asks(""))
+            engine.close()
+        } }
     }
 
     @Test
