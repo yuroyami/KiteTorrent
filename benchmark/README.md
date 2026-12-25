@@ -49,7 +49,7 @@ Each result has the median time of one operation, the quartiles around it, the 9
 ## Compare them
 
 ```bash
-python3 .github/scripts/benchmark.py compare benchmark/baselines/2026-12-24-linux.json new.json
+python3 .github/scripts/benchmark.py compare benchmark/baselines/2026-12-25-linux.json new.json
 ```
 
 It fails when something got worse than its budget allows, and when something that was measured before is missing. Use `--partial` for a report that was made with `--filter` or without some target. The budgets are at the top of the script:
@@ -63,4 +63,14 @@ It fails when something got worse than its budget allows, and when something tha
 
 ## When
 
-Not for every commit, because shared machines are too noisy for that. Run them before and after a change that is about speed, and before a release. Compare a release with the newest file in `baselines/`, and add the new one, so that the files show the trend. Do that on a machine that does nothing else.
+Not for every commit, because shared machines are too noisy for that. Run them before and after a change that is about speed, and before a release. Compare a release with the newest file of the same kind in `baselines/`, and add the new one, so that the files show the trend. The workflow is good enough for that. The machines of GitHub are shared and not always of the same kind: allocations and sizes are compared in any case, and times only when the processor is the same. For a small change in time, run both reports on one machine that does nothing else.
+
+## What the baselines show
+
+`2026-12-24-linux.json` is from before the work on speed, from another machine and from a tree with changes that were not committed. The three files of 2026-12-25 are from the workflow, for commit 5881f70. Compared with the first file, some things allocate more, and these are the reasons:
+
+- `disk/*`: the first file only counted the thread that asks, and the disk works in others. Nothing is known about a real difference.
+- `picker/refill/sequential` and `picker/leave` (c769e71): the picker keeps its pieces in order, so that no request goes through all of them. That is why `rarest` and `reverse` allocate less, up to 16,000 times with a million pieces.
+- `torrent/parse` (dc39f63): a torrent that contradicts itself is refused.
+- `resume/*` and `session/save-resume` (bccf593): resume data has the size and time of each file, to see which one has changed.
+- The artifacts have more in them.
