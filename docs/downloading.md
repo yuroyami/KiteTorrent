@@ -370,7 +370,7 @@ The session talks to storage only through the `DiskIo` interface, so you choose 
 
     It allocates a `ByteArray` of the torrent's full size in advance, so keep it to small fixtures.
 
-`StorageMode.SPARSE` (the default) lets the filesystem allocate space lazily. `ALLOCATE` reserves the full size of a file with the first write to it, so that a full disk shows at the start. Where the system has no call for that, as on a JVM, the file is filled with zeros, which takes a while. `FileDiskIo` does its random access through a tiny `expect`/`actual` (a `RandomAccessFile` on JVM and Android, POSIX on iOS), which is why this backend lives in `:kitetorrent-session` rather than the pure core.
+`StorageMode.SPARSE` (the default) lets the filesystem allocate space lazily. `ALLOCATE` reserves the full size of a file with the first write to it, so that a full disk shows at the start. Where the system has no call for that, as on a JVM, the file is filled with zeros, which takes a while. `FileDiskIo` does its random access through a tiny `expect`/`actual` (a `RandomAccessFile` on Kotlin/JVM and Android, POSIX on iOS), which is why this backend lives in `:kitetorrent-session` rather than the pure core.
 
 ## Closing
 

@@ -1,6 +1,6 @@
 # KiteTorrent
 
-A BitTorrent engine written entirely in Kotlin. It is a Kotlin reimplementation of [libtorrent](https://github.com/arvidn/libtorrent) (Rasterbar), with no JNI, no cinterop and no bundled native binary. The same `.kt` runs on Android, iOS and the desktop JVM. The parts that do not need a socket also run in the browser.
+A BitTorrent engine written entirely in Kotlin. It is a Kotlin reimplementation of [libtorrent](https://github.com/arvidn/libtorrent) (Rasterbar), with no JNI, no cinterop and no bundled native binary. The same `.kt` runs on Android, iOS and Kotlin/JVM. The parts that do not need a socket also run on Kotlin/JS, in the browser and in Node.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
@@ -50,8 +50,8 @@ BitTorrent is networking, concurrency and disk I/O, and none of those have a std
 
 | Module | Nature | Stack | Targets |
 |---|---|---|---|
-| **`:kitetorrent`** | Pure computation: bencoding, hashing, parsing, codecs, the piece picker, crypto | `kotlin-stdlib` only | Android, iOS, JVM, JS |
-| **`:kitetorrent-session`** | The live session: sockets, timers, disk, trackers, DHT | `+ coroutines, ktor-network, kotlinx-io` | Android, iOS, JVM |
+| **`:kitetorrent`** | Pure computation: bencoding, hashing, parsing, codecs, the piece picker, crypto | `kotlin-stdlib` only | Android, iOS, Kotlin/JVM, Kotlin/JS |
+| **`:kitetorrent-session`** | The live session: sockets, timers, disk, trackers, DHT | `+ coroutines, ktor-network, kotlinx-io` | Android, iOS, Kotlin/JVM |
 
 The core never pretends to open a socket. There is no stdlib-only way to do that. Anything that genuinely needs the network lives in the session module, on coroutines and `ktor-network`, and the boundary between the two is explicit. The core gives you everything that is pure: parse a `.torrent`, decode a magnet, hash a piece, pick the next block. The session module wires that into a running download.
 
@@ -86,14 +86,14 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
 
 Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.12.0-rc01, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.3.
 
-For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
+For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on Kotlin/JVM and Android, `ktor-client-darwin` on iOS.
 
 !!! warning "No browser engine"
-    `:kitetorrent` targets the browser (JS), but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser with the core module alone.
+    `:kitetorrent` targets Kotlin/JS, but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser from Kotlin/JS, with the core module alone.
 
 ## What works today
 
-KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** The JVM path runs **567 tests**, and all of them pass. They include loopback integration tests over real sockets:
+KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** More than **1,200 tests** run on the JVM, and all of them pass. They include loopback integration tests over real sockets:
 
 - a TCP download from a seeder
 - two engines exchanging a torrent, in plaintext, with MSE forced, and again entirely over µTP

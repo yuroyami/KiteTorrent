@@ -1,6 +1,6 @@
 # About KiteTorrent
 
-**A pure-Kotlin BitTorrent engine for every target.** KiteTorrent is a Kotlin Multiplatform reimplementation of [libtorrent](https://github.com/arvidn/libtorrent) (Rasterbar): no JNI, no cinterop, no native blob. One Kotlin codebase handles bencoding, hashing, `.torrent` and magnet parsing, the wire protocol, the piece picker, the DHT, trackers, and the live download and seed session. It runs on Android, iOS, the JVM, and, for the pure core, the browser.
+**A pure-Kotlin BitTorrent engine.** KiteTorrent is a Kotlin Multiplatform reimplementation of [libtorrent](https://github.com/arvidn/libtorrent) (Rasterbar): no JNI, no cinterop, no native blob. One Kotlin codebase handles bencoding, hashing, `.torrent` and magnet parsing, the wire protocol, the piece picker, the DHT, trackers, and the live download and seed session. It runs on Android, iOS and Kotlin/JVM, and the pure core also on Kotlin/JS.
 
 ## How it is put together
 
@@ -8,14 +8,14 @@ The protocol stack is written in Kotlin and runs as the same `.kt` everywhere Ko
 
 BitTorrent is networking, concurrency and disk I/O, and there is no stdlib-only way to open a socket. So the library splits along that line:
 
-- **`:kitetorrent`** is the pure core: bencoding, crypto, `.torrent` parsing, the wire-protocol codec, the piece picker, the DHT data structures, settings, alerts. Its only dependency is `kotlin-stdlib`, and it targets Android, iOS, JVM, and JS.
-- **`:kitetorrent-session`** is the live engine: the session loop, sockets, disk, trackers, the DHT node, and µTP. It is built on `kotlinx.coroutines`, `ktor-network`, and `kotlinx-io`, and targets Android, iOS, and JVM. There is no JS target here, because browsers have no raw TCP/UDP sockets.
+- **`:kitetorrent`** is the pure core: bencoding, crypto, `.torrent` parsing, the wire-protocol codec, the piece picker, the DHT data structures, settings, alerts. Its only dependency is `kotlin-stdlib`, and it targets Android, iOS, Kotlin/JVM and Kotlin/JS.
+- **`:kitetorrent-session`** is the live engine: the session loop, sockets, disk, trackers, the DHT node, and µTP. It is built on `kotlinx.coroutines`, `ktor-network`, and `kotlinx-io`, and targets Android, iOS and Kotlin/JVM. There is no Kotlin/JS target here, because browsers have no raw TCP/UDP sockets.
 
 The core never pretends to do something it cannot. See [Platform support](platforms.md) for the full matrix.
 
 ## Current status
 
-KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** The JVM path runs **567 tests**: 462 in the core's common suite and 105 in the session module. All of them pass. The suite includes loopback integration tests over real sockets:
+KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** More than **1,200 tests** run on the JVM, about half of them in each module, and all of them pass. The suite includes loopback integration tests over real sockets:
 
 - A TCP download from a seeder
 - Two KiteTorrent engines exchanging a torrent, in plaintext and with MSE forced, then doing it again entirely over µTP

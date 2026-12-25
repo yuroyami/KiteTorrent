@@ -44,7 +44,7 @@ engine.start()
 | `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. `natpmp_gateway` in the settings takes its place. Without either there is no NAT-PMP. |
 
 !!! note
-    The session engine lives in `:kitetorrent-session`. It targets Android, iOS, and the JVM. There is no JS target: browsers have no raw TCP/UDP sockets, so a live engine cannot run there. The pure `:kitetorrent` core (which is where `SettingsPack` is defined) does compile for JS, so you can build and inspect a settings pack anywhere.
+    The session engine lives in `:kitetorrent-session`. It targets Android, iOS and Kotlin/JVM. There is no Kotlin/JS target: browsers have no raw TCP/UDP sockets, so a live engine cannot run there. The pure `:kitetorrent` core (which is where `SettingsPack` is defined) does compile for Kotlin/JS, so you can build and inspect a settings pack anywhere.
 
 ## SettingsPack
 
@@ -229,7 +229,7 @@ val engine = KiteTorrentEngine(
 
 | | |
 |---|---|
-| `HttpsClient.default()` | A new client with the ktor engine in your build: `ktor-client-cio` for the JVM and Android, or `ktor-client-darwin` for iOS. Add one of them. The engine closes it. |
+| `HttpsClient.default()` | A new client with the ktor engine in your build: `ktor-client-cio` for Kotlin/JVM and Android, or `ktor-client-darwin` for iOS. Add one of them. The engine closes it. |
 | `HttpsClient.owned(client)` | A client that you have configured. It is for one engine, which closes it. |
 | `HttpsClient.borrowed(client)` | A client that something else uses too, or several engines. It is never closed for you. |
 

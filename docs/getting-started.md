@@ -10,8 +10,8 @@ KiteTorrent ships as two artifacts:
 
 | Artifact | What it is | Targets |
 |---|---|---|
-| `io.github.yuroyami:kitetorrent` | The pure core: bencoding, hashing, `.torrent` and magnet parsing, the wire codec, the piece picker. One dependency: `kotlin-stdlib`. | Android, iOS, JVM, JS |
-| `io.github.yuroyami:kitetorrent-session` | The live engine: sockets, disk, trackers, DHT, the download/seed loop. Built on coroutines + ktor-network + kotlinx-io. | Android, iOS, JVM |
+| `io.github.yuroyami:kitetorrent` | The pure core: bencoding, hashing, `.torrent` and magnet parsing, the wire codec, the piece picker. One dependency: `kotlin-stdlib`. | Android, iOS, Kotlin/JVM, Kotlin/JS |
+| `io.github.yuroyami:kitetorrent-session` | The live engine: sockets, disk, trackers, DHT, the download/seed loop. Built on coroutines + ktor-network + kotlinx-io. | Android, iOS, Kotlin/JVM |
 
 The session artifact depends on the core, so adding it pulls in both. Add it to `commonMain`:
 
@@ -37,7 +37,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     }
     ```
 
-=== "Android / JVM"
+=== "Android or Kotlin/JVM"
 
     ```kotlin
     dependencies {
@@ -47,7 +47,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     }
     ```
 
-The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for the JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself.
+The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for Kotlin/JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself.
 
 !!! note "Published to mavenLocal, not Maven Central"
 
@@ -62,7 +62,7 @@ The ktor lines are there for `https://` trackers and web seeds, because the libr
 
 !!! tip "Only need parsing?"
 
-    If you just want to read `.torrent` files or magnet links and never open a socket, depend on `io.github.yuroyami:kitetorrent` alone. It is stdlib-only and also runs on JS. See [The core toolkit](core-toolkit.md).
+    If you just want to read `.torrent` files or magnet links and never open a socket, depend on `io.github.yuroyami:kitetorrent` alone. It is stdlib-only and also runs on Kotlin/JS. See [The core toolkit](core-toolkit.md).
 
 To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (`./kotlin`) downloads its own JDK. These are build-time requirements; the library itself runs wherever your Kotlin targets run.
 
@@ -172,7 +172,7 @@ Once it returns, the same `TorrentSession` API applies: collect `events`, and as
 
 The data goes wherever you pointed `FileDiskIo`. With `FileDiskIo(torrent.storage, "/downloads")`, a single-file torrent named `ubuntu.iso` lands at `/downloads/ubuntu.iso`; a multi-file torrent lands under `/downloads/<torrent-name>/...`, following the layout in `torrent.storage`. Files are sparse by default, so an unfinished download does not reserve its full size in advance.
 
-To verify the library on your machine, run the test suites. The JVM path has 567 tests, including loopback integration tests that download between two real engines over real sockets.
+To verify the library on your machine, run the test suites. More than 1,200 tests run on the JVM, including loopback integration tests that download between two real engines over real sockets.
 
 ```bash
 ./kotlin test -m kitetorrent -p jvm          # pure-core suite (parsing, hashing, picker, DHT data)

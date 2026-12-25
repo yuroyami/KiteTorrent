@@ -1,6 +1,6 @@
 # Platform support
 
-KiteTorrent ships as two artifacts. The pure core (`kitetorrent`) is computation only and compiles for every Kotlin target including the browser. The live session engine (`kitetorrent-session`) does real networking and disk I/O, so it runs everywhere a raw socket exists: Android, iOS, and the JVM, but not JS.
+KiteTorrent ships as two artifacts. The pure core (`kitetorrent`) is computation only and also compiles for Kotlin/JS, so it runs in the browser. The live session engine (`kitetorrent-session`) does real networking and disk I/O, so it runs everywhere a raw socket exists: Android, iOS and Kotlin/JVM, but not Kotlin/JS.
 
 ## Target matrix
 
@@ -12,10 +12,20 @@ The split follows one hard line: anything that is pure computation lives in the 
 | **iOS arm64** | yes | yes |
 | **iOS Simulator** (arm64) | yes | yes |
 | **iOS x64** (Simulator) | yes | yes |
-| **JVM / Desktop** | yes | yes |
-| **JavaScript** (IR, Browser / Node) | yes | no |
+| **Kotlin/JVM** (Java 21 or later) | yes | yes |
+| **Kotlin/JS** (IR, browser and Node) | yes | no |
 
 The core depends on `kotlin-stdlib` and nothing else. The session adds `kotlinx.coroutines`, `ktor-network`, and `kotlinx-io`.
+
+## From Java, JavaScript and Swift
+
+KiteTorrent is a library for Kotlin code, and the target names say so.
+
+**Java.** The bytecode is ordinary, and pure parts such as `TorrentInfo.Companion.parse(bytes)` can be called from Java as they are. The engine cannot be used that way with any comfort: it is made of `suspend` functions, flows and default arguments. There is no Java facade, and none is planned. If your application is in Java, write the part that talks to the engine in Kotlin, and give it the interface that you want.
+
+**JavaScript and TypeScript.** The Kotlin/JS artifact is for Kotlin/JS projects. It exports nothing to plain JavaScript, has no TypeScript definitions and is not on npm. For those, export what you need from a Kotlin/JS module of your own with `@JsExport`.
+
+**Swift.** The Apple targets are Kotlin libraries as well. Put them into a framework of your own shared module, and call that from Swift.
 
 ## Why the boundary exists
 
@@ -24,13 +34,13 @@ BitTorrent is a networking protocol. Running a session means opening TCP and UDP
 The two artifacts draw the line there:
 
 `kitetorrent` (the core)
-: Bencoding, hashing, `.torrent` and magnet parsing, the wire-protocol codec, the piece picker, DHT data structures, settings, alerts, and crypto. All pure computation. No sockets, no files, no coroutines. This is why it can target JS: the browser has no raw TCP or UDP, but it does not need any.
+: Bencoding, hashing, `.torrent` and magnet parsing, the wire-protocol codec, the piece picker, DHT data structures, settings, alerts, and crypto. All pure computation. No sockets, no files, no coroutines. This is why it can target Kotlin/JS: the browser has no raw TCP or UDP, but it does not need any.
 
 `kitetorrent-session` (the engine)
-: The live session loop, peer connections, trackers, the DHT node, µTP, port mapping, and disk I/O. Built on coroutines for concurrency, `ktor-network` for sockets, and `kotlinx-io` for buffers. None of that maps onto a browser, so the session has no JS target.
+: The live session loop, peer connections, trackers, the DHT node, µTP, port mapping, and disk I/O. Built on coroutines for concurrency, `ktor-network` for sockets, and `kotlinx-io` for buffers. None of that maps onto a browser, so the session has no Kotlin/JS target.
 
-!!! note "No JS or WASM for the session"
-    Browsers do not expose raw TCP or UDP sockets, so a BitTorrent session cannot run there. The core compiles for `js(IR)` so you can parse `.torrent` files, decode magnet links, hash data, and build torrents in the browser. The engine that talks to peers stays on Android, iOS, and the JVM.
+!!! note "No Kotlin/JS or Kotlin/Wasm for the session"
+    Browsers do not expose raw TCP or UDP sockets, so a BitTorrent session cannot run there. The core compiles for Kotlin/JS so you can parse `.torrent` files, decode magnet links, hash data, and build torrents in the browser. The engine that talks to peers stays on Android, iOS and Kotlin/JVM. Neither module has a Kotlin/Wasm target.
 
 ## What each artifact gives you
 
@@ -49,7 +59,7 @@ val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
 println(magnet.infoHashHex())
 ```
 
-Bencoding, SHA-1/256/512, ed25519, the piece picker, DHT routing tables, the wire codec, and settings all live here. This artifact runs on every target in the matrix, browser included.
+Bencoding, SHA-1/256/512, ed25519, the piece picker, DHT routing tables, the wire codec, and settings all live here. This artifact runs on every target in the matrix, the browser included.
 
 ### `kitetorrent-session`: the live engine
 
@@ -84,7 +94,7 @@ scope.launch {
 }
 ```
 
-The session module covers the engine, the per-torrent session, peer connections, HTTP and UDP trackers, a live DHT node, µTP (BEP-29), UPnP, and NAT-PMP. It targets Android, iOS, and the JVM.
+The session module covers the engine, the per-torrent session, peer connections, HTTP and UDP trackers, a live DHT node, µTP (BEP-29), UPnP, and NAT-PMP. It targets Android, iOS and Kotlin/JVM.
 
 `https://` trackers and web seeds need a ktor client engine in your build. See [Getting started](getting-started.md) for the dependency set.
 
@@ -124,7 +134,7 @@ val disk = FileDiskIo(
 )
 ```
 
-Random-access file I/O is the one place the session reaches for a platform syscall, and it does so through a tiny `expect`/`actual`: `RandomAccessFile` on JVM and Android, POSIX file calls on iOS. Everything above that line, including the hashing and the piece bookkeeping, stays in common code.
+Random-access file I/O is the one place the session reaches for a platform syscall, and it does so through a tiny `expect`/`actual`: `RandomAccessFile` on Kotlin/JVM and Android, POSIX file calls on iOS. Everything above that line, including the hashing and the piece bookkeeping, stays in common code.
 
 !!! tip "Pick the disk per torrent for magnets"
     `addMagnet` does not know the file layout until metadata arrives, so it takes a factory instead of a ready disk: `addMagnet(magnet) { info -> FileDiskIo(info.storage, "/downloads") }`. The engine calls your factory once the `TorrentInfo` is fetched.
@@ -172,17 +182,17 @@ KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mave
     kotlin {
         sourceSets {
             commonMain.dependencies {
-                // The pure core (Android, iOS, JVM, JS)
+                // The pure core (Android, iOS, Kotlin/JVM, Kotlin/JS)
                 implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
 
-                // The live engine (Android, iOS, JVM; NOT JS)
+                // The live engine (Android, iOS, Kotlin/JVM; not Kotlin/JS)
                 implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
             }
         }
     }
     ```
 
-=== "Android / JVM only"
+=== "Android or Kotlin/JVM only"
 
     Add to your regular `dependencies { }` block:
 
@@ -191,7 +201,7 @@ KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mave
     implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
     ```
 
-If you only parse torrents or build them (no peers), depend on `kitetorrent` alone and skip the session entirely. That is also the only way to use KiteTorrent from browser code.
+If you only parse torrents or build them (no peers), depend on `kitetorrent` alone and skip the session entirely. That is also the only way to use KiteTorrent in the browser.
 
 ## Related
 

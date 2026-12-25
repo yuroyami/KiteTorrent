@@ -1,6 +1,6 @@
 # The core toolkit
 
-The `:kitetorrent` module is a usable BitTorrent toolkit on its own. It depends on `kotlin-stdlib` and nothing else, so everything on this page runs unchanged on Android, iOS, the desktop JVM, and the browser (`js(IR)`). No sockets, no disk, no coroutines: just the pure computation that BitTorrent is built from.
+The `:kitetorrent` module is a usable BitTorrent toolkit on its own. It depends on `kotlin-stdlib` and nothing else, so everything on this page runs unchanged on Android, iOS, Kotlin/JVM and Kotlin/JS, in the browser and in Node. No sockets, no disk, no coroutines: just the pure computation that BitTorrent is built from.
 
 This page covers what the core gives you: bencoding, hashing and crypto, `.torrent` and magnet parsing, the piece picker and wire codec, and the DHT primitives. When you want a live download, the [session engine](getting-started.md) builds on top of all of this.
 
@@ -439,7 +439,7 @@ The core is one dependency with no transitive runtime deps beyond `kotlin-stdlib
     }
     ```
 
-=== "Android / JVM"
+=== "Android or Kotlin/JVM"
 
     ```kotlin
     repositories {
@@ -452,4 +452,4 @@ The core is one dependency with no transitive runtime deps beyond `kotlin-stdlib
     }
     ```
 
-The core targets Android, iOS (arm64, simulator-arm64, x64), the JVM, and `js(IR)`. The live engine (`:kitetorrent-session`) drops the JS target, because browsers have no raw sockets. See [Platform support](platforms.md).
+The core targets Android, iOS (arm64, simulator-arm64, x64), Kotlin/JVM and Kotlin/JS. The live engine (`:kitetorrent-session`) has no Kotlin/JS target, because browsers have no raw sockets. See [Platform support](platforms.md).

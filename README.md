@@ -10,7 +10,7 @@ direction and review of its author.</sub>
 
 [![Docs](https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb)](https://yuroyami.github.io/KiteTorrent/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20JVM%20|%20JS-success)](#targets)
+[![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20Kotlin%2FJVM%20|%20Kotlin%2FJS-success)](#targets)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-lightgrey)](#license-and-credits)
 
 **[Documentation](https://yuroyami.github.io/KiteTorrent/)** · a guide per task, plus
@@ -20,8 +20,8 @@ the generated API reference.
 
 There is no JNI, no cinterop and no bundled native binary. The protocol stack, the
 piece picker, the DHT, the trackers and the session loop are all `.kt` files. They
-compile for Android, iOS and the JVM. The parts that do not need a socket also compile
-for the browser.
+compile for Android, iOS and Kotlin/JVM. The parts that do not need a socket also compile
+for Kotlin/JS.
 
 KiteTorrent ships as two artifacts. `kitetorrent` is everything that is pure
 computation: bencoding, hashing, `.torrent` and magnet parsing, the wire-protocol
@@ -200,12 +200,16 @@ val torrentBytes = creator.generateBuffer()
 | iOS arm64 | yes | yes |
 | iOS simulator arm64 | yes | yes |
 | iOS x64 | yes | yes |
-| JVM (Java 21 or later) | yes | yes |
-| JS (IR, browser and Node) | yes | no |
+| Kotlin/JVM (Java 21 or later) | yes | yes |
+| Kotlin/JS (IR, browser and Node) | yes | no |
 
-The session module has no JS target. Browsers expose no raw TCP or UDP socket, so
-a BitTorrent session cannot run there. The core still compiles for JS, so parsing,
+The session module has no Kotlin/JS target. Browsers expose no raw TCP or UDP socket, so
+a BitTorrent session cannot run there. The core still compiles for it, so parsing,
 hashing and torrent creation work in the browser.
+
+KiteTorrent is a library for Kotlin. There is no facade for Java and no npm package, so
+code in Java, JavaScript or TypeScript needs a layer in Kotlin that you write. See
+[Platform support](docs/platforms.md#from-java-javascript-and-swift).
 
 ## Limits
 
@@ -219,8 +223,8 @@ hashing and torrent creation work in the browser.
 
 ## Testing
 
-The JVM path runs 567 tests: 462 in the core's common suite and 105 in the session
-module. All of them pass.
+More than 1,200 tests run on the JVM, about half of them in each module. All of them pass.
+The suite of the core also runs on Kotlin/JS.
 
 The suites check their results against published reference data: FIPS vectors for
 SHA-1/256/512, RFC 8032 for ed25519, real `.torrent` files whose info-hashes are

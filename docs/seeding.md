@@ -8,7 +8,7 @@ If you only want to download, see [Downloading](downloading.md). If you are star
 
 A `.torrent` file is a bencoded dictionary: the file list and piece geometry in an `info` dictionary, plus trackers, web seeds, a comment and so on around it. The SHA-1 of that `info` dictionary is the torrent's v1 info-hash, and a v2 torrent hashes a merkle file tree with SHA-256 instead.
 
-`CreateTorrent` builds that structure in pure common code. It lives in the core module, so you can construct a torrent on any target the core supports (Android, iOS, JVM, JS).
+`CreateTorrent` builds that structure in pure common code. It lives in the core module, so you can construct a torrent on any target the core supports (Android, iOS, Kotlin/JVM, Kotlin/JS).
 
 !!! note "Hashing is the caller's job"
     `CreateTorrent` deliberately does not read files from disk. The core has no filesystem, so it never pretends to have one. You read and hash the bytes yourself, with [`Hasher`](core-toolkit.md) for v1 and [`Hasher256`](core-toolkit.md) for v2, then feed the hashes in.
