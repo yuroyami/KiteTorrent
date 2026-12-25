@@ -26,12 +26,14 @@ class Folder(private val resolver: ContentResolver, private val tree: Uri) {
                 synchronized(known) { known.remove(file) }
                 return open()
             }
-            // The user may have deleted it since. Some providers say so, and others fail to see that it is in the folder.
+            // The user may have deleted it since. What is thrown then depends on the provider.
             try {
                 open()
             } catch (_: FileNotFoundException) {
                 openAnew()
             } catch (_: IllegalArgumentException) {
+                openAnew()
+            } catch (_: SecurityException) {
                 openAnew()
             }
         }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** The engine of the app. It lives as long as the process, not as long as a screen. */
@@ -40,15 +41,20 @@ class Downloads private constructor(private val context: Context) {
             engine.close()
             throw e
         }
-        for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) try {
+        // Each on its own: addTorrent returns after the first announce, which takes a minute if the tracker is gone.
+        for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) scope.launch { restore(engine, file) }
+        return engine
+    }
+
+    private suspend fun restore(engine: KiteTorrentEngine, file: File) {
+        try {
             val resume = ResumeData.read(file.readBytes())
-            val torrent = resume.torrent ?: continue
+            val torrent = resume.torrent ?: return
             val folder = File(saved, "${file.name}.folder").takeIf(File::exists)?.let { f -> Uri.parse(f.readText()) }
             engine.addTorrent(torrent, diskFor(torrent, folder), resume)
         } catch (e: Exception) {
             Log.w("Downloads", "cannot go on with ${file.name}", e)
         }
-        return engine
     }
 
     suspend fun torrents(): List<TorrentSession> = engine().torrents()
@@ -58,8 +64,11 @@ class Downloads private constructor(private val context: Context) {
 
     /** @param folder one that the user has picked, or null for the storage of the app. */
     suspend fun add(link: String, folder: Uri?): TorrentSession {
-        val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = { diskFor(it, folder) })
-        if (folder != null) File(saved, "${name(session)}.folder").writeText("$folder")
+        val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = {
+            // Before it begins, because saveAll may save it before addMagnet returns.
+            if (folder != null) File(saved, "${it.infoHashHex()}.folder").writeText("$folder")
+            diskFor(it, folder)
+        })
         save(session)
         return session
     }

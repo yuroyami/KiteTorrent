@@ -9,7 +9,9 @@
 
 `code` needs `./kotlin build -p jvm` first, and `android` needs `./kotlin build -m android-sample` and the Android SDK.
 
-lint/baseline.txt has what `code` found and somebody has looked at. It must be exact: more than that fails,
+`code` also fails if a module depends on something that it does not use, or exports what its API does not name.
+
+lint/baseline.txt has what `code` found and somebody has looked at, by function. It must be exact: more than that fails,
 and so does less, so that it can only shrink. `code --write` records it, to be reviewed with the change.
 """
 import argparse
@@ -33,6 +35,14 @@ KTLINT = "com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar", \
     "369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab"
 HERE = Path(__file__).resolve().parent / "lint"
 BASELINE = HERE / "baseline.txt"
+# The command line tools of Android, whose lint is used. Another version may find other things.
+ANDROID_LINT = "24.0"
+# The packages of what the modules depend on, and what no code names because it is found while it runs.
+PACKAGES = {"//kitetorrent": "io.github.yuroyami.kitetorrent", "kotlinx.coroutines.core": "kotlinx.coroutines",
+            "kotlinx.io.core": "kotlinx.io", "ktor.network": "io.ktor.network", "ktor.client.core": "io.ktor.client"}
+FOUND_LATER = {"ktor.client.cio"}
+# Random numbers that can be guessed, without an import that detekt would see
+GUESSED = re.compile(r"\bkotlin\.random\.|\bjava\.util\.Random\b|\bMath\.random\b|\.(random|shuffled|shuffle)\(\)")
 MARKERS = ["InternalKiteTorrentApi", "ExperimentalKiteTorrentApi"]
 # The sample has no texts to translate, no icon and no version, because nobody installs it from a store.
 NOT_FOR_SAMPLE = ["MissingApplicationIcon", "MissingVersion", "SetTextI18n"]
@@ -58,13 +68,64 @@ def detekt(*folders):
                 for f in ET.parse(report).getroot() for e in f]
 
 
+def guessed(*folders):
+    """Where [folders] use random numbers that can be guessed, without an import."""
+    return [("GuessableRandom", file, n, "It can be guessed. Keys, ids and tokens come from SystemRandom.")
+            for folder in folders for file in sorted(folder.rglob("*.kt"))
+            for n, line in enumerate(file.read_text().splitlines(), 1)
+            if GUESSED.search(line) and not re.match(r"\s*(import|\*|//|/\*)", line)]
+
+
+def function(file, line):
+    """The name of the function that [line] is in, or the last one before it."""
+    names = re.findall(r"^\s*(?:[\w@()]+ )*fun (?:<[^>]*> )?(?:[\w<>, ]+\.)?(\w+)\(", "\n".join(file.read_text().splitlines()[:line]), re.M)
+    return names[-1] if names else "-"
+
+
+def unneeded(module, text, sources, api):
+    """What the module.yaml in [text] depends on for nothing. [sources] has the code by platform, "" for common."""
+    problems, platform = [], None
+    for line in text.splitlines():
+        if not line.startswith(" "):
+            block = re.match(r"dependencies(?:@(\w+))?:", line)
+            platform = (block[1] or "") if block else None
+        elif platform is not None and (item := re.match(r"\s+- (?:\$libs\.)?([\w./-]+)(: exported)?", line)):
+            name, exported = item[1], item[2]
+            if name in FOUND_LATER:
+                continue
+            package = PACKAGES.get(name)
+            if not package:
+                problems.append(f"{module}: lint.py does not know the package of {name}")
+            elif not re.search(rf"^import {re.escape(package)}\.", sources.get(platform, ""), re.M):
+                problems.append(f"{module}: depends on {name} and does not use it")
+            elif exported and not re.search(re.escape(package).replace(r"\.", "[./]") + "[./]", api):
+                problems.append(f"{module}: exports {name}, and its API does not name it")
+    return problems
+
+
+def dependencies():
+    problems = []
+    for module in MODULES:
+        folder, sources = ROOT / module, {}
+        for part in folder.glob("src*"):
+            if part.name == "src" or "@" in part.name:
+                sources[part.name.partition("@")[2]] = "\n".join(f.read_text() for f in part.rglob("*.kt"))
+        # What is for all platforms may be used by one of them only.
+        sources[""] = "\n".join(sources.values())
+        api = "\n".join(f.read_text() for f in (folder / "api").glob("*.api"))
+        problems += unneeded(module, (folder / "module.yaml").read_text(), sources, api)
+    return problems
+
+
 def code(write=False):
     found = []
     for module in MODULES:
         # Not the platform folders with it: detekt would take expect and actual for the same thing twice.
         found += detekt(ROOT / module / "src")
         found += detekt(*sorted((ROOT / module).glob("src@*")))
-    count = Counter(f"{rule} {file.relative_to(ROOT)}" for rule, file, _, _ in found)
+        found += guessed(*sorted((ROOT / module).glob("src*")))
+    found = [(f"{rule} {file.relative_to(ROOT)} {function(file, line)}", line, text) for rule, file, line, text in found]
+    count = Counter(key for key, _, _ in found)
     if write:
         head = "".join(line + "\n" for line in BASELINE.read_text().splitlines() if line.startswith("#")) if BASELINE.exists() else ""
         BASELINE.write_text(head + "".join(f"{n} {key}\n" for key, n in sorted(count.items())))
@@ -74,11 +135,11 @@ def code(write=False):
         if line and not line.startswith("#"):
             n, key = line.split(" ", 1)
             known[key] = int(n)
-    problems = []
+    problems = dependencies()
     for key in sorted(count.keys() | known.keys()):
         if count[key] > known[key]:
             problems.append(f"{key}: {count[key]}, and {known[key]} of them have been looked at")
-            problems += [f"  line {line}: {text}" for rule, file, line, text in found if f"{rule} {file.relative_to(ROOT)}" == key]
+            problems += [f"  line {line}: {text}" for at, line, text in found if at == key]
         elif count[key] < known[key]:
             problems.append(f"{key}: only {count[key]} are left of {known[key]}. Run lint.py code --write, so that it stays so")
     if problems:
@@ -95,7 +156,9 @@ def style(fix=False, files=None):
 
 def android(extra=()):
     sdk = os.environ.get("ANDROID_HOME") or sys.exit("ANDROID_HOME says where the Android SDK is")
-    tools = sorted(Path(sdk).glob("cmdline-tools/*/bin/lint"), key=lambda p: (p.parts[-3] == "latest", p)) or sys.exit(f"no command line tools in {sdk}")
+    tools = [p.parent / "bin/lint" for p in Path(sdk).glob("cmdline-tools/*/source.properties")
+             if f"Pkg.Revision={ANDROID_LINT}" in p.read_text().split()] \
+        or sys.exit(f"no command line tools {ANDROID_LINT} in {sdk}. sdkmanager 'cmdline-tools;{ANDROID_LINT}' installs them")
     merged = sorted((ROOT / "build/tasks").glob("_android-sample_buildAndroidDebug/**/merged_manifest/debug/*/AndroidManifest.xml")) \
         or sys.exit("run ./kotlin build -m android-sample first")
     level = re.search(r"apiLevel: (\d+)", (ROOT / "samples/android-sample/module.yaml").read_text())[1]
@@ -159,6 +222,12 @@ def self_test():
         for rule in ("ForbiddenImport", "ForbiddenMethodCall", "SuspendFunSwallowedCancellation", "UnusedParameter"):
             if rule not in rules:
                 missing.append(f"code: {rule} is not found, only {sorted(rules)}")
+        file.write_text("package a\n\n// kotlin.random.Random\nfun <T> id(): Int = kotlin.random.Random.nextInt()\n")
+        if [(line, function(at, line)) for _, at, line, _ in guessed(Path(temp))] != [(4, "id")]:
+            missing.append("code: a random number without an import is not found")
+        module = "dependencies:\n  - $libs.ktor.network\n  - $libs.kotlinx.io.core: exported\n  - $libs.other\n"
+        if len(unneeded("a", module, {"": "import kotlinx.io.Buffer\n"}, "")) != 3:
+            missing.append("code: a dependency that nobody needs is not found")
         file.write_text("package a\nimport b.C\nimport a.B\nclass  X:Y( )\n")
         try:
             style(files=[file])
@@ -170,6 +239,8 @@ def self_test():
             file.write_text(BAD_ANDROID)
             if not any("NewApi" in issue for issue in android([file])):
                 missing.append("android: a call that Android 5 does not have is not found")
+        else:
+            print("android: not looked at, because there is no ANDROID_HOME")
     if missing:
         sys.exit("\n".join(missing))
 
