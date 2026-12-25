@@ -21,12 +21,16 @@ import io.ktor.utils.io.writeFully
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
@@ -45,14 +49,18 @@ import kotlinx.io.readByteArray
 public class NetworkRuntime(context: CoroutineContext) {
     public val selector: SelectorManager = SelectorManager(context + blockingCalls)
 
-    private val open = MutableStateFlow(0)
+    private val open = MutableStateFlow(emptySet<ASocket>())
+
+    @Volatile
+    private var isClosed = false
 
     /** How many sockets there are that this has opened and nobody has closed yet. */
-    public val openSockets: Int get() = open.value
+    public val openSockets: Int get() = open.value.size
 
     internal fun <S : ASocket> counted(socket: S): S {
-        open.update { it + 1 }
-        socket.socketContext.invokeOnCompletion { open.update { it - 1 } }
+        open.update { it + socket }
+        val _ = socket.socketContext.invokeOnCompletion { open.update { it - socket } }
+        if (isClosed) socket.close() // [close] may have missed it
         return socket
     }
 
@@ -99,7 +107,12 @@ public class NetworkRuntime(context: CoroutineContext) {
         return current.takeIf { throughProxy || requireProxy }
     }
 
-    public fun close(): Unit = selector.close()
+    /** Close every socket that this has opened, and the selector. */
+    public fun close() {
+        isClosed = true
+        open.value.forEach { it.close() }
+        selector.close()
+    }
 }
 
 /**
@@ -224,10 +237,48 @@ public class TcpServer internal constructor(private val serverSocket: ServerSock
     /** The address it is bound to. */
     internal val localHost: String? = (serverSocket.localAddress as InetSocketAddress).resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
-    /** Suspend until a peer connects, then return the connection. */
-    public suspend fun accept(): TcpConnection = TcpConnection(network.counted(serverSocket.accept()))
+    /**
+     * This and every call of [accept] that has not returned. The last of them closes the socket: ktor
+     * loses the connection that it is just accepting if the socket is closed under it, and that one
+     * would stay open for as long as the process lives.
+     */
+    private val users = MutableStateFlow(1)
+    private val stop = Job()
 
-    public fun close(): Unit = serverSocket.close()
+    /** Suspend until a peer connects, then return the connection. */
+    public suspend fun accept(): TcpConnection {
+        do {
+            val now = users.value
+            if (now == 0) throw IOException("the server is closed")
+        } while (!users.compareAndSet(now, now + 1))
+        var accepted: Socket? = null
+        try {
+            coroutineScope {
+                val onStop = stop.invokeOnCompletion { cancel() }
+                try {
+                    accepted = serverSocket.accept()
+                } finally {
+                    onStop.dispose()
+                }
+            }
+            return TcpConnection(network.counted(accepted!!))
+        } catch (e: Throwable) {
+            accepted?.close()
+            currentCoroutineContext().ensureActive()
+            if (stop.isCompleted) throw IOException("the server is closed", e)
+            throw e
+        } finally {
+            leave()
+        }
+    }
+
+    public fun close() {
+        if (stop.complete()) leave()
+    }
+
+    private fun leave() {
+        if (users.updateAndGet { it - 1 } == 0) serverSocket.close()
+    }
 }
 
 /**
@@ -243,7 +294,7 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
         "::" -> "::1"
         else -> bound
     }
-    withTimeoutOrNull(CLOSE_TIMEOUT_MS) {
+    val _ = withTimeoutOrNull(CLOSE_TIMEOUT_MS) {
         var pause = 1L
         while (pause <= MAX_CLOSE_PAUSE_MS) {
             try {

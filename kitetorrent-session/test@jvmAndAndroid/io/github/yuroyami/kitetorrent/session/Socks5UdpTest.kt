@@ -1,17 +1,11 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.openUdpRelay
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,10 +19,7 @@ import kotlin.test.assertEquals
 class Socks5UdpTest {
 
     @Test
-    fun proxiedUdpSocketWrapsAndUnwrapsThroughRelay() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-
+    fun proxiedUdpSocketWrapsAndUnwrapsThroughRelay() = liveTest { runtime, workers ->
         // fake SOCKS5 proxy control endpoint: negotiate then UDP-ASSOCIATE, advertising the relay.
         val controlServer = runtime.bindTcp(0, "127.0.0.1")
         // the relay UDP socket the proxy listens on for wrapped datagrams.
@@ -90,9 +81,7 @@ class Socks5UdpTest {
         assertEquals("9.8.7.6" to 1234, origin, "unwrap must present the true origin to the caller")
         assertEquals("hello", payload, "the inner payload must round-trip unchanged")
 
-        workers.cancel()
         controlServer.close()
         relayUdp.close()
-        runtime.close()
     }
 }

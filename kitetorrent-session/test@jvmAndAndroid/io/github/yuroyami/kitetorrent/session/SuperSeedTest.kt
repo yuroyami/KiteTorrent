@@ -14,12 +14,7 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -60,11 +55,10 @@ class SuperSeedTest {
     }
 
     @Test
-    fun superSeederPushesWholeTorrent() = runBlocking {
+    fun superSeederPushesWholeTorrent() = liveTest { _, workers ->
         val data = ByteArray(120_000) { ((it * 73 + 11) and 0xff).toByte() }
         val torrent = buildTorrent(data)
         assertTrue(torrent.numPieces >= 4)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         val seederDisk = InMemoryDiskIo(torrent.storage)
         var off = 0
@@ -88,7 +82,6 @@ class SuperSeedTest {
             while (!leecherSession.isSeeding()) delay(25)
         }
 
-        workers.cancel()
         seeder.close()
         leecher.close()
 

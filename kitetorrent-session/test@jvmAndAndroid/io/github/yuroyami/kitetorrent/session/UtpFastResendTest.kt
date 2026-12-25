@@ -1,18 +1,12 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.session.net.MonotonicMicros
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.UtpType
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.parseUtpPacket
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -26,11 +20,9 @@ import kotlin.test.assertTrue
 class UtpFastResendTest {
 
     @Test
-    fun fastResendsBeforeTheRtoFires() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun fastResendsBeforeTheRtoFires() = liveTest { runtime, workers ->
         val sockA = runtime.bindUdp(0)
         val sockB = runtime.bindUdp(0)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // RTO floor is a full 5 s: if recovery happens within the 3 s timeout below, it
         // was fast-resend (SACK / dup-ACK), not the retransmission timer.
@@ -71,9 +63,7 @@ class UtpFastResendTest {
         }
         assertTrue(droppedOne, "the test must have actually dropped a data packet")
 
-        workers.cancel()
         sockA.close()
         sockB.close()
-        runtime.close()
     }
 }

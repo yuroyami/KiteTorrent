@@ -1,16 +1,10 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.session.net.MonotonicMicros
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -26,11 +20,9 @@ import kotlin.test.assertTrue
 class UtpCongestionTest {
 
     @Test
-    fun largeTransferCompletesUnderDynamicWindow() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun largeTransferCompletesUnderDynamicWindow() = liveTest { runtime, workers ->
         val sockA = runtime.bindUdp(0)
         val sockB = runtime.bindUdp(0)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         val initiator = UtpStream(
             sockA, "127.0.0.1", sockB.localPort, workers,
@@ -58,9 +50,7 @@ class UtpCongestionTest {
             "cwnd must stay within [MSS, MAX] under the dynamic window (was $cwnd)",
         )
 
-        workers.cancel()
         sockA.close()
         sockB.close()
-        runtime.close()
     }
 }

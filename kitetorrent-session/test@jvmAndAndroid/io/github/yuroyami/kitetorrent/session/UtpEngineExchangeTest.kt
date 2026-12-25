@@ -11,12 +11,7 @@ import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -54,14 +49,11 @@ class UtpEngineExchangeTest {
     }
 
     @Test
-    fun twoEnginesExchangeATorrentOverUtp() = runBlocking {
+    fun twoEnginesExchangeATorrentOverUtp() = liveTest { _, workers ->
         // 2 pieces: sized for the simplified uTP window (fixed 64 KiB, no
         // retransmission timer yet), which is fine on loss-free loopback
         val data = ByteArray(64 * 1024) { ((it * 37 + 17) and 0xff).toByte() }
         val torrent = buildTorrent("utp-payload.bin", data)
-        // multi-threaded dispatch like UtpLoopbackTest: the engines' selector and
-        // datagram pumps must not share runBlocking's single thread
-        val workers = CoroutineScope(Dispatchers.IO + SupervisorJob())
         var seeder: KiteTorrentEngine? = null
         var leecher: KiteTorrentEngine? = null
         try {
@@ -96,7 +88,6 @@ class UtpEngineExchangeTest {
                 "uTP-downloaded bytes must match the seeder's",
             )
         } finally {
-            workers.cancel()
             seeder?.close()
             leecher?.close()
         }

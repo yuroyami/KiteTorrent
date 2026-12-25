@@ -30,13 +30,11 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -138,42 +136,33 @@ class Wave6RobustnessTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun endgameDuplicatesTheStalledBlockAndCancelsTheLoser() = runBlocking {
+    fun endgameDuplicatesTheStalledBlockAndCancelsTheLoser() = liveTest { runtime, workers ->
         val data = ByteArray(32 * 1024) { ((it * 31 + 7) and 0xff).toByte() } // 1 piece, 2 blocks
         val torrent = buildTorrent("endgame.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
+        val staller = ScriptedSeeder(runtime, torrent, data, withhold = setOf(0 to 16_384))
+        val good = ScriptedSeeder(runtime, torrent, data, peerName = "good-seed")
+        staller.start(workers)
+        good.start(workers)
 
-            val staller = ScriptedSeeder(runtime, torrent, data, withhold = setOf(0 to 16_384))
-            val good = ScriptedSeeder(runtime, torrent, data, peerName = "good-seed")
-            staller.start(workers)
-            good.start(workers)
+        val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
+        session.start()
 
-            val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
-            session.start()
+        // the staller connects FIRST and claims both blocks; it serves block 0 and
+        // sits on block 1 forever
+        session.connect(listOf(HostPort("127.0.0.1", staller.port)))
+        withTimeout(10_000) { while (session.bytesDownloaded < 16_384L) delay(10) }
 
-            // the staller connects FIRST and claims both blocks; it serves block 0 and
-            // sits on block 1 forever
-            session.connect(listOf(HostPort("127.0.0.1", staller.port)))
-            withTimeout(10_000) { while (session.bytesDownloaded < 16_384L) delay(10) }
+        // the good seeder arrives: nothing is free, so its only move is the
+        // end-game busy pick of the withheld block
+        session.connect(listOf(HostPort("127.0.0.1", good.port)))
+        withTimeout(10_000) { while (!session.isSeeding()) delay(10) }
 
-            // the good seeder arrives: nothing is free, so its only move is the
-            // end-game busy pick of the withheld block
-            session.connect(listOf(HostPort("127.0.0.1", good.port)))
-            withTimeout(10_000) { while (!session.isSeeding()) delay(10) }
-
-            assertTrue(session.inEndgame(), "the good seeder must have entered end-game mode")
-            withTimeout(5_000) { while (staller.cancels.isEmpty()) delay(10) }
-            assertTrue(
-                (0 to 16_384) in staller.cancels,
-                "first delivery must cancel the duplicate request on the losing peer (got ${staller.cancels})",
-            )
-
-        } finally {
-            workers.cancel()
-            runtime.close()
-        }
+        assertTrue(session.inEndgame(), "the good seeder must have entered end-game mode")
+        withTimeout(5_000) { while (staller.cancels.isEmpty()) delay(10) }
+        assertTrue(
+            (0 to 16_384) in staller.cancels,
+            "first delivery must cancel the duplicate request on the losing peer (got ${staller.cancels})",
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -182,42 +171,33 @@ class Wave6RobustnessTest {
 
     @Test
     @Proves(IntSetting.PIECE_TIMEOUT)
-    fun stalledPeerGetsSnubbedAndItsBlockingRequestCancelled() = runBlocking {
+    fun stalledPeerGetsSnubbedAndItsBlockingRequestCancelled() = liveTest { runtime, workers ->
         val data = ByteArray(32 * 1024) { ((it * 13 + 5) and 0xff).toByte() } // 1 piece, 2 blocks
         val torrent = buildTorrent("snub.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
+        val staller = ScriptedSeeder(runtime, torrent, data, withhold = setOf(0 to 16_384))
+        staller.start(workers)
 
-            val staller = ScriptedSeeder(runtime, torrent, data, withhold = setOf(0 to 16_384))
-            staller.start(workers)
+        // piece_timeout dropped to 1s so the snub fires fast (a settings override,
+        // the way libtorrent tests tune the same knob)
+        val settings = SettingsPack().apply { setInt(IntSetting.PIECE_TIMEOUT, 1) }
+        val session = TorrentSession(
+            torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
+            listenPort = 0, settings = settings,
+        )
+        session.start()
+        session.connect(listOf(HostPort("127.0.0.1", staller.port)))
 
-            // piece_timeout dropped to 1s so the snub fires fast (a settings override,
-            // the way libtorrent tests tune the same knob)
-            val settings = SettingsPack().apply { setInt(IntSetting.PIECE_TIMEOUT, 1) }
-            val session = TorrentSession(
-                torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
-                listenPort = 0, settings = settings,
-            )
-            session.start()
-            session.connect(listOf(HostPort("127.0.0.1", staller.port)))
-
-            // block 0 arrives, block 1 never does → after piece_timeout the peer is
-            // snubbed. The piece has no free blocks left, so the blocking request is
-            // cancelled and another peer can pick it up
-            withTimeout(10_000) {
-                while (session.numSnubbedPeers() == 0) delay(25)
-            }
-            withTimeout(10_000) {
-                while (staller.cancels.isEmpty()) delay(25)
-            }
-            assertTrue((0 to 16_384) in staller.cancels, "the blocking request must be cancelled (got ${staller.cancels})")
-            assertEquals(1, session.numSnubbedPeers())
-
-        } finally {
-            workers.cancel()
-            runtime.close()
+        // block 0 arrives, block 1 never does → after piece_timeout the peer is
+        // snubbed. The piece has no free blocks left, so the blocking request is
+        // cancelled and another peer can pick it up
+        withTimeout(10_000) {
+            while (session.numSnubbedPeers() == 0) delay(25)
         }
+        withTimeout(10_000) {
+            while (staller.cancels.isEmpty()) delay(25)
+        }
+        assertTrue((0 to 16_384) in staller.cancels, "the blocking request must be cancelled (got ${staller.cancels})")
+        assertEquals(1, session.numSnubbedPeers())
     }
 
     // -------------------------------------------------------------------------
@@ -225,31 +205,22 @@ class Wave6RobustnessTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun sequentialDownloadVerifiesPiecesInOrder() = runBlocking {
+    fun sequentialDownloadVerifiesPiecesInOrder() = liveTest { runtime, workers ->
         val data = ByteArray(128 * 1024) { ((it * 7 + 1) and 0xff).toByte() } // 4 pieces
         val torrent = buildTorrent("seq.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
+        val seeder = ScriptedSeeder(runtime, torrent, data)
+        seeder.start(workers)
 
-            val seeder = ScriptedSeeder(runtime, torrent, data)
-            seeder.start(workers)
+        val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
+        val seen = session.observe()
+        session.updateOptions { it.copy(sequentialDownload = true) }
+        session.start()
+        session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
 
-            val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
-            val seen = session.observe()
-            session.updateOptions { it.copy(sequentialDownload = true) }
-            session.start()
-            session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
-
-            withTimeout(15_000) { while (!session.isSeeding()) delay(10) }
-            session.close()
-            val verified = seen.events.toList().filterIsInstance<TorrentEvent.PieceVerified>().map { it.piece }
-            assertEquals(listOf(0, 1, 2, 3), verified, "sequential mode must complete pieces in index order")
-
-        } finally {
-            workers.cancel()
-            runtime.close()
-        }
+        withTimeout(15_000) { while (!session.isSeeding()) delay(10) }
+        session.close()
+        val verified = seen.events.toList().filterIsInstance<TorrentEvent.PieceVerified>().map { it.piece }
+        assertEquals(listOf(0, 1, 2, 3), verified, "sequential mode must complete pieces in index order")
     }
 
     // -------------------------------------------------------------------------
@@ -257,38 +228,31 @@ class Wave6RobustnessTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun downloadRateLimitThrottlesTheTransfer() = runBlocking {
+    fun downloadRateLimitThrottlesTheTransfer() = liveTest { runtime, workers ->
         val data = ByteArray(64 * 1024) { ((it * 23 + 9) and 0xff).toByte() } // 2 pieces
         val torrent = buildTorrent("limited.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
-            val seeder = ScriptedSeeder(runtime, torrent, data)
-            seeder.start(workers)
+        val seeder = ScriptedSeeder(runtime, torrent, data)
+        seeder.start(workers)
 
-            val limiter = RateLimiter(workers).also {
-                it.setDownloadLimit(32 * 1024) // 64 KiB at 32 KiB/s ≥ ~2 s
-                it.start()
-            }
-            val session = TorrentSession(
-                torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
-                listenPort = 0, limiter = limiter,
-            )
-            session.start()
-
-            val started = TimeSource.Monotonic.markNow()
-            session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
-            withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
-            val elapsed = started.elapsedNow()
-
-            assertTrue(
-                elapsed >= 1.seconds,
-                "64 KiB at a 32 KiB/s cap cannot finish in $elapsed, so the limiter is not gating the receive path",
-            )
-        } finally {
-            workers.cancel()
-            runtime.close()
+        val limiter = RateLimiter(workers).also {
+            it.setDownloadLimit(32 * 1024) // 64 KiB at 32 KiB/s ≥ ~2 s
+            it.start()
         }
+        val session = TorrentSession(
+            torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
+            listenPort = 0, limiter = limiter,
+        )
+        session.start()
+
+        val started = TimeSource.Monotonic.markNow()
+        session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
+        withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
+        val elapsed = started.elapsedNow()
+
+        assertTrue(
+            elapsed >= 1.seconds,
+            "64 KiB at a 32 KiB/s cap cannot finish in $elapsed, so the limiter is not gating the receive path",
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -296,42 +260,33 @@ class Wave6RobustnessTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun connectionBudgetCapsConcurrentPeers() = runBlocking {
+    fun connectionBudgetCapsConcurrentPeers() = liveTest { runtime, workers ->
         val data = ByteArray(96 * 1024) { ((it * 11 + 3) and 0xff).toByte() } // 3 pieces
         val torrent = buildTorrent("budget.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
+        val seederA = ScriptedSeeder(runtime, torrent, data)
+        val seederB = ScriptedSeeder(runtime, torrent, data)
+        seederA.start(workers)
+        seederB.start(workers)
 
-            val seederA = ScriptedSeeder(runtime, torrent, data)
-            val seederB = ScriptedSeeder(runtime, torrent, data)
-            seederA.start(workers)
-            seederB.start(workers)
+        val budget = ConnectionBudget(limit = 1)
+        val session = TorrentSession(
+            torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
+            listenPort = 0, connections = budget,
+        )
+        session.start()
+        session.connect(
+            listOf(
+                HostPort("127.0.0.1", seederA.port),
+                HostPort("127.0.0.1", seederB.port),
+            ),
+        )
 
-            val budget = ConnectionBudget(limit = 1)
-            val session = TorrentSession(
-                torrent, InMemoryDiskIo(torrent.storage), runtime, workers,
-                listenPort = 0, connections = budget,
-            )
-            session.start()
-            session.connect(
-                listOf(
-                    HostPort("127.0.0.1", seederA.port),
-                    HostPort("127.0.0.1", seederB.port),
-                ),
-            )
-
-            withTimeout(15_000) {
-                while (!session.isSeeding()) {
-                    assertTrue(session.numPeers() <= 1, "connections_limit=1 must never admit a second peer")
-                    delay(10)
-                }
+        withTimeout(15_000) {
+            while (!session.isSeeding()) {
+                assertTrue(session.numPeers() <= 1, "connections_limit=1 must never admit a second peer")
+                delay(10)
             }
-            assertTrue(budget.inUse() <= 1)
-
-        } finally {
-            workers.cancel()
-            runtime.close()
         }
+        assertTrue(budget.inUse() <= 1)
     }
 }

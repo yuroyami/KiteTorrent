@@ -1,15 +1,9 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -23,11 +17,9 @@ import kotlin.test.assertTrue
 class UtpLoopbackTest {
 
     @Test
-    fun utpHandshakeAndDataTransfer() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun utpHandshakeAndDataTransfer() = liveTest { runtime, workers ->
         val sockA = runtime.bindUdp(0)
         val sockB = runtime.bindUdp(0)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         val initiator = UtpStream(sockA, "127.0.0.1", sockB.localPort, workers, connectionId = 0x4242)
         val acceptor = UtpStream(sockB, "127.0.0.1", sockA.localPort, workers)
@@ -46,9 +38,7 @@ class UtpLoopbackTest {
             assertTrue(received.contentEquals(payload), "uTP-reassembled bytes must equal what was written")
         }
 
-        workers.cancel()
         sockA.close()
         sockB.close()
-        runtime.close()
     }
 }

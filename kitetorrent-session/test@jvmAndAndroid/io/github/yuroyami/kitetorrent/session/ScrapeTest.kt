@@ -3,19 +3,13 @@ package io.github.yuroyami.kitetorrent.session
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -39,11 +33,9 @@ class ScrapeTest {
     }
 
     @Test
-    fun engineScrapesSwarmStatsOverUdp() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun engineScrapesSwarmStatsOverUdp() = liveTest { runtime, workers ->
         val trackerSock = runtime.bindUdp(0)
         val trackerPort = trackerSock.localPort
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // fake BEP-15 tracker: answer connect (action 0), then scrape (action 2) with fixed stats
         workers.launch {
@@ -86,9 +78,7 @@ class ScrapeTest {
         assertEquals(7, resp.completed)
         assertEquals(3, resp.leechers)
 
-        workers.cancel()
         trackerSock.close()
         engine.close()
-        runtime.close()
     }
 }

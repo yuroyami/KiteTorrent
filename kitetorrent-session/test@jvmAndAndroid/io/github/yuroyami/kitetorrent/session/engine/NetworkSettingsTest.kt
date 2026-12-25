@@ -139,7 +139,8 @@ class NetworkSettingsTest {
         val engine = engine(scope) { setString(StringSetting.LISTEN_INTERFACES, "127.0.0.2:0") }
         engine.start()
         Socket("127.0.0.2", engine.boundListenPort).close()
-        assertFails { Socket("127.0.0.1", engine.boundListenPort).close() }
+        // From another address than the one it calls. Otherwise the system may pick that same port for the caller, and then it calls itself.
+        assertFails { Socket("127.0.0.1", engine.boundListenPort, InetAddress.getByName("127.0.0.2"), 0).close() }
         engine.close()
     }
 

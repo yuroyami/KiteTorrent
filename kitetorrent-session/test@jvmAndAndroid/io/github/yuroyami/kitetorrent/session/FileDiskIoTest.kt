@@ -115,7 +115,6 @@ class FileDiskIoTest {
         for ((offset, length) in listOf(Int.MAX_VALUE - 1024 to 16384, -1 to 1, 1 to 16384)) {
             assertFailsWith<IllegalArgumentException> { disk.read(0, offset, length) }
         }
-        Unit
     }
 
     @Test

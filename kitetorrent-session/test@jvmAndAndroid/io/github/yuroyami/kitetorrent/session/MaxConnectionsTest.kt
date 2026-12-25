@@ -10,7 +10,6 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.TcpServer
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
@@ -22,13 +21,9 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 /**
  * Per-torrent connection cap (`max_connections`): with the cap set to 1, a session offered
@@ -78,16 +73,14 @@ class MaxConnectionsTest {
     }
 
     @Test
-    fun connectionCapLimitsPeers() = runBlocking {
+    fun connectionCapLimitsPeers() = liveTest { runtime, workers ->
         val data = ByteArray(50_000) { (it and 0xff).toByte() }
         val torrent = buildTorrent(data)
         val infoHash = torrent.infoHashV1!!
         val numPieces = torrent.numPieces
 
-        val runtime = NetworkRuntime(Dispatchers.IO)
         val s1 = runtime.bindTcp(0, "127.0.0.1")
         val s2 = runtime.bindTcp(0, "127.0.0.1")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         seeder(s1, infoHash, numPieces, workers)
         seeder(s2, infoHash, numPieces, workers)
 
@@ -104,8 +97,6 @@ class MaxConnectionsTest {
 
         assertEquals(1, session.numPeers(), "max_connections=1 must cap the torrent at one peer")
 
-        workers.cancel()
         s1.close(); s2.close()
-        runtime.close()
     }
 }

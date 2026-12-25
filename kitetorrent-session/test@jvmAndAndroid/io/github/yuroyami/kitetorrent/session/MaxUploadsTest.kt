@@ -7,20 +7,14 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -54,13 +48,11 @@ class MaxUploadsTest {
     }
 
     @Test
-    fun uploadSlotLimitCapsUnchokedPeers() = runBlocking {
+    fun uploadSlotLimitCapsUnchokedPeers() = liveTest { runtime, workers ->
         val data = ByteArray(50_000) { (it and 0xff).toByte() }
         val torrent = buildTorrent(data)
         val infoHash = torrent.infoHashV1!!
         val numPieces = torrent.numPieces
-        val runtime = NetworkRuntime(Dispatchers.IO)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // seeder engine with a full disk
         val seederDisk = InMemoryDiskIo(torrent.storage)
@@ -92,8 +84,6 @@ class MaxUploadsTest {
 
         assertEquals(1, session.numUnchoked(), "max_uploads=1 must keep exactly one peer unchoked")
 
-        workers.cancel()
         seeder.close()
-        runtime.close()
     }
 }

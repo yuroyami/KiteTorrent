@@ -7,12 +7,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,11 +42,9 @@ class Wave5RobustnessTest {
     }
 
     @Test
-    fun recheckClaimsOnlyHashValidPieces() = runBlocking {
+    fun recheckClaimsOnlyHashValidPieces() = liveTest { runtime, workers ->
         val data = ByteArray(80_000) { ((it * 17 + 3) and 0xff).toByte() } // 3 pieces
         val torrent = buildTorrent("x.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val disk = InMemoryDiskIo(torrent.storage)
 
         val last = torrent.numPieces - 1
@@ -63,16 +56,12 @@ class Wave5RobustnessTest {
         assertEquals(torrent.numPieces - 1, session.numHave()) // the corrupted last piece is rejected
         assertTrue(session.have[0]); assertTrue(session.have[1]); assertFalse(session.have[last])
         assertEquals(TorrentState.DOWNLOADING, session.state)
-
-        workers.cancel(); runtime.close()
     }
 
     @Test
-    fun fullyValidDiskRechecksToSeedingThenPauses() = runBlocking {
+    fun fullyValidDiskRechecksToSeedingThenPauses() = liveTest { runtime, workers ->
         val data = ByteArray(80_000) { ((it * 29 + 5) and 0xff).toByte() }
         val torrent = buildTorrent("y.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val disk = InMemoryDiskIo(torrent.storage)
         for (p in 0 until torrent.numPieces) writePiece(disk, torrent, data, p, corrupt = false)
 
@@ -83,16 +72,12 @@ class Wave5RobustnessTest {
 
         session.pause()
         assertEquals(TorrentState.PAUSED, session.state)
-
-        workers.cancel(); runtime.close()
     }
 
     @Test
-    fun corruptDiskRechecksToNothing() = runBlocking {
+    fun corruptDiskRechecksToNothing() = liveTest { runtime, workers ->
         val data = ByteArray(40_000) { ((it * 11 + 1) and 0xff).toByte() } // 2 pieces
         val torrent = buildTorrent("z.bin", data)
-        val runtime = NetworkRuntime(coroutineContext)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val disk = InMemoryDiskIo(torrent.storage)
         for (p in 0 until torrent.numPieces) writePiece(disk, torrent, data, p, corrupt = true)
 
@@ -100,7 +85,5 @@ class Wave5RobustnessTest {
         session.recheck()
         assertEquals(0, session.numHave())
         assertEquals(TorrentState.DOWNLOADING, session.state)
-
-        workers.cancel(); runtime.close()
     }
 }

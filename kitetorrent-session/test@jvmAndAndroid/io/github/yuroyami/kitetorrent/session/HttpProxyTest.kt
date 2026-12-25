@@ -1,16 +1,10 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.session.net.HttpProxyConfig
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,11 +17,9 @@ import kotlin.test.assertEquals
 class HttpProxyTest {
 
     @Test
-    fun connectTcpTunnelsThroughHttpConnect() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun connectTcpTunnelsThroughHttpConnect() = liveTest { runtime, workers ->
         val proxyServer = runtime.bindTcp(0, "127.0.0.1")
         val proxyPort = proxyServer.localPort
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val target = CompletableDeferred<String>()
 
         workers.launch {
@@ -58,8 +50,6 @@ class HttpProxyTest {
         assertEquals("ping", echoed, "bytes must round-trip through the HTTP CONNECT tunnel")
         assertEquals("1.2.3.4:6881", reached, "the proxy must be asked to CONNECT to the real target")
 
-        workers.cancel()
         proxyServer.close()
-        runtime.close()
     }
 }

@@ -16,10 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
 
 /**
  * Resume autosave trigger: the engine asks the app to persist fast-resume data exactly when
@@ -57,21 +54,18 @@ class ResumeAutosaveTest {
         )
 
     @Test
-    fun autosaveFiresOnPause() = runBlocking {
+    fun autosaveFiresOnPause() = liveTest { _, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
         val s = session(torrent, scope)
         val seen = s.observe()
         s.pause()
         s.close()
         assertTrue(TorrentEvent.ResumeDataChanged in seen.events.toList(), "pausing must request a resume-data save")
-        scope.cancel()
     }
 
     @Test
-    fun autosaveFiresOnFinish() = runBlocking {
+    fun autosaveFiresOnFinish() = liveTest { _, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
         // resume data with every piece present → start() goes straight to SEEDING
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
         val resume = ResumeSnapshot(havePieces = allHave)
@@ -80,6 +74,5 @@ class ResumeAutosaveTest {
         s.start()
         s.close()
         assertTrue(TorrentEvent.ResumeDataChanged in seen.events.toList(), "finishing (reaching SEEDING) must request a resume-data save")
-        scope.cancel()
     }
 }

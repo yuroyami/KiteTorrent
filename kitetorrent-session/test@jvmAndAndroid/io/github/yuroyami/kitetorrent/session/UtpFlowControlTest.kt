@@ -1,13 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -20,10 +14,8 @@ import kotlin.test.assertEquals
 class UtpFlowControlTest {
 
     @Test
-    fun effectiveWindowIsMinOfCwndAndPeerWindow() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun effectiveWindowIsMinOfCwndAndPeerWindow() = liveTest { runtime, scope ->
         val sock = runtime.bindUdp(0)
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             val s = UtpStream(sock, "127.0.0.1", 9, scope, selfTick = false)
 
@@ -40,9 +32,7 @@ class UtpFlowControlTest {
             s.feedPeerWindowForTest(0)
             assertEquals(0, s.effectiveSendWindowForTest(), "a full receiver advertises a zero window")
         } finally {
-            scope.cancel()
             sock.close()
-            runtime.close()
         }
     }
 }

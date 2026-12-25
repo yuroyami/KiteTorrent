@@ -26,7 +26,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /** A torrent opens a UDP socket for each announce round, and closes it however the round ends. */
@@ -77,10 +76,11 @@ class TrackerSocketTest {
     }
 
     /**
-     * A selector with nothing to do keeps a closed socket until something else happens. It has to end
-     * first, and that does not close a socket which nobody has closed.
+     * A selector with nothing to do keeps a closed socket until something else happens, so it has to end.
+     * That would close the open ones as well, and so all of them have to be closed before it.
      */
     private suspend fun assertAllClosed(tracker: Tracker, network: NetworkRuntime, atLeast: Int) = withTimeout(20_000) {
+        while (network.openSockets > 0) delay(20)
         network.close()
         val left = tracker.clientPorts.toMutableSet()
         assertTrue(left.size >= atLeast, "only ${left.size} sockets seen")
@@ -100,10 +100,9 @@ class TrackerSocketTest {
     }
 
     @Test
-    fun answered_rounds_close_their_socket() = runBlocking {
+    fun answered_rounds_close_their_socket() = liveTest { network, _ ->
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Tracker(answers = true).use { tracker ->
-            val network = NetworkRuntime(scope.coroutineContext)
             val session = session(tracker, network, scope)
             session.start()
             repeat(5) { session.pause(); session.resume() }
@@ -114,10 +113,9 @@ class TrackerSocketTest {
     }
 
     @Test
-    fun a_cancelled_round_closes_its_socket() = runBlocking {
+    fun a_cancelled_round_closes_its_socket() = liveTest { network, _ ->
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         Tracker(answers = false).use { tracker ->
-            val network = NetworkRuntime(scope.coroutineContext)
             val session = session(tracker, network, scope)
             val start = scope.launch { session.start() }
             while (tracker.clientPorts.isEmpty()) delay(10)

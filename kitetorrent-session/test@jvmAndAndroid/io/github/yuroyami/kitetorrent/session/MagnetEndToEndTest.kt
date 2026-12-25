@@ -18,12 +18,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -60,11 +55,10 @@ class MagnetEndToEndTest {
     }
 
     @Test
-    fun magnetDownloadBetweenTwoEngines() = runBlocking {
+    fun magnetDownloadBetweenTwoEngines() = liveTest { _, workers ->
         val data = ByteArray(90_000) { ((it * 53 + 7) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
         val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&dn=payload")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // seeder: has everything, serves both metadata (ut_metadata) and data
         val seederDisk = InMemoryDiskIo(torrent.storage)
@@ -90,7 +84,6 @@ class MagnetEndToEndTest {
         assertNotNull(session, "addMagnet should have fetched metadata and started a session")
         withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
 
-        workers.cancel()
         seeder.close()
         leecher.close()
 
@@ -106,7 +99,7 @@ class MagnetEndToEndTest {
      * saw the torrent file.
      */
     @Test
-    fun aV2MagnetGetsItsHashesFromPeers(): Unit = runBlocking {
+    fun aV2MagnetGetsItsHashesFromPeers(): Unit = liveTest { _, workers ->
         val block = 16 * 1024
         val creator = CreateTorrent.Builder("files", pieceLength).addFile("a", 70_000).addFile("b", 5).addFile("c", 40_000).build(TorrentFormat.V2)
         val storage = creator.files()
@@ -117,7 +110,6 @@ class MagnetEndToEndTest {
         }
         val torrent = TorrentInfo.parse(creator.generateBuffer())
         val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btmh:1220${torrent.infoHashV2!!.toHex()}")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val engines = List(3) { KiteTorrentEngine(workers, peerId = peerId("KT-$it"), listenPort = 0).also { engine -> engine.start() } }
         fun range(p: Int) = p * pieceLength until p * pieceLength + torrent.storage.pieceSize(p)
 
@@ -133,7 +125,6 @@ class MagnetEndToEndTest {
             for (p in 0 until torrent.numPieces) assertContentEquals(data.sliceArray(range(p)), disk.read(p, 0, torrent.storage.pieceSize(p)))
             engines[i - 1].close()
         }
-        workers.cancel()
         engines[2].close()
     }
 }

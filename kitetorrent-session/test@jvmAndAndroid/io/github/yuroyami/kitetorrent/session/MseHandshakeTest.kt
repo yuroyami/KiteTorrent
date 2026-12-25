@@ -10,7 +10,6 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.Mse
@@ -24,8 +23,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -178,12 +175,10 @@ class MseHandshakeTest {
     }
 
     @Test
-    fun theEngineTiesTheHandshakeToTheKey() = runBlocking {
+    fun theEngineTiesTheHandshakeToTheKey() = liveTest { network, workers ->
         val torrents = listOf(100_000, 200_000).map { ScriptedPeer.v1(ScriptedPeer.data(it)) }
         val (keyed, other) = torrents.map { it.wireInfoHash() }
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val engine = KiteTorrentEngine(workers, listenPort = 0)
-        val network = NetworkRuntime(workers.coroutineContext)
         try {
             engine.start()
             for (t in torrents) engine.addTorrent(t, InMemoryDiskIo(t.storage))
@@ -203,8 +198,6 @@ class MseHandshakeTest {
             assertFalse(answered(other), "the key selected another torrent")
         } finally {
             engine.close()
-            network.close()
-            workers.cancel()
         }
     }
 }

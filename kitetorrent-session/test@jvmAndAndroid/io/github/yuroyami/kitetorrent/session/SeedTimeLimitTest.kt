@@ -14,12 +14,8 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -48,9 +44,8 @@ class SeedTimeLimitTest {
     }
 
     @Test
-    fun seederAutoPausesAtSeedTimeLimit() = runBlocking {
+    fun seederAutoPausesAtSeedTimeLimit() = liveTest { _, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
 
         val session = TorrentSession(
@@ -70,7 +65,5 @@ class SeedTimeLimitTest {
             while (session.state != TorrentState.PAUSED) delay(25)
         }
         assertEquals(TorrentState.PAUSED, session.state, "must auto-pause at the seed-time limit")
-
-        scope.cancel()
     }
 }

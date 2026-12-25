@@ -1,13 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -23,10 +17,8 @@ class UtpLedbatTest {
     private val mss = UtpStream.DEFAULT_MAX_PAYLOAD
 
     @Test
-    fun windowOpensBelowTargetAndBacksOffAboveIt() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun windowOpensBelowTargetAndBacksOffAboveIt() = liveTest { runtime, scope ->
         val sock = runtime.bindUdp(0)
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
             // --- below target: ~0 queuing delay → cwnd should grow ---
             val low = UtpStream(sock, "127.0.0.1", 9, scope, selfTick = false)
@@ -47,9 +39,7 @@ class UtpLedbatTest {
             val highAfter = high.congestionWindowBytes()
             assertTrue(highAfter < highBefore, "cwnd must back off above target ($highBefore → $highAfter)")
         } finally {
-            scope.cancel()
             sock.close()
-            runtime.close()
         }
     }
 }

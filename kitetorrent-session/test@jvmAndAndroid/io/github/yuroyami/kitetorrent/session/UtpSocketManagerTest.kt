@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
@@ -13,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -24,8 +22,7 @@ import kotlinx.coroutines.withTimeout
 class UtpSocketManagerTest {
 
     @Test
-    fun managersConnectAcceptAndExchangeBytes() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun managersConnectAcceptAndExchangeBytes() = liveTest { runtime, _ ->
         val workers = CoroutineScope(Dispatchers.IO + SupervisorJob())
         try {
             val a = UtpSocketManager(runtime.bindUdp(0), workers)
@@ -54,7 +51,6 @@ class UtpSocketManagerTest {
             assertEquals(1, b.numStreams())
         } finally {
             workers.cancel()
-            runtime.close()
         }
     }
 }

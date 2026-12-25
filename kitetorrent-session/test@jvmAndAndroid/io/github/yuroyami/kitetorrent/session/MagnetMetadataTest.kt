@@ -8,7 +8,6 @@ import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.MetadataExchange
@@ -18,12 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -42,7 +36,7 @@ class MagnetMetadataTest {
     }
 
     @Test
-    fun fetchesMetadataFromPeerOverUtMetadata() = runBlocking {
+    fun fetchesMetadataFromPeerOverUtMetadata() = liveTest { runtime, workers ->
         // a real info dict, > 16 KiB so the metadata is split into multiple ut_metadata pieces
         val pieces = ByteArrayBuilder().apply { repeat(40) { append(ByteArray(20) { i -> (it + i).toByte() }) } }
         val infoDict = Entry.dict().apply {
@@ -56,9 +50,7 @@ class MagnetMetadataTest {
         val infoHash = Hasher.hash(infoBytes)
         assertTrue(infoBytes.size > 16384, "info dict should span >1 metadata piece")
 
-        val runtime = NetworkRuntime(Dispatchers.IO)
         val server = runtime.bindTcp(0, "127.0.0.1")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // --- fake peer that owns the metadata and serves ut_metadata requests ---
         workers.launch {
@@ -87,10 +79,8 @@ class MagnetMetadataTest {
 
         val fetched = withTimeout(15_000) { MetadataExchange(pc, infoHash).fetch(timeoutMillis = 12_000) }
 
-        workers.cancel()
         conn.close()
         server.close()
-        runtime.close()
 
         assertNotNull(fetched, "should have fetched the metadata")
         assertTrue(fetched.contentEquals(infoBytes), "fetched info dict must be byte-identical")

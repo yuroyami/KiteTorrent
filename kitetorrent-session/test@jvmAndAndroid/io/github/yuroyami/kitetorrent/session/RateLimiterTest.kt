@@ -7,15 +7,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
@@ -29,16 +26,13 @@ import kotlinx.coroutines.yield
 class RateLimiterTest {
 
     @Test
-    fun unlimitedDirectionGrantsImmediately() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun unlimitedDirectionGrantsImmediately() = liveTest { _, workers ->
         val limiter = RateLimiter(workers) // no limits set
         withTimeout(1_000) { limiter.acquireUpload(1 shl 20) } // must not suspend on quota
-        workers.cancel()
     }
 
     @Test
-    fun limitedAcquireParksUntilQuotaAccrues() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun limitedAcquireParksUntilQuotaAccrues() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setUploadLimit(10_000) // bytes/second
 
@@ -59,13 +53,10 @@ class RateLimiterTest {
         limiter.update(1_000) // +10k = 25k assigned, so it is dispatched
         withTimeout(2_000) { job.join() }
         assertTrue(granted, "three seconds of quota must satisfy a 25k request at 10k/s")
-
-        workers.cancel()
     }
 
     @Test
-    fun perTorrentChannelIsTheTighterConstraint() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun perTorrentChannelIsTheTighterConstraint() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setUploadLimit(1_000_000) // generous global
         val torrent = limiter.newTorrentChannels()
@@ -83,13 +74,10 @@ class RateLimiterTest {
         limiter.update(1_000) // 2 s × 10k/s covers the 20k
         withTimeout(2_000) { job.join() }
         assertTrue(granted)
-
-        workers.cancel()
     }
 
     @Test
-    fun closeReleasesParkedWaiters() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun closeReleasesParkedWaiters() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setDownloadLimit(1_000)
 
@@ -99,25 +87,21 @@ class RateLimiterTest {
 
         limiter.close()
         withTimeout(2_000) { job.join() } // released with whatever it had, so no hang
-        workers.cancel()
     }
 
     @Test
-    fun startingTwiceDoesNotRefillTwice() = runBlocking {
+    fun startingTwiceDoesNotRefillTwice() = liveTest { _, workers ->
         val clock = TestTimeSource()
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val limiter = RateLimiter(workers, updateIntervalMs = 10, timeSource = clock)
         coroutineScope { repeat(5) { launch { limiter.start() } } }
         assertEquals(1, workers.coroutineContext.job.children.count())
         limiter.close()
         withTimeout(2_000) { workers.coroutineContext.job.children.forEach { it.join() } }
-        workers.cancel()
     }
 
     @Test
-    fun aTickerThatWasHeldUpMakesUpForIt() = runBlocking {
+    fun aTickerThatWasHeldUpMakesUpForIt() = liveTest { _, workers ->
         val clock = TestTimeSource()
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val limiter = RateLimiter(workers, updateIntervalMs = 10, timeSource = clock)
         limiter.setUploadLimit(10_000)
         limiter.start()
@@ -127,12 +111,10 @@ class RateLimiterTest {
         clock += 2.seconds // one tick has to account for all of it
         withTimeout(2_000) { job.join() }
         limiter.close()
-        workers.cancel()
     }
 
     @Test
-    fun whoeverStopsWaitingGivesBackWhatItHad() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun whoeverStopsWaitingGivesBackWhatItHad() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setUploadLimit(10_000)
         val gone = workers.launch { limiter.acquireUpload(30_000) }
@@ -144,12 +126,10 @@ class RateLimiterTest {
         repeat(10) { yield() }
         limiter.update(1)
         withTimeout(2_000) { next.join() }
-        workers.cancel()
     }
 
     @Test
-    fun aScopeThatEndsReleasesThoseWhoWaitElsewhere() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun aScopeThatEndsReleasesThoseWhoWaitElsewhere() = liveTest { _, workers ->
         val limiter = RateLimiter(workers, updateIntervalMs = 10)
         limiter.setDownloadLimit(1)
         limiter.start()
@@ -161,8 +141,7 @@ class RateLimiterTest {
     }
 
     @Test
-    fun aNewRateHoldsForThoseWhoWaitAlready() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun aNewRateHoldsForThoseWhoWaitAlready() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setUploadLimit(100)
         val job = workers.launch { limiter.acquireUpload(50_000) }
@@ -173,12 +152,10 @@ class RateLimiterTest {
         limiter.setUploadLimit(100_000)
         limiter.update(1_000)
         withTimeout(2_000) { job.join() }
-        workers.cancel()
     }
 
     @Test
-    fun theAverageIsTheLimitAndABurstIsThreeSecondsOfIt() = runBlocking {
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
+    fun theAverageIsTheLimitAndABurstIsThreeSecondsOfIt() = liveTest { _, workers ->
         val limiter = RateLimiter(workers)
         limiter.setUploadLimit(16_000)
         var sent = 0
@@ -197,6 +174,5 @@ class RateLimiterTest {
         limiter.update(60_000)
         repeat(500) { yield() }
         assertTrue(sent in 1_000..16_000 * 3 + 1_000, "a burst of $sent")
-        workers.cancel()
     }
 }

@@ -11,7 +11,6 @@ import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
@@ -21,13 +20,8 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 /**
  * IP-filter enforcement: a blocklisted peer is never dialed. A real seeder is listening on
@@ -62,16 +56,14 @@ class IpFilterEnforcementTest {
     }
 
     @Test
-    fun blocklistedPeerIsNeverDialed() = runBlocking {
+    fun blocklistedPeerIsNeverDialed() = liveTest { runtime, workers ->
         val data = ByteArray(60_000) { ((it * 17 + 3) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
         val infoHash = torrent.infoHashV1!!
         val numPieces = torrent.numPieces
 
-        val runtime = NetworkRuntime(Dispatchers.IO)
         val server = runtime.bindTcp(0, "127.0.0.1")
         val port = server.localPort
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // a real seeder on loopback: it accepts and handshakes if anyone connects
         var accepted = false
@@ -109,8 +101,6 @@ class IpFilterEnforcementTest {
         assertEquals(0, session.numPeers(), "a blocklisted peer must never be connected")
         assertEquals(false, accepted, "the seeder must never have accepted a connection from us")
 
-        workers.cancel()
         server.close()
-        runtime.close()
     }
 }

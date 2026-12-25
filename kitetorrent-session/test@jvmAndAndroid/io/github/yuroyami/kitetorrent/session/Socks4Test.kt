@@ -1,16 +1,10 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks4Config
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,11 +17,9 @@ import kotlin.test.assertEquals
 class Socks4Test {
 
     @Test
-    fun connectTcpTunnelsThroughSocks4() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun connectTcpTunnelsThroughSocks4() = liveTest { runtime, workers ->
         val proxyServer = runtime.bindTcp(0, "127.0.0.1")
         val proxyPort = proxyServer.localPort
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val target = CompletableDeferred<String>()
 
         workers.launch {
@@ -37,7 +29,7 @@ class Socks4Test {
                 val port = ((head[2].toInt() and 0xFF) shl 8) or (head[3].toInt() and 0xFF)
                 val ip = "${head[4].toInt() and 0xFF}.${head[5].toInt() and 0xFF}." +
                     "${head[6].toInt() and 0xFF}.${head[7].toInt() and 0xFF}"
-                while (c.readExactly(1)[0].toInt() != 0) Unit // consume the null-terminated USERID
+                while (c.readExactly(1)[0].toInt() != 0) continue // consume the null-terminated USERID
                 target.complete("$ip:$port")
                 c.write(byteArrayOf(0x00, 0x5A, 0, 0, 0, 0, 0, 0)) // request granted
                 while (true) c.write(c.readExactly(4)) // echo the tunnelled bytes
@@ -55,8 +47,6 @@ class Socks4Test {
         assertEquals("ping", echoed, "bytes must round-trip through the SOCKS4 tunnel")
         assertEquals("1.2.3.4:6881", reached, "the proxy must be asked to reach the real target")
 
-        workers.cancel()
         proxyServer.close()
-        runtime.close()
     }
 }

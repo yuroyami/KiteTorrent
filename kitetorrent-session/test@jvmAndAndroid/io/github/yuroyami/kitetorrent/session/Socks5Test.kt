@@ -1,16 +1,10 @@
 package io.github.yuroyami.kitetorrent.session
 
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,11 +18,9 @@ import kotlin.test.assertEquals
 class Socks5Test {
 
     @Test
-    fun connectTcpTunnelsThroughSocks5() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun connectTcpTunnelsThroughSocks5() = liveTest { runtime, workers ->
         val proxyServer = runtime.bindTcp(0, "127.0.0.1")
         val proxyPort = proxyServer.localPort
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val target = CompletableDeferred<String>()
 
         // fake SOCKS5 proxy: negotiate, capture the requested target, then echo bytes
@@ -64,8 +56,6 @@ class Socks5Test {
         assertEquals("ping", echoed, "bytes must round-trip through the SOCKS5 tunnel")
         assertEquals("1.2.3.4:6881", reached, "the proxy must be asked to reach the real target")
 
-        workers.cancel()
         proxyServer.close()
-        runtime.close()
     }
 }

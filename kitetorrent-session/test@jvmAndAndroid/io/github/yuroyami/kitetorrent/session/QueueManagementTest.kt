@@ -12,12 +12,7 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -49,8 +44,7 @@ class QueueManagementTest {
     private suspend fun active(sessions: List<TorrentSession>) = sessions.count { it.state != TorrentState.PAUSED }
 
     @Test
-    fun activeLimitQueuesAndResumesTorrents(): Unit = runBlocking {
-        val runtime = CoroutineScope(coroutineContext + SupervisorJob())
+    fun activeLimitQueuesAndResumesTorrents() = liveTest { _, runtime ->
         val engine = KiteTorrentEngine(runtime, peerId = PeerId.of(ByteArray(20) { 9 }), listenPort = 0)
         engine.activeLimit = 2
         engine.start()
@@ -70,8 +64,5 @@ class QueueManagementTest {
 
         assertEquals(2, active(sessions), "pausing an active torrent lets the queued one resume")
         assertEquals(TorrentState.PAUSED, activeOne.state, "the manually-paused torrent stays paused")
-
-        runtime.cancel()
-        engine.close()
     }
 }

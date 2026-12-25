@@ -20,11 +20,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,10 +59,9 @@ class TwoEngineExchangeTest {
     }
 
     @Test
-    fun twoEnginesExchangeATorrent() = runBlocking {
+    fun twoEnginesExchangeATorrent() = liveTest { _, workers ->
         val data = ByteArray(120_000) { ((it * 73 + 11) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // --- seeder engine: a disk pre-filled with the whole torrent ---
         val seederDisk = InMemoryDiskIo(torrent.storage)
@@ -91,7 +87,6 @@ class TwoEngineExchangeTest {
             while (!leecherSession.isSeeding()) delay(25)
         }
 
-        workers.cancel()
         seeder.close()
         leecher.close()
 
@@ -102,10 +97,9 @@ class TwoEngineExchangeTest {
     }
 
     @Test
-    fun twoEnginesExchangeWithEncryptionForced() = runBlocking {
+    fun twoEnginesExchangeWithEncryptionForced() = liveTest { _, workers ->
         val data = ByteArray(120_000) { ((it * 73 + 11) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // both peers REQUIRE MSE/PE, so no plaintext fallback can hide a broken handshake
         fun forced() = SettingsPack().apply {
@@ -135,7 +129,6 @@ class TwoEngineExchangeTest {
             while (!leecherSession.isSeeding()) delay(25)
         }
 
-        workers.cancel()
         seeder.close()
         leecher.close()
 
@@ -167,13 +160,12 @@ class TwoEngineExchangeTest {
         } finally {
             seeder.close()
             leecher.close()
-            workers.cancel()
         }
     }
 
     @Test
     @Proves(IntSetting.OUT_ENC_POLICY, IntSetting.IN_ENC_POLICY, IntSetting.ALLOWED_ENC_LEVEL)
-    fun theEncryptionPoliciesDecideWhoCanConnect() = runBlocking {
+    fun theEncryptionPoliciesDecideWhoCanConnect() = liveTest { _, workers ->
         fun pack(policy: Int, level: Int) = SettingsPack().apply {
             setInt(IntSetting.OUT_ENC_POLICY, policy)
             setInt(IntSetting.IN_ENC_POLICY, policy)
@@ -185,12 +177,12 @@ class TwoEngineExchangeTest {
         val policies = listOf(forced, EncPolicy.PE_ENABLED, disabled)
         for (out in policies) for (inc in policies) {
             val works = !(out == forced && inc == disabled) && !(out == disabled && inc == forced)
-            assertEquals(works, exchanges(this, pack(out, EncLevel.PE_BOTH), pack(inc, EncLevel.PE_BOTH), works), "out=$out in=$inc")
+            assertEquals(works, exchanges(workers, pack(out, EncLevel.PE_BOTH), pack(inc, EncLevel.PE_BOTH), works), "out=$out in=$inc")
         }
         val levels = listOf(EncLevel.PE_PLAINTEXT, EncLevel.PE_RC4, EncLevel.PE_BOTH)
         for (offer in levels) for (allow in levels) {
             val works = offer and allow != 0
-            assertEquals(works, exchanges(this, pack(forced, offer), pack(forced, allow), works), "offer=$offer allow=$allow")
+            assertEquals(works, exchanges(workers, pack(forced, offer), pack(forced, allow), works), "offer=$offer allow=$allow")
         }
     }
 }

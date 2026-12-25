@@ -16,12 +16,7 @@ import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -60,11 +55,10 @@ class V2ExchangeTest {
     }
 
     @Test
-    fun twoEnginesExchangeAV2OnlyTorrent() = runBlocking {
+    fun twoEnginesExchangeAV2OnlyTorrent() = liveTest { _, workers ->
         val data = ByteArray(200_000) { ((it * 53 + 7) and 0xff).toByte() }
         val torrent = buildV2Torrent("payload.bin", data)
         assertTrue(torrent.isV2 && !torrent.isV1, "must be a pure v2 torrent")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
 
         // seeder: disk pre-filled with the whole torrent. Recheck must claim every piece via v2
         val seederDisk = InMemoryDiskIo(torrent.storage)
@@ -90,7 +84,6 @@ class V2ExchangeTest {
             while (!leecherSession.isSeeding()) delay(25)
         }
 
-        workers.cancel()
         seeder.close()
         leecher.close()
 

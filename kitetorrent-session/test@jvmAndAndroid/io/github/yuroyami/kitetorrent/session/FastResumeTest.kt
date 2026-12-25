@@ -10,7 +10,6 @@ import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
@@ -18,11 +17,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 
 /**
  * Fast-resume proof: a [TorrentSession] started with saved [ResumeSnapshot] adopts the
@@ -84,47 +78,40 @@ class FastResumeTest {
     }
 
     @Test
-    fun fastResumeAdoptsPiecesWithoutHashing() = runBlocking {
+    fun fastResumeAdoptsPiecesWithoutHashing() = liveTest { runtime, scope ->
         val data = ByteArray(80_000) { ((it * 131 + 17) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
         val numPieces = torrent.numPieces
         assertEquals(3, numPieces)
 
-        val runtime = NetworkRuntime(Dispatchers.IO)
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
-            // --- control: no resume data → a full recheck hashes every piece on disk ---
-            val controlDisk = CountingDisk(preloadedDisk(torrent, data))
-            val control = TorrentSession(
-                torrent = torrent, disk = controlDisk, network = runtime,
-                scope = scope, peerId = peerId("KT-control"),
-            )
-            control.start()
-            assertTrue(control.isSeeding(), "recheck should claim all pieces from disk")
-            assertEquals(numPieces, controlDisk.hashCount, "recheck hashes every present piece")
+        // --- control: no resume data → a full recheck hashes every piece on disk ---
+        val controlDisk = CountingDisk(preloadedDisk(torrent, data))
+        val control = TorrentSession(
+            torrent = torrent, disk = controlDisk, network = runtime,
+            scope = scope, peerId = peerId("KT-control"),
+        )
+        control.start()
+        assertTrue(control.isSeeding(), "recheck should claim all pieces from disk")
+        assertEquals(numPieces, controlDisk.hashCount, "recheck hashes every present piece")
 
-            // persist that state the way an app would, across a simulated hard kill
-            val resumeBytes = ResumeData.write(control.saveResumeData(savePath = "/downloads"))
-            val resume = ResumeData.read(resumeBytes)
+        // persist that state the way an app would, across a simulated hard kill
+        val resumeBytes = ResumeData.write(control.saveResumeData(savePath = "/downloads"))
+        val resume = ResumeData.read(resumeBytes)
 
-            // --- fast resume: same state, but adopted with ZERO hashing ---
-            val resumeDisk = CountingDisk(preloadedDisk(torrent, data))
-            val resumed = TorrentSession(
-                torrent = torrent, disk = resumeDisk, network = runtime,
-                scope = scope, peerId = peerId("KT-resumed"), resumeData = resume,
-            )
-            resumed.start()
-            assertTrue(resumed.isSeeding(), "fast resume should report a complete torrent")
-            assertEquals(1.0f, resumed.progress(), "all pieces present after resume")
-            assertEquals(0, resumeDisk.hashCount, "fast resume must NOT re-hash the disk")
-        } finally {
-            scope.cancel()
-            runtime.close()
-        }
+        // --- fast resume: same state, but adopted with ZERO hashing ---
+        val resumeDisk = CountingDisk(preloadedDisk(torrent, data))
+        val resumed = TorrentSession(
+            torrent = torrent, disk = resumeDisk, network = runtime,
+            scope = scope, peerId = peerId("KT-resumed"), resumeData = resume,
+        )
+        resumed.start()
+        assertTrue(resumed.isSeeding(), "fast resume should report a complete torrent")
+        assertEquals(1.0f, resumed.progress(), "all pieces present after resume")
+        assertEquals(0, resumeDisk.hashCount, "fast resume must NOT re-hash the disk")
     }
 
     @Test
-    fun resumeRoundTripsWholeAndPartialPieces() = runBlocking {
+    fun resumeRoundTripsWholeAndPartialPieces() = liveTest { runtime, scope ->
         val data = ByteArray(80_000) { ((it * 91 + 7) and 0xff).toByte() }
         val torrent = buildTorrent("payload.bin", data)
         val numPieces = torrent.numPieces
@@ -143,27 +130,20 @@ class FastResumeTest {
         // through the persisted bytes and back: what actually crosses a restart
         val reread = ResumeData.read(ResumeData.write(crafted))
 
-        val runtime = NetworkRuntime(Dispatchers.IO)
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        try {
-            val session = TorrentSession(
-                torrent = torrent, disk = InMemoryDiskIo(torrent.storage), network = runtime,
-                scope = scope, peerId = peerId("KT-partial"), resumeData = reread,
-            )
-            session.start()
+        val session = TorrentSession(
+            torrent = torrent, disk = InMemoryDiskIo(torrent.storage), network = runtime,
+            scope = scope, peerId = peerId("KT-partial"), resumeData = reread,
+        )
+        session.start()
 
-            assertEquals(1, session.numHave(), "only piece 0 is a whole, had piece")
-            assertFalse(session.isSeeding())
+        assertEquals(1, session.numHave(), "only piece 0 is a whole, had piece")
+        assertFalse(session.isSeeding())
 
-            // re-export and confirm both the whole piece and the partial block survived the cycle
-            val out = session.saveResumeData(savePath = "/downloads")
-            assertTrue(out.havePieces.getBit(0), "whole piece 0 persists")
-            assertFalse(out.havePieces.getBit(1), "piece 1 is only partial, not had")
-            assertEquals(true, out.unfinishedPieces[1]?.getBit(0), "piece 1 block 0 persists as on-disk")
-            assertEquals(false, out.unfinishedPieces[1]?.getBit(1) ?: false, "piece 1 block 1 was never downloaded")
-        } finally {
-            scope.cancel()
-            runtime.close()
-        }
+        // re-export and confirm both the whole piece and the partial block survived the cycle
+        val out = session.saveResumeData(savePath = "/downloads")
+        assertTrue(out.havePieces.getBit(0), "whole piece 0 persists")
+        assertFalse(out.havePieces.getBit(1), "piece 1 is only partial, not had")
+        assertEquals(true, out.unfinishedPieces[1]?.getBit(0), "piece 1 block 0 persists as on-disk")
+        assertEquals(false, out.unfinishedPieces[1]?.getBit(1) ?: false, "piece 1 block 1 was never downloaded")
     }
 }

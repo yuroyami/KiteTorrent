@@ -14,12 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -32,10 +27,8 @@ import kotlinx.coroutines.withTimeout
 class HttpTrackerProxyTest {
 
     @Test
-    fun announceTunnelsHttpThroughSocks5Proxy() = runBlocking {
-        val runtime = NetworkRuntime(Dispatchers.IO)
+    fun announceTunnelsHttpThroughSocks5Proxy() = liveTest { runtime, workers ->
         val proxyServer = runtime.bindTcp(0, "127.0.0.1")
-        val workers = CoroutineScope(coroutineContext + SupervisorJob())
         val target = CompletableDeferred<String>()
         val requestLine = CompletableDeferred<String>()
 
@@ -102,8 +95,6 @@ class HttpTrackerProxyTest {
         assertTrue(line.startsWith("GET /announce?"), "the tracker GET must traverse the tunnel: $line")
 
         client.close()
-        workers.cancel()
         proxyServer.close()
-        runtime.close()
     }
 }
