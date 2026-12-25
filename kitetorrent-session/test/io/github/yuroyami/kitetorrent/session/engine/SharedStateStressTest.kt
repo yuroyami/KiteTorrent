@@ -12,6 +12,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -38,30 +42,33 @@ class SharedStateStressTest {
         setInt(IntSetting.MIN_RECONNECT_TIME, 1)
     }
 
-    /** Notes what the callbacks say, and whether two of them ever came at once or twice the same. */
+    /** Notes what the events say, and whether they contradict each other. */
     private class Observer {
         @Volatile
         var last: TorrentState? = null
 
         @Volatile
-        var inside = false
-
-        @Volatile
         var complaint: String? = null
 
-        fun watch(session: TorrentSession) {
-            last = session.state
-            session.onStateChanged = { state ->
-                if (inside) complaint = "two callbacks at once"
-                inside = true
-                if (state == last) complaint = "$state twice"
-                if (last == TorrentState.CLOSED) complaint = "$state after the end"
-                if (state != session.state) complaint = "told $state in ${session.state}"
-                last = state
-                inside = false
+        suspend fun watch(observer: TorrentObserver) {
+            observer.events.collect { event ->
+                if (last == TorrentState.CLOSED) complaint = "$event after the end"
+                when (event) {
+                    is TorrentEvent.StateChanged -> {
+                        if (event.state == last) complaint = "${event.state} twice"
+                        last = event.state
+                    }
+                    is TorrentEvent.Missed -> complaint = "$event"
+                    else -> {}
+                }
             }
-            session.onPieceVerified = { if (!session.have[it]) complaint = "piece $it is not here" }
         }
+    }
+
+    /** Observers that come and go all the time must not disturb the one that stays. */
+    private suspend fun lookIn(session: TorrentSession) {
+        session.observe(capacity = 1).use { delay(1) }
+        withTimeoutOrNull(1) { session.events.collect { throw CancellationException("seen enough") } }
     }
 
     private suspend fun disturb(session: TorrentSession, random: Random) {
@@ -115,11 +122,14 @@ class SharedStateStressTest {
             }
             val at = listOf(PeerEndpoint("127.0.0.1", source.boundListenPort))
             val sessions = shared.map { (torrent, _) -> engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)) }
-            val observers = sessions.map { session -> Observer().also { it.watch(session) } }
+            val observers = sessions.map { session ->
+                val seen = session.observe(capacity = 100_000)
+                Observer().also { launch { it.watch(seen) } }
+            }
             coroutineScope {
                 for ((n, session) in sessions.withIndex()) repeat(3) { who ->
                     val random = Random(seed * 100 + n * 10 + who)
-                    launch(Dispatchers.Default) { repeat(40) { disturb(session, random); session.connect(at) } }
+                    launch(Dispatchers.Default) { repeat(40) { disturb(session, random); lookIn(session); session.connect(at) } }
                 }
                 launch(Dispatchers.Default) { val random = Random(seed); repeat(120) { disturb(engine, random) } }
                 launch(Dispatchers.Default) { comeAndGo(engine, torrents.last().first, 20) }
@@ -142,7 +152,7 @@ class SharedStateStressTest {
             coroutineScope { repeat(3) { launch(Dispatchers.Default) { engine.close() } } }
             for ((n, session) in sessions.withIndex()) {
                 assertEquals(TorrentState.CLOSED, session.state)
-                assertEquals(TorrentState.CLOSED, observers[n].last)
+                withTimeout(5_000) { while (observers[n].last != TorrentState.CLOSED) delay(1) }
                 assertEquals(null, observers[n].complaint)
             }
             assertEquals(0, engine.numConnections())

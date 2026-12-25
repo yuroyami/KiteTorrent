@@ -61,6 +61,7 @@ The convenience overload discovers peers itself:
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
@@ -85,11 +86,18 @@ val session = try {
     return
 }
 
-// onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
-session.onStateChanged = { state -> println("state: $state") }
+// Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        when (event) {
+            is TorrentEvent.PieceVerified -> println("piece ${event.piece} verified")
+            is TorrentEvent.StateChanged -> println("state: ${event.state}")
+            else -> {}
+        }
+    }
+}
 
-// progress() suspends, so read it from a coroutine.
+// And this is how far it is.
 scope.launch {
     while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
@@ -193,6 +201,7 @@ A complete magnet download, from URI to verified pieces, using the DHT for disco
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
@@ -222,11 +231,18 @@ suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
         return
     }
 
-    // onPieceVerified is a plain callback, so it cannot call the suspending progress().
-    session.onPieceVerified = { piece -> println("piece $piece verified") }
-    session.onStateChanged = { state -> println("-> $state") }
+    // Everything that happens to the torrent comes as an event.
+    scope.launch {
+        session.events.collect { event ->
+            when (event) {
+                is TorrentEvent.PieceVerified -> println("piece ${event.piece} verified")
+                is TorrentEvent.StateChanged -> println("state: ${event.state}")
+                else -> {}
+            }
+        }
+    }
 
-    // progress() suspends, so read it from a coroutine.
+    // And this is how far it is.
     scope.launch {
         while (!session.isFinished()) {
             println("${(session.progress() * 100).toInt()}%")

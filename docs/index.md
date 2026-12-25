@@ -5,6 +5,7 @@ A BitTorrent engine written entirely in Kotlin. It is a Kotlin reimplementation 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.ktor.client.HttpClient
@@ -24,8 +25,12 @@ val session = engine.addTorrent(
     FileDiskIo(torrent.storage, "/downloads"),
 )
 
-// onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
+// Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
+    }
+}
 scope.launch {
     while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")

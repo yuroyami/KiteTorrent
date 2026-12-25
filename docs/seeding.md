@@ -179,9 +179,8 @@ val session = engine.addTorrent(
     resume = null,
 )
 
-session.onStateChanged = { state ->
-    if (state == TorrentState.SEEDING) println("Now seeding ${torrent.name}")
-}
+// addTorrent has checked the files
+if (session.state == TorrentState.SEEDING) println("Now seeding ${torrent.name}")
 ```
 
 The files are hashed first, and the session goes to `SEEDING` when all pieces match the torrent. If a file is cut short or damaged, those pieces are downloaded again and not served.

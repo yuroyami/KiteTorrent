@@ -57,6 +57,7 @@ Add this when you actually want to download or seed. It depends on the core (tra
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -77,8 +78,12 @@ val session = engine.addTorrent(
     resume = null,
 )
 
-// onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
+// Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
+    }
+}
 ```
 
 The session module covers the engine, the per-torrent session, peer connections, HTTP and UDP trackers, a live DHT node, µTP (BEP-29), UPnP, and NAT-PMP. It targets Android, iOS, and the JVM.

@@ -77,6 +77,7 @@ import kotlinx.coroutines.SupervisorJob
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 
 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -120,10 +121,14 @@ val session = engine.addTorrent(
     FileDiskIo(torrent.storage, "/downloads"),
 )
 
-// 3. onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
+// 3. Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
+    }
+}
 
-// 4. progress() suspends, so read it from a coroutine.
+// 4. Ask how far it is.
 scope.launch {
     while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
@@ -136,7 +141,7 @@ scope.launch {
 
 `addTorrent` registers the torrent, starts announcing to its trackers (and the DHT, if enabled), and begins the rarest-first download pipeline. It returns a `TorrentSession` you use to observe and control that one torrent.
 
-`onPieceVerified` fires once per piece, after the piece has been downloaded **and** its hash checked against the torrent. It is typed `((Int) -> Unit)?`, a non-suspending callback, so you cannot call `session.progress()` from inside it. `progress()` is a `suspend fun` returning a `Float` from `0f` to `1f`; poll it from a coroutine, as in step 4 above.
+`session.events` is a flow of everything that happens to the torrent. `PieceVerified` comes once per piece, after the piece has been downloaded **and** its hash checked against the torrent. `progress()` returns a `Float` from `0f` to `1f`. See [Downloading](downloading.md#events) for the other events.
 
 !!! tip "Disk back-ends"
 
@@ -159,7 +164,7 @@ val session = engine.addMagnet(magnet) { torrent ->
 
 `MagnetUri.parseMagnetUri(String)` returns a `MagnetLink` holding the info-hash, display name, trackers, and any embedded peers. The single-argument-plus-factory overload of `addMagnet` lets the engine discover peers itself from the magnet's trackers and the DHT, then fetch the metadata and start the download. It throws an `EngineException` if no peer could supply the metadata.
 
-Once it returns, the same `TorrentSession` API applies: attach `onPieceVerified` for per-piece notifications, and poll `progress()` from a coroutine, exactly as in Step 3.
+Once it returns, the same `TorrentSession` API applies: collect `events`, and ask for `progress()`, exactly as in Step 3.
 
 !!! note "Supplying your own peers"
 

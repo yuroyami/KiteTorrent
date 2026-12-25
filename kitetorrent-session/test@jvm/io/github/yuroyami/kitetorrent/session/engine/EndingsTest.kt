@@ -13,15 +13,6 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -32,6 +23,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What has to end does end, and what has to go on does. */
 class EndingsTest {
@@ -285,12 +286,15 @@ class EndingsTest {
         val other = testTorrent(ScriptedPeer.data(1000))
         val running = engine.addTorrent(other, InMemoryDiskIo(other.storage))
         val states = java.util.concurrent.CopyOnWriteArrayList<TorrentState>()
-        running.onStateChanged = { states += it }
+        val watch = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            running.events.collect { if (it is TorrentEvent.StateChanged) states += it.state }
+        }
         engine.activeLimit = 1
         paused.recheck(full = true)
         delay(300)
         assertEquals(emptyList(), states.toList(), "a check does not take the place of a running torrent")
         assertEquals(TorrentState.PAUSED, paused.state)
+        watch.cancel()
         // a free place is not for a torrent that the application has paused
         running.close()
         delay(300)

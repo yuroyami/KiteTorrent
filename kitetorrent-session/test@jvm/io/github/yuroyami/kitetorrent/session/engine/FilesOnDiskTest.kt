@@ -8,21 +8,12 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
-import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.io.IOException
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -33,6 +24,15 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 
 /** A torrent over real files, which may have been there before it. */
 class FilesOnDiskTest {
@@ -194,8 +194,7 @@ class FilesOnDiskTest {
         val states = ArrayList<TorrentState>()
         val alerts = ArrayList<Alert>()
         session { session ->
-            session.onStateChanged = { states += it }
-            session.onAlert = { synchronized(alerts) { alerts += it } }
+            session.links = EngineLinks(onState = { states += it }, onAlert = { synchronized(alerts) { alerts += it } })
             session.setFilePriorities(intArrayOf(4, 0, 0))
             session.start()
             assertEquals(0f, session.progress())

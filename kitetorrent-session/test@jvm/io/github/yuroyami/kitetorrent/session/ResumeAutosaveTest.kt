@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -58,10 +60,11 @@ class ResumeAutosaveTest {
     fun autosaveFiresOnPause() = runBlocking {
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        var saves = 0
-        val s = session(torrent, scope).apply { onNeedSaveResume = { saves++ } }
+        val s = session(torrent, scope)
+        val seen = s.observe()
         s.pause()
-        assertTrue(saves >= 1, "pausing must request a resume-data save")
+        s.close()
+        assertTrue(TorrentEvent.ResumeDataChanged in seen.events.toList(), "pausing must request a resume-data save")
         scope.cancel()
     }
 
@@ -69,13 +72,14 @@ class ResumeAutosaveTest {
     fun autosaveFiresOnFinish() = runBlocking {
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        var saves = 0
         // resume data with every piece present → start() goes straight to SEEDING
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
         val resume = ResumeSnapshot(havePieces = allHave)
-        val s = session(torrent, scope, resume).apply { onNeedSaveResume = { saves++ } }
+        val s = session(torrent, scope, resume)
+        val seen = s.observe()
         s.start()
-        assertTrue(saves >= 1, "finishing (reaching SEEDING) must request a resume-data save")
+        s.close()
+        assertTrue(TorrentEvent.ResumeDataChanged in seen.events.toList(), "finishing (reaching SEEDING) must request a resume-data save")
         scope.cancel()
     }
 }

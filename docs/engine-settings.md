@@ -283,7 +283,6 @@ for ((area, record) in engine.failures.value) println("$area: ${record.count} ti
 | The router does not map a port | `PORT_MAPPING` | `PortmapErrorAlert`, `status().upnp` and `natPmp` |
 | UDP through the proxy | `PROXY` | `UdpErrorAlert`, `engine.proxyError`, `status().udp` |
 | Files | `STORAGE` | `TorrentErrorAlert` and `session.storageError`, if the torrent has to stop |
-| Your callback throws | `CALLBACK` | `CallbackErrorAlert` |
 
 `FailureKind` says why: a name that does not resolve, TLS, a time limit, a refusal, and so on. `BLOCKED` means that your settings forbid it, and nothing was sent. A coroutine that you cancel has not failed, and is not counted.
 

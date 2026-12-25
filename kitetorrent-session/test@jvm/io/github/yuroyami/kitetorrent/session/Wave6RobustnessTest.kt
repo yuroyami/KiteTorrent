@@ -11,6 +11,7 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.ConnectionBudget
 import io.github.yuroyami.kitetorrent.session.engine.RateLimiter
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
@@ -31,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -232,14 +234,15 @@ class Wave6RobustnessTest {
             seeder.start(workers)
 
             val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), runtime, workers, listenPort = 0)
-            val verified = CopyOnWriteArrayList<Int>()
-            session.onPieceVerified = { verified.add(it) }
+            val seen = session.observe()
             session.updateOptions { it.copy(sequentialDownload = true) }
             session.start()
             session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
 
             withTimeout(15_000) { while (!session.isSeeding()) delay(10) }
-            assertEquals(listOf(0, 1, 2, 3), verified.toList(), "sequential mode must complete pieces in index order")
+            session.close()
+            val verified = seen.events.toList().filterIsInstance<TorrentEvent.PieceVerified>().map { it.piece }
+            assertEquals(listOf(0, 1, 2, 3), verified, "sequential mode must complete pieces in index order")
 
         } finally {
             workers.cancel()

@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.alert.CallbackErrorAlert
+import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
@@ -162,7 +162,7 @@ class EngineLifecycleTest {
         engine.start()
         val disk = SpyDisk(torrent)
         engine.addTorrent(torrent, disk)
-        val one = CallbackErrorAlert(torrent.name, torrent.id, "test", "nothing")
+        val one = TorrentErrorAlert(torrent.name, torrent.id, errorMessage = "nothing")
         repeat(KiteTorrentEngine.ALERT_QUEUE_SIZE + 10) { engine.postAlert(one) }
         assertEquals(10, engine.droppedAlerts)
         assertEquals(1, scope.coroutineContext.job.children.count(), "an alert is not a job")

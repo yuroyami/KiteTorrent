@@ -136,7 +136,7 @@ class SwarmRecoveryTest {
         swarm(4, settings = settings) { session, scope, data ->
             session.start()
             var failed = false
-            session.onAlert = { if (it is HashFailedAlert) failed = true }
+            session.links = EngineLinks(onAlert = { if (it is HashFailedAlert) failed = true })
             val first = PeerMessage.Bitfield(Bitfield(4).also { it.setBit(0) })
             // spoils the piece together with the other one, so that neither is certain to be guilty
             val quiet = Peer(session, "10.6.6.6:1", scope, first, PeerMessage.Unchoke) { r ->
@@ -193,7 +193,7 @@ class SwarmRecoveryTest {
     @Test
     fun oneBadPeerDoesNotGetTheGoodOnesBanned() = swarm(32) { session, scope, data ->
         val banned = ArrayList<String>()
-        session.onAlert = { if (it is PeerBanAlert) banned += it.message() }
+        session.links = EngineLinks(onAlert = { if (it is PeerBanAlert) banned += it.message() })
         session.start()
         val spoiled = HashSet<Int>()
         Peer(session, "10.6.6.6:4000", scope, *seedScript) { r ->
@@ -209,7 +209,7 @@ class SwarmRecoveryTest {
     @Test
     fun wrongBytesOnDiskAreNotThePeersFault() = swarm(16) { session, scope, data ->
         val alerts = ArrayList<Alert>()
-        session.onAlert = { alerts += it }
+        session.links = EngineLinks(onAlert = { alerts += it })
         // a former run says it has one block of each of four pieces, and what is there is wrong
         for (piece in 0 until 4) session.disk.write(piece, 0, ByteArray(16384))
         val block = { Bitfield(4).also { it.setBit(0) } }
@@ -239,7 +239,7 @@ class SwarmRecoveryTest {
         }
     }) { session, scope, data ->
         val alerts = ArrayList<Alert>()
-        session.onAlert = { alerts += it }
+        session.links = EngineLinks(onAlert = { alerts += it })
         for (n in 1..3) Peer(session, "10.0.0.$n:1", scope, *seedScript, answer = good(data))
         until { session.isSeeding() }
         assertTrue(alerts.none { "hash" in it.message().lowercase() }, "${alerts.map { it.message() }}")
@@ -282,12 +282,12 @@ class SwarmRecoveryTest {
     fun aTorrentResumedByTheErrorItselfStaysResumed() {
         lateinit var disk: FullDisk
         swarm(4, disk = { _, memory -> FullDisk(memory).also { disk = it } }) { session, scope, data ->
-            session.onAlert = {
+            session.links = EngineLinks(onAlert = {
                 if (it is TorrentErrorAlert) {
                     disk.full = false
                     scope.launch(start = CoroutineStart.UNDISPATCHED) { session.resume() }
                 }
-            }
+            })
             session.start()
             Peer(session, "10.0.0.1:1", scope, *seedScript, answer = good(data))
             until { session.isSeeding() }
@@ -343,7 +343,7 @@ class SwarmRecoveryTest {
         }
         swarm(1, settings = settings) { session, scope, data ->
             var failed = false
-            session.onAlert = { if (it is HashFailedAlert) failed = true }
+            session.links = EngineLinks(onAlert = { if (it is HashFailedAlert) failed = true })
             session.start()
             // Two peers spoil the piece together. Then one is slow once and good after that.
             var stalled = false
@@ -375,7 +375,7 @@ class SwarmRecoveryTest {
             }
         }) { session, scope, _ ->
             var atBan = -1
-            session.onAlert = { if (it is PeerBanAlert) atBan = writes }
+            session.links = EngineLinks(onAlert = { if (it is PeerBanAlert) atBan = writes })
             Peer(session, "10.6.6.6:1", scope, *seedScript) { r -> PeerMessage.Piece(r.piece, r.begin, ByteArray(r.length)) }
             until { atBan >= 0 }
             until { session.numPeers() == 0 }

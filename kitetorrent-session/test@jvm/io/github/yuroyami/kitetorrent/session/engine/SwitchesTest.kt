@@ -279,7 +279,8 @@ class SwitchesTest {
         engine.start()
         val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
         val callback = CountDownLatch(1)
-        session.onStateChanged = { callback.await() }
+        val links = session.links
+        session.links = links.copy(onState = { links.onState(it); callback.await() })
         val other = scope.launch { session.setFilePriority(0, 0) } // now there is nothing to do any more
         until("the callback") { session.state == TorrentState.FINISHED }
         val recheck = scope.launch { session.recheck() }

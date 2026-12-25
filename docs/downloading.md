@@ -80,12 +80,18 @@ session.connect(found.peers)
 
 ## The session lifecycle
 
-Every torrent moves through a small state machine. The current state is `session.state`, and you can subscribe to transitions:
+Every torrent moves through a small state machine. The current state is `session.state`, and every change of it comes as an [event](#events):
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 
-session.onStateChanged = { state ->
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.StateChanged) show(event.state)
+    }
+}
+
+fun show(state: TorrentState) {
     when (state) {
         TorrentState.CHECKING    -> println("hashing on-disk pieces")
         TorrentState.DOWNLOADING -> println("downloading")
@@ -119,55 +125,59 @@ println("${(session.progress() * 100).toInt()}% complete")
 println("${session.numPeers()} peers connected")
 ```
 
-### Per-piece notifications
+### Events
 
-`onPieceVerified` fires once per piece, after the data has been written to disk **and** its hash has matched the torrent's piece hash. A piece that fails verification is silently re-requested and does not fire the callback.
-
-It is declared `var onPieceVerified: ((Int) -> Unit)?`, a plain non-suspending callback, so the suspending `progress()` cannot be called from inside it. Poll progress from a coroutine instead:
+`session.events` is a `Flow<TorrentEvent>`. Any number of observers can collect it, and each gets everything from the moment it begins until it stops, or until the torrent is closed. What was before that is not repeated, so ask `session.state` for where it is now.
 
 ```kotlin
-import kotlinx.coroutines.delay
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import kotlinx.coroutines.launch
 
-// onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
-
-// progress() suspends, so read it from a coroutine.
 scope.launch {
-    while (!session.isFinished()) {
-        println("${(session.progress() * 100).toInt()}%")
-        delay(1_000)
+    session.events.collect { event ->
+        when (event) {
+            is TorrentEvent.StateChanged -> println("state: ${event.state}")
+            is TorrentEvent.PieceVerified -> println("piece ${event.piece}, ${session.progress()}")
+            is TorrentEvent.ResumeDataChanged -> save(session.saveResumeData())
+            is TorrentEvent.AlertPosted -> println(event.alert.message())
+            is TorrentEvent.Missed -> println("too slow, ${event.count} events are lost")
+        }
     }
 }
 ```
 
+- **What.** `PieceVerified` comes once per piece, after the data has been written to disk **and** its hash has matched. A piece that fails is requested again, and there is no such event for it.
+- **Order.** Changes of the state come in the order in which they happened. `CLOSED` is the last event, and the flow ends after it.
+- **Where.** An observer runs in your coroutine. It can call the torrent, wait, throw or be cancelled, and neither the torrent nor other observers notice.
+- **Too slow.** The torrent does not wait. Each observer has a buffer of 1024 events. When it is full the oldest are lost, and a `Missed` says how many.
+
+A coroutine that you launch begins a moment later. To be sure that nothing is missed, call `observe()`, which begins at once and can have a buffer of another size. Close what it returns when you do not need it any more:
+
+```kotlin
+session.observe(capacity = 10_000).use { observer ->
+    session.resume()
+    observer.events.collect { println(it) }
+}
+```
+
 !!! tip
-    Because the callback only fires on a verified piece, it is a safe trigger for "this part of the file is now readable". For sequential downloads (below), the pieces arrive roughly in order, so you can begin consuming a file before the whole torrent finishes.
+    `PieceVerified` is a safe trigger for "this part of the file is now readable". For sequential downloads (below), the pieces arrive roughly in order, so you can begin consuming a file before the whole torrent finishes.
 
 ### Alerts
 
-Lower-level events (peer connects, tracker replies, hash failures, errors) arrive as alerts. Drain them from the engine, or attach a per-session handler:
+Lower-level events (peer connects, tracker replies, hash failures, errors) are alerts. Those of one torrent are among its events. Those of all torrents and of the engine itself wait in one queue:
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.alert.PieceFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 
-session.onAlert = { alert ->
-    when (alert) {
-        is HashFailedAlert   -> println("a piece failed its hash check")
-        is PieceFinishedAlert -> { /* ... */ }
-        else -> {}
-    }
-}
-
-// or pull the whole session-wide queue:
-val pending = engine.popAlerts()
+// take what is there:
+for (alert in engine.popAlerts()) if (alert is HashFailedAlert) println(alert.message())
 
 // or collect them as they come, until the engine is closed. Do one or the other:
 scope.launch { engine.alertFlow.collect { println(it.message()) } }
 ```
 
-The engine keeps the last 4096 alerts for you. `engine.droppedAlerts` counts those that were lost because nobody took them in time. Callbacks come from the threads of the engine, `onStateChanged` one after the other and in the order of the changes. To act on the torrent from one, launch a coroutine, and do not block in it until that is through. When a callback such as `onPieceVerified` throws, the download goes on, and a `CallbackErrorAlert` says so.
+An alert goes to one taker of that queue, and only if its category is in `ALERT_MASK`. The engine keeps the last 4096 for you, and `engine.droppedAlerts` counts those that were lost because nobody took them in time. The observers of a torrent do not take anything away from the queue, and get the alerts of every category.
 
 See [Engine & settings](engine-settings.md) for the full alert catalogue and categories.
 
@@ -214,7 +224,7 @@ By default the picker is **rarest-first**: it grabs the least-available pieces f
 session.updateOptions { it.copy(sequentialDownload = true) }
 ```
 
-Pieces then arrive in index order instead of rarest-first. `onPieceVerified` reports them in roughly ascending order, so a consumer can start reading the front of the file while the rest is still downloading.
+Pieces then arrive in index order instead of rarest-first. `PieceVerified` reports them in roughly ascending order, so a consumer can start reading the front of the file while the rest is still downloading.
 
 !!! tip
     Sequential download trades a little swarm efficiency for in-order availability. Leave it off for plain "download the whole thing as fast as possible" jobs; turn it on for progressive playback.

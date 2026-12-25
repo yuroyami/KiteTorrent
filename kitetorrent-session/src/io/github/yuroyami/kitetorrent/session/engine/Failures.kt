@@ -69,9 +69,6 @@ enum class Area {
     /** The files of a torrent. */
     STORAGE,
 
-    /** A callback of the application. */
-    CALLBACK,
-
     /** Something that should not happen. Please report it. */
     INTERNAL,
 }
@@ -207,7 +204,7 @@ internal fun failureOf(area: Area, cause: Throwable, url: String? = null): Failu
 }
 
 private val PRIVATE_AREAS = setOf(
-    Area.INBOUND, Area.PEER_CONNECT, Area.PEER_HANDSHAKE, Area.PEER, Area.METADATA, Area.STORAGE, Area.CALLBACK,
+    Area.INBOUND, Area.PEER_CONNECT, Area.PEER_HANDSHAKE, Area.PEER, Area.METADATA, Area.STORAGE,
 )
 
 /** Whether this only says that the other side has gone, or that we have closed the connection. */

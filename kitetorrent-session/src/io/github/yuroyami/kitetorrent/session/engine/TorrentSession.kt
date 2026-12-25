@@ -1,12 +1,11 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.alert.Alert
-import io.github.yuroyami.kitetorrent.alert.CallbackErrorAlert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
@@ -38,7 +37,6 @@ import io.github.yuroyami.kitetorrent.protocol.PeerWireException
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.MissingDataException
 import io.github.yuroyami.kitetorrent.session.net.Destinations
-import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
@@ -47,6 +45,7 @@ import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
@@ -77,8 +76,8 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.stat.Stat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
-import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
@@ -97,10 +96,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -113,7 +115,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What a [TorrentSession] gets from the engine that runs it. */
-internal class EngineLinks(
+internal data class EngineLinks(
     /** Makes the requests to web seeds. Without it they are not used. */
     val fetcher: HttpFetcher? = null,
     /** The TCP port that others can reach us on, which a port mapping can change. */
@@ -126,6 +128,12 @@ internal class EngineLinks(
     val addDhtNodes: suspend (List<Pair<String, Int>>) -> Unit = {},
     /** It may be somebody else's turn to run now. */
     val queueChanged: () -> Unit = {},
+    /** Gets every alert of the torrent. This and the two below are for the engine alone, and must not throw or wait. */
+    val onAlert: (Alert) -> Unit = {},
+    /** Gets every new state, before any observer does. */
+    val onState: (TorrentState) -> Unit = {},
+    /** Gets the address of a DHT node that a peer runs. */
+    val onDhtPort: (host: String, port: Int) -> Unit = { _, _ -> },
     /** The announce key for this torrent, or 0 to make one up. */
     val trackerKey: Int = 0,
     /** One permit for each connection that is being set up, over all torrents. */
@@ -217,15 +225,14 @@ enum class TorrentState {
  *  - [transitions] is held while the torrent starts, pauses, resumes or closes, and may be held for
  *    long. Flags such as [paused] change only under it.
  *  - [treeLock] guards the hashes of a v2 torrent, and [announcing] what we know of the trackers.
- *  - [publishing] is held while [state] changes and the callbacks for that run. So they come one
- *    after the other, and in the order of the changes.
+ *  - [publishing] is held while [state] changes and is told to the observers. So they hear of the
+ *    changes in their order.
  *
  * They are taken in this order: [transitions], [priorityChanges], then any one of the others, but
  * [treeLock] can also be taken while [lock] is held.
  *
- * What an observer gets is a value or a copy. Callbacks run after the change they tell about is
- * complete, and an exception in one of them changes nothing. They may come from any thread. To act
- * on the torrent from one, launch a coroutine. Do not block in it until that is through.
+ * What an observer gets is a value or a copy, and it gets it after the change is complete. It runs in
+ * its own coroutine, so it can call whatever it likes on the torrent, and nothing here waits for it.
  */
 class TorrentSession(
     val torrent: TorrentInfo,
@@ -521,44 +528,27 @@ class TorrentSession(
     /** [state] as a flow. [TorrentState.CLOSED] is the last one. */
     val states: StateFlow<TorrentState> = stateNow.asStateFlow()
 
-    /** Invoked (off-lock) whenever [state] changes. */
-    @Volatile
-    var onStateChanged: ((TorrentState) -> Unit)? = null
+    private val hub = TorrentEvents()
 
     /**
-     * Engine-internal state hook (queue manager). It is kept separate so the app's
-     * [onStateChanged] is never overwritten.
+     * What happens to the torrent, for any number of observers. Each one that collects this gets
+     * everything from the moment it begins to collect, until it stops or the torrent is closed. To miss
+     * nothing between two calls of yours, use [observe].
+     *
+     * Changes of [state] come in the order in which they happen, and so does everything about one piece.
+     * The torrent never waits for an observer. One that is slower than the torrent for long loses the
+     * oldest events, and gets a [TorrentEvent.Missed] in their place.
      */
-    @Volatile
-    internal var onStateChangedInternal: ((TorrentState) -> Unit)? = null
-
-    /** Invoked (off-lock) whenever a piece is verified and completed. */
-    @Volatile
-    var onPieceVerified: ((Int) -> Unit)? = null
-
-    /**
-     * Invoked (off-lock) when the fast-resume state has gone stale and should be persisted:
-     * the torrent finished or was paused. The app responds by calling [saveResumeData] and
-     * writing the bytes (the port of libtorrent's `save_resume_data` / `NEED_SAVE_RESUME`).
-     */
-    @Volatile
-    var onNeedSaveResume: (() -> Unit)? = null
+    val events: Flow<TorrentEvent> = flow { observe().use { emitAll(it.events) } }
 
     /**
-     * Alert sink (off-lock). The owning [io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine]
-     * sets this to forward per-torrent events into the session alert queue. Defaults to
-     * null (no-op). Called at the event sites this engine touches: tracker reply/error, peer
-     * connect/disconnect/ban, piece finished, torrent finished, hash failures.
+     * Begin to observe the torrent at this moment. The result has room for [capacity] events that you have
+     * not taken yet. Close it when you do not need it any more. See [events].
+     *
+     * If you ask for [state] after this, you miss no change, but the first event can be about the state that
+     * you have already seen.
      */
-    @Volatile
-    var onAlert: ((Alert) -> Unit)? = null
-
-    /**
-     * Invoked (off-lock) with a DHT-capable peer's advertised UDP port whenever a BEP-5
-     * `port` message arrives. The engine feeds it into the DHT as a fresh node. Null = ignore.
-     */
-    @Volatile
-    var onDhtPort: ((host: String, port: Int) -> Unit)? = null
+    fun observe(capacity: Int = DEFAULT_EVENT_BUFFER): TorrentObserver = hub.observe(capacity)
 
     /** True when this torrent carries v2 metadata (advertised on the wire, BEP-52 upgrade bit). */
     private val hasV2: Boolean = torrent.infoHashV2 != null
@@ -2370,7 +2360,7 @@ class TorrentSession(
                 // It has one, so saying it again and again is not worth any work.
                 if (usesDht && ctx.pc.supportsDht && msg.port in 1..0xffff && !ctx.namedDhtPort) {
                     ctx.namedDhtPort = true
-                    ctx.reachable?.let { call("onDhtPort") { onDhtPort?.invoke(it.host, msg.port) } }
+                    ctx.reachable?.let { links.onDhtPort(it.host, msg.port) }
                 }
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
@@ -2948,7 +2938,7 @@ class TorrentSession(
             links.failures.quietly(Area.STORAGE) { disk.flush() } // persist the completed piece (piece_finished → flush)
             for (p in notify) tell { p.sendHave(piece) }
             alert(PieceFinishedAlert(torrent.name, id, piece))
-            call("onPieceVerified") { onPieceVerified?.invoke(piece) }
+            hub.post(TorrentEvent.PieceVerified(piece))
             updateIdleState()
         } else {
             alert(HashFailedAlert(torrent.name, id, piece))
@@ -3109,14 +3099,9 @@ class TorrentSession(
 
     // --- helpers ------------------------------------------------------------------
 
-    /** Emit an alert through [onAlert] if set; never throws (a bad sink can't break the engine). */
     private fun alert(a: Alert) {
-        val sink = onAlert ?: return
-        try {
-            sink(a)
-        } catch (e: Exception) {
-            links.failures.record(Area.CALLBACK, e)
-        }
+        links.onAlert(a)
+        hub.post(TorrentEvent.AlertPosted(a))
     }
 
     /**
@@ -3132,16 +3117,6 @@ class TorrentSession(
     }
 
     private suspend fun snapshotPeers(): List<PeerContext> = lock.withLock { peers.values.toList() }
-
-    /** Run a callback of the application. If it throws, that is its problem, and is reported. */
-    private fun call(name: String, block: () -> Unit) {
-        try {
-            block()
-        } catch (e: Exception) {
-            links.failures.record(Area.CALLBACK, e)
-            alert(CallbackErrorAlert(torrent.name, id, name, e.message ?: e::class.simpleName ?: "it failed"))
-        }
-    }
 
     /** The size of the pieces that are here. */
     private fun bytesHereLocked(): Long =
@@ -3163,11 +3138,12 @@ class TorrentSession(
         }
         if (now == state) return
         stateNow.value = now
-        onStateChangedInternal?.invoke(now)
-        call("onStateChanged") { onStateChanged?.invoke(now) }
+        links.onState(now)
+        hub.post(TorrentEvent.StateChanged(now))
+        if (now == TorrentState.CLOSED) hub.end()
         // finishing or pausing makes the on-disk resume data stale, so ask to re-save
         if (now == TorrentState.SEEDING || now == TorrentState.FINISHED || now == TorrentState.PAUSED) {
-            call("onNeedSaveResume") { onNeedSaveResume?.invoke() }
+            hub.post(TorrentEvent.ResumeDataChanged)
         }
     }
 
@@ -3358,6 +3334,9 @@ class TorrentSession(
 
         /** The most peers in the resume data. */
         private const val MAX_SAVED_PEERS = 200
+
+        /** How many events wait for an observer before the oldest are lost. */
+        const val DEFAULT_EVENT_BUFFER = 1024
 
         /** A torrent file can name any number of DHT nodes, and each one may be a name to look up. */
         private const val MAX_DHT_NODES = 50

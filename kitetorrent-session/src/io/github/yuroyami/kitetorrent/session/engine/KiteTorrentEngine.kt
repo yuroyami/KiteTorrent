@@ -823,7 +823,7 @@ class KiteTorrentEngine(
     // --- alert delivery -------------------------------------------------------------
 
     /**
-     * Buffer one alert (off the hot path). Called by each [TorrentSession.onAlert] hook. Honours the
+     * Buffer one alert (off the hot path). The alerts of all torrents come here too. Honours the
      * `alert_mask` from [settings]: an alert whose [Alert.category] shares no bit with the mask is
      * dropped (mirroring `alert_manager::should_post`). When nobody takes them, the oldest are lost
      * and counted in [droppedAlerts].
@@ -1106,20 +1106,18 @@ class KiteTorrentEngine(
             searchDht = { findOnDht(session) },
             addDhtNodes = { nodes -> if (dht != null) for ((host, port) in nodes) log.quietly(Area.DHT) { feedDhtNode(host, port) } },
             queueChanged = { queueSignal.trySend(Unit) },
+            onAlert = ::postAlert,
+            onDhtPort = { host, port -> work.launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } },
+            onState = { state ->
+                queueSignal.trySend(Unit)
+                // the application may have closed it by itself
+                if (state == TorrentState.CLOSED) work.launch { unregister(session) }
+            },
             trackerKey = TrackerKey.derive(keySecret, torrent.wireInfoHash()),
             halfOpen = halfOpen,
             ipFilter = { ipFilter },
             failures = log,
         )
-        // funnel per-torrent events into the session-wide alert queue.
-        session.onAlert = { a -> postAlert(a) }
-        // feed a BEP-5 `port` peer's advertised UDP node to the DHT, if any.
-        session.onDhtPort = { host, port -> work.launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } }
-        session.onStateChangedInternal = { state ->
-            queueSignal.trySend(Unit)
-            // the application may have closed it by itself
-            if (state == TorrentState.CLOSED) work.launch { unregister(session) }
-        }
         return session
     }
 

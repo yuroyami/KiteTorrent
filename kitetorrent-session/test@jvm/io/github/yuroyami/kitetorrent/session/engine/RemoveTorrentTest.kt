@@ -383,7 +383,8 @@ class RemoveTorrentTest {
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.ALERT_MASK, AlertCategory.all) })
         engine.start()
         val session = engine.addTorrent(torrent, SpyDisk(torrent))
-        session.onStateChanged = { if (it == TorrentState.CLOSED) Thread.sleep(200) }
+        val links = session.links
+        session.links = links.copy(onState = { links.onState(it); if (it == TorrentState.CLOSED) Thread.sleep(200) })
         val again = scope.async(Dispatchers.Default) {
             session.states.first { it == TorrentState.CLOSED }
             engine.addTorrent(torrent, SpyDisk(torrent))

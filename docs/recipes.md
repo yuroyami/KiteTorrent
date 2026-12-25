@@ -10,6 +10,7 @@ Short, working solutions to common KiteTorrent tasks. Each snippet is copy-paste
 ```kotlin
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.ktor.client.HttpClient
@@ -29,10 +30,13 @@ val disk = FileDiskIo(torrent.storage, "/downloads")
 
 val session = engine.addTorrent(torrent, disk, resume = null)
 
-// onPieceVerified is a plain callback, so it cannot call the suspending progress().
-session.onPieceVerified = { piece -> println("piece $piece verified") }
+// Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
+    }
+}
 
-// progress() suspends, so read it from a coroutine.
 scope.launch {
     while (!session.isFinished()) {
         println("${(session.progress() * 100).toInt()}%")
@@ -41,7 +45,7 @@ scope.launch {
 }
 ```
 
-`onPieceVerified` fires after a piece passes its hash check and lands on disk. It is a plain `((Int) -> Unit)?`, so the suspending `progress()` has to be polled from a coroutine instead. `progress()` returns a `Float` from `0f` to `1f`, counting verified pieces over the torrent's total piece count.
+`PieceVerified` comes after a piece passes its hash check and lands on disk. `events` ends when the torrent is closed. `progress()` returns a `Float` from `0f` to `1f`, counting verified pieces over the torrent's total piece count.
 
 The `httpTracker` argument is there for `https://` trackers. [Getting started, Step 2](getting-started.md#step-2-create-the-engine) lists the ktor dependencies `HttpTracker` needs.
 
@@ -58,7 +62,12 @@ val session = engine.addMagnet(magnet) { ti ->
     FileDiskIo(ti.storage, "/downloads")
 }
 
-session.onPieceVerified = { piece -> println("piece $piece") }
+// Everything that happens to the torrent comes as an event.
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
+    }
+}
 ```
 
 !!! tip "Already know some peers?"
@@ -85,7 +94,7 @@ val torrent = TorrentInfo.parse(torrentBytes)
 val disk = FileDiskIo(torrent.storage, "/path/to/source")
 val session = engine.addTorrent(torrent, disk, resume = null)
 
-session.onStateChanged = { state -> println("state: $state") }
+println("state: ${session.state}")   // SEEDING if nothing is missing
 ```
 
 `addTorrent` finds the files, hashes every piece and claims the ones that match, after which the session moves to `TorrentState.SEEDING`. This is a full read of the source folder, so it takes a while for a large torrent. Save `torrentBytes` to a file or hand them to peers.

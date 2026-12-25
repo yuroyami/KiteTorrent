@@ -7,12 +7,12 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Corrupt data is held against the host that sent it, connected or not. */
 class CorruptPeerTest {
@@ -26,7 +26,7 @@ class CorruptPeerTest {
     fun hangingUpDoesNotWashOffTheBlame() = runBlocking {
         val alerts = ArrayList<Alert>()
         ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage)) { session ->
-            session.onAlert = { alerts.add(it) }
+            session.links = EngineLinks(onAlert = { alerts.add(it) })
             fun failures() = alerts.count { it is HashFailedAlert }
 
             // Three pieces, and in each of them one corrupt block from the same host.

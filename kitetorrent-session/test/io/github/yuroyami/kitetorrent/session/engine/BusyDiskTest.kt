@@ -10,16 +10,16 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** A slow disk delays the blocks of a peer, and none of its other messages (#48). */
 class BusyDiskTest {
@@ -55,7 +55,7 @@ class BusyDiskTest {
         for (p in 0 until have) disk.write(p, 0, data.copyOfRange(p * ScriptedPeer.PIECE, (p + 1) * ScriptedPeer.PIECE))
         ScriptedPeer.withSession(torrent, disk, settings) { session ->
             val alerts = ArrayList<Alert>()
-            session.onAlert = { alerts += it }
+            session.links = EngineLinks(onAlert = { alerts += it })
             session.start()
             disk.gate = CompletableDeferred()
             disk.most = 0

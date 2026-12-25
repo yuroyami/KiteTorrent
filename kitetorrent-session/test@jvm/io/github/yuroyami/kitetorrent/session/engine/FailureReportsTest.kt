@@ -3,7 +3,6 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
-import io.github.yuroyami.kitetorrent.alert.CallbackErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapTransport
@@ -282,22 +281,9 @@ class FailureReportsTest {
     }
 
     @Test
-    fun aCallbackThatThrows() = engineTest { scope ->
-        val engine = engine(scope)
-        engine.start()
-        val torrent = testTorrent(data)
-        val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-        session.onStateChanged = { if (it == TorrentState.PAUSED) error("mine") }
-        session.pause()
-        assertEquals("mine", engine.awaitAlert<CallbackErrorAlert>().errorMessage)
-        engine.onlyFailure(Area.CALLBACK, FailureKind.OTHER)
-        engine.close()
-    }
-
-    @Test
     fun alertsNobodyTakes() = engineTest { scope ->
         val engine = engine(scope)
-        val one = CallbackErrorAlert("t", null, "test", "nothing")
+        val one = TorrentErrorAlert("t", null, errorMessage = "nothing")
         val each = KiteTorrentEngine.ALERT_QUEUE_SIZE
         List(8) { scope.launch { repeat(each) { engine.postAlert(one) } } }.forEach { it.join() }
         assertEquals(7L * each, engine.droppedAlerts)
@@ -313,7 +299,7 @@ class FailureReportsTest {
     fun theFlowOfAlertsEndsWithTheEngine() = engineTest { scope ->
         val engine = engine(scope)
         engine.start()
-        val one = CallbackErrorAlert("t", null, "test", "nothing")
+        val one = TorrentErrorAlert("t", null, errorMessage = "nothing")
         repeat(3) { engine.postAlert(one) }
         val taken = scope.async { engine.alertFlow.toList() }
         until("the first three") { engine.status().alertsWaiting == 0 }

@@ -13,13 +13,13 @@ import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 
 /** What a torrent tells its peers and its trackers about itself. */
 class DiscoveryRulesTest {
@@ -91,7 +91,7 @@ class DiscoveryRulesTest {
 
         // traffic is not possession: a piece that arrives corrupt leaves it as it was
         var failed = false
-        session.onAlert = { if ("hash" in it.message().lowercase()) failed = true }
+        session.links = EngineLinks(onAlert = { if ("hash" in it.message().lowercase()) failed = true })
         ScriptedPeer.seed(session, "10.0.0.1:1", done = { failed }) { ByteArray(it.length) { 1 } }
         assertTrue(session.bytesDownloaded >= 1000) // the last piece, which has only that much, may come first
         delay(20)
