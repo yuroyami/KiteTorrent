@@ -319,7 +319,7 @@ object BoolSettingDefaults {
         "proxy_send_host_in_connect",        // 84
         "disk_disable_copy_on_write",        // 85
         "allow_multiple_connections_per_pid",// 86
-    )
+    ).frozen()
 
     /**
      * Default values in index order, matching `bool_settings` in `settings_pack.cpp`.

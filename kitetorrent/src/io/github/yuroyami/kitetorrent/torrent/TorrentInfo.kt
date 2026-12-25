@@ -72,7 +72,10 @@ class TorrentInfo private constructor(
     val infoSize: Int get() = info.size
 
     /** A copy of [length] of the [infoBytes], beginning at [offset]. */
-    fun infoBytes(offset: Int, length: Int): ByteArray = info.copyOfRange(offset, offset + length)
+    fun infoBytes(offset: Int, length: Int): ByteArray {
+        if (offset < 0 || length < 0 || length > info.size - offset) throw IndexOutOfBoundsException("$length bytes at $offset of ${info.size}")
+        return info.copyOfRange(offset, offset + length)
+    }
 
     val name: String get() = storage.name
     val pieceLength: Int get() = storage.pieceLength

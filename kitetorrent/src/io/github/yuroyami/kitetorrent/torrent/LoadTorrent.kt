@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
+import io.github.yuroyami.kitetorrent.frozen
 
 /**
  * A torrent file as it was read: the [torrent], and the hints next to its info dictionary for whoever
@@ -101,8 +102,8 @@ object LoadTorrent {
         }
         return LoadedTorrent(
             torrent = ti,
-            trackers = trackers,
-            trackerTiers = tiers,
+            trackers = trackers.frozen(),
+            trackerTiers = tiers.frozen(),
             urlSeeds = ti.webSeeds,
             dhtNodes = ti.dhtNodes,
         )

@@ -44,7 +44,7 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
 
     @Volatile
     private var closed = false
-    private val channel = Channel<TorrentEvent>(capacity, BufferOverflow.DROP_OLDEST) { missed.update { it + 1 } }
+    private val channel = Mailbox<TorrentEvent>(capacity) { missed.update { it + 1 } }
 
     /**
      * What happens, in order. When several things happen at once, two observers can see them in a different
@@ -65,7 +65,7 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
         missed.getAndUpdate { 0 }.takeIf { it > 0 }?.let { TorrentEvent.Missed(it) }
 
     internal fun post(event: TorrentEvent) {
-        channel.trySend(event)
+        channel.post(event)
     }
 
     /** The torrent is over. What is in the buffer can still be taken. */
@@ -80,14 +80,6 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
         channel.close()
     }
 }
-
-/**
- * What comes next, or null at the end. Whoever is on `Dispatchers.Unconfined` would go on wherever it was
- * sent, which is inside the torrent with its locks held. So the waiting is done elsewhere.
- */
-internal suspend fun <T : Any> ReceiveChannel<T>.next(): T? =
-    (tryReceive().takeIf { it.isSuccess || it.isClosed } ?: withContext(Dispatchers.Default) { receiveCatching() })
-        .also { result -> result.exceptionOrNull()?.let { throw it } }.getOrNull()
 
 /** Hands the events of one torrent to all who observe it. Nothing here waits or runs foreign code. */
 internal class TorrentEvents {

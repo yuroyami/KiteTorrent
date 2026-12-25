@@ -23,7 +23,9 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -413,5 +415,23 @@ class FilesOnDiskTest {
             assertFailsWith<IllegalArgumentException> { session.applyResumeData(saved.copy(havePieces = Bitfield(3, true))) }
             assertEquals(0, session.numHave())
         }
+    }
+
+    /** The storage has given the files their names, and then the application does not want to go on. */
+    @Test
+    fun whoeverGivesUpKeepsTheOldNames() {
+        val saved = savedComplete()
+        val disk = FileDiskIo(torrent.storage, dir.path)
+        val givesUp = object : DiskIo by disk {
+            override suspend fun restoreNames(names: Map<Int, String>) {
+                disk.restoreNames(names)
+                if (names[0] == "new") throw CancellationException("enough")
+            }
+        }
+        session(givesUp) { session ->
+            assertFailsWith<CancellationException> { session.applyResumeData(saved.copy(renamedFiles = mapOf(0 to "new"))) }
+            assertEquals(emptyMap(), session.renamedFiles())
+        }
+        assertFalse(File(dir, "new").exists())
     }
 }

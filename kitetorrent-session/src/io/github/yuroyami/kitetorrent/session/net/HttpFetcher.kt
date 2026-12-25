@@ -10,6 +10,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpMethod
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -142,7 +144,8 @@ internal class HttpFetcher(
             currentCoroutineContext().ensureActive()
             throw IOException("the HttpClient is closed", e) // it says so as if we had been cancelled
         } finally {
-            own.cancel()
+            // Not cancelled, because if this is the last user of the connections, they would be too.
+            (own.coroutineContext[Job] as? CompletableJob)?.complete()
         }
     }
 

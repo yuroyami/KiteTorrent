@@ -286,7 +286,7 @@ class KiteTorrentEngine(
     // --- alert delivery (port of session_impl's alert_manager queue) ----------------
     private val alertsDropped = MutableStateFlow(0L)
     private val alertsWaiting = MutableStateFlow(0)
-    private val alerts = Channel<Alert>(ALERT_QUEUE_SIZE, BufferOverflow.DROP_OLDEST) {
+    private val alerts = Mailbox<Alert>(ALERT_QUEUE_SIZE) {
         alertsDropped.update { it + 1 }
         alertsWaiting.update { it - 1 }
     }
@@ -903,7 +903,7 @@ class KiteTorrentEngine(
         if ((a.category and mask) == 0) return // filtered out by alert_mask
         if (limits[a.type]?.allow() == false) return alertsDropped.update { it + 1 }
         alertsWaiting.update { it + 1 }
-        if (!alerts.trySend(a).isSuccess) alertsWaiting.update { it - 1 } // the engine is closed
+        if (!alerts.post(a)) alertsWaiting.update { it - 1 } // the engine is closed
     }
 
     /**
@@ -911,7 +911,7 @@ class KiteTorrentEngine(
      * queue is emptied; a fresh batch accumulates for the next call.
      */
     fun popAlerts(): List<Alert> = buildList {
-        while (size < ALERT_QUEUE_SIZE) add(alerts.tryReceive().getOrNull() ?: break)
+        while (size < ALERT_QUEUE_SIZE) add(alerts.poll() ?: break)
         alertsWaiting.update { it - size }
     }
 
@@ -1438,15 +1438,29 @@ class KiteTorrentEngine(
         attempt: Attempt,
         search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
     ): ByteArray? = coroutineScope {
-        val rest = Channel<HostPort>(MAX_DISCOVERED_PEERS)
+        val rest = PeersInTurn()
         val searching = launch {
-            search { peers -> for (peer in peers) rest.trySend(peer) }
-            rest.close()
+            search(rest::add)
+            rest.end()
         }
         val result = async {
             channelFlow {
-                repeat(MAX_METADATA_PEERS) {
-                    launch { for (peer in rest) fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it) } }
+                val turns = Semaphore(MAX_METADATA_PEERS)
+                val all = Semaphore(MAX_SLOW_METADATA_PEERS)
+                while (true) {
+                    all.acquire()
+                    turns.acquire()
+                    val peer = rest.next() ?: break
+                    launch {
+                        // Whoever takes long loses its turn to somebody else, but may still turn up.
+                        val turn = launch(start = CoroutineStart.UNDISPATCHED) { try { delay(METADATA_TURN_MS) } finally { turns.release() } }
+                        try {
+                            fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it) }
+                        } finally {
+                            turn.cancel()
+                            all.release()
+                        }
+                    }
                 }
             }.firstOrNull()
         }
@@ -2129,6 +2143,12 @@ class KiteTorrentEngine(
 
         /** The most peers taken from one [discoverPeers]. */
         private const val MAX_DISCOVERED_PEERS = 1000
+
+        /** How long a peer keeps others waiting that could be asked for metadata. */
+        private const val METADATA_TURN_MS = 2_000L
+
+        /** How many peers are asked for metadata at a time, with those that have had their turn. */
+        private const val MAX_SLOW_METADATA_PEERS = 50
         private const val MAX_MAGNET_NODES = 50
         private const val DHT_POLL_MS = 20L
         private const val MAX_LOOKUPS = 16

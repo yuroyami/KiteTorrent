@@ -15,8 +15,11 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.settings.BoolSettingDefaults
 import io.github.yuroyami.kitetorrent.settings.IntSettingDefaults
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import io.github.yuroyami.kitetorrent.settings.StringSetting
+import io.github.yuroyami.kitetorrent.settings.StringSettingDefaults
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import io.github.yuroyami.kitetorrent.torrent.LoadTorrent
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
@@ -218,9 +221,35 @@ class ImmutableValuesTest {
     @Test
     fun nobodyChangesTheDefaultsOfOthers() {
         val before = SettingsPack.defaults().let { pack -> buildMap { pack.forEach { name, value -> put(name, value) } } }
+        val names = SettingsPack.nameForSetting(StringSetting.USER_AGENT)
+        for (list in listOf(StringSettingDefaults.DEFAULTS, StringSettingDefaults.NAMES, IntSettingDefaults.NAMES, BoolSettingDefaults.NAMES)) ruin(list)
+        assertEquals(names, SettingsPack.nameForSetting(StringSetting.USER_AGENT))
         ruin(IntSettingDefaults.DEFAULTS)
         ruin(BoolSettingDefaults.DEFAULTS)
         val after = SettingsPack.defaults().let { pack -> buildMap { pack.forEach { name, value -> put(name, value) } } }
         assertEquals(before, after)
+    }
+
+    @Test
+    fun aLoadedTorrentStaysAsItIs() {
+        val file = Bencode.encode(Entry.dict().apply {
+            this["announce"] = Entry.of("http://t/a")
+            this["info"] = Entry.dict().apply {
+                this["length"] = Entry.of(5L)
+                this["name"] = Entry.of("n")
+                this["piece length"] = Entry.of(16384L)
+                this["pieces"] = Entry.of(ByteArray(20))
+            }
+        })
+        val loaded = LoadTorrent.loadTorrentBuffer(file)
+        ruin(loaded.trackers)
+        ruin(loaded.trackerTiers)
+        assertEquals(listOf("http://t/a") to listOf(0), loaded.trackers to loaded.trackerTiers)
+
+        assertContentEquals(loaded.torrent.infoBytes.copyOfRange(2, 5), loaded.torrent.infoBytes(2, 3))
+        for ((offset, length) in listOf(-1 to 1, 0 to -1, 10 to Int.MAX_VALUE, loaded.torrent.infoSize to 1)) {
+            assertFailsWith<IndexOutOfBoundsException> { loaded.torrent.infoBytes(offset, length) }
+        }
+        assertEquals(ResumeSnapshot(loaded.torrent), ResumeSnapshot(LoadTorrent.loadTorrent(file)))
     }
 }

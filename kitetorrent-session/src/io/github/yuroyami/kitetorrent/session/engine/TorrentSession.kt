@@ -914,8 +914,8 @@ class TorrentSession internal constructor(
         if (atp.renamedFiles.isEmpty()) return adoptNamedResumeDataLocked(atp, check, andPolicy)
         val names = disk.renamedFiles()
         val before = atp.renamedFiles.mapValues { (file, _) -> names[file] ?: torrent.files.getOrNull(file)?.path.orEmpty() }
-        disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
         try {
+            disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
             adoptNamedResumeDataLocked(atp, check, andPolicy)
         } catch (e: Exception) {
             withContext(NonCancellable) { links.failures.quietly(Area.STORAGE) { disk.restoreNames(before) } }

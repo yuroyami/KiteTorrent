@@ -23,8 +23,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
@@ -96,6 +98,38 @@ class OwnershipTest {
             assertEquals(1 to 0, factory.made.get() to factory.closed.get())
         }
         assertEquals(1, factory.closed.get())
+    }
+
+    /** Our requests share its connections. The last one that is over must not keep them from being closed. */
+    @Test
+    fun aBorrowedClientCanBeClosedDuringARequest() = engineTest { scope ->
+        val closed = AtomicInteger()
+        val asked = CompletableDeferred<Unit>()
+        val factory = object : HttpClientEngineFactory<HttpClientEngineConfig> {
+            override fun create(block: HttpClientEngineConfig.() -> Unit) = object : HttpClientEngineBase("waits") {
+                override val config = HttpClientEngineConfig()
+
+                @InternalAPI
+                override suspend fun execute(data: HttpRequestData): HttpResponseData {
+                    asked.complete(Unit)
+                    awaitCancellation()
+                }
+
+                override fun close() {
+                    closed.incrementAndGet()
+                    super.close()
+                }
+            }
+        }
+        val client = HttpClient(factory)
+        val engine = KiteTorrentEngine(scope, listenPort = 0, https = HttpsClient.borrowed(client), settings = localSettings())
+        engine.start()
+        val secure = testTorrent(data, listOf(listOf("https://127.0.0.1:1/announce")))
+        engine.addTorrent(secure, SpyDisk(secure))
+        asked.await()
+        client.close()
+        engine.close()
+        until("the end of the client") { closed.get() == 1 }
     }
 
     /** As often as an app starts and stops: nothing may be left of an engine that is closed. */

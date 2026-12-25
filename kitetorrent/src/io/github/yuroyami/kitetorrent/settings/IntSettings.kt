@@ -625,7 +625,7 @@ object IntSettingDefaults {
         "i2p_inbound_length_variance",    // 158
         "i2p_outbound_length_variance",   // 159
         "natpmp_lease_duration",          // 160
-    )
+    ).frozen()
 
     /**
      * Default values in index order, matching `int_settings` in `settings_pack.cpp`.

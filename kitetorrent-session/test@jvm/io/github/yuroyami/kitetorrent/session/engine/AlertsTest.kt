@@ -186,7 +186,7 @@ class AlertsTest {
             assertEquals("TCP" to taken.localPort, alert.socketType to alert.port)
             assertTrue(of(engine).none { it is ListenSucceededAlert })
         }
-        DatagramSocket(0).use { taken ->
+        DatagramSocket(portFreeForBoth()).use { taken ->
             val engine = engine(port = taken.localPort, utp = true)
             assertFailsWith<Exception> { engine.start() }
             val alert = await<ListenFailedAlert>(engine)
@@ -194,6 +194,10 @@ class AlertsTest {
             assertTrue(of(engine).none { it is ListenSucceededAlert }, "TCP was only open for a moment")
         }
     }
+
+    /** TCP and UDP have ports of their own, and the engine wants the same number for both. */
+    private fun portFreeForBoth(): Int = generateSequence { ServerSocket(0).use { it.localPort } }
+        .first { port -> runCatching { DatagramSocket(port).close() }.isSuccess }
 
     @Test
     fun theDht() = alerts {

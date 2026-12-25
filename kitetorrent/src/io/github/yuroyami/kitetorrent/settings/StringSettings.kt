@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.settings
 
 import io.github.yuroyami.kitetorrent.Version
+import io.github.yuroyami.kitetorrent.frozen
 
 /**
  * The string-typed session settings: port of `settings_pack::string_types`
@@ -86,7 +87,7 @@ object StringSettingDefaults {
         "peer_fingerprint",
         "dht_bootstrap_nodes",
         "natpmp_gateway",
-    )
+    ).frozen()
 
     /**
      * Default values in index order. `null` means "no default" (libtorrent stores a
@@ -107,7 +108,7 @@ object StringSettingDefaults {
         "-LT20C0-",                                  // peer_fingerprint (libtorrent 2.0, release C)
         "dht.libtorrent.org:25401",                  // dht_bootstrap_nodes
         "",                                          // natpmp_gateway
-    )
+    ).frozen()
 
     /** Number of string settings (= libtorrent's `num_string_settings`). */
     val COUNT: Int get() = NAMES.size

@@ -109,9 +109,9 @@ class ResumeSnapshot(
         isPaused, history, completeSent, trackerKey, unsupported,
     )
 
-    /** All of it, for the comparison. */
+    /** All of it, for the comparison. A [torrent] is the same as another with the same info-hashes. */
     private fun parts(): List<Any?> = listOf(
-        torrent, infoHashV1, infoHashV2, name, savePath, trackers, webSeeds, dhtNodes, peers, bannedPeers,
+        torrent?.id, infoHashV1, infoHashV2, name, savePath, trackers, webSeeds, dhtNodes, peers, bannedPeers,
         filePriorities, piecePriorities, havePieces, unfinishedPieces, renamedFiles, fileFingerprints, options,
         isPaused, history, completeSent, trackerKey, unsupported,
     )

@@ -18,7 +18,7 @@ package io.github.yuroyami.kitetorrent.peer
  * as a literal IPv4 or IPv6 address, and callers treat such hosts as opaque.
  *
  * @property bytes the address in network byte order: 4 bytes for IPv4, 16 for
- *   IPv6. The array is owned by this instance and must not be mutated.
+ *   IPv6. It is copied.
  */
 class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<PeerAddress> {
 
