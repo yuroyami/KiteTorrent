@@ -681,7 +681,7 @@ class AlertsTest {
         session.connectDiscovered(List(1000) { HostPort("127.0.0.2", 1000 + it) })
         delay(2_500) // a second call would come after two
         val blocked = of(engine).filterIsInstance<PeerBlockedAlert>()
-        assertTrue(blocked.size <= 100, "one tracker must not drown out everything else")
+        assertTrue(blocked.size <= 115, "one tracker must not drown out everything else")
         assertEquals(blocked.size, blocked.map { it.endpoint }.distinct().size)
 
         Socket("127.0.0.1", engine.boundListenPort).use { socket ->

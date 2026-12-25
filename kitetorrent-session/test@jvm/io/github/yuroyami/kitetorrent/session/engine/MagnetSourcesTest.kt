@@ -56,6 +56,8 @@ class MagnetSourcesTest {
         val peers = gone + HostPort("127.0.0.1", seeder.boundListenPort)
         val session = engine.addMagnet(link(), peers, configure = { it.copy(isPaused = true) }) { InMemoryDiskIo(it.storage) }
         assertEquals(torrent.id, session.id)
+        session.resume()
+        until("the download from the one that had the metadata", 20_000) { session.isSeeding() }
         engine.close()
         seeder.close()
     }

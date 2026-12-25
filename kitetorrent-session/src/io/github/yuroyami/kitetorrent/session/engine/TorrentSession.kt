@@ -360,7 +360,7 @@ public class TorrentSession internal constructor(
     private val pickRandom = Random.Default
 
     // settings_pack knobs (seconds-valued ones converted to ticks)
-    private val maxOutRequestQueue = settings.getInt(IntSetting.MAX_OUT_REQUEST_QUEUE)
+    private val maxOutRequestQueue = settings.getInt(IntSetting.MAX_OUT_REQUEST_QUEUE).coerceAtLeast(1)
     private val maxInRequestQueue = settings.getInt(IntSetting.MAX_ALLOWED_IN_REQUEST_QUEUE)
     private val requestQueueTimeSecs = settings.getInt(IntSetting.REQUEST_QUEUE_TIME)
     private val initialPickerThreshold = settings.getInt(IntSetting.INITIAL_PICKER_THRESHOLD)
@@ -1246,8 +1246,9 @@ public class TorrentSession internal constructor(
 
     private val blockedLimit = AlertLimit(MAX_BLOCKED_ALERTS, TimeSource.Monotonic)
 
+    /** If there are too many, the oldest give way, and of the new ones those at the end do. */
     private fun await(dials: List<Dial>) {
-        if (dials.isNotEmpty() && !ended) waiting.update { (it + dials).takeLast(MAX_QUEUED_DIALS) }
+        if (dials.isNotEmpty() && !ended) waiting.update { (it + dials.take(MAX_QUEUED_DIALS)).takeLast(MAX_QUEUED_DIALS) }
     }
 
     /** Take peers from [waiting] whenever there is room for one more. */
@@ -1880,16 +1881,17 @@ public class TorrentSession internal constructor(
     private fun startWebSeeds(scope: CoroutineScope) {
         val fetcher = links.fetcher ?: return
         val urls = webSeeds.distinct().take(MAX_WEB_SEEDS)
-        val timeoutMs = settings.getInt(IntSetting.URLSEED_TIMEOUT).coerceAtLeast(1) * 1000L
-        val connections = Semaphore(settings.getInt(IntSetting.MAX_WEB_SEED_CONNECTIONS).coerceAtLeast(1))
-        for (url in urls) scope.launch { runWebSeed(WebSeed(fetcher, url, torrent, timeoutMs), connections) }
+        val turns = Turns { settings.getInt(IntSetting.MAX_WEB_SEED_CONNECTIONS).coerceAtLeast(1) }
+        for (url in urls) scope.launch {
+            runWebSeed(WebSeed(fetcher, url, torrent) { settings.getInt(IntSetting.URLSEED_TIMEOUT).coerceAtLeast(1) * 1000L }, turns)
+        }
     }
 
     /**
      * One web seed as a peer that has everything and never chokes us. It takes a run of free
      * blocks from the picker, fetches it as one range, and hands the blocks in like a peer does.
      */
-    private suspend fun runWebSeed(seed: WebSeed, connections: Semaphore) {
+    private suspend fun runWebSeed(seed: WebSeed, turns: Turns) {
         val source = seed.url // identifies it in the picker, and to blame it for corrupt pieces
         var fails = 0
         var asked = emptyList<PieceBlock>()
@@ -1907,7 +1909,7 @@ public class TorrentSession internal constructor(
                 val first = blocks.first()
                 val data = try {
                     val length = blocks.sumOf(::blockLength)
-                    connections.withPermit { seed.fetchBlock(first.pieceIndex, first.blockIndex * blockSize, length) }
+                    turns.take { seed.fetchBlock(first.pieceIndex, first.blockIndex * blockSize, length) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1948,9 +1950,11 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** How long to leave a web seed alone after it has failed [fails] times in a row. */
-    internal fun webSeedRetrySecs(fails: Int): Long =
-        TrackerBackoff.nextDelaySecs(fails, retryIntervalSecs = settings.getInt(IntSetting.URLSEED_WAIT_RETRY))
+    /** How long to leave a web seed alone after it has failed [fails] times in a row: longer each time, up to an hour. */
+    internal fun webSeedRetrySecs(fails: Int): Long {
+        val first = settings.getInt(IntSetting.URLSEED_WAIT_RETRY).coerceAtLeast(1).toLong()
+        return (first * fails * fails).coerceAtMost(maxOf(first, TrackerBackoff.MAX_DELAY_SECS.toLong()))
+    }
 
     /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold [lock]. */
     private fun pickRunLocked(source: Any): List<PieceBlock> {
@@ -2095,7 +2099,7 @@ public class TorrentSession internal constructor(
 
     /** The live queue cap: end-game and snubbed peers trickle one block at a time. */
     private fun effectiveQueueSize(ctx: PeerContext): Int =
-        if (ctx.endgameMode || ctx.snubbed) 1 else ctx.desiredQueueSize
+        if (ctx.endgameMode || ctx.snubbed) 1 else minOf(ctx.desiredQueueSize, ctx.mostRequests)
 
     /**
      * Port of `peer_connection::snub_peer`. Flags the peer and drops its queue to one.
@@ -3431,7 +3435,7 @@ public class TorrentSession internal constructor(
         val stat = Stat()
 
         /** `m_desired_queue_size`: starts at 4 like upstream, then adapts. */
-        var desiredQueueSize: Int = 4
+        var desiredQueueSize: Int = minOf(4, maxOutRequestQueue)
 
         /** The most that this peer lets wait, as far as our own setting allows it. */
         var mostRequests: Int = maxOutRequestQueue

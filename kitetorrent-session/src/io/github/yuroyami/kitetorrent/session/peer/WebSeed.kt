@@ -90,7 +90,7 @@ internal class WebSeed internal constructor(
     private val fetcher: HttpFetcher,
     baseUrl: String,
     private val torrent: TorrentInfo,
-    private val timeoutMs: Long,
+    private val timeoutMs: () -> Long,
 ) {
     /**
      * A seed for use without an engine. Its URL is not trusted, so only public addresses are
@@ -104,7 +104,7 @@ internal class WebSeed internal constructor(
         torrent: TorrentInfo,
         allowPrivateAddresses: Boolean = false,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
-    ) : this(HttpFetcher(client, network = null) { UrlRules(publicOnly = !allowPrivateAddresses) }, baseUrl, torrent, timeoutMs)
+    ) : this(HttpFetcher(client, network = null) { UrlRules(publicOnly = !allowPrivateAddresses) }, baseUrl, torrent, { timeoutMs })
 
     /**
      * The seed URL, normalised once up-front the way libtorrent does in the
@@ -168,12 +168,13 @@ internal class WebSeed internal constructor(
 
     /** Fetch one [range], and accept nothing but exactly that range. */
     private suspend fun fetchRange(range: HttpRange): ByteArray {
+        val idle = timeoutMs()
         val answer = fetcher.fetch(
             range.url,
             Traffic.WEB_SEED,
             maxBytes = range.length.toInt(),
-            timeoutMs = timeoutMs * MAX_IDLE_TIMES,
-            idleTimeoutMs = timeoutMs,
+            timeoutMs = idle * MAX_IDLE_TIMES,
+            idleTimeoutMs = idle,
             headers = mapOf("Range" to range.rangeHeaderValue),
         )
         val matches = when (answer.status) {

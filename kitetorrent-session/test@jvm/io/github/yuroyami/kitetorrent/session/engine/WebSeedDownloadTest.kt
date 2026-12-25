@@ -62,7 +62,7 @@ class WebSeedDownloadTest {
             val network = NetworkRuntime(Dispatchers.IO)
             try {
                 val torrent = testTorrent(data)
-                WebSeed(HttpFetcher(null, network) { rules }, "http://127.0.0.1:${origin.port}/t.bin", torrent, 5000).fetchBlock(0, 500, 1000)
+                WebSeed(HttpFetcher(null, network) { rules }, "http://127.0.0.1:${origin.port}/t.bin", torrent) { 5000 }.fetchBlock(0, 500, 1000)
             } finally {
                 network.close()
             }
@@ -84,7 +84,7 @@ class WebSeedDownloadTest {
             }
             val network = NetworkRuntime(Dispatchers.IO)
             try {
-                val seed = WebSeed(HttpFetcher(null, network) { UrlRules(publicOnly = false) }, "http://127.0.0.1:${server.localPort}/t.bin", testTorrent(data), 700)
+                val seed = WebSeed(HttpFetcher(null, network) { UrlRules(publicOnly = false) }, "http://127.0.0.1:${server.localPort}/t.bin", testTorrent(data)) { 700 }
                 val start = System.nanoTime()
                 val result = runCatching { seed.fetchBlock(0, 500, 1000) }
                 if (!stalls) assertContentEquals(data.copyOfRange(500, 1500), result.getOrThrow())
@@ -126,18 +126,18 @@ class WebSeedDownloadTest {
                 HttpOrigin { HttpOrigin.ok(ByteArray(0), "302 Found", "Location: http://127.0.0.1:${target.port}/x") }.use { origin ->
                     val torrent = testTorrent(data)
                     val url = "http://127.0.0.1:${origin.port}/t.bin"
-                    WebSeed(HttpFetcher(null, network) { UrlRules(publicOnly = false) }, url, torrent, 5000).fetchBlock(0, 0, 10)
+                    WebSeed(HttpFetcher(null, network) { UrlRules(publicOnly = false) }, url, torrent) { 5000 }.fetchBlock(0, 0, 10)
                     assertEquals(1, target.requests.size)
 
                     // the rules let the first one pass and are strict from then on
                     var asked = 0
                     val rules = { UrlRules(publicOnly = asked++ > 0) }
-                    assertFails { WebSeed(HttpFetcher(null, network, rules = rules), url, torrent, 5000).fetchBlock(0, 0, 10) }
+                    assertFails { WebSeed(HttpFetcher(null, network, rules = rules), url, torrent) { 5000 }.fetchBlock(0, 0, 10) }
                     assertEquals(1, target.requests.size)
                 }
             }
             HttpOrigin { HttpOrigin.range(it, data) }.use { origin ->
-                assertFails { WebSeed(HttpFetcher(null, network) { UrlRules() }, "http://127.0.0.1:${origin.port}/t.bin", testTorrent(data), 5000).fetchBlock(0, 0, 10) }
+                assertFails { WebSeed(HttpFetcher(null, network) { UrlRules() }, "http://127.0.0.1:${origin.port}/t.bin", testTorrent(data)) { 5000 }.fetchBlock(0, 0, 10) }
                 assertEquals(0, origin.requests.size)
             }
         } finally {

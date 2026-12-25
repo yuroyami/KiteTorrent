@@ -11,7 +11,10 @@ public enum class SettingSupport {
     /** It has an effect at once, or the next time that it matters. */
     LIVE,
 
-    /** It has an effect on torrents that are added after it was set. */
+    /**
+     * It has an effect on torrents that are added after it was set. What comes before a torrent uses the
+     * new value at once: the handshake of a peer that calls us, and the search for the metadata of a magnet link.
+     */
     NEW_TORRENTS,
 
     /** It has an effect if it is set before the engine starts. */
@@ -95,6 +98,7 @@ public object EngineSettings {
 
     /** Settings without an effect where the engine does not do what the default says, and what it does. */
     private val instead = mapOf(
+        IntSetting.ALERT_QUEUE_SIZE to 4096,
         BoolSetting.ENABLE_LSD to false,
         BoolSetting.APPLY_IP_FILTER_TO_TRACKERS to false,
         BoolSetting.SUPPORT_SHARE_MODE to false,
@@ -127,11 +131,12 @@ public object EngineSettings {
 
     /**
      * The settings in [pack] that ask for something that the engine does not do, in numeric order. One
-     * that is set to what happens anyway is not among them.
+     * that is set to what happens anyway is not among them, and neither is a number or a text that is the
+     * default of libtorrent, although the engine may do something else: nobody chooses the default to get something.
      */
     public fun ignoredIn(pack: SettingsPack): List<Int> = buildList {
         pack.forEach { name, value ->
-            if (supportOf(name) == SettingSupport.NONE && value != (instead[name] ?: defaultOf(name))) add(name)
+            if (supportOf(name) == SettingSupport.NONE && value != instead[name] && (value is Boolean && name in instead || value != defaultOf(name))) add(name)
         }
     }
 

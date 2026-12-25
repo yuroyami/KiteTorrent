@@ -41,6 +41,7 @@ class EngineSettingsTest {
                 SettingType.isInt(name) -> {
                     assertFalse(ignores(name, unset.getInt(name)), text)
                     assertEquals(!isKnown, ignores(name, unset.getInt(name) + 1), text)
+                    if (name == IntSetting.ALERT_QUEUE_SIZE) assertFalse(ignores(name, KiteTorrentEngine.ALERT_QUEUE_SIZE), "that is what it is")
                 }
                 else -> {
                     assertFalse(ignores(name, unset.getString(name)), text)

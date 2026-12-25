@@ -19,6 +19,7 @@ import io.github.yuroyami.kitetorrent.settings.StringSetting
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,6 +107,30 @@ class NetworkSettingsTest {
         }
         assertEquals(1, most(1))
         assertTrue(most(3) > 1)
+    }
+
+    @Test
+    fun bothChangesReachAWebSeedThatIsInUse() = engineTest { scope ->
+        val isStuck = AtomicBoolean(true)
+        val now = AtomicInteger()
+        val most = AtomicInteger()
+        HttpOrigin { request ->
+            most.accumulateAndGet(now.incrementAndGet(), ::maxOf)
+            Thread.sleep(if (isStuck.get()) 8_000 else 300)
+            now.decrementAndGet()
+            HttpOrigin.range(request, data)
+        }.use { origin ->
+            val engine = engine(scope) { setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 1); setInt(IntSetting.URLSEED_TIMEOUT, 2); setInt(IntSetting.URLSEED_WAIT_RETRY, 1) }
+            engine.start()
+            val torrent = testTorrent(data, webSeeds = List(3) { "http://127.0.0.1:${origin.port}/$it.bin" })
+            val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            until("the first try") { now.get() == 1 }
+            engine.applySettings(SettingsPack().apply { setInt(IntSetting.URLSEED_TIMEOUT, 20); setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 3) })
+            until("a second one next to it", 15_000) { most.get() > 1 }
+            isStuck.set(false)
+            until("the download", 20_000) { session.isSeeding() }
+            engine.close()
+        }
     }
 
     @Test
@@ -199,6 +224,19 @@ class NetworkSettingsTest {
         assertEquals(1 to 0, connections(scope, called = off(BoolSetting.ENABLE_INCOMING_UTP)))
         assertEquals(0 to 0, connections(scope, off(BoolSetting.ENABLE_INCOMING_UTP), off(BoolSetting.ENABLE_OUTGOING_TCP)))
         assertEquals(0 to 0, connections(scope, off(BoolSetting.ENABLE_INCOMING_TCP), off(BoolSetting.ENABLE_OUTGOING_UTP)))
+    }
+
+    @Test
+    fun utpCanBeSwitchedOnLater() = engineTest { scope ->
+        val off: SettingsPack.() -> Unit = { setBool(BoolSetting.ENABLE_OUTGOING_UTP, false); setBool(BoolSetting.ENABLE_INCOMING_UTP, false) }
+        val torrent = testTorrent(data)
+        val engines = List(2) { engine(scope, utp = true, change = off).also { it.start() } }
+        val sessions = engines.map { it.addTorrent(torrent, InMemoryDiskIo(torrent.storage)) }
+        engines[0].applySettings(SettingsPack().apply { setBool(BoolSetting.ENABLE_INCOMING_UTP, true) })
+        engines[1].applySettings(SettingsPack().apply { setBool(BoolSetting.ENABLE_OUTGOING_UTP, true) })
+        sessions[1].connect(listOf(HostPort("127.0.0.1", engines[0].boundListenPort)))
+        until("a connection over uTP") { engines[0].numUtpStreams() == 1 }
+        engines.forEach { it.close() }
     }
 
     @Test

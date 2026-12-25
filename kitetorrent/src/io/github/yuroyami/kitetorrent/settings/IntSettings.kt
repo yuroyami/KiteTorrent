@@ -62,7 +62,7 @@ public object IntSetting {
     /** Not used by the engine. HTTP request pipelining depth for url/http seeds. */
     public const val URLSEED_PIPELINE_SIZE: Int = B + 12
 
-    /** Seconds to leave a web seed alone after it failed. It gets longer if it fails again. */
+    /** Seconds to leave a web seed alone after it failed. It gets longer if it fails again: 4 times that, 9 times and so on, up to an hour. */
     public const val URLSEED_WAIT_RETRY: Int = B + 13
 
     /** Not used by the engine. Upper limit on simultaneously open files this session keeps. */

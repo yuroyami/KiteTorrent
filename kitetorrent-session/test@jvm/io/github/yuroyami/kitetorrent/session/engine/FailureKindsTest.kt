@@ -209,6 +209,12 @@ class FailureKindsTest {
         engine.minLeaseRefreshMs = 100
         engine.start()
         until("two failures", 20_000) { (engine.failures.value[Area.PORT_MAPPING]?.count ?: 0) >= 2 }
+        assertTrue(engine.status().upnp.state != PartState.OFF)
         engine.close()
+        val without = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setBool(BoolSetting.ENABLE_UPNP, false) })
+        without.start()
+        delay(3_000)
+        assertEquals(PartState.OFF to null, without.status().upnp.state to without.failures.value[Area.PORT_MAPPING])
+        without.close()
     }
 }

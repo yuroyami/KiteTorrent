@@ -45,7 +45,7 @@ class InboundFloodTest {
         Socket("127.0.0.1", engine.boundListenPort).use { good ->
             good.getOutputStream().write(Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(4), Handshake.defaultReserved()).encode())
             until("the good peer") { engine.torrents().single().numPeers() == 1 }
-            assertEquals(0, engine.inboundGate.size, "it has left the gate")
+            until("it to leave the gate, right after that") { engine.inboundGate.size == 0 }
         }
         sockets.forEach { it.close() }
         engine.close()

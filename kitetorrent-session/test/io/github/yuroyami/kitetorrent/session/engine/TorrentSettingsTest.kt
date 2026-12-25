@@ -171,8 +171,9 @@ class TorrentSettingsTest {
     @Test
     @Proves(IntSetting.URLSEED_WAIT_RETRY)
     fun aWebSeedThatFailedIsLeftAloneForSoLong() {
-        fun wait(seconds: Int) = with({ setInt(IntSetting.URLSEED_WAIT_RETRY, seconds) }) { it.webSeedRetrySecs(1) }
-        assertEquals(500L, wait(500))
-        assertTrue(wait(1) < 30)
+        fun wait(seconds: Int) = with({ setInt(IntSetting.URLSEED_WAIT_RETRY, seconds) }) { session -> listOf(1, 2, 3, 100_000).map(session::webSeedRetrySecs) }
+        assertEquals(listOf<Long>(1, 4, 9, 3600), wait(1))
+        assertEquals(listOf<Long>(500, 2000, 3600, 3600), wait(500))
+        assertEquals(listOf<Long>(5000, 5000, 5000, 5000), wait(5000))
     }
 }

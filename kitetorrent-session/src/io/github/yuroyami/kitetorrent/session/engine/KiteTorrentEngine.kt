@@ -21,6 +21,8 @@ import io.github.yuroyami.kitetorrent.alert.MetadataFailedAlert
 import io.github.yuroyami.kitetorrent.alert.MetadataReceivedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBlockReason
 import io.github.yuroyami.kitetorrent.alert.PeerBlockedAlert
+import io.github.yuroyami.kitetorrent.alert.PeerDisconnectedAlert
+import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapTransport
@@ -127,6 +129,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -291,9 +294,13 @@ public class KiteTorrentEngine(
         alertsWaiting.update { it - 1 }
     }
 
-    /** The alerts that anybody can cause without having to be a peer of ours, each kind with a limit of its own. */
+    /**
+     * The alerts that anybody can cause, if only by calling and hanging up again, each kind with a limit
+     * of its own. All of them together leave room in the queue for the rest.
+     */
     private val limits = listOf(
-        PeerBlockedAlert.ALERT_TYPE, IncomingConnectionAlert.ALERT_TYPE, DhtGetPeersAlert.ALERT_TYPE, DhtAnnounceAlert.ALERT_TYPE,
+        PeerBlockedAlert.ALERT_TYPE, IncomingConnectionAlert.ALERT_TYPE, PeerConnectAlert.ALERT_TYPE, PeerDisconnectedAlert.ALERT_TYPE,
+        DhtGetPeersAlert.ALERT_TYPE, DhtAnnounceAlert.ALERT_TYPE,
     ).associateWith { AlertLimit(MAX_ALERTS_OF_STRANGERS, timeSource) }
 
     /** How many alerts were lost so far, because nobody took them with [popAlerts] in time or strangers caused too many. */
@@ -477,7 +484,8 @@ public class KiteTorrentEngine(
         sharedUdp?.let { alertListening(it.localPort, "UDP") }
         val shared = sharedUdp ?: return
         rerouteUdp()
-        if (wantsUtp()) {
+        // Also when both directions are switched off for now, because either can be switched on at any time.
+        if (enableUtp) {
             utpManager = UtpSocketManager(shared, services).also { mgr ->
                 mgr.onIncomingConnection = { stream -> acceptUtpPeer(mgr, stream) }
                 mgr.acceptsIncoming = { settings.getBool(BoolSetting.ENABLE_INCOMING_UTP) }
@@ -510,13 +518,11 @@ public class KiteTorrentEngine(
         }
     }
 
-    private fun wantsUtp() = enableUtp && (settings.getBool(BoolSetting.ENABLE_INCOMING_UTP) || settings.getBool(BoolSetting.ENABLE_OUTGOING_UTP))
-
     private fun wantsDht() = enableDht && settings.getBool(BoolSetting.ENABLE_DHT)
 
     /** Bind TCP, unless we are anonymous, and UDP if anything needs it, both to one port. */
     private suspend fun bindListenSockets(services: CoroutineScope) {
-        val needsUdp = wantsUtp() || wantsDht()
+        val needsUdp = enableUtp || wantsDht()
         var triesLeft = if (listenPort == 0 && needsUdp) MAX_PORT_TRIES else 1
         while (true) {
             // anonymous_mode: refuse to even open a listen socket (no inbound, no identifying port).
@@ -919,11 +925,14 @@ public class KiteTorrentEngine(
      * The alerts as they come, instead of [popAlerts]. Each alert goes to one taker only, so collect
      * this in one place. It ends when the engine is closed and the last alert was taken.
      */
-    public val alertFlow: Flow<Alert> = flow {
-        while (true) {
-            val alert = alerts.next() ?: break
-            alertsWaiting.update { it - 1 }
-            emit(alert)
+    public val alertFlow: Flow<Alert> = object : Flow<Alert> {
+        // Not `flow { }`: that looks again whether the collector is cancelled, and the alert would be lost.
+        override suspend fun collect(collector: FlowCollector<Alert>) {
+            while (true) {
+                val alert = alerts.next() ?: break
+                alertsWaiting.update { it - 1 }
+                collector.emit(alert)
+            }
         }
     }
 
@@ -1388,8 +1397,8 @@ public class KiteTorrentEngine(
         val id = TorrentId(magnet.infoHashV1, magnet.infoHashV2)
         val fromDht = MutableStateFlow(emptySet<HostPort>())
         val fromElsewhere = MutableStateFlow(emptySet<HostPort>())
-        val torrent = try {
-            val infoBytes = onThisRoute {
+        val (torrent, source) = try {
+            val metadata = onThisRoute {
                 fromDht.value = emptySet()
                 fromElsewhere.value = emptySet()
                 fetchMetadata(wireHash, verifyHash, attempt) { onNew ->
@@ -1400,11 +1409,11 @@ public class KiteTorrentEngine(
                     }
                 }
             }
-            if (infoBytes == null) {
+            if (metadata == null) {
                 val isAnyone = fromDht.value.isNotEmpty() || fromElsewhere.value.isNotEmpty()
                 throw EngineException(if (isAnyone) EngineException.Reason.NO_METADATA else EngineException.Reason.NO_PEERS, attempt.failures)
             }
-            TorrentInfo.fromInfoDict(infoBytes, magnet.trackers.map(::listOf))
+            TorrentInfo.fromInfoDict(metadata.first, magnet.trackers.map(::listOf)) to metadata.second
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1412,14 +1421,20 @@ public class KiteTorrentEngine(
             throw e
         }
         postAlert(MetadataReceivedAlert(torrent.name, torrent.id))
+        // They have the data too, first of all the one that had the metadata, which need not be among those
+        // that we kept. That a torrent is private shows only now, and then the DHT does not count.
+        val peers = when {
+            torrent.isPrivate && source !in fromElsewhere.value -> fromElsewhere.value
+            torrent.isPrivate -> setOf(source) + fromElsewhere.value
+            else -> setOf(source) + fromElsewhere.value + fromDht.value
+        }.toList()
         return addTorrent(
             configure(
                 TorrentAddSpec(
                     torrent, diskFactory,
                     webSeeds = magnet.webSeeds,
                     dhtNodes = magnet.dhtNodes,
-                    // They have the data too. That a torrent is private shows only now, and then the DHT does not count.
-                    peers = (if (torrent.isPrivate) fromElsewhere.value else fromElsewhere.value + fromDht.value).toList(),
+                    peers = peers,
                     filePriorities = magnet.selectOnly?.let { wanted -> List(torrent.numFiles) { if (it in wanted) DownloadPriority.DEFAULT_PRIORITY else DownloadPriority.DONT_DOWNLOAD } },
                 ),
             ),
@@ -1439,7 +1454,7 @@ public class KiteTorrentEngine(
         verifyHash: Digest,
         attempt: Attempt,
         search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
-    ): ByteArray? = coroutineScope {
+    ): Pair<ByteArray, HostPort>? = coroutineScope {
         val rest = PeersInTurn()
         val searching = launch {
             search(rest::add)
@@ -1457,7 +1472,7 @@ public class KiteTorrentEngine(
                         // Whoever takes long loses its turn to somebody else, but may still turn up.
                         val turn = launch(start = CoroutineStart.UNDISPATCHED) { try { delay(METADATA_TURN_MS) } finally { turns.release() } }
                         try {
-                            fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it) }
+                            fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it to peer) }
                         } finally {
                             turn.cancel()
                             all.release()
@@ -2170,8 +2185,8 @@ public class KiteTorrentEngine(
         /** How many alerts are kept for [popAlerts], libtorrent's `alert_queue_size`. */
         internal const val ALERT_QUEUE_SIZE = 4096
 
-        /** How many alerts of one kind that strangers can cause are taken in a minute. */
-        private const val MAX_ALERTS_OF_STRANGERS = 1000
+        /** How many alerts of one kind that strangers can cause are taken at once, and in a minute after that. */
+        internal const val MAX_ALERTS_OF_STRANGERS = 300
         private const val MAX_PROXY_RETRY_MS = 60_000L
         private const val NAT_TEARDOWN_TIMEOUT_MS = 5_000L
 

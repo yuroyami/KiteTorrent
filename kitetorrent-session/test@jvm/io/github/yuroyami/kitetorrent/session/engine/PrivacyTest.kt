@@ -396,6 +396,19 @@ class PrivacyTest {
 
     @Test
     @Proves(BoolSetting.SSRF_MITIGATION)
+    fun aTrackerOnThisMachineMayBeAllowed() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce(byteArrayOf(5, 6, 7, 1, 0, 99)) }.use { tracker ->
+            for (isStrict in listOf(true, false)) {
+                val engine = engine(scope) { setBool(BoolSetting.SSRF_MITIGATION, isStrict) }
+                engine.start()
+                val found = engine.discoverPeers(testTorrent(data).infoHashV1!!, listOf("http://127.0.0.1:${tracker.port}/scrape-me/other"))
+                assertEquals(if (isStrict) 0 else 1, found.peers.size)
+                engine.close()
+            }
+        }
+    }
+
+    @Test
     fun peersFromStrangersAreNotOnThisMachine() = engineTest { scope ->
         val bad = byteArrayOf(127, 0, 0, 1, 0, 99)
         val badToo = byteArrayOf(169.toByte(), 254.toByte(), 1, 1, 0, 99)

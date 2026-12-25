@@ -162,6 +162,6 @@ public object ProxyType {
     /** HTTP proxy requiring username/password authorization. */
     public const val HTTP_PW: Int = 5
 
-    /** Internal i2p SAM-bridge proxy. */
+    /** Internal i2p SAM-bridge proxy. The engine refuses it, because it has no I2P. */
     public const val I2P_PROXY: Int = 6
 }

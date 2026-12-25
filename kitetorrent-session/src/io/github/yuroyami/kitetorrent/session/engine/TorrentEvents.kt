@@ -7,8 +7,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -51,13 +51,16 @@ public class TorrentObserver internal constructor(capacity: Int, private val lea
      * order, and [TorrentEvent.PieceVerified] can come after the state that it led to. It ends when the observer or the torrent is closed. Collect it once, in a
      * coroutine of yours: an exception in there is yours too.
      */
-    public val events: Flow<TorrentEvent> = flow {
-        while (true) {
-            val event = channel.next() ?: break
-            if (closed) break
-            reportMissed()?.let { emit(it) }
-            if (closed) break // that may have been too much for them
-            emit(event)
+    public val events: Flow<TorrentEvent> = object : Flow<TorrentEvent> {
+        // Not `flow { }`: that looks again whether the collector is cancelled, and the event would be lost.
+        override suspend fun collect(collector: FlowCollector<TorrentEvent>) {
+            while (true) {
+                val event = channel.next() ?: break
+                if (closed) break
+                reportMissed()?.let { collector.emit(it) }
+                if (closed) break // that may have been too much for them
+                collector.emit(event)
+            }
         }
     }
 

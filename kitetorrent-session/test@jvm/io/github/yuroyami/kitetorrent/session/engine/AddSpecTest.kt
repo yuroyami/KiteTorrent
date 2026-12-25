@@ -8,6 +8,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
+import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
@@ -16,7 +17,11 @@ import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.net.bindTcp
+import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
@@ -39,6 +44,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -575,6 +581,32 @@ class AddSpecTest {
         val refused = assertFailsWith<TorrentException> { engine.addTorrent(TorrentAddSpec(secured, { error("no files for it") })) }
         assertEquals(LibtorrentError.REQUIRES_SSL_CONNECTION, refused.error)
         assertTrue(engine.torrents().isEmpty())
+
+        // From a magnet link it shows only when the metadata is here. There is a peer that sends it in the clear.
+        val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${secured.infoHashV1!!.toHex()}")
+        val network = NetworkRuntime(Dispatchers.IO)
+        val server = network.bindTcp(0, "127.0.0.1")
+        val serving = scope.launch {
+            val peer = PeerConnection(server.accept().asByteStream(), secured.wireInfoHash(), ScriptedPeer.peerId(1), numPieces = 0)
+            peer.performHandshake()
+            peer.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build(metadataSize = secured.infoBytes.size.toLong()))
+            peer.receiveLoop { message ->
+                val asked = (message as? PeerMessage.Extended)?.takeIf { it.extId == ExtensionHandshake.UT_METADATA_ID }?.let { UtMetadata.parse(it.payload) }
+                if (asked != null) peer.sendExtended(ExtensionHandshake.UT_METADATA_ID, UtMetadata.encodeData(asked.piece, secured.infoBytes.size.toLong(), secured.infoBytes))
+            }
+        }
+        val refusedToo = assertFailsWith<TorrentException> { engine.addMagnet(magnet, listOf(HostPort("127.0.0.1", server.localPort))) { error("no files for it") } }
+        assertEquals(LibtorrentError.REQUIRES_SSL_CONNECTION, refusedToo.error)
+        serving.cancel()
+        server.close()
+        network.close()
         engine.close()
+    }
+
+    @Test
+    fun anEmptyCertificateIsNone() {
+        val info = torrent().infoBytes
+        val withKey = info.copyOf(info.size - 1) + "8:ssl-cert0:e".encodeToByteArray()
+        assertEquals(null, TorrentInfo.fromInfoDict(withKey).sslCertificate)
     }
 }

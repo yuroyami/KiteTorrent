@@ -105,6 +105,13 @@ class NegotiatedMessagesTest {
 
     @Test
     @Proves(IntSetting.MAX_OUT_REQUEST_QUEUE)
+    fun soManyRequestsWaitAtAPeer() = runBlocking {
+        for (most in 1..3) empty(SettingsPack().apply { setInt(IntSetting.MAX_OUT_REQUEST_QUEUE, most) }) { session ->
+            assertEquals(most, ScriptedPeer.run(session, PeerMessage.HaveAll, PeerMessage.Unchoke).requests().size)
+        }
+    }
+
+    @Test
     fun aSuggestedPieceIsRequestedFirst() = runBlocking {
         for (wanted in 0 until pieces) empty(oneAtATime()) { session ->
             val answer = ScriptedPeer.run(session, PeerMessage.HaveAll, PeerMessage.Suggest(wanted), PeerMessage.Unchoke)

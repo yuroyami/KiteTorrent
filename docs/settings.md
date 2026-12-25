@@ -17,6 +17,8 @@ for (key in engine.applySettings(pack)) {
 }
 ```
 
+*For torrents added later* has an exception. What comes before a torrent uses the new value at once: the handshake of a peer that calls us, and the search for the metadata of a magnet link.
+
 In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOUT`.
 
 <!-- settings.py begins here -->
@@ -38,7 +40,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_out_request_queue` | int | for torrents added later | The most requests that wait at a peer, whatever `REQUEST_QUEUE_TIME` asks for. |
 | `peer_timeout` | int | for torrents added later | Seconds of peer-connection inactivity before timing it out (protocol: 120). |
 | `urlseed_timeout` | int | at once | Like `PEER_TIMEOUT` but for url-seeds (usually lower). |
-| `urlseed_wait_retry` | int | at once | Seconds to leave a web seed alone after it failed. It gets longer if it fails again. |
+| `urlseed_wait_retry` | int | at once | Seconds to leave a web seed alone after it failed. It gets longer if it fails again: 4 times that, 9 times and so on, up to an hour. |
 | `max_failcount` | int | for torrents added later | How often to call a peer again that cannot be reached, or hangs up. |
 | `min_reconnect_time` | int | for torrents added later | Seconds to wait before reconnecting (multiplied by failcount). |
 | `peer_connect_timeout` | int | for torrents added later | Seconds after initiating a connection before it times out. |
@@ -157,7 +159,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `mixed_mode_algorithm` | int |  | TCP-vs-uTP bandwidth balancing mode; see `MixedModeAlgorithm`. |
 | `listen_queue_size` | int |  | Backlog passed to `listen()` for the listen socket. |
 | `torrent_connect_boost` | int |  | Peers connected immediately on the first tracker response (<= 255). |
-| `alert_queue_size` | int |  | Max alerts queued internally before new alerts are dropped. |
+| `alert_queue_size` | int | 4096 | Max alerts queued internally before new alerts are dropped. |
 | `max_metadata_size` | int |  | Max bytes accepted by the metadata (magnet) extension. |
 | `hashing_threads` | int |  | Disk I/O threads dedicated to piece-hash verification (full checks). |
 | `checking_mem_usage` | int |  | Outstanding 16 KiB blocks while checking torrents. |

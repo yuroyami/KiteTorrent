@@ -265,7 +265,7 @@ public class TorrentInfo private constructor(
                 comment = root.dictFindString("comment").takeIf { it.isValid }?.stringValue(),
                 createdBy = root.dictFindString("created by").takeIf { it.isValid }?.stringValue(),
                 creationDate = root.dictFindInt("creation date").takeIf { it.isValid }?.intValue(),
-                sslCertificate = info.dictFindStringBytes("ssl-cert")?.decodeToString(),
+                sslCertificate = info.dictFindStringBytes("ssl-cert")?.takeIf { it.isNotEmpty() }?.decodeToString(),
                 info = infoBytes,
                 pieceLayers = if (hasV2) parsePieceLayers(root, storage, needsPieceLayers) else emptyMap(),
             )
