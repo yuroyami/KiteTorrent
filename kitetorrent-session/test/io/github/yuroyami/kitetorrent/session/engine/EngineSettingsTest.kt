@@ -53,7 +53,7 @@ class EngineSettingsTest {
     }
 
     @Test
-    fun theEngineSaysWhatItDoesNotDo() = runBlocking {
+    fun theEngineSaysWhatItDoesNotDo(): Unit = runBlocking {
         val engine = KiteTorrentEngine(this, listenPort = 0, settings = SettingsPack().apply {
             setBool(BoolSetting.ENABLE_UPNP, false)
             setBool(BoolSetting.ENABLE_LSD, true) // the default, but there is none

@@ -186,34 +186,10 @@ public class FileDiskIo internal constructor(
 
     // --- pieces ------------------------------------------------------------------------------
 
-    /**
-     * Call [action] for each part of a range of the torrent that lies in one file, without the ones
-     * in pad files. [at] is where the part begins within the range.
-     */
-    private inline fun forEachSegment(
-        piece: Int, offset: Int, length: Int,
-        action: (file: Int, fileOffset: Long, at: Int, length: Int) -> Unit,
-    ) {
-        val start = piece.toLong() * storage.pieceLength + offset
-        var file = storage.fileAt(start)
-        var at = 0
-        while (at < length) {
-            check(file < storage.numFiles) { "$length bytes at $offset of piece $piece are outside all files" }
-            val entry = storage.files[file]
-            val fileOffset = start + at - entry.offset
-            val n = minOf(entry.size - fileOffset, (length - at).toLong()).toInt()
-            if (n > 0) {
-                if (!entry.isPadFile) action(file, fileOffset, at, n)
-                at += n
-            }
-            file++
-        }
-    }
-
     private suspend fun readInto(piece: Int, offset: Int, into: ByteArray, intoOffset: Int, length: Int) {
         // the buffer may have been used before, and nobody reads the pad files
         into.fill(0, intoOffset, intoOffset + length)
-        forEachSegment(piece, offset, length) { file, fileOffset, at, n ->
+        storage.forEachSegment(piece, offset, length) { file, fileOffset, at, n ->
             if (excluded[file]) readExcluded(piece, offset + at, file, fileOffset, into, intoOffset + at, n)
             else readFile(file, fileOffset, into, intoOffset + at, n)
         }
@@ -244,7 +220,7 @@ public class FileDiskIo internal constructor(
         storage.requireBlockRange(piece, offset, data.size)
         shared {
             if (!emptyFilesMade) makeEmptyFiles()
-            forEachSegment(piece, offset, data.size) { file, fileOffset, at, n ->
+            storage.forEachSegment(piece, offset, data.size) { file, fileOffset, at, n ->
                 if (excluded[file]) partLock.withLock { part.write(root, piece, offset + at, data, at, n) }
                 else writeFile(file, fileOffset, data, at, n)
             }
@@ -279,7 +255,7 @@ public class FileDiskIo internal constructor(
         partLock.withLock {
             BooleanArray(storage.numPieces) { piece ->
                 var all = true
-                forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, at, n ->
+                storage.forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, at, n ->
                     if (sizes[file] < fileOffset + n && !(excluded[file] && part.runAt(piece, at, n) == n)) all = false
                 }
                 all
@@ -342,7 +318,7 @@ public class FileDiskIo internal constructor(
         val taken = HashMap<Int, ArrayList<IntRange>>()
         val buffer = ByteArray(HASH_BUFFER_SIZE)
         for (piece in part.pieces) {
-            forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, start, length ->
+            storage.forEachSegment(piece, 0, storage.pieceSize(piece)) { file, fileOffset, start, length ->
                 if (!excludedNow[file]) {
                     var at = 0
                     while (at < length) {
@@ -478,7 +454,7 @@ public class FileDiskIo internal constructor(
         internal const val DEFAULT_MAX_OPEN_FILES = 40
 
         /** A multiple of the block size, so that no block is split. */
-        private const val HASH_BUFFER_SIZE = 256 * 1024
+        internal const val HASH_BUFFER_SIZE = 256 * 1024
     }
 }
 

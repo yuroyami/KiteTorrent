@@ -16,7 +16,7 @@ import kotlinx.coroutines.runBlocking
 class EngineConsumerTest {
     @Test
     fun anEngineStartsAndCloses() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val settings = SettingsPack().apply {
             setBool(BoolSetting.ENABLE_UPNP, false)
             setBool(BoolSetting.ENABLE_NATPMP, false)

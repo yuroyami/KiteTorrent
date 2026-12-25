@@ -12,8 +12,39 @@ The split follows one hard line: anything that is pure computation lives in the 
 | **iOS arm64** | yes | yes |
 | **iOS Simulator** (arm64) | yes | yes |
 | **iOS x64** (Simulator) | yes | yes |
-| **Kotlin/JVM** (Java 21 or later) | yes | yes |
+| **Kotlin/JVM** | yes | yes |
 | **Kotlin/JS** (IR, browser and Node) | yes | no |
+
+## What your build needs
+
+| | At least |
+|---|---|
+| Java, to run it on Kotlin/JVM | 11 |
+| Android, on the device | 5.0 (API level 21) |
+| Android, `compileSdk` | nothing. The artifacts do not set one. |
+| Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5 |
+| Kotlin compiler, for Kotlin/JVM and Android | 2.4, which can read what 2.5 writes |
+| iOS | what Kotlin/Native 2.5 supports |
+| Node, for Kotlin/JS | 20 |
+
+Any build tool that reads Gradle module metadata or Maven POMs can use the artifacts. Before a release, `release.py` checks that no class in them needs a newer Java than the one in this table. A higher number here is a change that [Versions and compatibility](compatibility.md) describes.
+
+## How each target is tested
+
+A target in the first table compiles and is published. That is not the same as proven, so this is what runs on each one:
+
+| | Shared tests | Tests with real sockets and files | An app that uses the library |
+|---|---|---|---|
+| **Kotlin/JVM** | all | all | the tests in `consumer/`, also from Java |
+| **Android** | all, on the build machine | all, on the build machine, with substitutes for a few calls to the system | the sample app is built, but has not been run on a device |
+| **iOS** | written, but the project has not run them since they were last changed | written: two engines that exchange a torrent, files, a full disk. Not run either. | `consumer/` compiles |
+| **Kotlin/JS** | all of the core, in Node and Chrome | none, there are none | the tests in `consumer/`, in Node |
+
+So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). A device lab does not exist, and no tests run by themselves when the code changes.
+
+[Android and iOS apps](mobile.md) says what an app has to bring: permissions, places for files, and what happens in the background.
+
+## Dependencies
 
 The core depends on `kotlin-stdlib` and nothing else. The session adds `kotlinx.coroutines`, `ktor-network`, and `kotlinx-io`.
 
@@ -25,7 +56,7 @@ KiteTorrent is a library for Kotlin code, and the target names say so.
 
 **JavaScript and TypeScript.** The Kotlin/JS artifact is for Kotlin/JS projects. It exports nothing to plain JavaScript, has no TypeScript definitions and is not on npm. For those, export what you need from a Kotlin/JS module of your own with `@JsExport`.
 
-**Swift.** The Apple targets are Kotlin libraries as well. Put them into a framework of your own shared module, and call that from Swift.
+**Swift.** The Apple targets are Kotlin libraries as well, and the project publishes no frameworks. Put both artifacts into *one* framework of your own shared module, with a small class that Swift calls. With a framework for each, `TorrentInfo` would exist twice, and Swift could not pass one to the other.
 
 ## Why the boundary exists
 
@@ -117,7 +148,7 @@ None of these is planned. If you need one of them, please [open an issue](https:
 
 ## Disk I/O
 
-The session reads and writes piece data through the `DiskIo` interface. It is a suspending contract: `read`, `write`, `hashPiece`, `flush`, `close`, and friends. Two implementations ship in the session module.
+The session reads and writes piece data through the `DiskIo` interface. It is a suspending contract: `read`, `write`, `hashPiece`, `flush`, `close`, and friends. Two implementations ship in the session module, and a third for Android.
 
 `InMemoryDiskIo`
 : Keeps everything in memory. No files touched. Useful for tests and for transient transfers where you never want to persist data.
@@ -134,7 +165,10 @@ val disk = FileDiskIo(
 )
 ```
 
-Random-access file I/O is the one place the session reaches for a platform syscall, and it does so through a tiny `expect`/`actual`: `RandomAccessFile` on Kotlin/JVM and Android, POSIX file calls on iOS. Everything above that line, including the hashing and the piece bookkeeping, stays in common code.
+Random-access file I/O is the one place the session reaches for a platform syscall, and it does so through a tiny `expect`/`actual`: `RandomAccessFile` on Kotlin/JVM and Android, POSIX file calls on iOS. An error of any of these calls reaches you, so a full disk stops the torrent and does not look like a bad peer. Everything above that line, including the hashing and the piece bookkeeping, stays in common code.
+
+`DocumentDiskIo`
+: For Android only. It writes into documents that your app opens, for example in a folder that the user has picked. See [Android and iOS apps](mobile.md#where-the-files-go).
 
 !!! tip "Pick the disk per torrent for magnets"
     `addMagnet` does not know the file layout until metadata arrives, so it takes a factory instead of a ready disk: `addMagnet(magnet) { info -> FileDiskIo(info.storage, "/downloads") }`. The engine calls your factory once the `TorrentInfo` is fetched.
@@ -209,5 +243,6 @@ If you only parse torrents or build them (no peers), depend on `kitetorrent` alo
 - [Downloading](downloading.md): the full download flow, piece by piece
 - [Magnets](magnets.md): fetch metadata from a magnet link, then download
 - [Core toolkit](core-toolkit.md): parsing, hashing, and bencoding without the engine
+- [Android and iOS apps](mobile.md): permissions, storage and the background
 - [About and status](about.md): what works today, and the known defects
 - [API reference](https://yuroyami.github.io/KiteTorrent/api/)

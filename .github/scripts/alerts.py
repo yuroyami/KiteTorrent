@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "kitetorrent/src/io/github/yuroyami/kitetorrent/alert"
 SESSION = ROOT / "kitetorrent-session"
-TEST = SESSION / "test@jvm/io/github/yuroyami/kitetorrent/session/engine/AlertsTest.kt"
+TEST = SESSION / "test@jvmAndAndroid/io/github/yuroyami/kitetorrent/session/engine/AlertsTest.kt"
 PAGE = ROOT / "docs/alerts.md"
 BEGIN, END = "<!-- alerts.py begins here -->\n", "<!-- alerts.py ends here -->\n"
 

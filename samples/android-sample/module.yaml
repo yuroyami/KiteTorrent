@@ -1,0 +1,21 @@
+# A small app that downloads a torrent into its own storage. docs/mobile.md goes through it.
+product: android/app
+
+dependencies:
+  - //kitetorrent-session
+  - $libs.ktor.client.cio
+
+settings:
+  kotlin:
+    version: 2.5.0
+  jvm:
+    jdk:
+      version: 25
+    release: 11
+  android:
+    namespace: io.github.yuroyami.kitetorrent.sample
+    applicationId: io.github.yuroyami.kitetorrent.sample
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 2
+    minSdk: 21

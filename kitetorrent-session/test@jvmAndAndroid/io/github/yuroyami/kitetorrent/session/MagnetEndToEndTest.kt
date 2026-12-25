@@ -106,7 +106,7 @@ class MagnetEndToEndTest {
      * saw the torrent file.
      */
     @Test
-    fun aV2MagnetGetsItsHashesFromPeers() = runBlocking {
+    fun aV2MagnetGetsItsHashesFromPeers(): Unit = runBlocking {
         val block = 16 * 1024
         val creator = CreateTorrent.Builder("files", pieceLength).addFile("a", 70_000).addFile("b", 5).addFile("c", 40_000).build(TorrentFormat.V2)
         val storage = creator.files()

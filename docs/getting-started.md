@@ -64,7 +64,11 @@ The ktor lines are there for `https://` trackers and web seeds, because the libr
 
     If you just want to read `.torrent` files or magnet links and never open a socket, depend on `io.github.yuroyami:kitetorrent` alone. It is stdlib-only and also runs on Kotlin/JS. See [The core toolkit](core-toolkit.md).
 
-To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (`./kotlin`) downloads its own JDK. These are build-time requirements; the library itself runs wherever your Kotlin targets run.
+To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (`./kotlin`) downloads its own JDK. The library itself runs on Java 11 or later, and on Android 5.0 or later. See [Platform support](platforms.md#what-your-build-needs).
+
+!!! warning "In an Android app"
+
+    Declare `<uses-permission android:name="android.permission.INTERNET" />` in the manifest of your app. The library cannot bring it along, and every connection fails without it. The path `/downloads` in the examples is not writable on Android or iOS. [Android and iOS apps](mobile.md) says what to use.
 
 ## Step 2: Create the engine
 

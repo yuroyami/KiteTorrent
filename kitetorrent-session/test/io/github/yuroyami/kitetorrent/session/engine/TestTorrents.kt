@@ -4,13 +4,15 @@ import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
+import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -59,7 +61,7 @@ fun localSettings(change: SettingsPack.() -> Unit = {}): SettingsPack = Settings
 
 /** Run [block] with a scope that is empty again afterwards. */
 fun engineTest(block: suspend (CoroutineScope) -> Unit) = runBlocking {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val scope = CoroutineScope(SupervisorJob() + blockingCalls)
     try {
         withTimeout(60_000) { block(scope) }
     } finally {
@@ -68,9 +70,9 @@ fun engineTest(block: suspend (CoroutineScope) -> Unit) = runBlocking {
 }
 
 suspend fun until(what: String, timeoutMs: Long = 15_000, done: suspend () -> Boolean) {
-    val start = System.nanoTime()
+    val start = TimeSource.Monotonic.markNow()
     while (!done()) {
-        check(System.nanoTime() - start < timeoutMs * 1_000_000) { "still waiting for: $what" }
+        check(start.elapsedNow() < timeoutMs.milliseconds) { "still waiting for: $what" }
         delay(10)
     }
 }

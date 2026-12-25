@@ -15,6 +15,7 @@ import kotlinx.cinterop.usePinned
 import kotlinx.io.IOException
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import platform.posix.EINTR
 import platform.posix.ENOSPC
 import platform.posix.F_ALLOCATEALL
 import platform.posix.F_PEOFPOSMODE
@@ -65,7 +66,8 @@ internal actual fun createDirectories(path: String) {
 private fun isDirectory(path: String) = SystemFileSystem.metadataOrNull(Path(path))?.isDirectory == true
 
 internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = object : FileAccess {
-    private val fd = platform.posix.open(path, if (readOnly) O_RDONLY else O_RDWR or O_CREAT, 0x1A4 /* 0644 */)
+    /** -1 once it is closed, because the system gives the number to the next file that is opened. */
+    private var fd = platform.posix.open(path, if (readOnly) O_RDONLY else O_RDWR or O_CREAT, 0x1A4 /* 0644 */)
 
     init {
         if (fd < 0) fail("open")
@@ -73,9 +75,12 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
 
     override fun readAt(offset: Long, into: ByteArray, intoOffset: Int, length: Int): Int {
         if (length == 0) return 0
-        val n = into.usePinned { pread(fd, it.addressOf(intoOffset), length.convert(), offset) }
-        if (n < 0) fail("read")
-        return n.toInt()
+        return into.usePinned {
+            var n: Long
+            do n = pread(fd, it.addressOf(intoOffset), length.convert(), offset).toLong() while (n < 0 && errno == EINTR)
+            if (n < 0) fail("read")
+            n.toInt()
+        }
     }
 
     override fun writeAt(offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
@@ -84,6 +89,7 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
             var done = 0
             while (done < length) {
                 val n = pwrite(fd, pinned.addressOf(fromOffset + done), (length - done).convert(), offset + done)
+                if (n < 0 && errno == EINTR) continue
                 if (n <= 0) fail("write")
                 done += n.toInt()
             }
@@ -117,7 +123,10 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
     }
 
     override fun close() {
-        platform.posix.close(fd)
+        val open = fd
+        fd = -1
+        // Not a second time if this fails: the number is free all the same.
+        if (open >= 0 && platform.posix.close(open) != 0) fail("close")
     }
 
     private fun fail(what: String): Nothing = throw IOException("cannot $what $path: ${strerror(errno)?.toKString()}")

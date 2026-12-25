@@ -28,8 +28,8 @@ settings:
   jvm:
     jdk:
       version: 25
-    # The bytecode target it had on JDK 21.
-    release: 21
+    # The oldest Java that can run it. Only the tests may use more. docs/platforms.md promises it.
+    release: 11
   android:
     namespace: io.github.yuroyami.kitetorrent
     compileSdk:

@@ -30,8 +30,15 @@ Core and session on the JVM, the widest live coverage there is:
 ./kotlin test -p jvm
 ```
 
-Shared logic on the Apple simulator. This runs the common tests only, not the
-live socket and disk tests, which exist for the JVM alone:
+Both modules on Android, as far as this machine can. The tests run on the JVM against the Android code,
+and `kitetorrent-session/test@android/android/system` stands in for the system calls:
+
+```bash
+./kotlin test -p android
+```
+
+The common tests on the Apple simulator. In the engine module these include two engines that exchange
+a torrent and tests of real files:
 
 ```bash
 ./kotlin test -p iosSimulatorArm64
@@ -44,14 +51,14 @@ them and runs them. A test that takes longer than two seconds fails:
 python3 .github/scripts/web-tests/run.py --target node --target browser
 ```
 
-Android artifacts:
+Android artifacts and the sample app:
 
 ```bash
 ./kotlin build -p android
 ```
 
-Apple release frameworks, all six of them. The toolchain builds klibs only, so a script links the
-frameworks and the XCFrameworks from them:
+Everything links for Apple targets. The toolchain builds klibs only, so a script links frameworks from
+them. They are for this check, and nobody gets them, see [Swift](docs/platforms.md#from-java-javascript-and-swift):
 
 ```bash
 ./kotlin build -p iosArm64 -p iosSimulatorArm64 -p iosX64
@@ -104,8 +111,8 @@ python3 .github/scripts/settings.py
 
 The public API is what `kitetorrent/api/` and `kitetorrent-session/api/` record: one file for the JVM and
 Android, with the names of the parameters, and one for the other targets. This fails if the build says
-something else. If you mean the change, `--write` records it, and it is reviewed with the rest. The
-Apple targets are only compared on a Mac, and only there can the file for them be written:
+something else. If you mean the change, `--write` records it, and it is reviewed with the rest. It
+compares the Android artifact if `ANDROID_HOME` is set, and needs no Mac for the Apple targets:
 
 ```bash
 python3 .github/scripts/api.py
@@ -114,11 +121,27 @@ python3 .github/scripts/api.py
 `@ExperimentalKiteTorrentApi` is for parts that may still change without notice. What is public only
 because another module of ours needs it gets `@InternalKiteTorrentApi`, and is not recorded.
 
-[consumer/](consumer) uses the library like an app, from Kotlin on every target and from Java, and its
-tests run with the others. What must not compile is in `consumer/refused/`:
+[consumer/](consumer) uses both libraries like an app does, on every target but Android, and on the JVM from Java too. Its tests run with the others. For Android there is
+[samples/android-sample](samples/android-sample). What must not compile is in `consumer/refused/`:
 
 ```bash
 python3 .github/scripts/refused.py
+```
+
+The Kotlin samples in the documentation compile. Run `./kotlin build -p jvm` before this and the one above:
+
+```bash
+python3 .github/scripts/samples.py
+```
+
+The scripts that judge versions test their own rules:
+
+```bash
+python3 .github/scripts/api.py self-test
+```
+
+```bash
+python3 .github/scripts/release.py self-test
 ```
 
 ## Changelog and releases
@@ -134,7 +157,8 @@ and that the version suits what changed since the last tag:
 python3 .github/scripts/release.py
 ```
 
-To release, set the version, publish to `~/.m2` and check that too, commit, and add the tag:
+To release, see that `api.py` finds nothing, and set the version. The script then names the places that still say
+that there is no release. Commit, publish to `~/.m2`, add the tag, and check all of it:
 
 ```bash
 python3 .github/scripts/release.py --set 0.1.0
@@ -180,6 +204,11 @@ mkdocs build --strict
 
 - The x64 simulator tests cannot run on an Apple silicon host. Only the x64
   frameworks link there.
+
+- A test that needs sockets goes to `test@jvmAndAndroid` of the engine module. If it needs nothing from Java, put
+  it into `test`, and then it runs for iOS too.
+- A test function returns nothing. JUnit leaves out one that does, so the suite fails if there is one, see
+  `testResources`. Write `fun name(): Unit = runBlocking {` if the last line has a value.
 
 ## Reporting a defect
 

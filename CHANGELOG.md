@@ -18,18 +18,21 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Calls that failed with `null` or `false` throw: a `TorrentException` with a `LibtorrentError`, an `EngineException` with the failures, or an `UnsupportedResumeException`.
 - `HttpsClient` says who closes the ktor client: `owned`, `borrowed` or `default`.
 - Alerts that nothing sent are gone, and some names changed, so that no two public types share one. [docs/alerts.md](docs/alerts.md) has them all.
+- `LocalInterfaces` is gone, because nothing used it. The address for port mapping is that of the route to the router.
 - Sockets, µTP, peer connections, trackers, the DHT node and the rate limiter are internal. Use the engine.
-- Torrents that contradict themselves are refused, and so are file names that are not safe on every system, such as `aux.c`, `a:b` and names that end with a dot.
+- Torrents that contradict themselves are refused, and so are file names that Windows would take for something else: devices such as `aux.c`, drives such as `a:b`, and names that end with a dot.
 - Resume data without the sizes and times of the files, such as that of earlier snapshots and of libtorrent, leads to a full check.
 
 ### Added
 
 - v2 and hybrid torrents exchange their hashes with peers.
-- `removeTorrent`, also with the files, `recheck`, `renameFile` and `moveStorage`.
+- `removeTorrent`, which can return the resume data, `recheck`, `renameFile` and `moveStorage`.
 - `status()` and `statusUpdates()` say what each part of the engine does, and why something failed.
 - `applySettings` returns the settings that have no effect. [docs/settings.md](docs/settings.md) lists every one.
 - Peers, trackers, web seeds, the DHT and name lookups keep to one rule for proxies and private addresses. If a proxy fails, nothing goes around it.
 - `ExperimentalKiteTorrentApi` marks what may still change.
+- `DocumentDiskIo` for Android writes into a folder that the user has picked. [docs/mobile.md](docs/mobile.md) says what else an app needs.
+- Java 11 is enough. It was 21.
 
 ### Changed
 
@@ -39,4 +42,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 ### Fixed
 
 - A finished download, a complete torrent and a torrent that shares are told apart.
+- On iOS an error of a file reaches you. A full disk looked like a good write before, and later like a bad peer.
 - Resume data is checked against the torrent and against the files on disk before anybody relies on it.

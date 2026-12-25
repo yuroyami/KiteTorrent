@@ -92,6 +92,7 @@ nav:
       - Downloading: downloading.md
       - Magnet links: magnets.md
       - Creating and seeding: seeding.md
+      - Android and iOS apps: mobile.md
       - Recipes: recipes.md
   - Reference:
       - The pure core toolkit: core-toolkit.md

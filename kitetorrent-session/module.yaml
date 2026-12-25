@@ -9,6 +9,10 @@ product:
     - iosSimulatorArm64
     - iosX64
 
+# Most live tests need Java's sockets and files, and test the code for both.
+aliases:
+  - jvmAndAndroid: [ jvm, android ]
+
 dependencies:
   # The public API names types of the exported ones, so whoever uses it has to see them.
   - //kitetorrent: exported
@@ -18,6 +22,9 @@ dependencies:
   - $libs.ktor.network
 
 dependencies@jvm:
+  - $libs.ktor.client.cio
+
+test-dependencies@android:
   - $libs.ktor.client.cio
 
 # `./kotlin publish mavenLocal -m kitetorrent-session` puts a build into ~/.m2 for tests in other projects.
@@ -38,8 +45,8 @@ settings:
   jvm:
     jdk:
       version: 25
-    # The bytecode target it had on JDK 21.
-    release: 21
+    # The oldest Java that can run it. Only the tests may use more. docs/platforms.md promises it.
+    release: 11
   android:
     namespace: io.github.yuroyami.kitetorrent.session
     compileSdk:
@@ -51,8 +58,8 @@ settings:
       name: KiteTorrent Session
       description: >-
         The live BitTorrent engine for KiteTorrent: peer connections over TCP and uTP, HTTP and UDP trackers, a DHT
-        node, web seeds, port mapping, proxies, MSE encryption, rate limiting and disk I/O. Built on coroutines, ktor-
-        network and kotlinx-io.
+        node, web seeds, port mapping, proxies, MSE encryption, rate limiting and disk I/O. Built on coroutines,
+        ktor-network and kotlinx-io.
       url: https://github.com/yuroyami/KiteTorrent
       licenses:
         - name: BSD 3-Clause License

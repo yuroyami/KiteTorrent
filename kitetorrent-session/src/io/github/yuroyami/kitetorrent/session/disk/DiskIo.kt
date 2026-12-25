@@ -125,6 +125,30 @@ internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int)
 }
 
 /**
+ * Call [action] for each part of a range of the torrent that lies in one file, without the ones
+ * in pad files. [at] is where the part begins within the range.
+ */
+internal inline fun FileStorage.forEachSegment(
+    piece: Int, offset: Int, length: Int,
+    action: (file: Int, fileOffset: Long, at: Int, length: Int) -> Unit,
+) {
+    val start = piece.toLong() * pieceLength + offset
+    var file = fileAt(start)
+    var at = 0
+    while (at < length) {
+        check(file < numFiles) { "$length bytes at $offset of piece $piece are outside all files" }
+        val entry = files[file]
+        val fileOffset = start + at - entry.offset
+        val n = minOf(entry.size - fileOffset, (length - at).toLong()).toInt()
+        if (n > 0) {
+            if (!entry.isPadFile) action(file, fileOffset, at, n)
+            at += n
+        }
+        file++
+    }
+}
+
+/**
  * How files are laid out on disk. This is the port of libtorrent's `storage_mode_t`
  * (storage_defs.hpp).
  */

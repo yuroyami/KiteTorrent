@@ -647,10 +647,6 @@ public final class io/github/yuroyami/kitetorrent/session/engine/UnsupportedResu
 	public final fun getFeatures ()Ljava/util/List;
 }
 
-public final class io/github/yuroyami/kitetorrent/session/net/UtpSocketManager$Companion {
-	public final fun isUtp ([B)Z // data
-}
-
 public final class io/github/yuroyami/kitetorrent/session/net/UtpStats {
 	public final fun component1 ()I
 	public final fun component2 ()I
@@ -667,15 +663,6 @@ public final class io/github/yuroyami/kitetorrent/session/net/UtpStats {
 	public final fun getStreams ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class io/github/yuroyami/kitetorrent/session/net/UtpStream$Companion {
-}
-
-public final class io/github/yuroyami/kitetorrent/session/tracker/AnnounceResponse$Companion {
-}
-
-public final class io/github/yuroyami/kitetorrent/session/tracker/HttpTracker$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/session/tracker/ScrapeResponse {

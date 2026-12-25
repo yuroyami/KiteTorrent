@@ -4,10 +4,13 @@ product:
   type: kmp/lib
   platforms: [ jvm, iosArm64, iosSimulatorArm64, iosX64, js ]
 
+aliases:
+  - withEngine: [ jvm, iosArm64, iosSimulatorArm64, iosX64 ]
+
 dependencies:
   - //kitetorrent
 
-dependencies@jvm:
+dependencies@withEngine:
   - //kitetorrent-session
 
 settings:
@@ -16,4 +19,4 @@ settings:
   jvm:
     jdk:
       version: 25
-    release: 21
+    release: 11

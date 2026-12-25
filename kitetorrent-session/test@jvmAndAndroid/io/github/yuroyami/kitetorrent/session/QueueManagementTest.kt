@@ -49,7 +49,7 @@ class QueueManagementTest {
     private suspend fun active(sessions: List<TorrentSession>) = sessions.count { it.state != TorrentState.PAUSED }
 
     @Test
-    fun activeLimitQueuesAndResumesTorrents() = runBlocking {
+    fun activeLimitQueuesAndResumesTorrents(): Unit = runBlocking {
         val runtime = CoroutineScope(coroutineContext + SupervisorJob())
         val engine = KiteTorrentEngine(runtime, peerId = PeerId.of(ByteArray(20) { 9 }), listenPort = 0)
         engine.activeLimit = 2

@@ -6,6 +6,7 @@ modules:
   - consumer
   - kitetorrent
   - kitetorrent-session
+  - samples/android-sample
 
 plugins:
   - //build-plugins/dokka

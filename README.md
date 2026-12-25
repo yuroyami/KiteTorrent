@@ -113,6 +113,13 @@ the Android SDK in `ANDROID_HOME`.
 
 ## What it does
 
+### In an app for Android or iOS
+
+An Android app has to declare `android.permission.INTERNET` itself, and neither system lets an app
+write to a path like `/downloads`. [Android and iOS apps](docs/mobile.md) has the permissions, the
+places for files and what to do in the background. [samples/android-sample](samples/android-sample) is
+a small app.
+
 ### Download from a magnet link
 
 `addMagnet` pools peers from the DHT and the magnet's trackers. It fetches the metadata
@@ -199,11 +206,11 @@ val torrentBytes = creator.generateBuffer()
 
 | Target | `kitetorrent` | `kitetorrent-session` |
 | --- | :-: | :-: |
-| Android (minSdk 21) | yes | yes |
+| Android (5.0 or later, API level 21) | yes | yes |
 | iOS arm64 | yes | yes |
 | iOS simulator arm64 | yes | yes |
 | iOS x64 | yes | yes |
-| Kotlin/JVM (Java 21 or later) | yes | yes |
+| Kotlin/JVM (Java 11 or later) | yes | yes |
 | Kotlin/JS (IR, browser and Node) | yes | no |
 
 The session module has no Kotlin/JS target. Browsers expose no raw TCP or UDP socket, so
@@ -211,7 +218,7 @@ a BitTorrent session cannot run there. The core still compiles for it, so parsin
 hashing and torrent creation work in the browser.
 
 KiteTorrent is a library for Kotlin. There is no facade for Java and no npm package, so
-code in Java, JavaScript or TypeScript needs a layer in Kotlin that you write. See
+code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you write. See
 [Platform support](docs/platforms.md#from-java-javascript-and-swift).
 
 ## Limits
@@ -220,8 +227,8 @@ code in Java, JavaScript or TypeScript needs a layer in Kotlin that you write. S
 - There is no threaded disk cache. Writes go straight through to the file handle
   under a per-file mutex. There is no batching either.
 - There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
-- `LocalInterfaces` returns loopback only on iOS; it needs an `<ifaddrs.h>`
-  cinterop.
+- Nothing has been run on a phone lately. [Platform support](docs/platforms.md#how-each-target-is-tested)
+  says what is tested where.
 - Nothing is published to Maven Central, and no CI runs the tests.
 
 ## Testing

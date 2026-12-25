@@ -42,7 +42,7 @@ class AlertLimitTest {
     }
 
     @Test
-    fun strangersDoNotDrownOutTheRest() = runBlocking {
+    fun strangersDoNotDrownOutTheRest(): Unit = runBlocking {
         val engine = KiteTorrentEngine(this, settings = SettingsPack().apply { setInt(IntSetting.ALERT_MASK, AlertCategory.all) })
         val hash = Sha1Hash.of(ByteArray(20))
         engine.postAlert(DhtBootstrapAlert())
@@ -63,7 +63,7 @@ class AlertLimitTest {
 
     /** Whoever collects may be cancelled right after an alert was taken from the queue, and must still get it. */
     @Test
-    fun noAlertIsLostWithoutBeingCounted() = runBlocking {
+    fun noAlertIsLostWithoutBeingCounted(): Unit = runBlocking {
         val engine = KiteTorrentEngine(this, settings = SettingsPack().apply { setInt(IntSetting.ALERT_MASK, AlertCategory.all) })
         val sending = launch(Dispatchers.Default) {
             repeat(30_000) { engine.postAlert(DhtBootstrapAlert()); if (it % 20 == 0) delay(1) }

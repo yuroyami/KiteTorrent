@@ -1,0 +1,70 @@
+package io.github.yuroyami.kitetorrent.sample
+
+import android.content.Context
+import android.util.Log
+import io.github.yuroyami.kitetorrent.session.disk.DiskIo
+import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
+import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
+import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
+import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** The engine of the app. It lives as long as the process, not as long as a screen. */
+class Downloads private constructor(context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Nobody but the app gets at it, it needs no permission, and it goes with the app. */
+    private val files = File(context.filesDir, "downloads").path
+    private val saved = File(context.filesDir, "resume").apply { mkdirs() }
+
+    private val starting = Mutex()
+    private var engine: KiteTorrentEngine? = null
+
+    /** Start the engine once, with everything that an earlier run has saved. */
+    private suspend fun engine(): KiteTorrentEngine = starting.withLock {
+        engine ?: KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true).also {
+            it.start()
+            for (file in saved.listFiles { f -> f.extension != "new" }.orEmpty()) try {
+                val resume = ResumeData.read(file.readBytes())
+                val torrent = resume.torrent ?: continue
+                it.addTorrent(torrent, FileDiskIo(torrent.storage, files), resume)
+            } catch (e: Exception) {
+                Log.w("Downloads", "cannot go on with ${file.name}", e)
+            }
+            engine = it
+        }
+    }
+
+    suspend fun torrents(): List<TorrentSession> = engine().torrents()
+
+    /** @param disk where it goes, or null for the storage of the app. */
+    suspend fun add(link: String, disk: ((TorrentInfo) -> DiskIo)? = null): TorrentSession {
+        val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = disk ?: { FileDiskIo(it.storage, files) })
+        if (disk == null) save(session)
+        return session
+    }
+
+    /** Android ends the process without a word, so this is for every time that the app goes out of sight. */
+    suspend fun saveAll() = starting.withLock { engine }?.torrents()?.filter { File(saved, name(it)).exists() }?.forEach { save(it) }
+
+    private suspend fun save(session: TorrentSession) {
+        val new = File(saved, name(session) + ".new")
+        new.writeBytes(ResumeData.write(session.saveResumeData(files)))
+        new.renameTo(File(saved, name(session)))
+    }
+
+    private fun name(session: TorrentSession) = session.torrent.infoHashHex()
+
+    companion object {
+        @Volatile private var one: Downloads? = null
+        fun of(context: Context): Downloads = one ?: synchronized(this) { one ?: Downloads(context.applicationContext).also { one = it } }
+    }
+}
