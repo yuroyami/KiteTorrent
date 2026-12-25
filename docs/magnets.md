@@ -28,7 +28,7 @@ The returned `MagnetLink` exposes everything the URI encoded:
 - `trackers`: tracker URLs (`tr=`)
 - `webSeeds`: web-seed URLs (`ws=`, BEP-19)
 - `peers`: peer addresses embedded in the magnet (`x.pe=`)
-- `dhtNodes`: DHT bootstrap nodes from the magnet (`dht=`), as `Pair<String, Int>`
+- `dhtNodes`: DHT bootstrap nodes from the magnet (`dht=`), as `HostPort`
 - `hasV1`, `hasV2`: convenience flags for which info-hash is present
 
 `infoHashHex()` returns the hex of the v2 hash if present, otherwise the v1 hash.
@@ -117,11 +117,11 @@ scope.launch {
 If you have already discovered peers (from your own tracker logic or a cached peer list), pass them to the explicit overload and skip the engine's discovery:
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.HostPort
 
 val peers = listOf(
-    PeerEndpoint("203.0.113.7", 51413),
-    PeerEndpoint("198.51.100.22", 6881),
+    HostPort("203.0.113.7", 51413),
+    HostPort("198.51.100.22", 6881),
 )
 
 val session = engine.addMagnet(magnet, peers) { torrent ->
@@ -129,7 +129,7 @@ val session = engine.addMagnet(magnet, peers) { torrent ->
 }
 ```
 
-Peers are `PeerEndpoint(host, port)` from the session module. The engine tries each peer in turn, fetches the metadata from the first one that cooperates, then connects to the whole list to download the data.
+Peers are `HostPort(host, port)`. The engine tries each peer in turn, fetches the metadata from the first one that cooperates, then connects to the whole list to download the data.
 
 ## Choosing options before it starts
 
@@ -173,8 +173,8 @@ engine.start()
 // Join the DHT via well-known router nodes.
 engine.bootstrapDht(
     listOf(
-        "router.bittorrent.com" to 6881,
-        "dht.libtorrent.org" to 25401,
+        HostPort("router.bittorrent.com", 6881),
+        HostPort("dht.libtorrent.org", 25401),
     )
 )
 
@@ -210,6 +210,7 @@ if (state != null) engine.restoreDhtState(state)
 A complete magnet download, from URI to verified pieces, using the DHT for discovery:
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -226,7 +227,7 @@ suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
         enableDht = true,
     )
     engine.start()
-    engine.bootstrapDht(listOf("router.bittorrent.com" to 6881))
+    engine.bootstrapDht(listOf(HostPort("router.bittorrent.com", 6881)))
 
     val magnet = MagnetUri.parseMagnetUri(uri)
 

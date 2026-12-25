@@ -1,7 +1,9 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -178,8 +180,8 @@ class UdpTrackerCodecTest {
         assertEquals(5, resp.leechers)
         assertEquals(42, resp.seeders)
         assertEquals(2, resp.peers.size)
-        assertEquals(PeerEndpoint("10.0.0.1", 6881), resp.peers[0])
-        assertEquals(PeerEndpoint("192.168.1.100", 51413), resp.peers[1])
+        assertEquals(HostPort("10.0.0.1", 6881), resp.peers[0])
+        assertEquals(HostPort("192.168.1.100", 51413), resp.peers[1])
     }
 
     @Test

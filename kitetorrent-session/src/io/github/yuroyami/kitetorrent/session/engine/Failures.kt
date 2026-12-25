@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.alert.redactUrl
 import io.github.yuroyami.kitetorrent.alert.redactUrls
 import io.github.yuroyami.kitetorrent.bencode.BdecodeException
@@ -131,7 +132,7 @@ data class FailureRecord(val count: Long, val last: Failure)
  *   nothing did, and there was nobody to ask or nobody who knew.
  */
 class EngineException(val reason: Reason, val failures: List<Failure> = emptyList()) :
-    Exception(reason.text + failures.lastOrNull()?.let { " (${failures.size} failures, the last: $it)" }.orEmpty()) {
+    KiteTorrentException(reason.text + failures.lastOrNull()?.let { " (${failures.size} failures, the last: $it)" }.orEmpty()) {
 
     enum class Reason(internal val text: String) {
         /** Neither the trackers nor the DHT know a peer. */

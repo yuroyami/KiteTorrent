@@ -5,6 +5,8 @@ import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Ed25519
+import io.github.yuroyami.kitetorrent.peer.Endpoint
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -154,8 +156,8 @@ class HostileDhtMessageTest {
 
     // --- node lists --------------------------------------------------------------
 
-    private val v4 = CompactNode(id, DhtEndpoint(ByteArray(4) { 1 }, 1))
-    private val v6 = CompactNode(id, DhtEndpoint(ByteArray(16) { 1 }, 1))
+    private val v4 = CompactNode(id, Endpoint(PeerAddress.of(ByteArray(4) { 1 }), 1))
+    private val v6 = CompactNode(id, Endpoint(PeerAddress.of(ByteArray(16) { 1 }), 1))
 
     @Test
     fun each_node_list_takes_one_address_family() {

@@ -14,25 +14,27 @@ enum class ProtocolVersion(val label: String) {
 }
 
 /**
- * The tracker announce event, ported from `libtorrent::event_t`
- * (include/libtorrent/tracker_manager.hpp). The [label] strings match the
- * `event_str[]` table used by `tracker_announce_alert::message()`.
+ * What an announce tells the tracker, ported from `libtorrent::event_t`
+ * (include/libtorrent/tracker_manager.hpp).
+ *
+ * @property code the number in the packet of a UDP tracker (BEP 15).
+ * @property label the text in `event=` for an HTTP tracker, and in the messages of alerts.
  */
-enum class TrackerEvent(val label: String) {
-    /** Periodic announce, no state transition. */
-    NONE("none"),
+enum class TrackerEvent(val code: Int, val label: String) {
+    /** One of the announces in between. An HTTP announce does not mention it. */
+    NONE(0, "none"),
 
-    /** The download just completed. */
-    COMPLETED("completed"),
+    /** The download has just completed. */
+    COMPLETED(1, "completed"),
 
-    /** The first announce for this torrent. */
-    STARTED("started"),
+    /** The first announce of a torrent. */
+    STARTED(2, "started"),
 
-    /** A graceful shutdown announce. */
-    STOPPED("stopped"),
+    /** The last announce of a torrent. */
+    STOPPED(3, "stopped"),
 
-    /** The torrent was paused. */
-    PAUSED("paused");
+    /** The torrent was paused. libtorrent uses it to choose what it asks for (BEP 21). */
+    PAUSED(4, "paused"),
 }
 
 /**
@@ -58,8 +60,11 @@ enum class PeerConnectDirection(val label: String) {
  * the libtorrent order. (The historical `queued_for_checking == 0` slot was
  * removed long ago, so `checking_files` is value 1, etc.; the printed table
  * still carries the leading `"checking (q)"` entry, reproduced here.)
+ *
+ * Here a torrent is never "paused" or "closed", because libtorrent keeps that apart. The state that a
+ * session shows is another type, `TorrentState`, which has `toAlertState()`.
  */
-enum class TorrentState(val label: String) {
+enum class AlertTorrentState(val label: String) {
     /** Queued for checking (legacy slot, value 0). */
     CHECKING_QUEUED("checking (q)"),
 

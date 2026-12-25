@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
+import io.github.yuroyami.kitetorrent.HostPort
 import kotlin.test.assertFalse
 import kotlin.test.assertContentEquals
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
@@ -12,7 +13,6 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlin.test.Test
@@ -83,7 +83,7 @@ class MagnetEndToEndTest {
         var leecherDisk: InMemoryDiskIo? = null
         val session = leecher.addMagnet(
             magnet = magnet,
-            peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)),
+            peers = listOf(HostPort("127.0.0.1", seeder.boundListenPort)),
             diskFactory = { t -> InMemoryDiskIo(t.storage).also { leecherDisk = it } },
         )
 
@@ -126,7 +126,7 @@ class MagnetEndToEndTest {
         engines[0].addTorrent(torrent, first)
         for (i in 1..2) {
             lateinit var disk: InMemoryDiskIo
-            val session = engines[i].addMagnet(magnet, listOf(PeerEndpoint("127.0.0.1", engines[i - 1].boundListenPort)), diskFactory = { t -> InMemoryDiskIo(t.storage).also { disk = it } })
+            val session = engines[i].addMagnet(magnet, listOf(HostPort("127.0.0.1", engines[i - 1].boundListenPort)), diskFactory = { t -> InMemoryDiskIo(t.storage).also { disk = it } })
             assertNotNull(session, "engine $i got no metadata")
             assertFalse(session.torrent.hasPieceLayers)
             withTimeout(30_000) { while (!session.isSeeding()) delay(25) }

@@ -5,6 +5,7 @@ import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 
 /**
  * The KRPC message model and codec for the BitTorrent DHT: a pure-Kotlin port of
@@ -37,7 +38,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  *  - [DhtMessage.parse], the dual of [verifyMessage]: it reads a decoded
  *    [BdecodeNode] envelope back into a typed [DhtMessage].
  *
- * Reuses [NodeId]/[Sha1Hash], [DhtEndpoint]/[CompactNode] (compact node info),
+ * Reuses [NodeId]/[Sha1Hash], [Endpoint]/[CompactNode] (compact node info),
  * [ImmutableItem]/[MutableItem] (BEP-44 values) and [DhtKeySizes].
  */
 sealed class DhtMessage {
@@ -190,7 +191,7 @@ sealed class DhtMessage {
          */
         class Peers(
             val token: ByteArray?,
-            val values: List<DhtEndpoint> = emptyList(),
+            val values: List<Endpoint> = emptyList(),
             val nodes: List<CompactNode> = emptyList(),
             val nodes6: List<CompactNode> = emptyList(),
         ) : Reply()
@@ -435,7 +436,7 @@ sealed class DhtMessage {
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             token: ByteArray?,
-            values: List<DhtEndpoint> = emptyList(),
+            values: List<Endpoint> = emptyList(),
             nodes: List<CompactNode> = emptyList(),
             nodes6: List<CompactNode> = emptyList(),
         ): Entry = responseEnvelope(transactionId, nodeId) { r ->
@@ -783,21 +784,21 @@ sealed class DhtMessage {
          * `aux::read_endpoint_list`: a 6-byte string is a v4 endpoint, an 18-byte
          * string is v6, and a single longer string splits into 6-byte v4 records.
          */
-        private fun parseValues(values: BdecodeNode): List<DhtEndpoint> {
-            val out = ArrayList<DhtEndpoint>()
+        private fun parseValues(values: BdecodeNode): List<Endpoint> {
+            val out = ArrayList<Endpoint>()
             if (values.type != BdecodeNode.Type.LIST) return out
             val n = values.listSize()
             if (n == 1 && values.listAt(0).type == BdecodeNode.Type.STRING) {
                 val s = values.listAt(0).stringBytes()
-                if (s.size == DhtEndpoint.V6_SIZE) {
-                    out.add(DhtEndpoint.decodeV6(s, 0))
+                if (s.size == Endpoint.V6_SIZE) {
+                    out.add(Endpoint.decodeV6(s, 0))
                     return out
                 }
                 // mainline: one string holding many 6-byte v4 records
                 var off = 0
-                while (off + DhtEndpoint.V4_SIZE <= s.size) {
-                    out.add(DhtEndpoint.decodeV4(s, off))
-                    off += DhtEndpoint.V4_SIZE
+                while (off + Endpoint.V4_SIZE <= s.size) {
+                    out.add(Endpoint.decodeV4(s, off))
+                    off += Endpoint.V4_SIZE
                 }
                 return out
             }
@@ -806,8 +807,8 @@ sealed class DhtMessage {
                 if (item.type != BdecodeNode.Type.STRING) continue
                 val s = item.stringBytes()
                 when (s.size) {
-                    DhtEndpoint.V4_SIZE -> out.add(DhtEndpoint.decodeV4(s, 0))
-                    DhtEndpoint.V6_SIZE -> out.add(DhtEndpoint.decodeV6(s, 0))
+                    Endpoint.V4_SIZE -> out.add(Endpoint.decodeV4(s, 0))
+                    Endpoint.V6_SIZE -> out.add(Endpoint.decodeV6(s, 0))
                     else -> { /* skip malformed */ }
                 }
             }

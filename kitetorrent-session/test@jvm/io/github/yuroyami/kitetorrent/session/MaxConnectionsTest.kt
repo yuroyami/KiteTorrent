@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bencode
@@ -14,7 +15,6 @@ import io.github.yuroyami.kitetorrent.session.net.TcpServer
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
@@ -98,7 +98,7 @@ class MaxConnectionsTest {
         ).apply { updateOptions { it.copy(maxConnections = 1) } }
 
         session.start()
-        session.connect(listOf(PeerEndpoint("127.0.0.1", s1.localPort), PeerEndpoint("127.0.0.1", s2.localPort)))
+        session.connect(listOf(HostPort("127.0.0.1", s1.localPort), HostPort("127.0.0.1", s2.localPort)))
 
         delay(2_000) // let both dials resolve
 

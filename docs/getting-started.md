@@ -166,7 +166,7 @@ Once it returns, the same `TorrentSession` API applies: collect `events`, and as
 
 !!! note "Supplying your own peers"
 
-    If you already have peer endpoints (for example from your own discovery), there is a second overload: `addMagnet(magnet, peers, diskFactory)`, where `peers` is a `List<PeerEndpoint>`. The engine fetches the metadata from those peers directly. See [Magnet links](magnets.md).
+    If you already have peer endpoints (for example from your own discovery), there is a second overload: `addMagnet(magnet, peers, diskFactory)`, where `peers` is a `List<HostPort>`. The engine fetches the metadata from those peers directly. See [Magnet links](magnets.md).
 
 ## Step 5: Where files land, and running the tests
 

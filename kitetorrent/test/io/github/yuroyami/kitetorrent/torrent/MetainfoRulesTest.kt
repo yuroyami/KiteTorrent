@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.BdecodeException
@@ -185,7 +186,7 @@ class MetainfoRulesTest {
         val root = Entry.dict()
         root["info"] = v1Info(length = 4L)
         root["nodes"] = Entry.ListEntry(listOf(0L, 1L, 65535L, 65536L, -1L, (1L shl 32) + 5).mapTo(ArrayList<Entry>()) { Entry.ListEntry(arrayListOf(Entry.of("h"), Entry.of(it))) })
-        assertEquals(listOf("h" to 1, "h" to 65535), TorrentInfo.parse(Bencode.encode(root)).dhtNodes)
+        assertEquals(listOf(HostPort("h", 1), HostPort("h", 65535)), TorrentInfo.parse(Bencode.encode(root)).dhtNodes)
     }
 
     @Test

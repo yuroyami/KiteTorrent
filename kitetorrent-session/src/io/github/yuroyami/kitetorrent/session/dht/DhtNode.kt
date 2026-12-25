@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
@@ -10,7 +11,6 @@ import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.dht.CompactNode
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtItem
 import io.github.yuroyami.kitetorrent.dht.DhtItems
 import io.github.yuroyami.kitetorrent.dht.DhtKeySizes
@@ -24,6 +24,7 @@ import io.github.yuroyami.kitetorrent.dht.generateId
 import io.github.yuroyami.kitetorrent.dht.generatePrefixMask
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
 import io.github.yuroyami.kitetorrent.dht.verifyId
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
@@ -198,7 +199,7 @@ class DhtNode(
 
     /** Peers found for an info-hash, plus the closest responders + their write tokens (for announce). */
     class GetPeersResult(
-        val peers: List<DhtEndpoint>,
+        val peers: List<Endpoint>,
         val closestWithTokens: List<Pair<CompactNode, ByteArray>>,
     )
 
@@ -241,7 +242,7 @@ class DhtNode(
      * Ask the router nodes for their neighbours, then look ourselves up to fill the table. Returns
      * how many of [routers] have answered, and how many have a name that nobody knows.
      */
-    suspend fun bootstrap(routers: List<Pair<String, Int>>): Pair<Int, Int> = onNode {
+    suspend fun bootstrap(routers: List<HostPort>): Pair<Int, Int> = onNode {
         val answers = routers.map { (host, port) ->
             async {
                 val address = resolve(host) ?: return@async null
@@ -275,7 +276,7 @@ class DhtNode(
         onNode { findPeers(infoHash, maxRounds) }
 
     private suspend fun findPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult {
-        val peers = LinkedHashSet<DhtEndpoint>()
+        val peers = LinkedHashSet<Endpoint>()
         val tokenByNode = HashMap<Sha1Hash, ByteArray>()
         val state = traverse(
             infoHash, maxRounds,
@@ -289,7 +290,7 @@ class DhtNode(
             }
             if (token != null) tokenByNode[node.id] = token
             if (reply is DhtMessage.Reply.Peers) {
-                val fromLocal = node.endpoint.toPeerAddress()?.isLocal == true
+                val fromLocal = node.endpoint.address.isLocal
                 for (peer in reply.values) {
                     if (peers.size >= MAX_PEERS_PER_LOOKUP) break
                     if (TraversalState.isReachable(peer, fromLocal)) peers.add(peer)
@@ -307,7 +308,7 @@ class DhtNode(
         findPeers(infoHash).closestWithTokens.map { (node, token) ->
             async {
                 val ep = node.endpoint
-                ask(ep.addressLiteral(), ep.port) {
+                ask(ep.address.toString(), ep.port) {
                     DhtMessage.buildAnnouncePeerQuery(it, nodeId, infoHash, port, token)
                 }
             }
@@ -319,7 +320,7 @@ class DhtNode(
             target, maxRounds,
             query = { withWant(DhtMessage.buildFindNodeQuery(it, nodeId, target)) },
         ) { node, response ->
-            absorbNodes(response, node.endpoint.addressLiteral(), node.endpoint.port)
+            absorbNodes(response, node.endpoint.address.toString(), node.endpoint.port)
         }
     }
 
@@ -344,7 +345,7 @@ class DhtNode(
             coroutineScope {
                 for (c in batch) launch {
                     val ep = c.node.endpoint
-                    val host = ep.addressLiteral()
+                    val host = ep.address.toString()
                     val response = ask(host, ep.port, query)
                     // A different id is a different node: the one we wanted is gone.
                     if (response == null || response.nodeId != c.id) {
@@ -393,7 +394,7 @@ class DhtNode(
         val hearsay =
             if (known.size < K_BUCKET) routingTable.findUnconfirmed(target, MAX_UNCONFIRMED_SEEDS) else emptyList()
         for (entry in known + hearsay) {
-            val ep = DhtEndpoint.of(entry.host, entry.port) ?: continue
+            val ep = Endpoint.of(entry.host, entry.port) ?: continue
             state.add(CompactNode(entry.id, ep))
         }
     }
@@ -414,7 +415,7 @@ class DhtNode(
         val limit = TraversalState.MAX_NODES_PER_REPLY
         for (n in nodes.take(limit) + nodes6.take(limit)) {
             if (n.id == nodeId || !TraversalState.isReachable(n.endpoint, fromLocal)) continue
-            heardAbout(n.id, n.endpoint.addressLiteral(), n.endpoint.port)
+            heardAbout(n.id, n.endpoint.address.toString(), n.endpoint.port)
         }
     }
 
@@ -442,7 +443,7 @@ class DhtNode(
     /** Drive [RoutingTable.nodeFailed] for a node whose RPC timed out, so it can evict/replace. */
     private fun nodeFailed(node: CompactNode) {
         if (node.id == nodeId) return
-        runCatching { routingTable.nodeFailed(node.id, node.endpoint.addressLiteral(), node.endpoint.port) }
+        runCatching { routingTable.nodeFailed(node.id, node.endpoint.address.toString(), node.endpoint.port) }
     }
 
     // --- server side: answer inbound queries -------------------------------------
@@ -473,7 +474,7 @@ class DhtNode(
 
             is DhtMessage.Args.AnnouncePeer -> {
                 if (tokens.verify(a.token, address, a.infoHash)) {
-                    val endpoint = DhtEndpoint.of(host, if (a.impliedPort) port else a.port)
+                    val endpoint = Endpoint.of(host, if (a.impliedPort) port else a.port)
                     if (endpoint != null) storage.announcePeer(a.infoHash, endpoint, now(), a.seed, a.name)
                     DhtMessage.buildPingResponse(tid, nodeId) // bare {id} ack
                 } else {
@@ -574,7 +575,7 @@ class DhtNode(
     /** The closest nodes we know, split into the lists for `nodes` and `nodes6`. */
     private fun closestCompact(target: Sha1Hash): Pair<List<CompactNode>, List<CompactNode>> =
         routingTable.findNode(target, K_BUCKET)
-            .mapNotNull { e -> DhtEndpoint.of(e.host, e.port)?.let { CompactNode(e.id, it) } }
+            .mapNotNull { e -> Endpoint.of(e.host, e.port)?.let { CompactNode(e.id, it) } }
             .partition { it.endpoint.isV4 }
 
     // --- BEP-44 immutable / mutable get & put ------------------------------------
@@ -670,7 +671,7 @@ class DhtNode(
                 async {
                     val ep = storageNode.node.endpoint
                     val cas = if (item is MutableItem) storageNode.seq else null
-                    ask(ep.addressLiteral(), ep.port) {
+                    ask(ep.address.toString(), ep.port) {
                         DhtMessage.buildPutQuery(it, nodeId, storageNode.token, item, cas)
                     }
                 }
@@ -759,7 +760,7 @@ class DhtNode(
         val questionable = ArrayList<CompactNode>()
         routingTable.forEachNode { e ->
             if (e.failCount() > 0) {
-                DhtEndpoint.of(e.host, e.port)?.let { questionable.add(CompactNode(e.id, it)) }
+                Endpoint.of(e.host, e.port)?.let { questionable.add(CompactNode(e.id, it)) }
             }
         }
         if (questionable.isEmpty()) return
@@ -768,8 +769,8 @@ class DhtNode(
             questionable.take(MAX_REFRESH_PINGS).map { node ->
                 async {
                     val ep = node.endpoint
-                    val resp = ask(ep.addressLiteral(), ep.port) { DhtMessage.buildPingQuery(it, nodeId) }
-                    if (resp != null) sawNode(resp.nodeId, ep.addressLiteral(), ep.port)
+                    val resp = ask(ep.address.toString(), ep.port) { DhtMessage.buildPingQuery(it, nodeId) }
+                    if (resp != null) sawNode(resp.nodeId, ep.address.toString(), ep.port)
                     node.takeIf { resp == null }
                 }
             }.awaitAll().filterNotNull()
@@ -860,7 +861,7 @@ class DhtNode(
         root["node_id"] = Entry.of(nodeId.toByteArray())
         val list = Entry.list()
         routingTable.forEachNode(includeReplacements = true) { e ->
-            DhtEndpoint.of(e.host, e.port)?.let { ep ->
+            Endpoint.of(e.host, e.port)?.let { ep ->
                 val n = Entry.dict()
                 n["id"] = Entry.of(e.id.toByteArray())
                 n["ep"] = Entry.of(ep.encode())
@@ -893,11 +894,11 @@ class DhtNode(
                 val id = Sha1Hash.of(idNode.stringBytes())
                 val epBytes = epNode.stringBytes()
                 val ep = when (epBytes.size) {
-                    DhtEndpoint.V4_SIZE -> DhtEndpoint.decodeV4(epBytes, 0)
-                    DhtEndpoint.V6_SIZE -> DhtEndpoint.decodeV6(epBytes, 0)
+                    Endpoint.V4_SIZE -> Endpoint.decodeV4(epBytes, 0)
+                    Endpoint.V6_SIZE -> Endpoint.decodeV6(epBytes, 0)
                     else -> null
                 } ?: continue
-                heardAbout(id, ep.addressLiteral(), ep.port)
+                heardAbout(id, ep.address.toString(), ep.port)
             }
         }
         val savedId = root.dictFindString("node_id")

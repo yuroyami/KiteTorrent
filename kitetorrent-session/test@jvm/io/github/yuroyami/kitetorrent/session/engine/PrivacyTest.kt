@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
@@ -15,7 +16,6 @@ import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
@@ -119,8 +119,8 @@ class PrivacyTest {
                 val torrent = testTorrent(data, listOf(listOf("http://$at/announce", "udp://127.0.0.1:${udp.port}/announce")), listOf("http://$at/t.bin"))
                 val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
                 engine.awaitAlert<UrlSeedAlert>()
-                engine.bootstrapDht(listOf("127.0.0.1" to udp.port))
-                session.connect(listOf(PeerEndpoint("127.0.0.1", origin.port)))
+                engine.bootstrapDht(listOf(HostPort("127.0.0.1", udp.port)))
+                session.connect(listOf(HostPort("127.0.0.1", origin.port)))
                 engine.discoverPeers(torrent.infoHashV1!!, listOf("http://$at/announce", "udp://127.0.0.1:${udp.port}/announce"))
                 delay(500)
                 assertEquals(0, origin.requests.size)
@@ -139,7 +139,7 @@ class PrivacyTest {
             val torrent = testTorrent(data, listOf(listOf("udp://127.0.0.1:${udp.port}/announce")))
             engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
             engine.awaitAlert<TrackerErrorAlert>()
-            engine.bootstrapDht(listOf("127.0.0.1" to udp.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", udp.port)))
             assertEquals(0, udp.received.size)
             engine.close()
         }
@@ -181,7 +181,7 @@ class PrivacyTest {
                     val engine = engine(scope, dht = true, utp = true)
                     engine.start()
                     // where nothing gets out, no answer is waited for
-                    suspend fun ask() = withTimeoutOrNull(1000) { engine.bootstrapDht(listOf("127.0.0.1" to node.port)) }
+                    suspend fun ask() = withTimeoutOrNull(1000) { engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port))) }
                     fun direct() = node.received.count { it.fromPort == engine.boundListenPort }
 
                     ask()
@@ -233,7 +233,7 @@ class PrivacyTest {
         UdpSink.dhtNode().use { node ->
             val engine = engine(scope, dht = true)
             engine.start()
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             fun mentions(hash: ByteArray) = node.received.any { String(hash, Charsets.ISO_8859_1) in String(it.data, Charsets.ISO_8859_1) }
 
             val secret = testTorrent(data, private = true)
@@ -343,7 +343,7 @@ class PrivacyTest {
                     val port = engine.boundListenPort
                     val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
                     val there = other.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-                    session.connect(listOf(PeerEndpoint("127.0.0.1", other.boundListenPort)))
+                    session.connect(listOf(HostPort("127.0.0.1", other.boundListenPort)))
                     until("a direct peer") { session.numPeers() == 1 }
                     val before = session.peerId
 
@@ -356,7 +356,7 @@ class PrivacyTest {
                     engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ANONYMOUS_MODE, false) })
                     assertEquals(before, session.peerId)
                     if (dht) assertEquals(port, engine.boundListenPort, "TCP and UDP share one port")
-                    there.connect(listOf(PeerEndpoint("127.0.0.1", engine.boundListenPort)))
+                    there.connect(listOf(HostPort("127.0.0.1", engine.boundListenPort)))
                     until("a peer that connects to us") { session.numPeers() == 1 }
                     engine.close()
                     there.close()
@@ -404,7 +404,7 @@ class PrivacyTest {
                         proxy(ProxyType.SOCKS5, proxy.port)
                     }
                     engine.start()
-                    engine.bootstrapDht(listOf("9.9.9.9" to 7))
+                    engine.bootstrapDht(listOf(HostPort("9.9.9.9", 7)))
                     val torrent = testTorrent(data, listOf(listOf("http://t.example/announce")))
                     val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
                     until("the good peer of the tracker") { "5.6.7.1:99" in proxy.connects }
@@ -471,7 +471,7 @@ class PrivacyTest {
             val engine = engine(scope, dht = true)
             engine.dhtMaintainIntervalMs = 5
             engine.start()
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             val secret = testTorrent(data, private = true)
             val public = testTorrent(data)
             engine.addTorrent(secret, InMemoryDiskIo(secret.storage))
@@ -497,7 +497,7 @@ class PrivacyTest {
                 HttpOrigin { if (tracked) HttpOrigin.announce(address) else HttpOrigin.announce() }.use { tracker ->
                     val engine = engine(scope, dht = true)
                     engine.start()
-                    engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+                    engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
                     val link = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&tr=http://127.0.0.1:${tracker.port}/announce")
                     val session = assertNotNull(engine.addMagnet(link) { InMemoryDiskIo(it.storage) })
                     if (tracked) until("the peer") { session.numPeers() == 1 }

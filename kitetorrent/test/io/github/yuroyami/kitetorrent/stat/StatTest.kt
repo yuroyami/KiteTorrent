@@ -212,8 +212,8 @@ class StatTest {
     fun indexedAccessExposesChannels() {
         val s = Stat()
         s.sentBytes(700, 0)
-        assertEquals(700L, s[Stat.Channel.UPLOAD_PAYLOAD].total())
-        assertEquals(700L, s.totalTransfer(Stat.Channel.UPLOAD_PAYLOAD))
+        assertEquals(700L, s[Stat.Kind.UPLOAD_PAYLOAD].total())
+        assertEquals(700L, s.totalTransfer(Stat.Kind.UPLOAD_PAYLOAD))
     }
 
     @Test
@@ -230,7 +230,7 @@ class StatTest {
 
     @Test
     fun channelCountMatchesEnum() {
-        assertEquals(Stat.NUM_CHANNELS, Stat.Channel.entries.size)
+        assertEquals(Stat.NUM_CHANNELS, Stat.Kind.entries.size)
     }
 
     // --- bounds ----------------------------------------------------------------

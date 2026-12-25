@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.protocol
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.torrent.Merkle
 
@@ -632,7 +633,7 @@ sealed class PeerMessage {
  * A peer broke the wire protocol. Its stream cannot be trusted any more, so the only
  * answer is to close the connection.
  */
-open class PeerWireException(message: String) : RuntimeException(message)
+open class PeerWireException(message: String) : KiteTorrentException(message)
 
 /** A peer announced a message longer than the receiver accepts. */
 class BadFrameLengthException(

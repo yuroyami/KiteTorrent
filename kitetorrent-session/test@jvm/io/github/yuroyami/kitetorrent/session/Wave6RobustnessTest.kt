@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -18,7 +19,6 @@ import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
@@ -154,12 +154,12 @@ class Wave6RobustnessTest {
 
             // the staller connects FIRST and claims both blocks; it serves block 0 and
             // sits on block 1 forever
-            session.connect(listOf(PeerEndpoint("127.0.0.1", staller.port)))
+            session.connect(listOf(HostPort("127.0.0.1", staller.port)))
             withTimeout(10_000) { while (session.bytesDownloaded < 16_384L) delay(10) }
 
             // the good seeder arrives: nothing is free, so its only move is the
             // end-game busy pick of the withheld block
-            session.connect(listOf(PeerEndpoint("127.0.0.1", good.port)))
+            session.connect(listOf(HostPort("127.0.0.1", good.port)))
             withTimeout(10_000) { while (!session.isSeeding()) delay(10) }
 
             assertTrue(session.inEndgame(), "the good seeder must have entered end-game mode")
@@ -198,7 +198,7 @@ class Wave6RobustnessTest {
                 listenPort = 0, settings = settings,
             )
             session.start()
-            session.connect(listOf(PeerEndpoint("127.0.0.1", staller.port)))
+            session.connect(listOf(HostPort("127.0.0.1", staller.port)))
 
             // block 0 arrives, block 1 never does → after piece_timeout the peer is
             // snubbed. The piece has no free blocks left, so the blocking request is
@@ -237,7 +237,7 @@ class Wave6RobustnessTest {
             val seen = session.observe()
             session.updateOptions { it.copy(sequentialDownload = true) }
             session.start()
-            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
+            session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
 
             withTimeout(15_000) { while (!session.isSeeding()) delay(10) }
             session.close()
@@ -275,7 +275,7 @@ class Wave6RobustnessTest {
             session.start()
 
             val started = TimeSource.Monotonic.markNow()
-            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.port)))
+            session.connect(listOf(HostPort("127.0.0.1", seeder.port)))
             withTimeout(30_000) { while (!session.isSeeding()) delay(25) }
             val elapsed = started.elapsedNow()
 
@@ -314,8 +314,8 @@ class Wave6RobustnessTest {
             session.start()
             session.connect(
                 listOf(
-                    PeerEndpoint("127.0.0.1", seederA.port),
-                    PeerEndpoint("127.0.0.1", seederB.port),
+                    HostPort("127.0.0.1", seederA.port),
+                    HostPort("127.0.0.1", seederB.port),
                 ),
             )
 

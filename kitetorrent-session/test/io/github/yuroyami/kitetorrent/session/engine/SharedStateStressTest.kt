@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
@@ -120,7 +120,7 @@ class SharedStateStressTest {
             for ((torrent, data) in shared) {
                 source.addTorrent(torrent, InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) })
             }
-            val at = listOf(PeerEndpoint("127.0.0.1", source.boundListenPort))
+            val at = listOf(HostPort("127.0.0.1", source.boundListenPort))
             val sessions = shared.map { (torrent, _) -> engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)) }
             val observers = sessions.map { session ->
                 val seen = session.observe(capacity = 100_000)

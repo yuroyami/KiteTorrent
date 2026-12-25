@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
+import io.github.yuroyami.kitetorrent.peer.PexFlags
 
 /**
  * BEP-11 "Peer Exchange (PEX)" (`ut_pex`). This is the pure message codec, ported from
@@ -34,7 +35,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  *
  * libtorrent only parses `added`/`added.f` when their lengths agree
  * (`added.f.length == added.length / 6`); a mismatch means the whole `added` list
- * is ignored. [parse] reproduces that. The internal `pex_lt_v2` flag (bit 0x10) is
+ * is ignored. [parse] reproduces that. The internal `pex_lt_v2` flag (bit 0x80) is
  * masked off on receive, because it must not be trusted from the wire. See
  * [PexFlags.RECEIVE_MASK].
  *
@@ -49,79 +50,6 @@ object UtPex {
 
     /** Bytes per compact IPv6 peer entry: 16-byte address + 2-byte port. */
     const val IPV6_ENTRY_SIZE: Int = 18
-
-    /**
-     * The per-peer PEX flag bits, the port of the `pex_*` constants in
-     * `libtorrent/extensions/ut_pex.hpp` (referenced from `ut_pex.cpp`). They travel
-     * in the `added.f` and `added6.f` byte strings.
-     */
-    object PexFlags {
-        /** `0x01`: peer supports (BitTorrent) encryption. `pex_encryption`. */
-        const val ENCRYPTION: Int = 0x01
-
-        /** `0x02`: peer is a seed. `pex_seed`. */
-        const val SEED: Int = 0x02
-
-        /** `0x04`: peer supports uTP. Positive-only (0 does not imply no uTP). `pex_utp`. */
-        const val UTP: Int = 0x04
-
-        /** `0x08`: peer supports the hole-punching protocol. `pex_holepunch`. */
-        const val HOLEPUNCH: Int = 0x08
-
-        /**
-         * `0x10`: the internal "lt v2" marker (`pex_lt_v2`). libtorrent strips this
-         * from received flags with `flags &= ~pex_lt_v2`; it is never trusted from
-         * the wire.
-         */
-        const val LT_V2: Int = 0x10
-
-        /**
-         * The mask applied to a received flags byte: every bit except the internal
-         * [LT_V2]. `parse` ANDs each incoming flag with this, matching
-         * `flags &= ~pex_lt_v2` in `on_extended`.
-         */
-        const val RECEIVE_MASK: Int = 0xFF and LT_V2.inv()
-
-        /**
-         * Assemble the per-peer flags byte the way `ut_pex_plugin::tick` does:
-         *
-         * ```cpp
-         * pex_flags_t flags = p->is_seed() ? pex_seed : pex_flags_t{};
-         * flags |= p->supports_encryption() ? pex_encryption : pex_flags_t{};
-         * flags |= is_utp(p->get_socket()) ? pex_utp : pex_flags_t{};
-         * flags |= p->supports_holepunch() ? pex_holepunch : pex_flags_t{};
-         * ```
-         *
-         * uTP and hole-punch are positive-only signals. A cleared bit means
-         * "unknown", not "unsupported". The result is `0..0x0F`; the internal
-         * [LT_V2] bit is never set by this builder (it is local-only state).
-         */
-        fun build(
-            encryption: Boolean = false,
-            seed: Boolean = false,
-            utp: Boolean = false,
-            holepunch: Boolean = false,
-        ): Int {
-            var f = 0
-            if (encryption) f = f or ENCRYPTION
-            if (seed) f = f or SEED
-            if (utp) f = f or UTP
-            if (holepunch) f = f or HOLEPUNCH
-            return f
-        }
-
-        /** True if [flags] has the [ENCRYPTION] bit. */
-        fun isEncrypted(flags: Int): Boolean = (flags and ENCRYPTION) != 0
-
-        /** True if [flags] has the [SEED] bit. */
-        fun isSeed(flags: Int): Boolean = (flags and SEED) != 0
-
-        /** True if [flags] has the [UTP] bit (positive-only: false means unknown). */
-        fun isUtp(flags: Int): Boolean = (flags and UTP) != 0
-
-        /** True if [flags] has the [HOLEPUNCH] bit (positive-only: false means unknown). */
-        fun supportsHolepunch(flags: Int): Boolean = (flags and HOLEPUNCH) != 0
-    }
 
     /**
      * The default cap on how many `added` peers of each address family a single PEX

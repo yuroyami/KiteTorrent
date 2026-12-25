@@ -1,11 +1,11 @@
 package io.github.yuroyami.kitetorrent.session
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
@@ -84,7 +84,7 @@ class V2ExchangeTest {
         val leecher = KiteTorrentEngine(workers, peerId = peerId("KT-leecher"), listenPort = 0, settings = plaintext())
         leecher.start()
         val leecherSession = leecher.addTorrent(torrent, leecherDisk)
-        leecherSession.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        leecherSession.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
 
         withTimeout(25_000) {
             while (!leecherSession.isSeeding()) delay(25)

@@ -1,6 +1,9 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.HostPort
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeException
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
@@ -60,13 +63,7 @@ internal object HttpTrackerCodec {
      * libtorrent's table is `{"completed", "started", "stopped", "paused"}` indexed
      * by `event - 1`; keying off [TrackerEvent.code] reproduces exactly that mapping.
      */
-    private fun eventToken(event: TrackerEvent): String? = when (event) {
-        TrackerEvent.NONE -> null
-        TrackerEvent.COMPLETED -> "completed"
-        TrackerEvent.STARTED -> "started"
-        TrackerEvent.STOPPED -> "stopped"
-        TrackerEvent.PAUSED -> "paused"
-    }
+    private fun eventToken(event: TrackerEvent): String? = event.takeIf { it != TrackerEvent.NONE }?.label
 
     /**
      * Build the announce GET URL for [req] against the tracker's [announceUrl],
@@ -210,7 +207,7 @@ internal object HttpTrackerCodec {
         val trackerIdNode = root.dictFindString("tracker id")
         val trackerId = if (trackerIdNode.isValid) trackerIdNode.stringValue() else ""
 
-        val peers = ArrayList<PeerEndpoint>()
+        val peers = ArrayList<HostPort>()
         decodePeers(root.dictFind("peers"), peers)
         decodeCompactPeers6(root.dictFindString("peers6"), peers)
 
@@ -289,7 +286,7 @@ internal object HttpTrackerCodec {
      * 6-byte form; a list member is the BEP-3 dict model. Anything else is ignored
      * (libtorrent clears the node), matching `parse_tracker_response()`.
      */
-    private fun decodePeers(node: BdecodeNode, out: MutableList<PeerEndpoint>) {
+    private fun decodePeers(node: BdecodeNode, out: MutableList<HostPort>) {
         when (node.type) {
             BdecodeNode.Type.STRING -> decodeCompactPeers4(node, out)
             BdecodeNode.Type.LIST -> {
@@ -302,20 +299,20 @@ internal object HttpTrackerCodec {
     }
 
     /** BEP-23 compact IPv4 peers: consecutive 4-byte IP + 2-byte big-endian port. */
-    private fun decodeCompactPeers4(node: BdecodeNode, out: MutableList<PeerEndpoint>) {
+    private fun decodeCompactPeers4(node: BdecodeNode, out: MutableList<HostPort>) {
         val b = node.stringBytes()
         var i = 0
         while (i + 6 <= b.size && i / 6 < MAX_PEERS) {
             val host = "${b[i].toInt() and 0xFF}.${b[i + 1].toInt() and 0xFF}." +
                 "${b[i + 2].toInt() and 0xFF}.${b[i + 3].toInt() and 0xFF}"
             val port = ((b[i + 4].toInt() and 0xFF) shl 8) or (b[i + 5].toInt() and 0xFF)
-            if (port != 0) out.add(PeerEndpoint(host, port))
+            if (port != 0) out.add(HostPort(host, port))
             i += 6
         }
     }
 
     /** Compact IPv6 peers (`peers6`): consecutive 16-byte IP + 2-byte big-endian port. */
-    private fun decodeCompactPeers6(node: BdecodeNode, out: MutableList<PeerEndpoint>) {
+    private fun decodeCompactPeers6(node: BdecodeNode, out: MutableList<HostPort>) {
         if (node.type != BdecodeNode.Type.STRING) return
         val b = node.stringBytes()
         var i = 0
@@ -328,17 +325,17 @@ internal object HttpTrackerCodec {
                 sb.append(((hi shl 8) or lo).toString(16))
             }
             val port = ((b[i + 16].toInt() and 0xFF) shl 8) or (b[i + 17].toInt() and 0xFF)
-            if (port != 0) out.add(PeerEndpoint(sb.toString(), port))
+            if (port != 0) out.add(HostPort(sb.toString(), port))
             i += 18
         }
     }
 
     /**
      * Extract one dict-model peer (`extract_peer_info`): requires string `ip` and int
-     * `port`; the optional `peer id` is ignored since the shared [PeerEndpoint] does
+     * `port`; the optional `peer id` is ignored since the shared [HostPort] does
      * not carry it. Returns `null` for a malformed entry (libtorrent skips it).
      */
-    private fun decodeDictPeer(node: BdecodeNode): PeerEndpoint? {
+    private fun decodeDictPeer(node: BdecodeNode): HostPort? {
         if (node.type != BdecodeNode.Type.DICT) return null
         val ip = node.dictFindString("ip")
         val port = node.dictFindInt("port")
@@ -346,7 +343,7 @@ internal object HttpTrackerCodec {
         if (port.intValue() !in 1L..0xffffL) return null
         val host = ip.stringValue()
         if (runCatching { requireHost(host) }.isFailure) return null
-        return PeerEndpoint(host, port.intValue().toInt())
+        return HostPort(host, port.intValue().toInt())
     }
 
     /** Format [v]'s low 32 bits as upper-case 8-digit hex, the `key=%08X` field. */
@@ -380,6 +377,6 @@ internal object HttpTrackerCodec {
  * @property reason the failure text the tracker sent.
  * @property error always [LibtorrentError.TRACKER_FAILURE].
  */
-class TrackerFailure(val reason: String) : Exception(reason) {
+class TrackerFailure(val reason: String) : KiteTorrentException(reason) {
     val error: LibtorrentError get() = LibtorrentError.TRACKER_FAILURE
 }

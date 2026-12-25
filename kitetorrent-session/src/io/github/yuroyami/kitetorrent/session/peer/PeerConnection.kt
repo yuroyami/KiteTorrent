@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -624,7 +625,7 @@ class HandshakeResult(
  * BitTorrent or offers the wrong info-hash. libtorrent turns the same conditions into
  * an `errors::invalid_info_hash` disconnect.
  */
-class HandshakeException(message: String) : RuntimeException(message)
+class HandshakeException(message: String) : KiteTorrentException(message)
 
 /**
  * Thrown by [PeerConnection.receiveLoop] when a peer violates the wire protocol

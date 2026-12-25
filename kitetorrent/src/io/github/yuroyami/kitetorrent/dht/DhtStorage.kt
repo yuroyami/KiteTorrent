@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 
 /**
  * In-memory DHT data store. This is a pure-Kotlin port of libtorrent's
@@ -42,7 +43,7 @@ class DhtStorage(
     /** One announced peer: the port of the anonymous `peer_entry` in dht_storage.cpp. */
     class PeerEntry(
         /** The peer's endpoint (address + port). */
-        val endpoint: DhtEndpoint,
+        val endpoint: Endpoint,
         /** The time in seconds the announce was last (re)heard; drives expiry. */
         var added: Long,
         /** True if the peer announced itself as a seed (`a["seed"]`). */
@@ -99,7 +100,7 @@ class DhtStorage(
      */
     fun announcePeer(
         infoHash: Sha1Hash,
-        endpoint: DhtEndpoint,
+        endpoint: Endpoint,
         now: Long,
         seed: Boolean = false,
         name: String? = null,
@@ -148,7 +149,7 @@ class DhtStorage(
         val t = torrents[infoHash] ?: return null
         val peers = if (wantV4) t.peers4 else t.peers6
         val cutoff = now - PEER_LIFETIME_SECONDS
-        val out = ArrayList<DhtEndpoint>(minOf(maxReply, peers.size))
+        val out = ArrayList<Endpoint>(minOf(maxReply, peers.size))
         for (p in peers) {
             if (out.size >= maxReply) break
             if (noseed && p.seed) continue
@@ -159,7 +160,7 @@ class DhtStorage(
     }
 
     /** Result of [getPeers]: the selected peer endpoints plus the torrent name (if any). */
-    class PeersResult(val peers: List<DhtEndpoint>, val name: String?)
+    class PeersResult(val peers: List<Endpoint>, val name: String?)
 
     // --- immutable items (BEP-44) ------------------------------------------------
 

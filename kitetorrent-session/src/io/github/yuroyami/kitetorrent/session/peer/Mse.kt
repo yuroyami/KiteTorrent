@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
@@ -13,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Raised when the MSE/PE handshake fails (bad VC, unknown torrent, sync not found, …). */
-class MseException(message: String) : Exception(message)
+class MseException(message: String) : KiteTorrentException(message)
 
 /**
  * A [ByteStream] that transparently RC4-encrypts writes and decrypts reads for an

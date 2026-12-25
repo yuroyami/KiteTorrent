@@ -1,12 +1,12 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
@@ -134,7 +134,7 @@ class EndingsTest {
                 engine.start()
                 val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}")
                 val adding = scope.async {
-                    engine.addMagnet(magnet, listOf(PeerEndpoint("127.0.0.1", peer.localPort))) { InMemoryDiskIo(it.storage) }
+                    engine.addMagnet(magnet, listOf(HostPort("127.0.0.1", peer.localPort))) { InMemoryDiskIo(it.storage) }
                 }
                 until("the call") { calls.size == 1 }
                 engine.applySettings(anonymousOver(proxy.port))
@@ -180,7 +180,7 @@ class EndingsTest {
         val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         seeder.start()
         seeder.addTorrent(torrent, complete())
-        val at = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))
+        val at = listOf(HostPort("127.0.0.1", seeder.boundListenPort))
         for (moment in 0..5) {
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
             engine.start()
@@ -212,7 +212,7 @@ class EndingsTest {
             )
             engine.start()
             val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-            val at = listOf(PeerEndpoint("127.0.0.1", peer.localPort))
+            val at = listOf(HostPort("127.0.0.1", peer.localPort))
             session.connect(at)
             until("three calls") { calls.size == 3 }
             delay(2_500)

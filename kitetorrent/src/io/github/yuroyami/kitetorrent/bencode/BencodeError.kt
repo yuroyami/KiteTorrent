@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.bencode
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
+
 /**
  * Bdecode error codes. This is a direct port of libtorrent's `bdecode_errors::error_code_enum`
  * (bdecode.hpp). [BdecodeException] carries one of these plus the byte offset where
@@ -21,4 +23,4 @@ class BdecodeException(
     val error: BdecodeError,
     /** Byte offset into the buffer where the failure occurred. */
     val position: Int,
-) : Exception("${error.message} (at byte $position)")
+) : KiteTorrentException("${error.message} (at byte $position)")

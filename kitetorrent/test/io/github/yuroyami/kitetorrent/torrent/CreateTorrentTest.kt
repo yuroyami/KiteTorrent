@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
@@ -110,7 +111,7 @@ class CreateTorrentTest {
             t.trackers,
         )
         assertEquals(listOf("http://seed.example/a"), t.webSeeds)
-        assertEquals(listOf("dht.example.com" to 6881), t.dhtNodes)
+        assertEquals(listOf(HostPort("dht.example.com", 6881)), t.dhtNodes)
     }
 
     @Test

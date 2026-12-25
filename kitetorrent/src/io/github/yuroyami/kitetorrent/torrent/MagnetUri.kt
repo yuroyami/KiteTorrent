@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Hex
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
@@ -56,7 +57,7 @@ class MagnetLink(
      */
     val peers: List<String>,
     /** DHT bootstrap nodes from `dht` parameters, as `host` to `port` pairs. */
-    val dhtNodes: List<Pair<String, Int>>,
+    val dhtNodes: List<HostPort>,
     /**
      * The set of file indices selected *for* download by the `so` (select-only)
      * parameter, or null when no valid `so` parameter was present. When non-null, every
@@ -154,7 +155,7 @@ object MagnetUri {
         val trackerTiers = ArrayList<Int>()
         val webSeeds = ArrayList<String>()
         val peers = ArrayList<String>()
-        val dhtNodes = ArrayList<Pair<String, Int>>()
+        val dhtNodes = ArrayList<HostPort>()
         // selected file indices; non-null once a valid `so` is seen
         var selectOnly: HashSet<Int>? = null
 
@@ -224,7 +225,7 @@ object MagnetUri {
                         // port > 0 && port < 65535 (the C++ uses uint16 max == 65535)
                         val host = UrlEscape.unescape(value.substring(0, divider)).textOrNull()
                         if (port in 1 until 65535 && host != null) {
-                            dhtNodes.add(host to port)
+                            dhtNodes.add(HostPort(host, port))
                         }
                     }
                 }
@@ -525,7 +526,7 @@ object MagnetUri {
         displayName: String? = null,
         trackers: List<String> = emptyList(),
         webSeeds: List<String> = emptyList(),
-        dhtNodes: List<Pair<String, Int>> = emptyList(),
+        dhtNodes: List<HostPort> = emptyList(),
         peers: List<String> = emptyList(),
     ): String {
         val sb = StringBuilder()
@@ -549,8 +550,8 @@ object MagnetUri {
         for (tr in trackers) sb.append("&tr=").append(UrlEscape.escape(tr))
         for (ws in webSeeds) sb.append("&ws=").append(UrlEscape.escape(ws))
         for (node in dhtNodes) {
-            sb.append("&dht=").append(UrlEscape.escape(node.first)).append(':')
-                .append(StringUtil.toString(node.second.toLong()))
+            sb.append("&dht=").append(UrlEscape.escape(node.host)).append(':')
+                .append(StringUtil.toString(node.port.toLong()))
         }
         for (p in peers) sb.append("&x.pe=").append(p)
 

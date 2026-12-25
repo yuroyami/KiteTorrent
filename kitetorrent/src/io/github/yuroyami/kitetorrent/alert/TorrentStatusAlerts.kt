@@ -125,8 +125,8 @@ data class TorrentErrorAlert(
 data class StateChangedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
-    val state: TorrentState,
-    val prevState: TorrentState,
+    val state: AlertTorrentState,
+    val prevState: AlertTorrentState,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "state_changed"
@@ -386,7 +386,7 @@ data class ReadPieceAlert(
  */
 data class TorrentStatus(
     val infoHash: Sha1Hash,
-    val state: TorrentState,
+    val state: AlertTorrentState,
     val progress: Float = 0f,
     val totalDone: Long = 0L,
     val downloadRate: Int = 0,

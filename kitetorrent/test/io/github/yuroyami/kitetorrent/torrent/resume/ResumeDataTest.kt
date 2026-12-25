@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
@@ -9,6 +10,7 @@ import io.github.yuroyami.kitetorrent.bencode.BencodeKey
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
@@ -88,7 +90,7 @@ class ResumeDataTest {
         savePath = "/home/user/Downloads",
         trackers = listOf(listOf("udp://tracker.one:80", "http://tracker.two/announce"), listOf("udp://backup:69")),
         webSeeds = listOf("https://seed.example/data/"),
-        dhtNodes = listOf("router.example" to 6881),
+        dhtNodes = listOf(HostPort("router.example", 6881)),
         peers = listOf(ep("1.2.3.4", 6881), ep("255.0.0.1", 51413), ep("::1", 1)),
         bannedPeers = listOf(ep("9.9.9.9", 1234)),
         filePriorities = listOf(4, 0, 7, 1),

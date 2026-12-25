@@ -13,9 +13,10 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.crypto.Sha512
 import io.github.yuroyami.kitetorrent.crypto.Rc4
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtStorage
 import io.github.yuroyami.kitetorrent.dht.RoutingTable
+import io.github.yuroyami.kitetorrent.peer.Endpoint
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
@@ -171,7 +172,7 @@ private fun dht(): List<Benchmark> {
             val storage = DhtStorage()
             val hashes = List(1024) { id(random) }
             var n = 0
-            op { n++; storage.announcePeer(hashes[n and 1023], DhtEndpoint(random.nextBytes(4), 6881), 100) }
+            op { n++; storage.announcePeer(hashes[n and 1023], Endpoint(PeerAddress.of(random.nextBytes(4)), 6881), 100) }
         },
     )
 }

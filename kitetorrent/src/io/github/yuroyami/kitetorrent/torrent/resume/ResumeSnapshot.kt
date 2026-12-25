@@ -1,8 +1,10 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 
@@ -45,7 +47,7 @@ data class ResumeSnapshot(
     val savePath: String = "",
     val trackers: List<List<String>>? = null,
     val webSeeds: List<String>? = null,
-    val dhtNodes: List<Pair<String, Int>> = emptyList(),
+    val dhtNodes: List<HostPort> = emptyList(),
     val peers: List<Endpoint> = emptyList(),
     val bannedPeers: List<Endpoint> = emptyList(),
     val filePriorities: List<Int> = emptyList(),

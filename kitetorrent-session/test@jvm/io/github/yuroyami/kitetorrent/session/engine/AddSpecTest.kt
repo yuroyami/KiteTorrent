@@ -1,11 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
@@ -15,11 +17,9 @@ import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
-import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
@@ -92,7 +92,7 @@ class AddSpecTest {
 
         val full = saved.copy(
             name = "mine", savePath = "/somewhere", trackers = listOf(listOf("http://127.0.0.1:1/a", "http://127.0.0.1:1/b"), listOf("http://127.0.0.1:1/c")),
-            webSeeds = listOf("http://127.0.0.1:1/seed"), dhtNodes = listOf("127.0.0.1" to 1), peers = listOf(Endpoint(PeerAddress.parseOrNull("127.0.0.1")!!, 1)),
+            webSeeds = listOf("http://127.0.0.1:1/seed"), dhtNodes = listOf(HostPort("127.0.0.1", 1)), peers = listOf(Endpoint(PeerAddress.parseOrNull("127.0.0.1")!!, 1)),
             bannedPeers = listOf(Endpoint(PeerAddress.parseOrNull("9.9.9.9")!!, 0)), filePriorities = listOf(4, 1), piecePriorities = listOf(4, 7, 0, 1, 1, 1, 1),
             unfinishedPieces = mapOf(4 to Bitfield(2).also { it.setBit(1) }), options = options, isPaused = true, history = history, completeSent = true, trackerKey = -5,
         )
@@ -125,7 +125,7 @@ class AddSpecTest {
             HttpOrigin { HttpOrigin.range(it, data) }.use { seed ->
                 val torrent = torrent(listOf(theirs.url()), listOf("http://127.0.0.1:${seed.port}/"))
                 val engine = engine(scope, dht = true)
-                engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+                engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
                 val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
                 fun lookups() = node.received.count { hash in String(it.data, Charsets.ISO_8859_1) }
 
@@ -164,7 +164,7 @@ class AddSpecTest {
         for (private in listOf(false, true)) UdpSink.dhtNode().use { node ->
             val engine = engine(scope, dht = true)
             val torrent = torrent(private = private)
-            engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = listOf("127.0.0.1" to node.port)))
+            engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = listOf(HostPort("127.0.0.1", node.port))))
             if (private) delay(500) else until("the node") { node.received.isNotEmpty() }
             assertEquals(private, node.received.isEmpty())
             engine.close()
@@ -178,7 +178,7 @@ class AddSpecTest {
         seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
         val address = PeerAddress.parseOrNull("127.0.0.1")!!
         val saved = ResumeSnapshot(torrent, peers = listOf(Endpoint(address, seeder.boundListenPort)))
-        val given = TorrentAddSpec(torrent, ::memory, peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        val given = TorrentAddSpec(torrent, ::memory, peers = listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         for (spec in listOf(given, given.copy(peers = emptyList(), resume = saved))) {
             val engine = engine(scope)
             val session = engine.addTorrent(spec)
@@ -199,7 +199,7 @@ class AddSpecTest {
         val torrent = torrent()
         val seeder = engine(scope)
         val seeding = seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
-        val peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))
+        val peers = listOf(HostPort("127.0.0.1", seeder.boundListenPort))
         val engine = engine(scope)
         suspend fun download(options: TorrentRuntimeOptions): Long {
             val start = System.nanoTime()
@@ -353,7 +353,7 @@ class AddSpecTest {
         val restored = ResumeData.read(bytes)
         val two = engine(scope)
         val again = two.addTorrent(restored.torrent!!, FileDiskIo(restored.torrent!!.storage, dir.path), restored)
-        again.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        again.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         until("the rest of it") { again.isSeeding() }
         two.close()
         seeder.close()
@@ -369,7 +369,7 @@ class AddSpecTest {
         val full = object : DiskIo by inner {
             override suspend fun write(piece: Int, offset: Int, data: ByteArray) = throw java.io.IOException("No space left on device")
         }
-        val session = engine.addTorrent(TorrentAddSpec(torrent, { full }, peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))))
+        val session = engine.addTorrent(TorrentAddSpec(torrent, { full }, peers = listOf(HostPort("127.0.0.1", seeder.boundListenPort))))
         until("the failure") { session.state == TorrentState.PAUSED }
         assertFalse(session.saveResumeData().isPaused)
         val removed = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)) as RemoveTorrentResult.Removed
@@ -384,7 +384,7 @@ class AddSpecTest {
             val torrent = torrent()
             val engine = engine(scope, dht = true)
             val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
-            val nodes = List(20) { "127.0.0.1" to gone.port } + ("127.0.0.1" to node.port)
+            val nodes = List(20) { HostPort("127.0.0.1", gone.port) } + HostPort("127.0.0.1", node.port)
             val start = System.nanoTime()
             engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = nodes))
             until("the search") { node.received.any { hash in String(it.data, Charsets.ISO_8859_1) } }
@@ -411,7 +411,7 @@ class AddSpecTest {
         }
         node.use {
             val engine = engine(scope, dht = true)
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             val torrent = torrent()
             val session = engine.addTorrent(torrent, memory(torrent))
             asked.await()
@@ -438,7 +438,7 @@ class AddSpecTest {
         val saved = session.saveResumeData()
         assertEquals(listOf(0, 4), saved.filePriorities)
         assertEquals(listOf("http://127.0.0.1:1/seed"), saved.webSeeds)
-        assertEquals(listOf("127.0.0.1" to 1), saved.dhtNodes)
+        assertEquals(listOf(HostPort("127.0.0.1", 1)), saved.dhtNodes)
         assertEquals(listOf(seeder.boundListenPort), saved.peers.map { it.port })
         session.resume()
         until("the second file") { session.isFinished() }

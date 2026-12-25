@@ -2,12 +2,12 @@ package io.github.yuroyami.kitetorrent.session
 
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.github.yuroyami.kitetorrent.session.tracker.TrackerEvent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import kotlin.test.Test

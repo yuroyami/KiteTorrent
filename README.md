@@ -124,7 +124,7 @@ val session = engine.addMagnet(magnet) { info ->
 ```
 
 There is a second overload, `addMagnet(magnet, peers, diskFactory)`. It skips peer
-discovery and fetches the metadata from the `List<PeerEndpoint>` you pass.
+discovery and fetches the metadata from the `List<HostPort>` you pass.
 
 ### Seed a torrent you already have
 

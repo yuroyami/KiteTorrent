@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
@@ -8,7 +9,6 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncLevel
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
@@ -84,7 +84,7 @@ class TwoEngineExchangeTest {
         val leecher = KiteTorrentEngine(workers, peerId = peerId("KT-leecher"), listenPort = 0)
         leecher.start()
         val leecherSession = leecher.addTorrent(torrent, leecherDisk)
-        leecherSession.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        leecherSession.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
 
         withTimeout(25_000) {
             while (!leecherSession.isSeeding()) delay(25)
@@ -128,7 +128,7 @@ class TwoEngineExchangeTest {
         val leecher = KiteTorrentEngine(workers, peerId = peerId("KT-leecher"), listenPort = 0, settings = forced())
         leecher.start()
         val leecherSession = leecher.addTorrent(torrent, leecherDisk)
-        leecherSession.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        leecherSession.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
 
         withTimeout(25_000) {
             while (!leecherSession.isSeeding()) delay(25)
@@ -161,7 +161,7 @@ class TwoEngineExchangeTest {
             seeder.addTorrent(torrent, seederDisk)
             leecher.start()
             val session = leecher.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+            session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
             return withTimeoutOrNull(limitMs) { while (!session.isSeeding()) delay(10); true } ?: false
         } finally {
             seeder.close()

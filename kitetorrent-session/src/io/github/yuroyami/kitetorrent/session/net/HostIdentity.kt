@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.session.net
 
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 
 /**
@@ -19,7 +18,7 @@ internal fun canonicalAddress(host: String): String? {
 internal fun addressLiteral(bytes: ByteArray): String {
     val mapped = bytes.size == 16 && (0 until 10).all { bytes[it].toInt() == 0 } &&
         bytes[10].toInt() == -1 && bytes[11].toInt() == -1
-    return DhtEndpoint(if (mapped) bytes.copyOfRange(12, 16) else bytes, 0).addressLiteral()
+    return PeerAddress.of(if (mapped) bytes.copyOfRange(12, 16) else bytes).toString()
 }
 
 /** The host in a `host:port` or `[v6]:port` remote address, or null when it has none. */

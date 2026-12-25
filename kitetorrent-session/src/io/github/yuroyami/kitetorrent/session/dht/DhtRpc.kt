@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
@@ -117,7 +118,7 @@ class DhtProtocolException(
     /** KRPC error code from the `e` list. */
     val code: Int,
     message: String,
-) : Exception("DHT error $code: $message")
+) : KiteTorrentException("DHT error $code: $message")
 
 /** Thrown by a [DhtNode] operation that was called after, or interrupted by, [DhtNode.close]. */
 class DhtClosedException : IllegalStateException("the DHT node is closed")

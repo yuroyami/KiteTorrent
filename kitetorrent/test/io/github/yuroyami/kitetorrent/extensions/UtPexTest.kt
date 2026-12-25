@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.extensions
 
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
+import io.github.yuroyami.kitetorrent.peer.PexFlags
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -56,8 +57,8 @@ class UtPexTest {
 
     @Test
     fun ipv4RoundTrip_twoPeersWithFlags() {
-        val a = UtPex.peerFromIpv4("1.2.3.4", 6881, flags = UtPex.PexFlags.SEED)!!
-        val b = UtPex.peerFromIpv4("10.0.0.1", 51413, flags = UtPex.PexFlags.UTP or UtPex.PexFlags.ENCRYPTION)!!
+        val a = UtPex.peerFromIpv4("1.2.3.4", 6881, flags = PexFlags.SEED)!!
+        val b = UtPex.peerFromIpv4("10.0.0.1", 51413, flags = PexFlags.UTP or PexFlags.ENCRYPTION)!!
 
         val wire = UtPex.encode(added = listOf(a, b))
         val msg = UtPex.parse(wire)
@@ -66,9 +67,9 @@ class UtPexTest {
 
         val byHost = msg.added.associateBy { it.host }
         assertEquals(6881, byHost["1.2.3.4"]!!.port)
-        assertEquals(UtPex.PexFlags.SEED, byHost["1.2.3.4"]!!.flags)
+        assertEquals(PexFlags.SEED, byHost["1.2.3.4"]!!.flags)
         assertEquals(51413, byHost["10.0.0.1"]!!.port)
-        assertEquals(UtPex.PexFlags.UTP or UtPex.PexFlags.ENCRYPTION, byHost["10.0.0.1"]!!.flags)
+        assertEquals(PexFlags.UTP or PexFlags.ENCRYPTION, byHost["10.0.0.1"]!!.flags)
     }
 
     @Test
@@ -118,14 +119,15 @@ class UtPexTest {
 
     @Test
     fun ltV2FlagStrippedOnReceive() {
-        // 0x10 (pex_lt_v2) must be masked off; 0x02 (seed) must survive.
+        // 0x80 (pex_lt_v2) must be masked off; 0x02 (seed) must survive.
         val compact = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x1a, 0xe1.toByte())
-        val flags = byteArrayOf((UtPex.PexFlags.LT_V2 or UtPex.PexFlags.SEED).toByte())
+        val flags = byteArrayOf((PexFlags.LT_V2 or PexFlags.SEED).toByte())
         val wire = buildPexDict(added = compact, addedF = flags)
         val msg = UtPex.parse(wire)!!
         assertEquals(1, msg.added.size)
-        assertEquals(UtPex.PexFlags.SEED, msg.added[0].flags)
-        assertEquals(0, msg.added[0].flags and UtPex.PexFlags.LT_V2)
+        assertEquals(0x80, PexFlags.LT_V2)
+        assertEquals(PexFlags.SEED, msg.added[0].flags)
+        assertEquals(0, msg.added[0].flags and PexFlags.LT_V2)
     }
 
     @Test
@@ -162,7 +164,7 @@ class UtPexTest {
         // 2001:db8::1 expands to bytes 20 01 0d b8 00..00 01, port 6881
         val ip6 = ByteArray(16)
         ip6[0] = 0x20; ip6[1] = 0x01; ip6[2] = 0x0d; ip6[3] = 0xb8.toByte(); ip6[15] = 0x01
-        val peer = UtPex.PexPeer(ip6, 6881, UtPex.PexFlags.HOLEPUNCH)
+        val peer = UtPex.PexPeer(ip6, 6881, PexFlags.HOLEPUNCH)
         assertTrue(peer.isV6)
 
         val wire = UtPex.encode(added = listOf(peer))
@@ -177,7 +179,7 @@ class UtPexTest {
         assertTrue(p.isV6)
         assertContentEquals(ip6, p.ip)
         assertEquals(6881, p.port)
-        assertEquals(UtPex.PexFlags.HOLEPUNCH, p.flags)
+        assertEquals(PexFlags.HOLEPUNCH, p.flags)
         assertEquals("2001:db8:0:0:0:0:0:1", p.host)
     }
 

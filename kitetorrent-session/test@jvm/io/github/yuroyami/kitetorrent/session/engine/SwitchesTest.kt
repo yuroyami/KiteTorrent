@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.protocol.Handshake
@@ -15,7 +16,6 @@ import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
@@ -127,7 +127,7 @@ class SwitchesTest {
                     val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = localSettings())
                     engine.start()
                     val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-                    session.connect(listOf(PeerEndpoint("127.0.0.1", relay.port)))
+                    session.connect(listOf(HostPort("127.0.0.1", relay.port)))
                     until("the download") { session.numHave() > 3 }
                     if (paused) session.pause()
                     val before = relay.ids.toSet()
@@ -150,11 +150,11 @@ class SwitchesTest {
             fun ids(from: Int) = node.received.drop(from).mapNotNull { packet ->
                 runCatching { Bdecode.decodeExact(packet.data).node.dictFindDict("a").dictFindStringBytes("id")!!.toList() }.getOrNull()
             }.toSet()
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             until("a query") { ids(0).isNotEmpty() }
             engine.applySettings(anonymousOver(proxy.port))
             val direct = node.received.size
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             until("a query through the proxy") { ids(direct).isNotEmpty() }
             assertEquals(emptySet(), ids(direct) intersect ids(0).minus(ids(direct)))
             assertEquals(2, ids(0).size)
@@ -206,7 +206,7 @@ class SwitchesTest {
         val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         seeder.start()
         seeder.addTorrent(torrent, complete())
-        val peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))
+        val peers = listOf(HostPort("127.0.0.1", seeder.boundListenPort))
         suspend fun download(on: CoroutineDispatcher, stop: suspend (TorrentSession) -> Unit) = withContext(on) {
             val own = CoroutineScope(SupervisorJob() + on)
             val engine = KiteTorrentEngine(own, listenPort = 0, settings = localSettings())
@@ -243,7 +243,7 @@ class SwitchesTest {
             }
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = settings)
             engine.start()
-            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)).connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)).connect(listOf(HostPort("127.0.0.1", server.localPort)))
             until("the second call") { calls.get() == 2 }
             delay(5_000)
             assertEquals(2, calls.get())
@@ -260,7 +260,7 @@ class SwitchesTest {
         engine.start()
         val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
         for (p in 5 until torrent.numPieces) session.setPiecePriority(p, 0)
-        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         until("the first pieces") { session.isFinished() }
         seeding.pause()
         delay(3_000) // it is not called again meanwhile
@@ -560,8 +560,8 @@ class SwitchesTest {
             val seeding = engines[0].addTorrent(torrent, complete(torrent, data))
             val session = engines[1].addTorrent(torrent, InMemoryDiskIo(torrent.storage))
             coroutineScope {
-                launch { seeding.connect(listOf(PeerEndpoint("127.0.0.1", engines[1].boundListenPort))) }
-                launch { session.connect(listOf(PeerEndpoint("127.0.0.1", engines[0].boundListenPort))) }
+                launch { seeding.connect(listOf(HostPort("127.0.0.1", engines[1].boundListenPort))) }
+                launch { session.connect(listOf(HostPort("127.0.0.1", engines[0].boundListenPort))) }
             }
             until("the download, round $round") { session.isSeeding() }
             seeding.close()
@@ -581,9 +581,9 @@ class SwitchesTest {
             b.start()
             val seeding = a.addTorrent(torrent, complete())
             val session = b.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-            seeding.connect(listOf(PeerEndpoint("127.0.0.1", b.boundListenPort)))
+            seeding.connect(listOf(HostPort("127.0.0.1", b.boundListenPort)))
             until("the first connection") { seeding.numPeers() == 1 && session.numPeers() == 1 }
-            session.connect(listOf(PeerEndpoint("127.0.0.2", a.boundListenPort)))
+            session.connect(listOf(HostPort("127.0.0.2", a.boundListenPort)))
             repeat(400) {
                 assertTrue(seeding.numPeers() > 0 && session.numPeers() > 0, "nothing is left")
                 delay(5)
@@ -600,7 +600,7 @@ class SwitchesTest {
         session.start()
         ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
             answerHandshake(server, id(10))
-            session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+            session.connect(listOf(HostPort("127.0.0.1", server.localPort)))
             until("the peer") { session.numPeers() == 1 }
             val stranger = FakeDuplex(waitForMore = true, remoteAddress = "203.0.113.1:99")
             scope.launch { session.acceptInbound(stranger, { stranger.end() }, Handshake.of(torrent.wireInfoHash(), id(10), Handshake.defaultReserved())) }
@@ -623,7 +623,7 @@ class SwitchesTest {
             session.updateOptions { it.copy(superSeeding = true) } // it sends two messages at first
             ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
                 answerHandshake(server, id(10))
-                session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+                session.connect(listOf(HostPort("127.0.0.1", server.localPort)))
                 until("the peer") { session.numPeers() == 1 }
                 val duplex = FakeDuplex(waitForMore = true, remoteAddress = "127.0.0.1:99")
                 val broken = object : ByteStream by duplex {
@@ -682,13 +682,13 @@ class SwitchesTest {
             val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = slow)
             engine.start()
             val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-            session.connect(listOf(PeerEndpoint("127.0.0.1", relay.port)))
+            session.connect(listOf(HostPort("127.0.0.1", relay.port)))
             until("the first pieces") { session.numHave() > 3 }
             relay.silent = true
             coroutineScope {
                 launch { engine.applySettings(anonymousOver(proxy.port).apply { clear(BoolSetting.ANONYMOUS_MODE) }) }
                 delay(200)
-                session.connect(listOf(PeerEndpoint("127.0.0.1", port)))
+                session.connect(listOf(HostPort("127.0.0.1", port)))
             }
             engine.setDownloadRateLimit(0)
             until("the download", timeoutMs = 20_000) { session.isSeeding() }
@@ -740,7 +740,7 @@ class SwitchesTest {
             val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = slow)
             engine.start()
             val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-            session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+            session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
             until("the first pieces") { session.numHave() > 3 }
             engine.applySettings(anonymousOver(proxy.port).apply { clear(BoolSetting.ANONYMOUS_MODE) })
             engine.setDownloadRateLimit(0)
@@ -759,7 +759,7 @@ class SwitchesTest {
         engine.start()
         val disk = InMemoryDiskIo(torrent.storage)
         val session = engine.addTorrent(torrent, disk)
-        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         until("the download") { session.isSeeding() }
         seeding.pause()
         delay(3_000) // now it is one of those that are left alone

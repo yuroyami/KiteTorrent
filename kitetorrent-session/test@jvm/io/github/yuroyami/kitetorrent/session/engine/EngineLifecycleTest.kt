@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
@@ -9,7 +10,6 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import java.net.InetAddress
@@ -85,7 +85,7 @@ class EngineLifecycleTest {
                 val slow = testTorrent(data, listOf(listOf("http://127.0.0.1:${tracker.port}/announce")))
                 val disk = SpyDisk(slow)
                 val adding = scope.launch { runCatching { engine.addTorrent(slow, disk) } }
-                val asking = scope.launch { engine.bootstrapDht(listOf("127.0.0.1" to silent.port)) }
+                val asking = scope.launch { engine.bootstrapDht(listOf(HostPort("127.0.0.1", silent.port))) }
                 until("both requests") { silent.received.isNotEmpty() && tracker.requests.isNotEmpty() }
                 asking.cancelAndJoin()
                 val closing = scope.async { engine.close() }
@@ -145,7 +145,7 @@ class EngineLifecycleTest {
         engine.start()
         val disk = SpyDisk(torrent).apply { gate = CompletableDeferred() }
         val session = engine.addTorrent(torrent, disk)
-        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         withTimeout(15_000) { disk.writing.await() }
         val closing = scope.launch { engine.close() }
         delay(200)
@@ -262,7 +262,7 @@ class EngineLifecycleTest {
                 val engine = KiteTorrentEngine(scope, listenPort = 0, enableDht = true, settings = localSettings())
                 engine.activeLimit = 0
                 engine.start()
-                engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+                engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
                 val torrents = List(4) { n ->
                     testTorrent(ScriptedPeer.data(40_000 + n), listOf(listOf("http://127.0.0.1:${tracker.port}/announce")))
                 }
@@ -322,7 +322,7 @@ class EngineLifecycleTest {
                 val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.OUT_ENC_POLICY, how.first) })
                 engine.start()
                 val session = engine.addTorrent(torrent, SpyDisk(torrent))
-                session.connect(listOf(PeerEndpoint("127.0.0.1", server.localPort)))
+                session.connect(listOf(HostPort("127.0.0.1", server.localPort)))
                 // and one that has not finished its own handshake with us
                 val inbound = object : io.github.yuroyami.kitetorrent.session.peer.ByteStream by FakeDuplex(waitForMore = true) {
                     override suspend fun write(bytes: ByteArray) = kotlinx.coroutines.awaitCancellation()
@@ -360,7 +360,7 @@ class EngineLifecycleTest {
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
             engine.start()
             val session = engine.addTorrent(torrent, SpyDisk(torrent))
-            session.connect(listOf(PeerEndpoint("127.0.0.1", full.localPort)))
+            session.connect(listOf(HostPort("127.0.0.1", full.localPort)))
             delay(200)
             withTimeout(5_000) { session.pause() }
             assertEquals(0, session.numPeers())
@@ -415,7 +415,7 @@ class EngineLifecycleTest {
         UdpSink.dhtNode().use { node ->
             val engine = KiteTorrentEngine(scope, listenPort = 0, enableDht = true, settings = localSettings())
             engine.start()
-            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
             val state = assertNotNull(engine.close())
             assertContentEquals(state, engine.close())
         }

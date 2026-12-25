@@ -59,8 +59,44 @@ object PexFlags {
     /** The peer supports holepunching. `3_bit`. */
     const val HOLEPUNCH: Int = 1 shl 3
 
-    /** The peer supports BitTorrent v2. `7_bit`. */
+    /**
+     * The peer supports BitTorrent v2. `7_bit`. This is something that we find out ourselves, and it
+     * is never believed when a peer says it of another one.
+     */
     const val LT_V2: Int = 1 shl 7
+
+    /** What is left of a flags byte from the wire: everything except [LT_V2]. */
+    const val RECEIVE_MASK: Int = 0xFF and LT_V2.inv()
+
+    /**
+     * The flags byte of one peer, as `ut_pex_plugin::tick` puts it together. A cleared [UTP] or
+     * [HOLEPUNCH] means "unknown", not "unsupported". [LT_V2] is never set.
+     */
+    fun build(
+        encryption: Boolean = false,
+        seed: Boolean = false,
+        utp: Boolean = false,
+        holepunch: Boolean = false,
+    ): Int {
+        var f = 0
+        if (encryption) f = f or ENCRYPTION
+        if (seed) f = f or SEED
+        if (utp) f = f or UTP
+        if (holepunch) f = f or HOLEPUNCH
+        return f
+    }
+
+    /** True if [flags] has the [ENCRYPTION] bit. */
+    fun isEncrypted(flags: Int): Boolean = (flags and ENCRYPTION) != 0
+
+    /** True if [flags] has the [SEED] bit. */
+    fun isSeed(flags: Int): Boolean = (flags and SEED) != 0
+
+    /** True if [flags] has the [UTP] bit. False means unknown. */
+    fun isUtp(flags: Int): Boolean = (flags and UTP) != 0
+
+    /** True if [flags] has the [HOLEPUNCH] bit. False means unknown. */
+    fun supportsHolepunch(flags: Int): Boolean = (flags and HOLEPUNCH) != 0
 }
 
 /**

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.compression
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
+
 /**
  * Error codes for DEFLATE / gzip inflation, a direct port of the numeric return
  * values of libtorrent's `puff()` (src/puff.cpp) and the matching
@@ -96,4 +98,4 @@ enum class InflateError(val code: Int, val message: String) {
  * faithful libtorrent [error] so callers can branch on the exact failure mode
  * (e.g. distinguish a bad gzip header from a truncated stream).
  */
-class InflateException(val error: InflateError) : Exception(error.message)
+class InflateException(val error: InflateError) : KiteTorrentException(error.message)

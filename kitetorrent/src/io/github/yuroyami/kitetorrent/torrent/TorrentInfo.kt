@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.TorrentId
@@ -50,7 +51,7 @@ class TorrentInfo private constructor(
     /** BEP 19 web seeds (`url-list`). */
     val webSeeds: List<String>,
     /** DHT bootstrap nodes (`nodes`): host/port pairs. */
-    val dhtNodes: List<Pair<String, Int>>,
+    val dhtNodes: List<HostPort>,
     val comment: String?,
     val createdBy: String?,
     /** Creation time as a Unix timestamp (seconds), or null. */
@@ -311,15 +312,15 @@ class TorrentInfo private constructor(
             else -> emptyList()
         }
 
-        private fun parseNodes(node: BdecodeNode): List<Pair<String, Int>> {
+        private fun parseNodes(node: BdecodeNode): List<HostPort> {
             if (!node.isValid) return emptyList()
-            val out = ArrayList<Pair<String, Int>>()
+            val out = ArrayList<HostPort>()
             for (i in 0 until node.listSize()) {
                 val pair = node.listAt(i)
                 if (pair.type == BdecodeNode.Type.LIST && pair.listSize() >= 2) {
                     val host = pair.listStringValueAt(0)
                     val port = pair.listIntValueAt(1)
-                    if (host.isNotEmpty() && port in 1..65535) out.add(host to port.toInt())
+                    if (host.isNotEmpty() && port in 1..65535) out.add(HostPort(host, port.toInt()))
                 }
             }
             return out

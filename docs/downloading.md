@@ -65,7 +65,7 @@ session.updateOptions { it.copy(uploadLimit = 50_000) }
 A fresh session has metadata but no peers yet. If you enabled DHT and the torrent carries trackers, ask the engine to discover some, then hand them to the session:
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.HostPort
 
 val found = engine.discoverPeers(
     infoHash = torrent.infoHashV1!!,
@@ -74,7 +74,7 @@ val found = engine.discoverPeers(
 session.connect(found.peers)
 ```
 
-`discoverPeers` combines tracker announces and DHT lookups. `found.failures` says which of them did not work. You can also feed `connect` a peer list you obtained elsewhere (a known seed, a `peers` entry from a magnet, etc.). `PeerEndpoint` is just a `host` plus a `port`.
+`discoverPeers` combines tracker announces and DHT lookups. `found.failures` says which of them did not work. You can also feed `connect` a peer list you obtained elsewhere (a known seed, a `peers` entry from a magnet, etc.). `HostPort` is just a `host` plus a `port`.
 
 ## The session lifecycle
 
@@ -284,7 +284,7 @@ The bytes are in libtorrent's format, and files of libtorrent can be read too. S
 - Files of KiteTorrent from before there was a `snapshot_version` have options in them that no version went by: the rate limits, the trackers, the web seeds, `paused`, and the switches for the DHT, peer exchange and the queue. They still do not count. To use the trackers of the torrent, add it from its `.torrent` file, or pass `trackers`.
 - A file from a newer version is refused.
 
-`ResumeData.read` throws a `TorrentException` if the progress, priorities or names cannot belong to the torrent, and a `BdecodeException` or `TorrentException` if the bytes are damaged. Then add the torrent without resume data, and the files are checked.
+`ResumeData.read` throws a `TorrentException` if the progress, priorities or names cannot belong to the torrent, and a `BdecodeException` or `TorrentException` if the bytes are damaged. Both are a `KiteTorrentException`, like every error that comes from data or from the other side. Then add the torrent without resume data, and the files are checked.
 
 ## How the scheduler works
 

@@ -11,7 +11,7 @@ import kotlin.random.Random
  * to the torrent, so the data structure stays decoupled and unit-testable. We
  * keep that design exactly: every mutating [PeerList] call that needs to know
  * "are we finished", "how big may the list grow", "what's our external IP" takes
- * a [TorrentState].
+ * a [PeerListContext].
  *
  * A couple of fields are *outputs* written back by the peer list:
  *  - [firstTimeSeen] is set by [PeerList.addPeer] to report whether the peer was
@@ -19,7 +19,7 @@ import kotlin.random.Random
  *  - [erased] collects every [TorrentPeer] removed during the call, so the caller
  *    can drop any dangling references (in libtorrent, e.g. the piece picker).
  */
-class TorrentState {
+class PeerListContext {
     /** True if the torrent has finished downloading (affects seed handling). */
     var isFinished: Boolean = false
 
@@ -108,7 +108,7 @@ class PeerList {
     /** Number of peers currently flagged [TorrentPeer.seed]. */
     private var seedCount: Int = 0
 
-    /** Snapshot of [TorrentState.isFinished] from the last candidate recompute. */
+    /** Snapshot of [PeerListContext.isFinished] from the last candidate recompute. */
     private var finished: Boolean = false
 
     /** Round-robin cursor into [peers] for incremental candidate scanning. */
@@ -198,7 +198,7 @@ class PeerList {
      *    link-local addresses (which need a scope to be usable);
      *  - **dedupe**: if we already know this endpoint we update the existing record
      *    ([updatePeer]) instead of inserting a duplicate, and set
-     *    [TorrentState.firstTimeSeen] to false; a brand-new peer sets it true;
+     *    [PeerListContext.firstTimeSeen] to false; a brand-new peer sets it true;
      *  - the new peer is created **connectable** (we have a port for it) with the
      *    given [source] and any [pexFlags] hints folded in.
      *
@@ -207,14 +207,14 @@ class PeerList {
      * @param port the peer's port.
      * @param source one of the [PeerSource] flags.
      * @param pexFlags optional [PexFlags] hints (seed/utp/holepunch/…).
-     * @param state torrent context; [TorrentState.firstTimeSeen] is written.
+     * @param state torrent context; [PeerListContext.firstTimeSeen] is written.
      */
     fun addPeer(
         host: String,
         port: Int,
         source: Int,
         pexFlags: Int = PexFlags.NONE,
-        state: TorrentState = TorrentState(),
+        state: PeerListContext = PeerListContext(),
     ): TorrentPeer? {
         if (port !in USABLE_PORTS) return null
 
@@ -285,7 +285,7 @@ class PeerList {
      * peer could not be inserted (list full and weeding couldn't make room, or the
      * peer's only source is resume data and the list is full).
      */
-    private fun insertPeer(p: TorrentPeer, pexFlags: Int, state: TorrentState): Boolean {
+    private fun insertPeer(p: TorrentPeer, pexFlags: Int, state: PeerListContext): Boolean {
         val maxSize = state.maxPeerlistSize
         if (maxSize != 0 && peers.size >= maxSize) {
             if (p.source == PeerSource.RESUME_DATA) return false
@@ -343,7 +343,7 @@ class PeerList {
      * true otherwise. Marks the peer connectable and folds in [src]. A [port] nobody
      * can listen on is ignored.
      */
-    fun updatePeerPort(p: TorrentPeer, port: Int, src: Int, state: TorrentState): Boolean {
+    fun updatePeerPort(p: TorrentPeer, port: Int, src: Int, state: PeerListContext): Boolean {
         if (p.port == port || port !in USABLE_PORTS) return true
 
         if (state.allowMultipleConnectionsPerIp) {
@@ -413,7 +413,7 @@ class PeerList {
         p: TorrentPeer,
         sessionTime: Int,
         failed: Boolean,
-        state: TorrentState,
+        state: PeerListContext,
         fastReconnect: Boolean = false,
     ) {
         if (!p.connected) return
@@ -471,16 +471,16 @@ class PeerList {
     /**
      * Remove [p] from the list, correcting every counter and cursor. This is the port
      * of `peer_list::erase_peer(torrent_peer*)`. The removed peer is appended to
-     * [TorrentState.erased]. No-op if [p] is not present.
+     * [PeerListContext.erased]. No-op if [p] is not present.
      */
-    fun erasePeer(p: TorrentPeer, state: TorrentState) {
+    fun erasePeer(p: TorrentPeer, state: PeerListContext) {
         val index = peers.indexOf(p)
         if (index < 0) return
         erasePeerAt(index, state)
     }
 
     /** Index-based erase core (`peer_list::erase_peer(iterator)`). */
-    private fun erasePeerAt(index: Int, state: TorrentState) {
+    private fun erasePeerAt(index: Int, state: PeerListContext) {
         val p = peers[index]
         state.erased.add(p)
         if (p.seed && !p.webSeed) seedCount--
@@ -504,13 +504,13 @@ class PeerList {
     private fun isForceEraseCandidate(p: TorrentPeer): Boolean = !p.connected
 
     /**
-     * Weed the list down toward 95% of [TorrentState.maxPeerlistSize] when it has
+     * Weed the list down toward 95% of [PeerListContext.maxPeerlistSize] when it has
      * grown too large. This is the port of `peer_list::erase_peers`. It scans up to 300
      * peers from a random cursor, picks the best erase candidate via
      * [comparePeerErase] (and erases resume-data-only peers immediately), and as a
      * last resort, if [forceErase] is set, drops the best force-erase candidate.
      */
-    private fun erasePeers(state: TorrentState, forceErase: Boolean) {
+    private fun erasePeers(state: PeerListContext, forceErase: Boolean) {
         val maxSize = state.maxPeerlistSize
         if (maxSize == 0 || peers.isEmpty()) return
 
@@ -570,15 +570,15 @@ class PeerList {
      * state flips or the failcount threshold changes, since both alter which
      * peers count.
      */
-    fun recalculateConnectCandidates(state: TorrentState) {
+    fun recalculateConnectCandidates(state: PeerListContext) {
         connectCandidateCount = 0
         finished = state.isFinished
         maxFailcount = state.maxFailcount
         for (p in peers) if (isConnectCandidate(p)) connectCandidateCount++
     }
 
-    /** Re-evaluate the candidate count if [TorrentState.maxFailcount] changed. */
-    fun setMaxFailcount(state: TorrentState) {
+    /** Re-evaluate the candidate count if [PeerListContext.maxFailcount] changed. */
+    fun setMaxFailcount(state: PeerListContext) {
         if (state.maxFailcount == maxFailcount) return
         recalculateConnectCandidates(state)
     }
@@ -593,7 +593,7 @@ class PeerList {
      *
      * @param sessionTime current session time (seconds) for the reconnect back-off.
      */
-    private fun findConnectCandidates(out: MutableList<TorrentPeer>, sessionTime: Int, state: TorrentState) {
+    private fun findConnectCandidates(out: MutableList<TorrentPeer>, sessionTime: Int, state: PeerListContext) {
         val candidateCount = 10
 
         var eraseCandidate = -1
@@ -699,7 +699,7 @@ class PeerList {
      *
      * @param sessionTime current session time (seconds) for reconnect back-off.
      */
-    fun connectOnePeer(sessionTime: Int, state: TorrentState): TorrentPeer? {
+    fun connectOnePeer(sessionTime: Int, state: PeerListContext): TorrentPeer? {
         if (finished != state.isFinished) recalculateConnectCandidates(state)
 
         // drop cache entries that are no longer candidates

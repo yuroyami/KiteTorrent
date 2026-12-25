@@ -2,9 +2,9 @@ package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.dht.CompactNode
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.compareRef
 import io.github.yuroyami.kitetorrent.dht.distance
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 
 /**
@@ -116,8 +116,8 @@ class TraversalState(
      * Add the nodes that [responder] sent in one reply, within the bounds in the class
      * description. A local address is believed only from a node that is local itself.
      */
-    fun addReply(responder: DhtEndpoint, nodes: List<CompactNode>, nodes6: List<CompactNode>) {
-        val fromLocal = responder.toPeerAddress()?.isLocal == true
+    fun addReply(responder: Endpoint, nodes: List<CompactNode>, nodes6: List<CompactNode>) {
+        val fromLocal = responder.address.isLocal
         for (n in nodes.take(MAX_NODES_PER_REPLY) + nodes6.take(MAX_NODES_PER_REPLY)) {
             if (n.id in seenIds || !isReachable(n.endpoint, fromLocal)) continue
             val subnet = subnetOf(n.endpoint)
@@ -127,9 +127,9 @@ class TraversalState(
     }
 
     /** The /24 or IPv6 /64 of [ep]. Null for a local address: a home network is one subnet. */
-    private fun subnetOf(ep: DhtEndpoint): List<Byte>? =
-        if (ep.toPeerAddress()?.isLocal == true) null
-        else ep.address.copyOf(if (ep.isV4) 3 else 8).asList()
+    private fun subnetOf(ep: Endpoint): List<Byte>? =
+        if (ep.address.isLocal) null
+        else ep.address.bytes.copyOf(if (ep.isV4) 3 else 8).asList()
 
     /**
      * The next batch of candidates to query: the unqueried nodes nearest the target,
@@ -237,15 +237,15 @@ class TraversalState(
         const val MAX_NODES_PER_REPLY: Int = 16
 
         /** Whether a stranger's word for [ep] is worth a datagram. */
-        internal fun isReachable(ep: DhtEndpoint, allowLocal: Boolean): Boolean {
-            val address = ep.toPeerAddress() ?: return false
+        internal fun isReachable(ep: Endpoint, allowLocal: Boolean): Boolean {
+            val address = ep.address
             if (ep.port == 0 || address.isUnspecified) return false
-            val first = ep.address[0].toInt() and 0xff
+            val first = address.bytes[0].toInt() and 0xff
             // 224.0.0.0 and up is multicast, reserved or broadcast; so is ff00::/8. 0.0.0.0/8 is "this network".
             if (ep.isV4 && (first >= 224 || first == 0)) return false
             if (ep.isV6 && first == 0xff) return false
             // An IPv4 address dressed up as IPv6 has no place in nodes6 and would hide what it is.
-            if (ep.isV6 && canonicalAddress(ep.addressLiteral())?.contains(':') != true) return false
+            if (ep.isV6 && canonicalAddress(ep.address.toString())?.contains(':') != true) return false
             return allowLocal || !address.isLocal
         }
     }

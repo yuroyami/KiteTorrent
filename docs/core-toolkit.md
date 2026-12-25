@@ -227,7 +227,7 @@ A torrent that parses is consistent. The paths stay below the torrent's own dire
 torrent.trackers          // List<List<String>>, tiered announce lists
 torrent.announceTiers     // same, named per the BEP-12 model
 torrent.webSeeds          // List<String>, BEP-19 URL seeds
-torrent.dhtNodes          // List<Pair<String, Int>>, host/port bootstrap nodes
+torrent.dhtNodes          // List<HostPort>, bootstrap nodes
 torrent.isPrivate         // BEP-27 private flag
 torrent.comment           // String?
 torrent.createdBy         // String?

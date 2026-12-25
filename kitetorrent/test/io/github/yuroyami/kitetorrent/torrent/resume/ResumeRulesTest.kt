@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
@@ -10,6 +11,7 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeException
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -145,7 +147,7 @@ class ResumeRulesTest {
         }
         for (port in listOf(-1, 65_536, Int.MAX_VALUE)) assertFailsWith<IllegalArgumentException> { Endpoint(PeerAddress.parseOrNull("1.2.3.4")!!, port) }
         val nodes = listOf(0L, 65_536L, 65_535L, 1L, -1L, (1L shl 32) + 80).map { list(Entry.of("h"), Entry.of(it)) }
-        assertEquals(listOf("h" to 65_535, "h" to 1), ResumeData.read(edited("nodes", list(*nodes.toTypedArray()))).dhtNodes)
+        assertEquals(listOf(HostPort("h", 65_535), HostPort("h", 1)), ResumeData.read(edited("nodes", list(*nodes.toTypedArray()))).dhtNodes)
     }
 
     @Test

@@ -162,7 +162,7 @@ class PeerListTest {
     @Test
     fun addPeerDedupesByEndpoint() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         val p1 = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)
         assertNotNull(p1)
@@ -202,7 +202,7 @@ class PeerListTest {
     @Test
     fun multipleConnectionsPerIpKeepsDistinctPorts() {
         val list = newList()
-        val state = TorrentState().apply { allowMultipleConnectionsPerIp = true }
+        val state = PeerListContext().apply { allowMultipleConnectionsPerIp = true }
 
         val a = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)
         val b = list.addPeer("1.2.3.4", 7000, PeerSource.TRACKER, state = state)
@@ -215,7 +215,7 @@ class PeerListTest {
     @Test
     fun aPeerThatLeftTheListIsNotCountedAnymore() {
         val list = newList()
-        val state = TorrentState().apply { allowMultipleConnectionsPerIp = true }
+        val state = PeerListContext().apply { allowMultipleConnectionsPerIp = true }
         val known = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
         list.setConnected(known, true)
         // it connects a second time from another port, and then says it listens on the first one
@@ -239,7 +239,7 @@ class PeerListTest {
     @Test
     fun banRemovesConnectCandidate() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         val p = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
         assertTrue(list.isConnectCandidate(p))
@@ -254,7 +254,7 @@ class PeerListTest {
     @Test
     fun seedAndFinishedAffectCandidacy() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         val p = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
         list.setSeed(p, true)
@@ -298,7 +298,7 @@ class PeerListTest {
     @Test
     fun connectOnePeerSkipsBannedAndConnected() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         val a = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state)!!
         val banned = list.addPeer("8.8.8.9", 6881, PeerSource.TRACKER, state = state)!!
@@ -336,7 +336,7 @@ class PeerListTest {
     @Test
     fun connectOnePeerPrefersLocalThenLowerFailcount() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         // a remote peer and a LAN peer, both fresh candidates
         val remote = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state)!!
@@ -349,7 +349,7 @@ class PeerListTest {
         // now give the local peer a higher failcount than the remote;
         // lower failcount wins outright, so remote should be preferred next round
         list.clear()
-        val state2 = TorrentState()
+        val state2 = PeerListContext()
         val remote2 = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state2)!!
         val local2 = list.addPeer("192.168.0.5", 6881, PeerSource.TRACKER, state = state2)!!
         list.setFailcount(local2, 2)
@@ -360,7 +360,7 @@ class PeerListTest {
     @Test
     fun reconnectBackoffSkipsRecentlyTriedPeer() {
         val list = newList()
-        val state = TorrentState() // min_reconnect_time = 60
+        val state = PeerListContext() // min_reconnect_time = 60
 
         val p = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state)!!
         // simulate having just connected at session-time 100 with no failures
@@ -379,7 +379,7 @@ class PeerListTest {
     @Test
     fun erasePeerUpdatesCountsAndReportsErased() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
 
         val a = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state)!!
         val b = list.addPeer("8.8.8.9", 6881, PeerSource.TRACKER, state = state)!!
@@ -419,7 +419,7 @@ class PeerListTest {
         assertEquals(0, list.numPeers())
         val p = list.addPeer("1.2.3.4", 2, PeerSource.TRACKER)!!
         assertEquals(65535, list.addPeer("1.2.3.5", 65535, PeerSource.TRACKER)!!.port)
-        assertTrue(list.updatePeerPort(p, 65536 + 80, PeerSource.PEX, TorrentState()))
+        assertTrue(list.updatePeerPort(p, 65536 + 80, PeerSource.PEX, PeerListContext()))
         assertEquals(2, p.port)
         assertFailsWith<IllegalArgumentException> { TorrentPeer("1.2.3.4", 65536, true, PeerSource.TRACKER) }
     }
@@ -427,7 +427,7 @@ class PeerListTest {
     @Test
     fun closing_twice_counts_once() {
         val list = newList()
-        val state = TorrentState()
+        val state = PeerListContext()
         val p = list.addPeer("1.2.3.4", 6881, PeerSource.TRACKER, state = state)!!
         list.setConnected(p, true)
         repeat(3) { list.onConnectionClosed(p, sessionTime = 10, failed = true, state = state) }
@@ -448,7 +448,7 @@ class PeerListTest {
     fun the_candidate_count_matches_the_predicate_after_any_change() {
         val random = Random(99)
         val list = newList()
-        val state = TorrentState().apply { maxPeerlistSize = 40 }
+        val state = PeerListContext().apply { maxPeerlistSize = 40 }
         repeat(4000) { step ->
             val p = list.peers().randomOrNull(random)
             when (random.nextInt(11)) {

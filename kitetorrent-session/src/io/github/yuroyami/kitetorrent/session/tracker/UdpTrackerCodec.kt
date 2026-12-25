@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 
 /**
@@ -172,12 +173,12 @@ internal object UdpTrackerCodec {
         if (peerBytes % stride != 0) return null
         val numPeers = peerBytes / stride
 
-        val peers = ArrayList<PeerEndpoint>(numPeers)
+        val peers = ArrayList<HostPort>(numPeers)
         var off = 20
         repeat(numPeers) {
             val host = if (ipv6) formatIpv6(packet, off) else formatIpv4(packet, off)
             val port = readU16(packet, off + (if (ipv6) 16 else 4))
-            if (port != 0) peers.add(PeerEndpoint(host, port)) // nobody listens on port 0
+            if (port != 0) peers.add(HostPort(host, port)) // nobody listens on port 0
             off += stride
         }
         return AnnounceResponse(interval = interval, leechers = leechers, seeders = seeders, peers = peers)

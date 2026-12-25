@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.torrent.RelativePath
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
@@ -42,8 +42,8 @@ data class TorrentAddSpec(
     val isPaused: Boolean? = null,
     val trackers: List<List<String>>? = null,
     val webSeeds: List<String>? = null,
-    val dhtNodes: List<Pair<String, Int>> = emptyList(),
-    val peers: List<PeerEndpoint> = emptyList(),
+    val dhtNodes: List<HostPort> = emptyList(),
+    val peers: List<HostPort> = emptyList(),
     val filePriorities: List<Int>? = null,
     val renamedFiles: Map<Int, String>? = null,
     val ifPresent: IfPresent = IfPresent.FAIL,

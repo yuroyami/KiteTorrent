@@ -20,7 +20,7 @@ import io.github.yuroyami.kitetorrent.alert.SessionStatsAlert
 import io.github.yuroyami.kitetorrent.alert.StateChangedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
-import io.github.yuroyami.kitetorrent.alert.TorrentState
+import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.alert.TrackerAnnounceAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent
@@ -82,7 +82,7 @@ class AlertTest {
     @Test
     fun whatNamesMatchLibtorrent() {
         assertEquals("torrent_finished", TorrentFinishedAlert("x", null).what)
-        assertEquals("state_changed", StateChangedAlert("x", null, TorrentState.SEEDING, TorrentState.FINISHED).what)
+        assertEquals("state_changed", StateChangedAlert("x", null, AlertTorrentState.SEEDING, AlertTorrentState.FINISHED).what)
         assertEquals("piece_finished", PieceFinishedAlert("x", null, 0).what)
         assertEquals("hash_failed", HashFailedAlert("x", null, 0).what)
         assertEquals("peer_connect", PeerConnectAlert("x", null, "1.2.3.4:1", direction = PeerConnectDirection.IN).what)
@@ -109,7 +109,7 @@ class AlertTest {
 
     @Test
     fun stateChangedMessage() {
-        val a = StateChangedAlert("T", null, TorrentState.DOWNLOADING, TorrentState.CHECKING_FILES)
+        val a = StateChangedAlert("T", null, AlertTorrentState.DOWNLOADING, AlertTorrentState.CHECKING_FILES)
         assertEquals("T: state changed to: downloading", a.message())
     }
 

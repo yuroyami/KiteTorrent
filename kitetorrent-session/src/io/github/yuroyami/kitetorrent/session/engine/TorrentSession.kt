@@ -1,11 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBanAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
@@ -17,6 +19,7 @@ import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
+import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.alert.TrackerReplyAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
 import io.github.yuroyami.kitetorrent.alert.redactUrls
@@ -27,6 +30,7 @@ import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.extensions.UtPex
 import io.github.yuroyami.kitetorrent.generatePeerId
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
@@ -63,9 +67,7 @@ import io.github.yuroyami.kitetorrent.session.tracker.AnnounceEntry
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerBackoff
-import io.github.yuroyami.kitetorrent.session.tracker.TrackerEvent
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerFailure
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerKey
 import io.github.yuroyami.kitetorrent.session.tracker.UdpTracker
@@ -76,7 +78,6 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.stat.Stat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
-import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import kotlin.concurrent.Volatile
@@ -126,7 +127,7 @@ internal data class EngineLinks(
      * Tells the DHT about nodes, given as host and port, looks for peers there and announces. Called
      * whenever the torrent becomes active.
      */
-    val searchDht: suspend (List<Pair<String, Int>>) -> Unit = {},
+    val searchDht: suspend (List<HostPort>) -> Unit = {},
     /** It may be somebody else's turn to run now. */
     val queueChanged: () -> Unit = {},
     /** Gets every alert of the torrent. This and the two below are for the engine alone, and must not throw or wait. */
@@ -163,7 +164,33 @@ enum class TorrentState {
     PAUSED,
 
     /** It has ended for good, and its storage is closed. */
-    CLOSED,
+    CLOSED;
+
+    /**
+     * What alerts call this state, or null for [PAUSED] and [CLOSED], which are not states there.
+     * [of] is the way back.
+     */
+    fun toAlertState(): AlertTorrentState? = when (this) {
+        CHECKING -> AlertTorrentState.CHECKING_FILES
+        DOWNLOADING -> AlertTorrentState.DOWNLOADING
+        FINISHED -> AlertTorrentState.FINISHED
+        SEEDING -> AlertTorrentState.SEEDING
+        PAUSED, CLOSED -> null
+    }
+
+    companion object {
+        /** The state that [state] of an alert belongs to. There are more of them than here. */
+        fun of(state: AlertTorrentState): TorrentState = when (state) {
+            AlertTorrentState.CHECKING_QUEUED,
+            AlertTorrentState.CHECKING_FILES,
+            AlertTorrentState.CHECKING_RESUME_DATA,
+            AlertTorrentState.ALLOCATING -> CHECKING
+            AlertTorrentState.DOWNLOADING_METADATA,
+            AlertTorrentState.DOWNLOADING -> DOWNLOADING
+            AlertTorrentState.FINISHED -> FINISHED
+            AlertTorrentState.SEEDING -> SEEDING
+        }
+    }
 }
 
 /**
@@ -363,9 +390,9 @@ class TorrentSession internal constructor(
      * Endpoints that came up already, so that repeated gossip is skipped. Other peers choose what
      * goes in here, so it forgets the oldest ones beyond [MAX_REMEMBERED_ENDPOINTS].
      */
-    private val attemptedEndpoints = LinkedHashSet<PeerEndpoint>()
+    private val attemptedEndpoints = LinkedHashSet<HostPort>()
 
-    private class Dial(val peer: PeerEndpoint, val discovered: Boolean) {
+    private class Dial(val peer: HostPort, val discovered: Boolean) {
         /** The application asks for it again, so it does not wait any longer. */
         val now = Channel<Unit>(Channel.CONFLATED)
 
@@ -381,13 +408,13 @@ class TorrentSession internal constructor(
     private val waiting = MutableStateFlow<List<Dial>>(emptyList())
 
     /** The ones that a connection is being made to right now. */
-    private val dialing = HashSet<PeerEndpoint>()
+    private val dialing = HashSet<HostPort>()
 
     /** The ones that we called, from then on until they are gone. After a pause they are called again. */
-    private val called = LinkedHashMap<PeerEndpoint, Dial>()
+    private val called = LinkedHashMap<HostPort, Dial>()
 
     /** The ones we left because we had all that we want. When that changes, they are called again. */
-    private val spare = LinkedHashMap<PeerEndpoint, Dial>()
+    private val spare = LinkedHashMap<HostPort, Dial>()
 
     /** Tells the dispatcher of [waiting] that there may be room again. */
     private val roomSignal = Channel<Unit>(Channel.CONFLATED)
@@ -515,7 +542,7 @@ class TorrentSession internal constructor(
 
     /** DHT nodes to begin with, as the torrent or an earlier run knows them. */
     @Volatile
-    private var dhtNodes: List<Pair<String, Int>> = torrent.dhtNodes
+    private var dhtNodes: List<HostPort> = torrent.dhtNodes
 
     /** What the application calls the torrent and where it has put it. We only keep these for it. */
     @Volatile
@@ -869,7 +896,7 @@ class TorrentSession internal constructor(
         completeSent = atp.completeSent
         completedOwed = !completeSent && downloadedBytes > 0 && lock.withLock { picker.isFinished() && picker.numWant() > 0 }
         // The application saved them, so they count as its own. They are called once the torrent is active.
-        await(atp.peers.filter { it.port != 0 }.map { Dial(PeerEndpoint(addressLiteral(it.address.bytes), it.port), discovered = false) })
+        await(atp.peers.filter { it.port != 0 }.map { Dial(HostPort(addressLiteral(it.address.bytes), it.port), discovered = false) })
     }
 
     /** It can also have paused because it waits for its turn, or because of its storage. */
@@ -910,7 +937,7 @@ class TorrentSession internal constructor(
         val unfinished: Map<Int, Bitfield>
         val fileRanks: IntArray
         val pieceRanks: IntArray
-        val reachable: List<PeerEndpoint>
+        val reachable: List<HostPort>
         val history: TorrentHistory
         val banned: List<String>
         lock.withLock {
@@ -1110,7 +1137,7 @@ class TorrentSession internal constructor(
      * They are taken as they are: an application may well know a peer on this very machine. While
      * the torrent is paused or has not started, they wait.
      */
-    fun connect(peers: List<PeerEndpoint>) {
+    fun connect(peers: List<HostPort>) {
         requireOpen()
         await(peers.distinct().map { Dial(it, discovered = false) })
     }
@@ -1119,7 +1146,7 @@ class TorrentSession internal constructor(
      * Connect to endpoints that someone else named: a tracker, a peer or the DHT. They are not
      * trusted, and what cannot be a peer is dropped.
      */
-    internal fun connectDiscovered(peers: List<PeerEndpoint>) {
+    internal fun connectDiscovered(peers: List<HostPort>) {
         await(peers.distinct().filter(::mayBePeer).map { Dial(it, discovered = true) })
     }
 
@@ -1194,7 +1221,7 @@ class TorrentSession internal constructor(
         connections?.isFull() != true && lock.withLock { peers.size + dialing.size < maxPeers }
 
     /** False for an endpoint that is no peer's. A name still has to be looked up, which [runPeer] does. */
-    private fun mayBePeer(peer: PeerEndpoint): Boolean {
+    private fun mayBePeer(peer: HostPort): Boolean {
         if (peer.port !in 1..0xffff) return false
         if (!settings.getBool(BoolSetting.SSRF_MITIGATION)) return true
         val address = PeerAddress.parseOrNull(peer.host) ?: return true
@@ -1202,7 +1229,7 @@ class TorrentSession internal constructor(
     }
 
     /** Remember [peer]. False if it was known. Hold [lock]. */
-    private fun rememberEndpointLocked(peer: PeerEndpoint): Boolean {
+    private fun rememberEndpointLocked(peer: HostPort): Boolean {
         val fresh = attemptedEndpoints.add(peer)
         if (attemptedEndpoints.size > MAX_REMEMBERED_ENDPOINTS) attemptedEndpoints.remove(attemptedEndpoints.first())
         return fresh
@@ -1553,14 +1580,14 @@ class TorrentSession internal constructor(
      * in order, and the first one that answers moves to its front and ends the tier. One that
      * fails is left alone for a while that grows with every failure.
      */
-    private suspend fun announceRound(): List<PeerEndpoint> = announcing.withLock {
+    private suspend fun announceRound(): List<HostPort> = announcing.withLock {
         if (outdated) {
             outdated = false
             for (entry in tiers.flatten()) {
                 entry.nextAnnounceEpochSecs = minOf(entry.nextAnnounceEpochSecs, entry.minAnnounceEpochSecs)
             }
         }
-        val peers = ArrayList<PeerEndpoint>()
+        val peers = ArrayList<HostPort>()
         withUdpTracker { udp ->
             for (index in tiers.indices) {
                 val tried = HashSet<AnnounceEntry>()
@@ -2035,7 +2062,7 @@ class TorrentSession internal constructor(
                 links.failures.record(Area.PEER_CONNECT, FailureKind.NAME_LOOKUP, "the lookup took too long")
                 return
             }
-            peer = PeerEndpoint(host, peer.port)
+            peer = HostPort(host, peer.port)
         }
         // IpFilter.access throws on a non-literal host; an unfilterable host is "allowed"
         val filter = links.ipFilter() ?: ipFilter
@@ -2054,7 +2081,7 @@ class TorrentSession internal constructor(
     }
 
     /** Connect to [peer] and stay with it. True if another attempt in another way is worth it. */
-    private suspend fun tryPeer(peer: PeerEndpoint, offered: Dial, encrypted: Boolean): Boolean {
+    private suspend fun tryPeer(peer: HostPort, offered: Dial, encrypted: Boolean): Boolean {
         val permit = HalfOpenPermit(links.halfOpen)
         var transport: Transport? = null
         try {
@@ -2109,7 +2136,7 @@ class TorrentSession internal constructor(
     )
 
     /** µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp). Null if neither works. */
-    private suspend fun dial(peer: PeerEndpoint): Transport? {
+    private suspend fun dial(peer: HostPort): Transport? {
         if (utp != null) {
             var stream: UtpStream? = null
             try {
@@ -3118,7 +3145,7 @@ class TorrentSession internal constructor(
         val m = UtPex.parse(payload) ?: return
         // BEP 11 allows 50 of each family in a message
         val advertised = m.added.asSequence().take(2 * UtPex.MAX_ADDED_ENTRIES)
-            .map { PeerEndpoint(it.host, it.port) }.filter(::mayBePeer).toList()
+            .map { HostPort(it.host, it.port) }.filter(::mayBePeer).toList()
         val fresh = lock.withLock {
             if (peers.size >= maxPeers) return
             advertised.filter(::rememberEndpointLocked)
@@ -3216,9 +3243,9 @@ class TorrentSession internal constructor(
         /** This peer's reachable (connectable) endpoint, when known: the address we dialed
          *  for outbound peers, and null for inbound peers (their listen port is unknown).
          *  PEX only gossips reachable endpoints onward. */
-        val reachable: PeerEndpoint? = null,
+        val reachable: HostPort? = null,
         /** The same as it was offered to us, which may have been by name. */
-        val offered: PeerEndpoint? = null,
+        val offered: HostPort? = null,
     ) {
         /** It has told us the port of its DHT node. */
         var namedDhtPort = false
@@ -3236,7 +3263,7 @@ class TorrentSession internal constructor(
         var pexId: Int? = null
 
         /** Reachable endpoints we've already advertised to this peer (PEX delta tracking). */
-        val pexAdvertised = HashSet<PeerEndpoint>()
+        val pexAdvertised = HashSet<HostPort>()
         @Volatile
         var amChoking: Boolean = true // BEP-3: connections start choked
         var roundDownloaded: Long = 0L
@@ -3380,7 +3407,7 @@ class TorrentSession internal constructor(
          * What of [peers] fits into one peer exchange message. Each address family has a list and
          * a limit of its own there. A peer known by name has no place in it.
          */
-        internal fun pexEntries(peers: Collection<PeerEndpoint>): Map<PeerEndpoint, UtPex.PexPeer> {
+        internal fun pexEntries(peers: Collection<HostPort>): Map<HostPort, UtPex.PexPeer> {
             val (v4, v6) = peers.mapNotNull { peer ->
                 PeerAddress.parseOrNull(peer.host)?.let { peer to UtPex.PexPeer(it.bytes, peer.port) }
             }.partition { (_, entry) -> entry.isV4 }

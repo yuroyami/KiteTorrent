@@ -81,6 +81,12 @@ Source files stay plain text. A stray control byte makes search tools skip the w
 python3 .github/scripts/check_text.py
 ```
 
+No two public types have the same name, because the Apple compiler would rename one of them:
+
+```bash
+python3 .github/scripts/check_names.py
+```
+
 ## Speed
 
 A change that is about speed needs numbers from before and after it. The benchmarks, how to compare

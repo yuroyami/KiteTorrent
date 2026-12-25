@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -12,7 +13,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Tests for the DHT KRPC codec ([DhtMessage], [CompactNodes]/[DhtEndpoint]) and the
+ * Tests for the DHT KRPC codec ([DhtMessage], [CompactNodes]/[Endpoint]) and the
  * in-memory [DhtStorage]: the ports of `src/kademlia/{node,msg,dht_storage}.cpp`
  * and the `find_data`/`get_peers`/`get_item`/`put_data` query builders.
  *
@@ -71,24 +72,24 @@ class DhtMessageTest {
 
     @Test
     fun compactEndpointV4() {
-        val ep = DhtEndpoint.of("1.2.3.4", 6881)
+        val ep = Endpoint.of("1.2.3.4", 6881)
         assertNotNull(ep)
         assertTrue(ep.isV4)
         // 01 02 03 04 1A E1   (6881 = 0x1AE1)
         val expected = byteArrayOf(1, 2, 3, 4, 0x1A, 0xE1.toByte())
         assertContentEquals(expected, ep.encode())
 
-        val decoded = DhtEndpoint.decodeV4(expected)
-        assertContentEquals(byteArrayOf(1, 2, 3, 4), decoded.address)
+        val decoded = Endpoint.decodeV4(expected)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), decoded.address.bytes)
         assertEquals(6881, decoded.port)
-        assertEquals("1.2.3.4", decoded.addressLiteral())
+        assertEquals("1.2.3.4", decoded.address.toString())
         assertEquals(ep, decoded)
     }
 
     @Test
     fun compactNodeRoundTrip() {
         val id = Sha1Hash.fromHex("00112233445566778899aabbccddeeff00112233")
-        val ep = DhtEndpoint.of("1.2.3.4", 6881)!!
+        val ep = Endpoint.of("1.2.3.4", 6881)!!
         val node = CompactNode(id, ep)
 
         val encoded = CompactNodes.encodeV4(listOf(node))
@@ -109,13 +110,13 @@ class DhtMessageTest {
     @Test
     fun compactEndpointV6RoundTrip() {
         // 2001:db8::1 port 1
-        val ep = DhtEndpoint.of("2001:db8::1", 1)
+        val ep = Endpoint.of("2001:db8::1", 1)
         assertNotNull(ep)
         assertTrue(ep.isV6)
-        assertEquals(DhtEndpoint.V6_SIZE, ep.encode().size)
-        val decoded = DhtEndpoint.decodeV6(ep.encode())
+        assertEquals(Endpoint.V6_SIZE, ep.encode().size)
+        val decoded = Endpoint.decodeV6(ep.encode())
         assertEquals(1, decoded.port)
-        assertContentEquals(ep.address, decoded.address)
+        assertContentEquals(ep.address.bytes, decoded.address.bytes)
     }
 
     // --- find_node query + nodes response ----------------------------------------
@@ -130,7 +131,7 @@ class DhtMessageTest {
         assertTrue(args is DhtMessage.Args.FindNode)
         assertEquals(target, args.target)
 
-        val node = CompactNode(theirId, DhtEndpoint.of("9.8.7.6", 1234)!!)
+        val node = CompactNode(theirId, Endpoint.of("9.8.7.6", 1234)!!)
         val r = DhtMessage.buildNodesResponse(tid, theirId, nodes = listOf(node))
         val pr = roundTrip(r)
         assertTrue(pr is DhtMessage.Response)
@@ -155,7 +156,7 @@ class DhtMessageTest {
         assertTrue(args.noseed)
 
         val token = byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte())
-        val peer = DhtEndpoint.of("1.2.3.4", 6881)!!
+        val peer = Endpoint.of("1.2.3.4", 6881)!!
         val r = DhtMessage.buildPeersResponse(tid, theirId, token, values = listOf(peer))
         val pr = roundTrip(r)
         assertTrue(pr is DhtMessage.Response)

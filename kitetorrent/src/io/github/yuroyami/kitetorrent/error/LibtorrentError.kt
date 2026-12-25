@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.error
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
+
 /**
  * libtorrent's primary error enumeration, ported from `errors::error_code_enum`
  * (include/libtorrent/error_code.hpp) together with the human-readable strings
@@ -942,4 +944,4 @@ enum class LibtorrentError(val code: Int, val message: String) {
  * @param detail what exactly was wrong. It is added to the message.
  */
 class TorrentException(val error: LibtorrentError, detail: String? = null) :
-    Exception(if (detail == null) error.message else "${error.message}: $detail")
+    KiteTorrentException(if (detail == null) error.message else "${error.message}: $detail")

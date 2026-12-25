@@ -1,10 +1,11 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import kotlinx.coroutines.CancellationException
 
 /** Raised when a proxy negotiation fails. */
-class ProxyException(message: String) : Exception(message)
+class ProxyException(message: String) : KiteTorrentException(message)
 
 /** A proxy `connectTcp` tunnels outbound dials through. See [Socks5Config], [HttpProxyConfig]. */
 sealed interface ProxyConfig {

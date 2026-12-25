@@ -3,8 +3,8 @@ package io.github.yuroyami.kitetorrent.session.dht
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.nextBytes
 import io.github.yuroyami.kitetorrent.dht.CompactNode
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.SeededRandom
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
@@ -20,10 +20,10 @@ class DhtTraversalTest {
 
     private val random = SeededRandom(1)
     private val target = Sha1Hash.of(ByteArray(20))
-    private val responder = DhtEndpoint.of("20.0.0.1", 1)!!
+    private val responder = Endpoint.of("20.0.0.1", 1)!!
 
     private fun randomId() = Sha1Hash.of(random.nextBytes(20))
-    private fun node(host: String, port: Int = 1, id: Sha1Hash = randomId()) = CompactNode(id, DhtEndpoint.of(host, port)!!)
+    private fun node(host: String, port: Int = 1, id: Sha1Hash = randomId()) = CompactNode(id, Endpoint.of(host, port)!!)
 
     /** An id at distance [n] from the all-zero target. */
     private fun at(n: Int) = Sha1Hash.of(ByteArray(20).also { it[18] = (n shr 8).toByte(); it[19] = n.toByte() })
@@ -79,7 +79,7 @@ class DhtTraversalTest {
         assertEquals(0, state.candidates.size)
 
         // On a home network the neighbours do have local addresses, and share a subnet.
-        state.addReply(DhtEndpoint.of("192.168.1.9", 1)!!, listOf(node("192.168.1.1"), node("192.168.1.2")), emptyList())
+        state.addReply(Endpoint.of("192.168.1.9", 1)!!, listOf(node("192.168.1.1"), node("192.168.1.2")), emptyList())
         assertEquals(2, state.candidates.size)
     }
 

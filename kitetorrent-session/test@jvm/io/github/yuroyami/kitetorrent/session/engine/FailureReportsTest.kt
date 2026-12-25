@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
@@ -15,7 +16,6 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
@@ -210,17 +210,17 @@ class FailureReportsTest {
         val engine = engine(scope, dht = true)
         engine.start()
         assertEquals(PartState.WAITING, engine.status().dht.state)
-        assertEquals(0, engine.bootstrapDht(listOf("no-such-host.invalid" to 6881)))
+        assertEquals(0, engine.bootstrapDht(listOf(HostPort("no-such-host.invalid", 6881))))
         engine.onlyFailure(Area.DHT, FailureKind.NAME_LOOKUP)
         UdpSink.dhtNode().use { node ->
-            assertEquals(1, engine.bootstrapDht(listOf("127.0.0.1" to node.port)))
+            assertEquals(1, engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port))))
             val status = engine.status()
             assertEquals(PartState.WORKING, status.dht.state)
             assertEquals(1, status.dhtStats!!.nodes)
             assertEquals(0, status.dhtStats.pendingQueries)
         }
         engine.close()
-        assertEquals(0, engine.bootstrapDht(listOf("127.0.0.1" to 1)), "a closed engine has no DHT")
+        assertEquals(0, engine.bootstrapDht(listOf(HostPort("127.0.0.1", 1))), "a closed engine has no DHT")
     }
 
     private class FullDisk(private val inner: DiskIo) : DiskIo by inner {
@@ -239,7 +239,7 @@ class FailureReportsTest {
         val engine = engine(scope)
         engine.start()
         val session = engine.addTorrent(torrent, FullDisk(InMemoryDiskIo(torrent.storage)))
-        session.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
         val alert = engine.awaitAlert<TorrentErrorAlert>()
         assertTrue("No space left" in alert.errorMessage!!, "the user has to know why")
         assertEquals(alert.errorMessage, session.storageError)
@@ -258,7 +258,7 @@ class FailureReportsTest {
         val engine = engine(scope)
         engine.start()
         val torrent = testTorrent(data)
-        engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)).connect(listOf(PeerEndpoint("127.0.0.1", free)))
+        engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)).connect(listOf(HostPort("127.0.0.1", free)))
         until("the failure") { engine.failures.value.isNotEmpty() }
         val failure = engine.onlyFailure(Area.PEER_CONNECT, FailureKind.NETWORK)
         assertFalse("127.0.0.1" in "$failure", "a peer is not named: $failure")
@@ -332,7 +332,7 @@ class FailureReportsTest {
             assertEquals(EngineException.Reason.NO_PEERS, nobody.reason)
             assertEquals(emptyList(), nobody.failures, "the tracker has answered, and knows nobody")
 
-            val alone = assertFailsWith<EngineException> { engine.addMagnet(empty, listOf(PeerEndpoint("127.0.0.1", free))) { error("no") } }
+            val alone = assertFailsWith<EngineException> { engine.addMagnet(empty, listOf(HostPort("127.0.0.1", free))) { error("no") } }
             assertEquals(EngineException.Reason.NO_METADATA, alone.reason)
             assertEquals(Area.METADATA to FailureKind.NETWORK, alone.failures.single().let { it.area to it.kind })
 
@@ -362,7 +362,7 @@ class FailureReportsTest {
             val engine = engine(scope)
             engine.start()
             val magnet = magnet(testTorrent(data).infoHashV1)
-            val asking = scope.async { engine.addMagnet(magnet, listOf(PeerEndpoint("127.0.0.1", silent.localPort))) { error("no") } }
+            val asking = scope.async { engine.addMagnet(magnet, listOf(HostPort("127.0.0.1", silent.localPort))) { error("no") } }
             delay(300)
             asking.cancel()
             assertIs<CancellationException>(runCatching { asking.await() }.exceptionOrNull())

@@ -107,7 +107,7 @@ class InboundFloodTest {
         )
         other.start()
         val session = other.addTorrent(wanted, InMemoryDiskIo(wanted.storage))
-        session.connect(listOf(io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint("127.0.0.1", engine.boundListenPort)))
+        session.connect(listOf(io.github.yuroyami.kitetorrent.HostPort("127.0.0.1", engine.boundListenPort)))
         until("the encrypted connection") { session.numPeers() == 1 }
         delay(50)
         other.close()

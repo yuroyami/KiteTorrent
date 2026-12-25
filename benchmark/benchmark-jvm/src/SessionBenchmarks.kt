@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.benchmark
 
 import com.sun.management.ThreadMXBean
 import com.sun.net.httpserver.HttpServer
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher
@@ -19,7 +20,6 @@ import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
@@ -234,7 +234,7 @@ private fun underLoad(pieces: Int, peers: Int) = Scenario("session/under-load/pi
         for (source in sources) source.addTorrent(torrent, NoDisk(torrent, full = true))
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = local()).also { it.start() }
         val session = engine.addTorrent(torrent, NoDisk(torrent))
-        session.connect(sources.map { PeerEndpoint("127.0.0.1", it.boundListenPort) })
+        session.connect(sources.map { HostPort("127.0.0.1", it.boundListenPort) })
         delay(3_000) // for the connections, and the compiler
         val bytes = session.bytesDownloaded
         val before = threads.totalThreadAllocatedBytes
@@ -280,7 +280,7 @@ private suspend fun engines(
 }
 
 private suspend fun TorrentSession.finishFrom(source: KiteTorrentEngine?) {
-    if (source != null) connect(listOf(PeerEndpoint("127.0.0.1", source.boundListenPort)))
+    if (source != null) connect(listOf(HostPort("127.0.0.1", source.boundListenPort)))
     while (!isSeeding()) delay(1)
 }
 

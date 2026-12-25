@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
@@ -61,7 +62,7 @@ class UdpTrackerTest {
             val good = byteArrayOf(20, 1, 1, 1, 0, 9)
             deliver(if (action(p) == 0) connectReply(p) else announceReply(p, peers = good), "20.0.0.1", 80)
         }
-        assertEquals(listOf(PeerEndpoint("20.1.1.1", 9)), announce(transport).peers)
+        assertEquals(listOf(HostPort("20.1.1.1", 9)), announce(transport).peers)
         assertEquals(7, transport.sent[1].data[0]) // the real connection id, not the forged one
     }
 
@@ -69,7 +70,7 @@ class UdpTrackerTest {
     fun the_address_family_comes_from_the_reply_and_not_from_the_url() {
         val v6 = byteArrayOf(0x20, 1, 0x0d, 0xb8.toByte()) + ByteArray(11) + 5 + byteArrayOf(0, 9)
         val peers = announce(tracker(peers = v6).resolving("2001:db8::1"), "tracker.example").peers
-        assertEquals(listOf(PeerEndpoint("2001:db8:0:0:0:0:0:5", 9)), peers)
+        assertEquals(listOf(HostPort("2001:db8:0:0:0:0:0:5", 9)), peers)
         // An IPv4 tracker on a dual-stack socket may show up as IPv6. It still sends IPv4 peers.
         val mapped = ScriptedTransport { p ->
             val good = byteArrayOf(20, 1, 1, 1, 0, 9)
@@ -209,7 +210,7 @@ class UdpTrackerTest {
     fun an_http_peer_needs_a_real_port() {
         fun peer(port: Long) = "d2:ip8:20.1.1.14:porti${port}ee"
         val body = "d5:peersl" + listOf(0L, -1L, 65_536L, 4_294_967_297L, 7L).joinToString("") { peer(it) } + "ee"
-        assertEquals(listOf(PeerEndpoint("20.1.1.1", 7)), http(body).peers)
+        assertEquals(listOf(HostPort("20.1.1.1", 7)), http(body).peers)
     }
 
     @Test

@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.dht.DhtStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStats
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 
 /** Where an engine is in its life. It goes through these in this order, and [CLOSED] is the end. */
 enum class EnginePhase { NEW, RUNNING, CLOSED }
@@ -92,4 +92,4 @@ data class EngineStatus(
  * @property failures what went wrong with single trackers or the DHT, at most
  *   [EngineException.MAX_FAILURES] of them.
  */
-data class DiscoveredPeers(val peers: List<PeerEndpoint>, val failures: List<Failure>)
+data class DiscoveredPeers(val peers: List<HostPort>, val failures: List<Failure>)

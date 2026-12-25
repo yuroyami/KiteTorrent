@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.Bencode
@@ -81,7 +82,7 @@ class CreateTorrent(
     private val trackers = ArrayList<Pair<String, Int>>()
     private val urlSeeds = ArrayList<String>()
     private val httpSeeds = ArrayList<String>()
-    private val nodes = ArrayList<Pair<String, Int>>()
+    private val nodes = ArrayList<HostPort>()
     private val collections = ArrayList<String>()
     private val similar = ArrayList<Sha1Hash>()
 
@@ -168,7 +169,7 @@ class CreateTorrent(
     fun addHttpSeed(url: String): CreateTorrent { httpSeeds.add(url); return this }
 
     /** Adds a DHT bootstrap node as a host/port pair (`nodes`). */
-    fun addNode(host: String, port: Int): CreateTorrent { nodes.add(host to port); return this }
+    fun addNode(host: String, port: Int): CreateTorrent { nodes.add(HostPort(host, port)); return this }
 
     /** Adds a BEP 38 "similar torrent" by info-hash. */
     fun addSimilarTorrent(ih: Sha1Hash): CreateTorrent { similar.add(ih); return this }

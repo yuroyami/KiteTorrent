@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.torrent.resume
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.Version
@@ -12,6 +13,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.picker.DownloadPriority
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -300,7 +302,7 @@ object ResumeData {
         }
 
         // DHT bootstrap nodes: a list of [host, port] pairs (the `nodes` key).
-        val dhtNodes = ArrayList<Pair<String, Int>>()
+        val dhtNodes = ArrayList<HostPort>()
         val nodesNode = rd.dictFindList("nodes")
         if (nodesNode.isValid) {
             for (i in 0 until nodesNode.listSize()) {
@@ -308,7 +310,7 @@ object ResumeData {
                 if (node.type != BdecodeNode.Type.LIST || node.listSize() < 2) continue
                 val host = node.listStringValueAt(0)
                 val port = node.listIntValueAt(1)
-                if (host.isNotEmpty() && port in 1..65535) dhtNodes.add(host to port.toInt())
+                if (host.isNotEmpty() && port in 1..65535) dhtNodes.add(HostPort(host, port.toInt()))
             }
         }
 
@@ -542,19 +544,12 @@ object ResumeData {
         var hasV6 = false
         for (p in list) {
             if (p.isV6) {
-                writeEndpoint(v6, p); hasV6 = true
+                p.encodeInto(v6); hasV6 = true
             } else {
-                writeEndpoint(v4, p); hasV4 = true
+                p.encodeInto(v4); hasV4 = true
             }
         }
         return (if (hasV4) v4.toByteArray() else null) to (if (hasV6) v6.toByteArray() else null)
-    }
-
-    /** `write_endpoint`: address bytes in network order, then the port as big-endian uint16. */
-    private fun writeEndpoint(out: ByteArrayBuilder, e: Endpoint) {
-        out.append(e.address.bytes)
-        out.append(((e.port ushr 8) and 0xFF).toByte())
-        out.append((e.port and 0xFF).toByte())
     }
 
     private fun decodePeersV4(node: BdecodeNode, into: MutableList<Endpoint>) =
@@ -572,40 +567,8 @@ object ResumeData {
         if (!node.isValid) return
         val bytes = node.stringBytes()
         val stride = addrLen + 2
-        var off = 0
-        while (off + stride <= bytes.size) {
-            // The address is `addrLen` raw bytes; reformatting them as text and parsing
-            // round-trips through [PeerAddress] and always succeeds for a 4- or 16-byte
-            // input, but stay defensive and just skip an entry that somehow doesn't.
-            val addr = PeerAddress.parseOrNull(addrToString(bytes, off, addrLen))
-            if (addr != null) {
-                val port = ((bytes[off + addrLen].toInt() and 0xFF) shl 8) or
-                    (bytes[off + addrLen + 1].toInt() and 0xFF)
-                into.add(Endpoint(addr, port))
-            }
-            off += stride
-        }
-    }
-
-    /** Format `len` raw address bytes at [off] as the dotted-quad / colon-hex text PeerAddress parses. */
-    private fun addrToString(bytes: ByteArray, off: Int, len: Int): String {
-        if (len == 4) {
-            return buildString {
-                for (i in 0 until 4) {
-                    if (i > 0) append('.')
-                    append(bytes[off + i].toInt() and 0xFF)
-                }
-            }
-        }
-        // IPv6: eight colon-separated 16-bit hex groups (no ::-compression needed; the
-        // parser accepts the fully-expanded form).
-        return buildString {
-            for (g in 0 until 8) {
-                if (g > 0) append(':')
-                val hi = bytes[off + g * 2].toInt() and 0xFF
-                val lo = bytes[off + g * 2 + 1].toInt() and 0xFF
-                append(((hi shl 8) or lo).toString(16))
-            }
+        for (off in 0..bytes.size - stride step stride) {
+            into.add(if (addrLen == 4) Endpoint.decodeV4(bytes, off) else Endpoint.decodeV6(bytes, off))
         }
     }
 

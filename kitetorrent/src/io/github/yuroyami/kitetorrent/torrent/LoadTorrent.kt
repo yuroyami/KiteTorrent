@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
@@ -19,7 +20,7 @@ class LoadedTorrent internal constructor(
     /** BEP 19 web seeds (`url-list`). */
     val urlSeeds: List<String>,
     /** DHT bootstrap nodes (`nodes`): host/port pairs. */
-    val dhtNodes: List<Pair<String, Int>>,
+    val dhtNodes: List<HostPort>,
 ) {
     /** v1 info-hash (SHA-1), or null for a pure-v2 torrent. */
     val infoHashV1: Sha1Hash? get() = torrent.infoHashV1

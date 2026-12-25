@@ -1,12 +1,12 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
@@ -162,7 +162,7 @@ class FailureKindsTest {
             }
             val engine = engine(scope) { setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED) }
             engine.start()
-            val at = listOf(PeerEndpoint("127.0.0.1", server.localPort))
+            val at = listOf(HostPort("127.0.0.1", server.localPort))
             engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage)).connect(at)
             until("the failure") { engine.failures.value.isNotEmpty() }
             engine.only(Area.PEER_HANDSHAKE, FailureKind.PROTOCOL, other.toHex(), torrent.infoHashV1!!.toHex(), "127.0.0.1")

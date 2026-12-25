@@ -111,7 +111,65 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
 
     override fun hashCode(): Int = bytes.fold(0) { acc, b -> acc * 31 + b }
 
+    /** The address as text, which [parseOrNull] reads again: `1.2.3.4`, or `2001:db8::1` without brackets. */
+    override fun toString(): String = if (isV4) v4Literal(bytes) else v6Literal(bytes)
+
     companion object {
+        /** The address in [bytes], 4 for IPv4 or 16 for IPv6, in network byte order. They are copied. */
+        fun of(bytes: ByteArray): PeerAddress {
+            require(bytes.size == 4 || bytes.size == 16) { "an address has 4 or 16 bytes, not ${bytes.size}" }
+            return PeerAddress(bytes.copyOf())
+        }
+
+        private fun v4Literal(b: ByteArray): String =
+            "${b[0].toInt() and 0xFF}.${b[1].toInt() and 0xFF}.${b[2].toInt() and 0xFF}.${b[3].toInt() and 0xFF}"
+
+        private fun v6Literal(b: ByteArray): String {
+            // Group into 8 hex words; collapse the single longest run of zero words
+            // into "::" (canonical-ish; PeerAddress.parseOrNull accepts it either way).
+            val words = IntArray(8) { ((b[it * 2].toInt() and 0xFF) shl 8) or (b[it * 2 + 1].toInt() and 0xFF) }
+            // find longest zero run
+            var bestStart = -1
+            var bestLen = 0
+            var i = 0
+            while (i < 8) {
+                if (words[i] == 0) {
+                    var j = i
+                    while (j < 8 && words[j] == 0) j++
+                    if (j - i > bestLen) { bestLen = j - i; bestStart = i }
+                    i = j
+                } else i++
+            }
+            if (bestLen < 2) { bestStart = -1; bestLen = 0 }
+            val sb = StringBuilder()
+            i = 0
+            while (i < 8) {
+                if (i == bestStart) {
+                    sb.append("::")
+                    i += bestLen
+                    continue
+                }
+                if (sb.isNotEmpty() && sb[sb.length - 1] != ':') sb.append(':')
+                sb.append(hexWord(words[i]))
+                i++
+            }
+            return if (sb.isEmpty()) "::" else sb.toString()
+        }
+
+        private fun hexWord(w: Int): String {
+            val digits = "0123456789abcdef"
+            val sb = StringBuilder()
+            var started = false
+            for (shift in intArrayOf(12, 8, 4, 0)) {
+                val nib = (w ushr shift) and 0xF
+                if (nib != 0 || started || shift == 0) {
+                    sb.append(digits[nib])
+                    started = true
+                }
+            }
+            return sb.toString()
+        }
+
         /**
          * Parse [host] as a literal IPv4 or IPv6 address, returning `null` if it
          * is neither (e.g. a DNS name). IPv4 is recognised as four

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
@@ -985,7 +986,7 @@ class MonotonicMicros : () -> Long {
 }
 
 /** Raised by [UtpStream.readExactly] when the peer closes the stream early. */
-class UtpEofException(message: String) : Exception(message)
+class UtpEofException(message: String) : KiteTorrentException(message)
 
 /** Raised when the peer sends ST_RESET. */
-class UtpResetException(message: String) : Exception(message)
+class UtpResetException(message: String) : KiteTorrentException(message)

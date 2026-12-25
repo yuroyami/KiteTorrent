@@ -183,9 +183,9 @@ Bootstrap into the public routers (or your own):
 ```kotlin
 engine.bootstrapDht(
     listOf(
-        "router.bittorrent.com" to 6881,
-        "dht.transmissionbt.com" to 6881,
-        "router.utorrent.com" to 6881,
+        HostPort("router.bittorrent.com", 6881),
+        HostPort("dht.transmissionbt.com", 6881),
+        HostPort("router.utorrent.com", 6881),
     )
 )
 ```
@@ -461,7 +461,7 @@ engine.setDownloadRateLimit(2_000_000)
 engine.setUploadRateLimit(500_000)
 
 engine.bootstrapDht(
-    listOf("router.bittorrent.com" to 6881)
+    listOf(HostPort("router.bittorrent.com", 6881))
 )
 ```
 

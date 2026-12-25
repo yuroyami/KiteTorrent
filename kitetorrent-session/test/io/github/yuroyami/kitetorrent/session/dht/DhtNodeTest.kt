@@ -1,16 +1,17 @@
 package io.github.yuroyami.kitetorrent.session.dht
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Ed25519
 import io.github.yuroyami.kitetorrent.dht.CompactNode
-import io.github.yuroyami.kitetorrent.dht.DhtEndpoint
 import io.github.yuroyami.kitetorrent.dht.DhtItems
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.dht.ImmutableItem
 import io.github.yuroyami.kitetorrent.dht.MutableItem
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -94,7 +95,7 @@ class DhtNodeTest {
     }
 
     private suspend fun DhtNode.meet(vararg others: Int) =
-        bootstrap(others.map { FakeNetwork.address(it) to FakeNetwork.PORT })
+        bootstrap(others.map { HostPort(FakeNetwork.address(it), FakeNetwork.PORT) })
 
     // --- joining the network -----------------------------------------------------
 
@@ -111,7 +112,7 @@ class DhtNodeTest {
         network.names["router.example"] = FakeNetwork.address(1)
         swarm(scope)
         val me = node(scope, 50)
-        me.bootstrap(listOf("nowhere.example" to 1, "router.example" to FakeNetwork.PORT))
+        me.bootstrap(listOf(HostPort("nowhere.example", 1), HostPort("router.example", FakeNetwork.PORT)))
         assertTrue(me.routingTable.size().first > 1, "${me.routingTable.size()}")
         assertEquals(1, me.getPeers(hash).peers.size)
     }
@@ -166,13 +167,13 @@ class DhtNodeTest {
         responder(2) { q, _ ->
             DhtMessage.buildNodesResponse(
                 q.transactionId, id(2),
-                listOf(CompactNode(claimed, DhtEndpoint.of(FakeNetwork.address(3), FakeNetwork.PORT)!!)), emptyList(),
+                listOf(CompactNode(claimed, Endpoint.of(FakeNetwork.address(3), FakeNetwork.PORT)!!)), emptyList(),
             )
         }
         var asked = 0
         responder(3) { q, _ ->
             asked++
-            val peer = DhtEndpoint.of("20.9.9.9", 9)!!
+            val peer = Endpoint.of("20.9.9.9", 9)!!
             DhtMessage.buildPeersResponse(q.transactionId, id(33), byteArrayOf(1), listOf(peer), emptyList(), emptyList())
         }
         me.introduce(FakeNetwork.address(2), FakeNetwork.PORT)
@@ -303,10 +304,10 @@ class DhtNodeTest {
     fun a_reply_from_another_host_or_port_is_ignored_for_every_query() = dhtTest { scope ->
         val forger = network.host(FakeNetwork.address(66))
         val samePlaceOtherPort = network.host(FakeNetwork.address(2), 9999)
-        val poison = CompactNode(id(66), DhtEndpoint.of(FakeNetwork.address(66), FakeNetwork.PORT)!!)
+        val poison = CompactNode(id(66), Endpoint.of(FakeNetwork.address(66), FakeNetwork.PORT)!!)
         val victim = FakeNetwork.address(1)
-        val real = DhtEndpoint.of("20.9.9.9", 1)!!
-        val fake = DhtEndpoint.of("20.66.66.66", 1)!!
+        val real = Endpoint.of("20.9.9.9", 1)!!
+        val fake = Endpoint.of("20.66.66.66", 1)!!
         val seen = HashSet<String>()
 
         responder(2) { q, _ ->
@@ -497,7 +498,7 @@ class DhtNodeTest {
         assertTrue(host.closed)
 
         // A late reply changes nothing, and every later call says why it fails.
-        val late = DhtMessage.buildPeersResponse(queries.last().transactionId, id(2), null, listOf(DhtEndpoint.of("20.1.1.1", 1)!!))
+        val late = DhtMessage.buildPeersResponse(queries.last().transactionId, id(2), null, listOf(Endpoint.of("20.1.1.1", 1)!!))
         assertEquals(false, node.rpc.dispatchResponse(DhtMessage.parse(Bdecode.decode(Bencode.encode(late)))!!, FakeNetwork.address(2), FakeNetwork.PORT))
         assertFailsWith<DhtClosedException> { node.getPeers(hash) }
         assertFailsWith<DhtClosedException> { node.serialize() }

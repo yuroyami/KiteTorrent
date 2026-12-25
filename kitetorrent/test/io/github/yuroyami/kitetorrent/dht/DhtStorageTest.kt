@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Entry
+import io.github.yuroyami.kitetorrent.peer.Endpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,7 +24,7 @@ class DhtStorageTest {
     @Test
     fun announceAndGetPeer() {
         val store = DhtStorage()
-        val peer = DhtEndpoint.of("1.2.3.4", 6881)!!
+        val peer = Endpoint.of("1.2.3.4", 6881)!!
         val now = 1_000L
 
         assertNull(store.getPeers(ih, wantV4 = true, now = now), "unknown info-hash returns null")
@@ -45,7 +46,7 @@ class DhtStorageTest {
     @Test
     fun reAnnounceSamePeerRefreshesNotDuplicates() {
         val store = DhtStorage()
-        val peer = DhtEndpoint.of("1.2.3.4", 6881)!!
+        val peer = Endpoint.of("1.2.3.4", 6881)!!
         store.announcePeer(ih, peer, now = 1_000L, seed = false)
         store.announcePeer(ih, peer, now = 2_000L, seed = true)
         assertEquals(1, store.peerCount, "re-announce updates in place")
@@ -54,8 +55,8 @@ class DhtStorageTest {
     @Test
     fun noseedExcludesSeeds() {
         val store = DhtStorage()
-        val seedPeer = DhtEndpoint.of("1.2.3.4", 6881)!!
-        val leechPeer = DhtEndpoint.of("5.6.7.8", 6882)!!
+        val seedPeer = Endpoint.of("1.2.3.4", 6881)!!
+        val leechPeer = Endpoint.of("5.6.7.8", 6882)!!
         store.announcePeer(ih, seedPeer, now = 1_000L, seed = true)
         store.announcePeer(ih, leechPeer, now = 1_000L, seed = false)
 
@@ -70,7 +71,7 @@ class DhtStorageTest {
     @Test
     fun peersExpireOnTick() {
         val store = DhtStorage()
-        val peer = DhtEndpoint.of("1.2.3.4", 6881)!!
+        val peer = Endpoint.of("1.2.3.4", 6881)!!
         store.announcePeer(ih, peer, now = 1_000L)
 
         // still alive well within the 45-minute window
@@ -161,9 +162,9 @@ class DhtStorageTest {
     @Test
     fun fullTorrentTableDropsNewAnnounce() {
         val store = DhtStorage(maxTorrents = 1)
-        store.announcePeer(ih, DhtEndpoint.of("1.2.3.4", 1)!!, now = 0L)
+        store.announcePeer(ih, Endpoint.of("1.2.3.4", 1)!!, now = 0L)
         val other = Sha1Hash.fromHex("9999999999999999999999999999999999999999")
-        store.announcePeer(other, DhtEndpoint.of("5.6.7.8", 2)!!, now = 0L)
+        store.announcePeer(other, Endpoint.of("5.6.7.8", 2)!!, now = 0L)
         assertEquals(1, store.torrentCount, "second torrent dropped at capacity")
         assertNull(store.getPeers(other, wantV4 = true, now = 0L))
     }

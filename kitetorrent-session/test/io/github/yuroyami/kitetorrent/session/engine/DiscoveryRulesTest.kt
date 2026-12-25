@@ -1,13 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.extensions.UtPex
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerKey
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
@@ -75,9 +75,9 @@ class DiscoveryRulesTest {
 
     @Test
     fun peerExchangeCarriesBothFamiliesEachWithItsOwnLimit() {
-        val v4 = (1..70).map { PeerEndpoint("10.0.0.$it", 1000 + it) }
-        val v6 = (1..60).map { PeerEndpoint("2001:db8::$it", 2000 + it) }
-        val entries = TorrentSession.pexEntries((v6 + PeerEndpoint("by.name", 1) + v4).toSet())
+        val v4 = (1..70).map { HostPort("10.0.0.$it", 1000 + it) }
+        val v6 = (1..60).map { HostPort("2001:db8::$it", 2000 + it) }
+        val entries = TorrentSession.pexEntries((v6 + HostPort("by.name", 1) + v4).toSet())
         assertEquals((v4.take(50) + v6.take(50)).toSet(), entries.keys)
         val message = UtPex.parse(UtPex.encode(entries.values.toList(), includeEmpty = false))!!
         assertEquals(50, message.added.count { it.isV4 })
