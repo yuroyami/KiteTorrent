@@ -86,6 +86,8 @@ def check(rows, known, targets, live):
             if one.removeprefix("fuzz:") not in targets if one.startswith("fuzz:") else one not in known:
                 problems.append(f"{what}: there is no {one}")
         fuzzed = any(one.startswith("fuzz:") for one in names(hostile))
+        if not shown and not hostile:
+            problems.append(f"{what}: nothing tests it")
         levels[what] = (
             [one for one in names(shown) if one not in live], [one for one in names(shown) if one in live],
             [one for one in names(hostile) if not one.startswith("fuzz:")], fuzzed)
@@ -98,8 +100,6 @@ def page(sections, levels):
         out.append(f"\n## {title}\n\n| | Alone | Together | Hostile input | What is missing |\n|---|---|---|---|---|\n")
         for what, _, _, _, missing in rows:
             alone, together, hostile, fuzzed = levels[what]
-            if not alone and not together and not hostile and not fuzzed:
-                missing = f"**Untested.** {missing}".strip()
             cells = [", ".join(f"`{one}`" for one in its) or "no" for its in (alone, together, hostile)]
             if fuzzed:
                 cells[2] = "fuzzed" if not hostile else "fuzzed, " + cells[2]
@@ -135,10 +135,10 @@ def self_test():
     assert not problems
     rows = sections[0][1]
     problems, levels = check(rows, {"T", "L", "H"}, {"f"}, {"L"})
-    assert not problems and levels["One"] == (["T"], ["L"], ["H"], True)
+    assert problems == ["Two: nothing tests it"] and levels["One"] == (["T"], ["L"], ["H"], True)
     made = page(sections, levels)
-    assert "| One | `T` | `L` | fuzzed, `H` | gone |" in made and "| Two | no | no | no | **Untested.** |" in made
-    assert len(check(rows, {"T"}, set(), set())[0]) == 3 and read("## A\nOne | two\n")[1]
+    assert "| One | `T` | `L` | fuzzed, `H` | gone |" in made
+    assert len(check(rows, {"T"}, set(), set())[0]) == 4 and read("## A\nOne | two\n")[1]
     good = {"exit_code": 0, "classes": {f"a.{n}": {"tests": 1, "failed": 0, "skipped": 0} for n in ("T", "L", "H", "FuzzCorpusTest")}}
     assert not unproven(rows, [good]) and unproven(rows, [good | {"exit_code": 1}]) == ["FuzzCorpusTest", "H", "L", "T"]
     good["classes"]["a.T"]["skipped"] = 1

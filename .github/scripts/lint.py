@@ -42,7 +42,7 @@ PACKAGES = {"//kitetorrent": "io.github.yuroyami.kitetorrent", "kotlinx.coroutin
             "kotlinx.io.core": "kotlinx.io", "ktor.network": "io.ktor.network", "ktor.client.core": "io.ktor.client"}
 FOUND_LATER = {"ktor.client.cio"}
 # Random numbers that can be guessed, without an import that detekt would see
-GUESSED = re.compile(r"\bkotlin\.random\.|\bjava\.util\.Random\b|\bMath\.random\b|\.(random|shuffled|shuffle)\(\)")
+GUESSED = re.compile(r"\bkotlin\.random\.|\bjava\.util\.Random\b|\bThreadLocalRandom\.|\bMath\.random\b|\.(random|shuffled|shuffle)\(\)")
 MARKERS = ["InternalKiteTorrentApi", "ExperimentalKiteTorrentApi"]
 # The sample has no texts to translate, no icon and no version, because nobody installs it from a store.
 NOT_FOR_SAMPLE = ["MissingApplicationIcon", "MissingVersion", "SetTextI18n"]

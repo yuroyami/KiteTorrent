@@ -88,7 +88,9 @@ style:
     active: true
     forbiddenImports:
       - reason: 'It can be guessed. Keys, ids and tokens come from SystemRandom. What only shuffles is in baseline.txt. lint.py finds it without an import.'
-        value: 'kotlin.random.Random'
+        value: 'kotlin.random.*'
+      - reason: 'It can be guessed. Use SystemRandom.'
+        value: 'java.util.concurrent.ThreadLocalRandom'
       - reason: 'It can be guessed. Use SystemRandom.'
         value: 'java.util.Random'
       - reason: 'It outlives the engine.'

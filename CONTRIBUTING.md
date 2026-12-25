@@ -157,7 +157,7 @@ The Kotlin samples in the documentation compile. Run `./kotlin build -p jvm` bef
 python3 .github/scripts/samples.py
 ```
 
-A warning of the compiler fails the build. `val _ = ` in front of a call says that its result is not needed.
+A warning of the compiler fails the build, but not in code for iOS, where the toolchain causes some itself. `val _ = ` in front of a call says that its result is not needed.
 Some mistakes compile without one. detekt finds those that `.github/scripts/lint/detekt.yml` names, once
 `./kotlin build -p jvm` has run:
 
