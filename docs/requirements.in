@@ -1,0 +1,4 @@
+# What the site at https://yuroyami.github.io/KiteTorrent/ is built with. requirements.txt has all that this
+# brings along, with hashes. After a change here:
+#   uv pip compile --universal --python-version 3.13 --generate-hashes docs/requirements.in -o docs/requirements.txt
+mkdocs-material==9.*

@@ -1,0 +1,12 @@
+name: Kotlin Toolchain
+description: Keep what the toolchain downloads between runs. dependencies.sha256 says whether it is what was reviewed.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/JetBrains/Kotlin
+          ~/Library/Caches/JetBrains/Kotlin
+        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}
+        restore-keys: kotlin-toolchain-${{ runner.os }}-

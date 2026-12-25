@@ -29,7 +29,7 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 UNRELEASED = "## Unreleased"
 NUMBER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?"
 # What the pages say as long as there is no release. Somebody has to write these places anew.
-UNRELEASED_TEXT = re.compile(r"[Nn]othing has been released|not on Maven Central|Maven Central yet|mavenLocal\(\)")
+UNRELEASED_TEXT = re.compile(r"[Nn]othing (?:has been released|is published)|[Nn]o release yet|not on Maven Central|Maven Central yet|mavenLocal\(\)")
 JAVA = 11  # docs/platforms.md promises it
 COORDINATE = re.compile(rf"(io\.github\.yuroyami:kitetorrent(?:-session)?:)({NUMBER})")
 
@@ -52,6 +52,11 @@ def sections():
     return list(zip(parts[1::2], parts[2::2]))
 
 
+def with_version(text, old, new):
+    """[text] with the coordinates in [new], and also what else says [old], but not a part of an address."""
+    return re.sub(rf"(?<![\w.-]){re.escape(old)}(?![\w-]|\.\d)", new, COORDINATE.sub(rf"\g<1>{new}", text))
+
+
 def set_version(new):
     if not re.fullmatch(NUMBER, new):
         sys.exit(f"{new} is not a version")
@@ -63,7 +68,7 @@ def set_version(new):
         text = re.sub(rf"({name}: Int = )\d+", rf"\g<1>{value}", text)
     VERSION_KT.write_text(text)
     for page in pages():
-        page.write_text(COORDINATE.sub(rf"\g<1>{new}", page.read_text()).replace(old, new))
+        page.write_text(with_version(page.read_text(), old, new))
     log = CHANGELOG.read_text()
     if new.endswith("-SNAPSHOT"):
         if UNRELEASED not in log:
@@ -94,6 +99,19 @@ def class_versions(archive, inside=""):
                 yield inside + name, int.from_bytes(files.open(name).read(8)[6:8], "big") - 44
 
 
+def resources(archive):
+    """The license files in a jar, or in the jar of an aar."""
+    found = {}
+    with zipfile.ZipFile(archive) as files:
+        for name in files.namelist():
+            if name.endswith(".jar"):
+                with files.open(name) as jar:
+                    found |= resources(jar)
+            elif name.startswith("META-INF/licenses/") and not name.endswith("/"):
+                found[name] = files.read(name)
+    return found
+
+
 def check_published(folder, now):
     problems = []
     for module, targets in api.MODULES.items():
@@ -116,6 +134,11 @@ def check_published(folder, now):
             for other, its in re.findall(r"<artifactId>(kitetorrent[^<]*)</artifactId>\s*<version>([^<]*)<", pom):
                 if its != now:
                     problems.append(f"{files['.pom']} needs {other} {its}")
+            if kind != "klib" and suffix:
+                inside = resources(files[f".{kind}"])
+                for one in ("LICENSE", "NOTICE"):
+                    if inside.get(f"META-INF/licenses/io.github.yuroyami/{module}/{one}") != (ROOT / one).read_bytes():
+                        problems.append(f"{files[f'.{kind}'].name} does not have {one}")
             if kind != "klib":
                 newer = [f"{one} (Java {its})" for one, its in class_versions(files[f".{kind}"]) if its > JAVA]
                 if newer:
@@ -143,6 +166,9 @@ def check(tag, published):
         own = (ROOT / module / "module.yaml").read_text()
         if "library.module-template.yaml" not in own or re.search(r"(?m)^  publishing:\n(?:    .*\n)*?    version:", own):
             problems.append(f"{module}/module.yaml has a version of its own")
+        for release in re.findall(r"(?m)^ +release: (\d+)$", own) or ["none"]:
+            if release != str(JAVA):
+                problems.append(f"{module}/module.yaml compiles for Java {release}, and docs/platforms.md says {JAVA}")
 
     log = sections()
     heading, body = log[0] if log else ("nothing", "")
@@ -152,7 +178,7 @@ def check(tag, published):
     elif not re.fullmatch(rf"## {re.escape(now)} - \d{{4}}-\d\d-\d\d", heading):
         problems.append(f'CHANGELOG.md begins with "{heading}" and not with "## {now} - " and the date')
     if not now.endswith("-SNAPSHOT"):
-        for page in [*pages(), CHANGELOG]:
+        for page in [*pages(), CHANGELOG, ROOT / "SECURITY.md"]:
             for number, line in enumerate(page.read_text().splitlines(), 1):
                 if UNRELEASED_TEXT.search(line):
                     problems.append(f"{page.relative_to(ROOT)}:{number} still says: {line.strip()[:80]}")
@@ -184,6 +210,10 @@ def self_test():
                                   ("1.2.3", "2.0.0", True), ("0.1.0", "0.1.1-SNAPSHOT", False), ("0.1.0", "0.2.0-SNAPSHOT", True)):
         if allows_breaking(before, now) != expected:
             sys.exit(f"{before} -> {now}")
+    before = "io.github.yuroyami:kitetorrent:0.0.1 and 0.0.1, from 127.0.0.1 or 10.0.0.1:80. This is 0.0.1."
+    after = "io.github.yuroyami:kitetorrent:0.0.2-SNAPSHOT and 0.0.2-SNAPSHOT, from 127.0.0.1 or 10.0.0.1:80. This is 0.0.2-SNAPSHOT."
+    if with_version(before, "0.0.1", "0.0.2-SNAPSHOT") != after:
+        sys.exit(with_version(before, "0.0.1", "0.0.2-SNAPSHOT"))
 
 
 def main():

@@ -1,0 +1,61 @@
+name: Release
+
+# A tag v1.2.3 tests its commit, signs the artifacts and uploads them to Maven Central. They wait there until
+# somebody publishes them by hand. RELEASING.md has the whole procedure.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  KOTLIN_CLI_NO_WELCOME_BANNER: 1
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  upload:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The secrets are only in this environment, and somebody has to approve each job that wants them.
+    environment: maven-central
+    permissions:
+      contents: write # for the draft of the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # No cache here: another workflow may have written it.
+      - name: Check the version against the tag
+        run: python3 .github/scripts/release.py --tag "$GITHUB_REF_NAME"
+      - name: Sign, publish into a folder and check it
+        env:
+          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSPHRASE }}
+        run: |
+          printf '%s' "$KOTLIN_TOOLCHAIN_SIGNING_KEY" | gpg --batch --import
+          python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest "$RUNNER_TEMP/manifest.json"
+      - name: Check what the build has downloaded
+        run: python3 .github/scripts/dependencies.py
+      - name: Upload to Maven Central
+        env:
+          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSPHRASE }}
+          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: ./kotlin publish mavenCentral -m kitetorrent-session --transitive
+      - name: Draft the release with the hashes of the artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." "$RUNNER_TEMP/manifest.json"

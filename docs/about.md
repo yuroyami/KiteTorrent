@@ -33,7 +33,7 @@ Correctness is checked against published reference data:
 - **BEP golden bytes** for the DHT, ut_pex, and the UDP tracker
 
 !!! note "What end-to-end means here"
-    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local runs. `.github/workflows/` contains only `docs.yml`, so nothing runs the test suites on push.
+    Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local runs. The workflow that runs the test suites on push cannot start at the moment.
 
 ## Known defects
 
@@ -47,11 +47,13 @@ These are not defects. They are gaps you may hit, and work that is planned:
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **Fewer alerts than libtorrent.** [All that there are](alerts.md) are sent, but libtorrent has more.
-- **No CI workflow that runs the tests.**
+- **CI does not run.** There are workflows for all targets, but the account cannot start any at the moment.
 
 ## Reporting bugs
 
-If a download stalls, a torrent fails to parse, or a peer interaction misbehaves, [open an issue](https://github.com/yuroyami/KiteTorrent/issues) with enough detail to reproduce it: the `.torrent` or magnet link, the engine settings, and the alerts you observed. Networking code keeps its parse and build logic in pure, testable functions. Most fixes can therefore land as a unit test plus a regression test at the engine integration level.
+If a download stalls, a torrent fails to parse, or a peer interaction misbehaves, [open an issue](https://github.com/yuroyami/KiteTorrent/issues). Say what you did, the engine settings, and the alerts that you saw. Leave out the torrent file, the magnet link, names, hashes and addresses: an issue is public, and they say what somebody downloads. If it only happens with one torrent, describe it, for example its size, the number of files and whether it is v1 or v2.
+
+If somebody else could use the problem against a user, [report it in private](https://github.com/yuroyami/KiteTorrent/security/advisories/new). [SECURITY.md](https://github.com/yuroyami/KiteTorrent/blob/main/SECURITY.md) says what counts and what happens then.
 
 ## Contributing
 
@@ -59,12 +61,12 @@ Contributions are welcome. Check the [GitHub repository](https://github.com/yuro
 
 ## License and credits
 
-KiteTorrent is a derivative work of **libtorrent** by Arvid Norberg and contributors, distributed under the **BSD-3-Clause** license. The original copyright notices are kept per file wherever code was translated directly. The Kotlin code and the architecture around it use the same BSD-3-Clause terms.
+KiteTorrent is a derivative work of **libtorrent** by Arvid Norberg and contributors, distributed under the **BSD-3-Clause** license. Each source file names the files of libtorrent that it follows and their authors, and [PROVENANCE.md](https://github.com/yuroyami/KiteTorrent/blob/main/PROVENANCE.md) lists them all. The Kotlin code and the architecture around it use the same BSD-3-Clause terms.
 
 This is an independent reimplementation. It is not affiliated with or endorsed by the libtorrent project.
 
 ## Acknowledgements
 
-- **libtorrent** by Arvid Norberg and contributors: the reference implementation, pinned to RC_2_0 (2.0.12)
+- **libtorrent** by Arvid Norberg and contributors: the reference implementation, in version 2.0.12
 - **The BEP authors**: the BitTorrent Enhancement Proposals that define the protocol and its extensions
 - **The FIPS and RFC 8032 test vectors**, and the BEP golden bytes, that let this project check itself against published results

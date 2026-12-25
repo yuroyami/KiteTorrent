@@ -1,7 +1,40 @@
 # What both published modules have in common. The version of the library stands here and nowhere else:
 # `python3 .github/scripts/release.py --set 0.1.0` changes it and all that repeats it.
+repositories:
+  # `./kotlin publish mavenLocal -m kitetorrent-session --transitive` puts a build into ~/.m2 for tests in other projects.
+  - url: mavenLocal
+    publish: true
+    resolve: false
+  # .github/scripts/stage.py is this repository while it runs.
+  - id: staging
+    url: http://127.0.0.1:8099
+    publish: true
+    resolve: false
+
 settings:
   publishing:
     enabled: true
     group: io.github.yuroyami
     version: 0.0.1-SNAPSHOT
+    publishSources: true
+    # Maven Central takes nothing without a signature. The key comes from the environment, see RELEASING.md.
+    signArtifacts: true
+    mavenCentral:
+      enabled: true
+      # It waits in the portal until somebody has looked at it. What is out cannot be taken back.
+      publishingMode: manual
+    pom:
+      url: https://github.com/yuroyami/KiteTorrent
+      licenses:
+        - name: BSD 3-Clause License
+          url: https://opensource.org/licenses/BSD-3-Clause
+      developers:
+        - id: yuroyami
+          name: yuroyami
+          url: https://github.com/yuroyami
+          organization: yuroyami
+          organizationUrl: https://github.com/yuroyami
+      scm:
+        url: https://github.com/yuroyami/KiteTorrent
+        connection: scm:git:https://github.com/yuroyami/KiteTorrent.git
+        developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git

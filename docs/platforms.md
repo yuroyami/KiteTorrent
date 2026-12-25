@@ -21,13 +21,14 @@ The split follows one hard line: anything that is pure computation lives in the 
 |---|---|
 | Java, to run it on Kotlin/JVM | 11 |
 | Android, on the device | 5.0 (API level 21) |
-| Android, `compileSdk` | nothing. The artifacts do not set one. |
+| Android, `compileSdk` | nothing, the artifacts do not set one. Tested with 35. |
+| Gradle and the Android Gradle plugin | nothing by themselves. Tested with Gradle 9.8 and the plugin 9.0. |
 | Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5 |
 | Kotlin compiler, for Kotlin/JVM and Android | 2.4, which can read what 2.5 writes |
-| iOS | what Kotlin/Native 2.5 supports |
+| iOS, on the device | 15.0, which is what Kotlin/Native 2.5 supports |
 | Node, for Kotlin/JS | 20 |
 
-Any build tool that reads Gradle module metadata or Maven POMs can use the artifacts. Before a release, `release.py` checks that no class in them needs a newer Java than the one in this table. A higher number here is a change that [Versions and compatibility](compatibility.md) describes.
+Any build tool that reads Gradle module metadata or Maven POMs can use the artifacts. Before a release, scripts check that no class in them needs a newer Java than the one in this table, and that a Gradle project with these compilers can use them. A higher number here is a change that [Versions and compatibility](compatibility.md) describes.
 
 ## How each target is tested
 

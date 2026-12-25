@@ -259,15 +259,15 @@ The loopback tests run over real sockets:
 | `RateLimiterTest` | rate limiting |
 | the proxy suite | SOCKS4, SOCKS5 and HTTP CONNECT |
 
-`.github/workflows/` contains only
-`docs.yml`, so no workflow runs these tests on push.
+[ci.yml](.github/workflows/ci.yml) runs these and all other tests on push, but the account cannot start
+any workflow at the moment.
 
 ## License and credits
 
 KiteTorrent is a derivative work of **libtorrent** by Arvid Norberg and contributors,
-distributed under the **BSD-3-Clause** license. The original copyright notices are kept
-per file wherever code was translated directly. The Kotlin code and the architecture
-around it use the same terms. This is an independent reimplementation. It is not
+distributed under the **BSD-3-Clause** license. Each source file names the files of libtorrent
+that it follows and their authors, and [PROVENANCE.md](PROVENANCE.md)
+lists them all. The Kotlin code and the architecture around it use the same terms. This is an independent reimplementation. It is not
 affiliated with or endorsed by the original project.
 
 Part of the Kite family: [KiteCore](https://github.com/yuroyami/KiteCore),

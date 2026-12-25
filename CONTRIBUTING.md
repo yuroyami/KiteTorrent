@@ -68,8 +68,9 @@ them. They are for this check, and nobody gets them, see [Swift](docs/platforms.
 python3 .github/scripts/apple_frameworks.py --build-type release
 ```
 
-Publication metadata. This command writes both modules, with their POM and Gradle module files, to
-`~/.m2`:
+Both modules as they are published, for tests in another project. The Javadoc archives have only a notice in
+them, because Maven Central wants one and the toolchain cannot fill it. The API reference is on the site. This
+writes to `~/.m2`:
 
 ```bash
 ./kotlin publish mavenLocal -m kitetorrent-session --transitive
@@ -122,7 +123,8 @@ python3 .github/scripts/api.py
 because another module of ours needs it gets `@InternalKiteTorrentApi`, and is not recorded.
 
 [consumer/](consumer) uses both libraries like an app does, on every target but Android, and on the JVM from Java too. Its tests run with the others. For Android there is
-[samples/android-sample](samples/android-sample). What must not compile is in `consumer/refused/`:
+[samples/android-sample](samples/android-sample). `consumer/gradle` runs the same tests against the published
+artifacts, with the oldest versions that the documentation names, see [RELEASING.md](RELEASING.md). What must not compile is in `consumer/refused/`:
 
 ```bash
 python3 .github/scripts/refused.py
@@ -157,22 +159,33 @@ and that the version suits what changed since the last tag:
 python3 .github/scripts/release.py
 ```
 
-To release, see that `api.py` finds nothing, and set the version. The script then names the places that still say
-that there is no release. Commit, publish to `~/.m2`, add the tag, and check all of it:
+[RELEASING.md](RELEASING.md) is how a version gets out.
+
+## Licenses and dependencies
+
+A source file begins with who has written it. If it follows a file of libtorrent, it names that file, see
+[PROVENANCE.md](PROVENANCE.md). This checks the headers and the copies of the license in the artifacts:
 
 ```bash
-python3 .github/scripts/release.py --set 0.1.0
+python3 .github/scripts/licenses.py
 ```
+
+The toolchain has no lock file, so `dependencies.sha256` has the hash of each file that a build downloads,
+and this compares the caches with it after a build. If you change a version, look at what else came with it,
+and record it with `--write`. A Mac needs other compilers than Linux, and they are added the same way:
 
 ```bash
-./kotlin publish mavenLocal -m kitetorrent-session --transitive
+python3 .github/scripts/dependencies.py
 ```
+
+This asks a public database whether a vulnerability is known in any of them:
 
 ```bash
-python3 .github/scripts/release.py --tag v0.1.0 --published ~/.m2/repository
+python3 .github/scripts/vulnerabilities.py
 ```
 
-Then `--set 0.1.1-SNAPSHOT` begins the next one.
+`docs/requirements.txt` is made from `requirements.in`, which says how. The `kotlin` script has the version and
+the hash of the toolchain, and `./kotlin update` changes both. Workflows name an action by its commit.
 
 ## Speed
 
@@ -197,7 +210,13 @@ The guide site and the API reference both build locally:
 ```
 
 ```bash
-mkdocs build --strict
+pip install --require-hashes -r docs/requirements.txt && mkdocs build --strict
+```
+
+Copy `build/dokka/html` to `site/api`, and this finds links that lead nowhere:
+
+```bash
+python3 .github/scripts/site.py site
 ```
 
 ## Running the suites cleanly
@@ -211,6 +230,8 @@ mkdocs build --strict
   `testResources`. Write `fun name(): Unit = runBlocking {` if the last line has a value.
 
 ## Reporting a defect
+
+A vulnerability goes to [SECURITY.md](SECURITY.md) instead.
 
 Include the reproduction, not the symptom: the input, the exact commands, and
 what you expected against what happened. Never paste a personal file path or the

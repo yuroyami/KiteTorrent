@@ -1,0 +1,10 @@
+# It knows no Kotlin Toolchain. The versions in libs.versions.toml, module.yaml and the kotlin script are
+# changed by hand, see CONTRIBUTING.md.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ['/', '/.github/actions/toolchain']
+    schedule: { interval: weekly }
+  - package-ecosystem: pip
+    directory: /docs
+    schedule: { interval: weekly }

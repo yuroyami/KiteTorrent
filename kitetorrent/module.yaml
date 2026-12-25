@@ -10,12 +10,6 @@ product:
     - iosX64
     - js
 
-# `./kotlin publish mavenLocal -m kitetorrent` puts a build into ~/.m2 for tests in other projects.
-repositories:
-  - url: mavenLocal
-    publish: true
-    resolve: false
-
 apply:
   - ../library.module-template.yaml
 
@@ -43,23 +37,6 @@ settings:
         Pure-Kotlin BitTorrent core for Kotlin Multiplatform: bencoding, hashing, .torrent and magnet parsing with
         v1/v2 info-hashes, the peer wire protocol, the piece picker and the DHT data structures. No sockets, no disk,
         kotlin-stdlib only.
-      url: https://github.com/yuroyami/KiteTorrent
-      licenses:
-        - name: BSD 3-Clause License
-          url: https://opensource.org/licenses/BSD-3-Clause
-      developers:
-        - id: yuroyami
-          name: yuroyami
-          url: https://github.com/yuroyami
-      scm:
-        url: https://github.com/yuroyami/KiteTorrent
-        connection: scm:git:git://github.com/yuroyami/KiteTorrent.git
-        developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git
-    signArtifacts: true
-    publishSources: true
-    mavenCentral:
-      enabled: true
-      publishingMode: auto
 
 # -Xexport-kdoc keeps the KDoc in the native klibs. If the module already has a
 # settings@native block, add the flag to that block instead.

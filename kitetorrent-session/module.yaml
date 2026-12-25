@@ -27,12 +27,6 @@ dependencies@jvm:
 test-dependencies@android:
   - $libs.ktor.client.cio
 
-# `./kotlin publish mavenLocal -m kitetorrent-session` puts a build into ~/.m2 for tests in other projects.
-repositories:
-  - url: mavenLocal
-    publish: true
-    resolve: false
-
 apply:
   - ../library.module-template.yaml
 
@@ -60,23 +54,6 @@ settings:
         The live BitTorrent engine for KiteTorrent: peer connections over TCP and uTP, HTTP and UDP trackers, a DHT
         node, web seeds, port mapping, proxies, MSE encryption, rate limiting and disk I/O. Built on coroutines,
         ktor-network and kotlinx-io.
-      url: https://github.com/yuroyami/KiteTorrent
-      licenses:
-        - name: BSD 3-Clause License
-          url: https://opensource.org/licenses/BSD-3-Clause
-      developers:
-        - id: yuroyami
-          name: yuroyami
-          url: https://github.com/yuroyami
-      scm:
-        url: https://github.com/yuroyami/KiteTorrent
-        connection: scm:git:git://github.com/yuroyami/KiteTorrent.git
-        developerConnection: scm:git:ssh://git@github.com/yuroyami/KiteTorrent.git
-    signArtifacts: true
-    publishSources: true
-    mavenCentral:
-      enabled: true
-      publishingMode: auto
 
 # -Xexport-kdoc keeps the KDoc in the native klibs. If the module already has a
 # settings@native block, add the flag to that block instead.
