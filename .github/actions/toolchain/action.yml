@@ -8,5 +8,7 @@ runs:
         path: |
           ~/.cache/JetBrains/Kotlin
           ~/Library/Caches/JetBrains/Kotlin
-        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}
-        # No restore-keys: what is left of an older version would be a file that dependencies.py does not know.
+        # Each job needs other parts of it. What another job has kept for the same versions is a beginning.
+        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-${{ github.workflow }}-${{ github.job }}
+        # Not from other versions: what is left of an older one would be a file that dependencies.py does not know.
+        restore-keys: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-
