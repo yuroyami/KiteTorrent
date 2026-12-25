@@ -264,19 +264,25 @@ internal class RangeFilter(private val keyWidth: Int) {
  * access flags ([IpFilter.BLOCKED] or 0).
  */
 class IpRange internal constructor(
-    val first: ByteArray,
-    val last: ByteArray,
+    private val from: ByteArray,
+    private val to: ByteArray,
     val flags: Int,
 ) {
+    /** The first key, as a copy. */
+    val first: ByteArray get() = from.copyOf()
+
+    /** The last key, as a copy. */
+    val last: ByteArray get() = to.copyOf()
+
     override fun equals(other: Any?): Boolean =
         other is IpRange &&
-            first.contentEquals(other.first) &&
-            last.contentEquals(other.last) &&
+            from.contentEquals(other.from) &&
+            to.contentEquals(other.to) &&
             flags == other.flags
 
     override fun hashCode(): Int {
-        var h = first.fold(0) { acc, b -> acc * 31 + b }
-        h = h * 31 + last.fold(0) { acc, b -> acc * 31 + b }
+        var h = from.fold(0) { acc, b -> acc * 31 + b }
+        h = h * 31 + to.fold(0) { acc, b -> acc * 31 + b }
         return h * 31 + flags
     }
 

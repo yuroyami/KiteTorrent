@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.frozen
 import io.github.yuroyami.kitetorrent.util.Base32
 import io.github.yuroyami.kitetorrent.util.StringUtil
 import io.github.yuroyami.kitetorrent.util.UrlEscape
@@ -41,31 +42,43 @@ class MagnetLink(
     val infoHashV2: Sha256Hash?,
     /** Display name from the (URL-decoded) `dn` parameter, or null if absent. */
     val displayName: String?,
+    trackers: List<String>,
+    trackerTiers: List<Int>,
+    webSeeds: List<String>,
+    peers: List<String>,
+    dhtNodes: List<HostPort>,
+    selectOnly: Set<Int>?,
+) {
     /** Tracker URLs from the `tr` parameters, URL-decoded and validated, in link order. */
-    val trackers: List<String>,
+    val trackers: List<String> = trackers.frozen()
+
     /**
      * Tier index assigned to each tracker, aligned with [trackers]. libtorrent assigns a
      * strictly increasing tier to every accepted `tr` (each tracker in its own tier).
      */
-    val trackerTiers: List<Int>,
+    val trackerTiers: List<Int> = trackerTiers.frozen()
+
     /** Web seed URLs from the `ws` parameters (BEP 19), URL-decoded. */
-    val webSeeds: List<String>,
+    val webSeeds: List<String> = webSeeds.frozen()
+
     /**
      * Peers from `x.pe` parameters, as their raw `host:port` text (e.g. `1.2.3.4:6881`
      * or `[::1]:6881`). libtorrent parses these into `tcp::endpoint`s; with no endpoint
      * type available in commonMain the textual form is preserved verbatim.
      */
-    val peers: List<String>,
+    val peers: List<String> = peers.frozen()
+
     /** DHT bootstrap nodes from `dht` parameters, as `host` to `port` pairs. */
-    val dhtNodes: List<HostPort>,
+    val dhtNodes: List<HostPort> = dhtNodes.frozen()
+
     /**
      * The set of file indices selected *for* download by the `so` (select-only)
      * parameter, or null when no valid `so` parameter was present. When non-null, every
      * file **not** in this set is to be skipped (libtorrent expresses this by setting
      * `default_dont_download` and giving the listed indices `default_priority`).
      */
-    val selectOnly: Set<Int>?,
-) {
+    val selectOnly: Set<Int>? = selectOnly?.let { buildSet(it.size) { addAll(it) } }
+
     val hasV1: Boolean get() = infoHashV1 != null
     val hasV2: Boolean get() = infoHashV2 != null
 

@@ -777,11 +777,11 @@ fun compareIpCidr(lhs: PeerAddress, rhs: PeerAddress): Boolean {
     if (lhs.isV4 != rhs.isV4) return false
     return if (lhs.isV6) {
         // same /64: the first 8 bytes are identical
-        for (i in 0 until 8) if (lhs.bytes[i] != rhs.bytes[i]) return false
+        for (i in 0 until 8) if (lhs.raw[i] != rhs.raw[i]) return false
         true
     } else {
         // same /24: the first 3 bytes are identical
-        lhs.bytes[0] == rhs.bytes[0] && lhs.bytes[1] == rhs.bytes[1] && lhs.bytes[2] == rhs.bytes[2]
+        lhs.raw[0] == rhs.raw[0] && lhs.raw[1] == rhs.raw[1] && lhs.raw[2] == rhs.raw[2]
     }
 }
 

@@ -111,8 +111,8 @@ class PeerConnection(
         private set
 
     /** The remote peer's 8 reserved/capability bytes, set by [performHandshake]. */
-    var remoteReserved: ByteArray? = null
-        private set
+    val remoteReserved: ByteArray? get() = reservedOfPeer?.copyOf()
+    private var reservedOfPeer: ByteArray? = null
 
     /** A label for the remote end, for logging. */
     val remoteAddress: String get() = conn.remoteAddress
@@ -131,8 +131,8 @@ class PeerConnection(
     /** The remote peer is interested in us. See [PeerState.theirInterested]. */
     val theirInterested: Boolean get() = state.theirInterested
 
-    /** The pieces the remote peer has advertised. See [PeerState.theirBitfield]. */
-    val theirBitfield: Bitfield get() = state.theirBitfield
+    /** The pieces the remote peer has advertised by now, as a copy. See [PeerState.theyHave] for a single one. */
+    val theirBitfield: Bitfield get() = state.theirBitfield.copy()
 
     // ============================================================================
     // Handshake: bt_peer_connection::write_handshake plus the read_info_hash and
@@ -190,7 +190,7 @@ class PeerConnection(
     /** Stash the remote peer-id, raw reserved bytes, and decoded capability flags. */
     private fun recordRemoteCaps(hs: Handshake) {
         remotePeerId = hs.peerId
-        remoteReserved = hs.reserved
+        reservedOfPeer = hs.reserved
         supportsDht = hs.supportsDht
         supportsFast = hs.supportsFast
         supportsExtended = hs.supportsExtended

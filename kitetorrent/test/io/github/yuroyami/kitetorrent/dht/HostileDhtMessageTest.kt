@@ -126,7 +126,7 @@ class HostileDhtMessageTest {
     @Test
     fun a_mutable_reply_verifies_only_with_the_right_key_and_salt() {
         val salt = "test".encodeToByteArray()
-        val item = MutableItem.of(Entry.of("value"), keys.first, 3, salt).apply { sign(keys.second) }
+        val item = MutableItem.of(Entry.of("value"), keys.first, 3, salt).sign(keys.second)
         val value = assertNotNull(reply(item).value)
 
         assertEquals(item.target, assertNotNull(value.mutable(keys.first, salt)).target)
@@ -148,7 +148,7 @@ class HostileDhtMessageTest {
 
     @Test
     fun a_withheld_value_still_reports_its_sequence_number() {
-        val item = MutableItem.of(Entry.of("value"), keys.first, 3).apply { sign(keys.second) }
+        val item = MutableItem.of(Entry.of("value"), keys.first, 3).sign(keys.second)
         val reply = reply(item, includeValue = false)
         assertNull(reply.value)
         assertEquals(3L, reply.seq)

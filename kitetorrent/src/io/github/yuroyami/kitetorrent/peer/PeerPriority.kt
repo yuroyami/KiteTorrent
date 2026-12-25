@@ -94,8 +94,8 @@ fun peerPriority(
     }
 
     return if (a.isV6) {
-        val b1 = a.bytes.copyOf()
-        val b2 = b.bytes.copyOf()
+        val b1 = a.bytes
+        val b2 = b.bytes
         var offset = 0xFF // sentinel "not yet started masking"
         for (i in b1.indices) {
             if (offset == 0xFF && b1[i] != b2[i]) {
@@ -111,8 +111,8 @@ fun peerPriority(
         b2.copyInto(buf, 16)
         Crc32c.compute(buf)
     } else {
-        val b1 = a.bytes.copyOf()
-        val b2 = b.bytes.copyOf()
+        val b1 = a.bytes
+        val b2 = b.bytes
         // mask index: 0 -> differ in first 2 bytes, 1 -> share /16 differ at byte 3,
         // 2 -> share /24 (keep all bytes)
         val maskIdx = when {

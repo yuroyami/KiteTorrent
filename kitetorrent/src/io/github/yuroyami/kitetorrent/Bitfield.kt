@@ -17,6 +17,7 @@ package io.github.yuroyami.kitetorrent
 class Bitfield private constructor(
     private var bits: Int,
     private var buf: ByteArray,
+    private val isFrozen: Boolean = false,
 ) {
     constructor() : this(0, EMPTY)
 
@@ -24,6 +25,17 @@ class Bitfield private constructor(
     constructor(bits: Int, value: Boolean = false) : this(0, EMPTY) {
         resize(bits, value)
     }
+
+    /**
+     * This one for whoever may only read it. To change it throws an [IllegalStateException], and [copy]
+     * makes one that can be changed.
+     */
+    fun frozen(): Bitfield = if (isFrozen) this else Bitfield(bits, data(), isFrozen = true)
+
+    /** Another one with the same bits, which can be changed. */
+    fun copy(): Bitfield = Bitfield(bits, data())
+
+    private fun checkNotFrozen() = check(!isFrozen) { "this bitfield cannot be changed, but a copy of it can" }
 
     /** Number of bits in the bitfield. */
     fun size(): Int = bits
@@ -45,11 +57,13 @@ class Bitfield private constructor(
     }
 
     fun setBit(index: Int) {
+        checkNotFrozen()
         require(index in 0 until bits) { "bit index $index out of range [0,$bits)" }
         buf[index ushr 3] = (buf[index ushr 3].toInt() or (0x80 ushr (index and 7))).toByte()
     }
 
     fun clearBit(index: Int) {
+        checkNotFrozen()
         require(index in 0 until bits) { "bit index $index out of range [0,$bits)" }
         buf[index ushr 3] = (buf[index ushr 3].toInt() and (0x80 ushr (index and 7)).inv()).toByte()
     }
@@ -124,6 +138,7 @@ class Bitfield private constructor(
 
     /** Set every bit to 1 (trailing bits in the final byte are left clear). */
     fun setAll() {
+        checkNotFrozen()
         if (bits == 0) return
         buf.fill(0xFF.toByte(), 0, numBytes())
         clearTrailingBits()
@@ -131,18 +146,21 @@ class Bitfield private constructor(
 
     /** Set every bit to 0. */
     fun clearAll() {
+        checkNotFrozen()
         if (bits == 0) return
         buf.fill(0, 0, numBytes())
     }
 
     /** Drop all bits, making the bitfield empty. */
     fun clear() {
+        checkNotFrozen()
         bits = 0
         buf = EMPTY
     }
 
     /** Resize to [newBits] length; bits added on growth take [value]. */
     fun resize(newBits: Int, value: Boolean = false) {
+        checkNotFrozen()
         require(newBits >= 0)
         if (newBits == 0) { clear(); return }
         val newBytes = (newBits + 7) / 8

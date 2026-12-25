@@ -128,9 +128,9 @@ class DhtStorageTest {
         val pk = ByteArray(DhtKeySizes.PUBLIC_KEY_LEN) { it.toByte() }
         val sig = ByteArray(DhtKeySizes.SIGNATURE_LEN) { 0 }
 
-        val v1 = MutableItem.of(Entry.of("v1"), pk, seq = 1L).also { it.signature = sig }
-        val v3 = MutableItem.of(Entry.of("v3"), pk, seq = 3L).also { it.signature = sig }
-        val v2 = MutableItem.of(Entry.of("v2"), pk, seq = 2L).also { it.signature = sig }
+        val v1 = MutableItem.of(Entry.of("v1"), pk, seq = 1L).withSignature(sig)
+        val v3 = MutableItem.of(Entry.of("v3"), pk, seq = 3L).withSignature(sig)
+        val v2 = MutableItem.of(Entry.of("v2"), pk, seq = 2L).withSignature(sig)
 
         // same key + (empty) salt → same slot
         assertEquals(v1.target, v3.target)

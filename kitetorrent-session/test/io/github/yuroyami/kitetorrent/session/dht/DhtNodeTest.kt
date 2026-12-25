@@ -258,7 +258,7 @@ class DhtNodeTest {
         assertContentEquals(fixed.bencodedValue, reader.getItem(fixed.target).item?.bencodedValue)
 
         for (s in listOf(ByteArray(0), salt)) {
-            val item = MutableItem.of(Entry.of("salt ${s.size}"), keys.first, 7, s).apply { sign(keys.second) }
+            val item = MutableItem.of(Entry.of("salt ${s.size}"), keys.first, 7, s).sign(keys.second)
             assertTrue(writer.putItem(item) >= 2)
             val found = reader.getItem(keys.first, s)
             assertContentEquals(item.bencodedValue, found.item?.bencodedValue)
@@ -269,9 +269,9 @@ class DhtNodeTest {
         assertNull(reader.getItem(Ed25519.createKeypair(ByteArray(32) { 6 }).first, salt).item)
 
         // An update replaces the item, and the nodes refuse to go back afterwards.
-        val newer = MutableItem.of(Entry.of("newer"), keys.first, 8, salt).apply { sign(keys.second) }
+        val newer = MutableItem.of(Entry.of("newer"), keys.first, 8, salt).sign(keys.second)
         assertTrue(writer.putItem(newer) >= 2)
-        val older = MutableItem.of(Entry.of("older"), keys.first, 6, salt).apply { sign(keys.second) }
+        val older = MutableItem.of(Entry.of("older"), keys.first, 6, salt).sign(keys.second)
         assertEquals(0, writer.putItem(older))
         assertEquals(8L, reader.getItem(keys.first, salt).observedSeq)
         // Nothing newer than what the reader has, so the value is withheld.
@@ -282,7 +282,7 @@ class DhtNodeTest {
     fun the_highest_verified_sequence_number_wins() = dhtTest { scope ->
         val keys = Ed25519.createKeypair(ByteArray(32) { 5 })
         val salt = "s".encodeToByteArray()
-        fun signed(seq: Long) = MutableItem.of(Entry.of("v$seq"), keys.first, seq, salt).apply { sign(keys.second) }
+        fun signed(seq: Long) = MutableItem.of(Entry.of("v$seq"), keys.first, seq, salt).sign(keys.second)
         val replies = mapOf(2 to signed(3), 3 to signed(9), 4 to signed(5))
         for ((n, item) in replies) responder(n) { q, _ ->
             DhtMessage.buildItemResponse(q.transactionId, id(n), byteArrayOf(1), item)
@@ -456,7 +456,7 @@ class DhtNodeTest {
                     1 -> n.announce(id(i), 7000)
                     2 -> n.meet(4, 5)
                     3 -> n.maintain()
-                    4 -> n.putItem(MutableItem.of(Entry.of("$i"), keys.first, 1, "$i".encodeToByteArray()).apply { sign(keys.second) })
+                    4 -> n.putItem(MutableItem.of(Entry.of("$i"), keys.first, 1, "$i".encodeToByteArray()).sign(keys.second))
                     else -> n.restore(n.serialize())
                 }
             }

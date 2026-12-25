@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.settings
 
+import io.github.yuroyami.kitetorrent.frozen
+
 /**
  * The boolean-typed session settings, the port of `settings_pack::bool_types`
  * (`settings_pack.hpp`) together with the `bool_settings` default-value table from
@@ -317,7 +319,7 @@ object BoolSettingDefaults {
      * Default values in index order, matching `bool_settings` in `settings_pack.cpp`.
      * Deprecated slots keep the historical default the C++ table records for them.
      */
-    val DEFAULTS: BooleanArray = booleanArrayOf(
+    val DEFAULTS: List<Boolean> = booleanArrayOf(
         false, // 0  allow_multiple_connections_per_ip
         true,  // 1  ignore_limits_on_local_network (deprecated)
         true,  // 2  send_redundant_have
@@ -405,7 +407,7 @@ object BoolSettingDefaults {
         false, // 84 proxy_send_host_in_connect
         false, // 85 disk_disable_copy_on_write
         false, // 86 allow_multiple_connections_per_pid
-    )
+    ).asList().frozen()
 
     /** Number of bool settings (= libtorrent's `num_bool_settings`). */
     val COUNT: Int get() = DEFAULTS.size

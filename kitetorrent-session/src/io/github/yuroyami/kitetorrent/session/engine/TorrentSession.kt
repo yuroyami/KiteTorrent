@@ -388,8 +388,6 @@ class TorrentSession internal constructor(
     /** The pieces we have verified on disk. This is a copy, which does not change any more. */
     val have: Bitfield get() = verified.copy()
 
-    private fun Bitfield.copy() = Bitfield.fromBytes(data(), size())
-
     private val lock = Mutex()
     private val treeLock = Mutex()
     private val publishing = Mutex()
@@ -2417,7 +2415,7 @@ class TorrentSession internal constructor(
             pc.sendExtended(
                 ExtensionHandshake.HANDSHAKE_ID,
                 ExtensionHandshake.build(
-                    metadataSize = torrent.infoBytes.size.toLong(),
+                    metadataSize = torrent.infoSize.toLong(),
                     clientVersion = if (anonymous()) "" else ExtensionHandshake.CLIENT_VERSION,
                     listenPort = if (anonymous()) null else links.advertisedPort?.invoke() ?: listenPort,
                     supportUtPex = usesPex,
@@ -2505,7 +2503,7 @@ class TorrentSession internal constructor(
      */
     private fun syncAvailabilityLocked(ctx: PeerContext) {
         picker.decRefcount(ctx.countedPieces, ctx.pc)
-        ctx.countedPieces = ctx.pc.theirBitfield.copy()
+        ctx.countedPieces = ctx.pc.theirBitfield
         picker.incRefcount(ctx.countedPieces, ctx.pc)
     }
 
@@ -3246,13 +3244,13 @@ class TorrentSession internal constructor(
             ExtensionHandshake.UT_METADATA_ID -> {
                 val m = UtMetadata.parse(msg.payload) ?: return
                 if (m.type != UtMetadata.Type.REQUEST) return
-                val info = torrent.infoBytes
-                if (m.piece >= UtMetadata.pieceCount(info.size)) {
+                val size = torrent.infoSize
+                if (m.piece >= UtMetadata.pieceCount(size)) {
                     sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece)); return
                 }
                 val off = m.piece * UtMetadata.PIECE_SIZE
-                val len = UtMetadata.pieceLength(m.piece, info.size)
-                sendMetadataTo(ctx, UtMetadata.encodeData(m.piece, info.size.toLong(), info.copyOfRange(off, off + len)))
+                val len = UtMetadata.pieceLength(m.piece, size)
+                sendMetadataTo(ctx, UtMetadata.encodeData(m.piece, size.toLong(), torrent.infoBytes(off, len)))
             }
         }
     }

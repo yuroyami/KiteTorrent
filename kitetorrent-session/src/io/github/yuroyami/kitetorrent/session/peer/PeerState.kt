@@ -66,7 +66,7 @@ class PeerState(
      * subsequent `have` / `have_all` / `have_none`. Sized to [numPieces]; mirrors
      * libtorrent's `m_have_piece`.
      */
-    val theirBitfield: Bitfield = Bitfield(numPieces)
+    internal val theirBitfield: Bitfield = Bitfield(numPieces)
 
     /** Number of pieces the peer has, from `theirBitfield.count()`, cached cheaply. */
     val theirPieceCount: Int get() = theirBitfield.count()

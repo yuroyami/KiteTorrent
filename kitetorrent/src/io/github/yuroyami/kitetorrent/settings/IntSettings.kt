@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.settings
 
+import io.github.yuroyami.kitetorrent.frozen
+
 /**
  * The integer-typed session settings: a port of `settings_pack::int_types`
  * (`settings_pack.hpp`) together with the `int_settings` default-value table from
@@ -623,7 +625,7 @@ object IntSettingDefaults {
      * Default values in index order, matching `int_settings` in `settings_pack.cpp`.
      * Platform-conditional defaults use the non-Windows (portable) value.
      */
-    val DEFAULTS: IntArray = intArrayOf(
+    val DEFAULTS: List<Int> = intArrayOf(
         30,             // 0   tracker_completion_timeout
         10,             // 1   tracker_receive_timeout
         5,              // 2   stop_tracker_timeout
@@ -785,7 +787,7 @@ object IntSettingDefaults {
         0,              // 158 i2p_inbound_length_variance
         0,              // 159 i2p_outbound_length_variance
         3600,           // 160 natpmp_lease_duration
-    )
+    ).asList().frozen()
 
     /** Number of int settings (= libtorrent's `num_int_settings`). */
     val COUNT: Int get() = DEFAULTS.size

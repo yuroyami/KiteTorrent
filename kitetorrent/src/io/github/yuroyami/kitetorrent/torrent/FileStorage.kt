@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.frozen
 
 /**
  * One file within a torrent: port of the per-file data libtorrent keeps in
@@ -59,8 +60,7 @@ class FileStorage internal constructor(
     val name: String,
     /** Piece size in bytes, at most [MAX_PIECE_LENGTH]. */
     val pieceLength: Int,
-    /** Files in their canonical order. */
-    val files: List<FileEntry>,
+    files: List<FileEntry>,
     /**
      * True for a torrent that is v2 only. There a piece never goes past the end of its file, so the
      * last piece of every file can be short. The rest of it is a pad file in [files], and no peer
@@ -68,6 +68,9 @@ class FileStorage internal constructor(
      */
     val piecesEndWithFiles: Boolean = false,
 ) {
+    /** Files in their canonical order. */
+    val files: List<FileEntry> = files.frozen()
+
     init {
         RelativePath.problemOfPart(name)?.let { throw IllegalArgumentException(it) }
         require(pieceLength in 1..MAX_PIECE_LENGTH) { "a piece cannot have $pieceLength bytes" }

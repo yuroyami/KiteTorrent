@@ -68,11 +68,15 @@ object UtPex {
      * string formatting and no DNS. [host] renders a dotted-quad or colon-hex literal
      * for convenience and tests.
      *
-     * @property ip the address bytes, length 4 (IPv4) or 16 (IPv6), big-endian.
      * @property port the TCP port, 0..65535.
      * @property flags the [PexFlags] bits; `0` for dropped peers (which carry none).
      */
-    data class PexPeer(val ip: ByteArray, val port: Int, val flags: Int = 0) {
+    class PexPeer(ip: ByteArray, val port: Int, val flags: Int = 0) {
+        private val address: ByteArray = ip.copyOf()
+
+        /** The address bytes, length 4 (IPv4) or 16 (IPv6), big-endian. This is a copy. */
+        val ip: ByteArray get() = address.copyOf()
+
         init {
             require(ip.size == 4 || ip.size == 16) { "an address is 4 or 16 bytes, was ${ip.size}" }
             require(port in 0..0xffff) { "port $port does not fit in 16 bits" }
@@ -80,10 +84,10 @@ object UtPex {
         }
 
         /** True if this is an IPv4 (4-byte) address. */
-        val isV4: Boolean get() = ip.size == 4
+        val isV4: Boolean get() = address.size == 4
 
         /** True if this is an IPv6 (16-byte) address. */
-        val isV6: Boolean get() = ip.size == 16
+        val isV6: Boolean get() = address.size == 16
 
         /**
          * The address as a literal string: dotted-quad for IPv4, fully-expanded
@@ -95,15 +99,15 @@ object UtPex {
                 val sb = StringBuilder(15)
                 for (i in 0 until 4) {
                     if (i > 0) sb.append('.')
-                    sb.append(ip[i].toInt() and 0xFF)
+                    sb.append(address[i].toInt() and 0xFF)
                 }
                 sb.toString()
             } else {
                 val sb = StringBuilder(39)
                 for (g in 0 until 8) {
                     if (g > 0) sb.append(':')
-                    val hi = ip[g * 2].toInt() and 0xFF
-                    val lo = ip[g * 2 + 1].toInt() and 0xFF
+                    val hi = address[g * 2].toInt() and 0xFF
+                    val lo = address[g * 2 + 1].toInt() and 0xFF
                     val v = (hi shl 8) or lo
                     sb.append(hexGroup(v))
                 }
@@ -128,11 +132,11 @@ object UtPex {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is PexPeer) return false
-            return port == other.port && flags == other.flags && ip.contentEquals(other.ip)
+            return port == other.port && flags == other.flags && address.contentEquals(other.address)
         }
 
         override fun hashCode(): Int {
-            var h = ip.contentHashCode()
+            var h = address.contentHashCode()
             h = 31 * h + port
             h = 31 * h + flags
             return h

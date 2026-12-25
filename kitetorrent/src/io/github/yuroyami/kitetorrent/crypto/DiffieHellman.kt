@@ -21,8 +21,10 @@ import io.github.yuroyami.kitetorrent.Hex
  */
 class DhKeyExchange private constructor(private val secret: ByteArray) {
 
-    /** This peer's public key: `g^secret mod P`, exactly 96 bytes (big-endian). */
-    val publicKey: ByteArray = GROUP.pow(GENERATOR, secret)
+    private val ownPublicKey: ByteArray = GROUP.pow(GENERATOR, secret)
+
+    /** This peer's public key: `g^secret mod P`, exactly 96 bytes (big-endian). This is a copy. */
+    val publicKey: ByteArray get() = ownPublicKey.copyOf()
 
     private var destroyed = false
 

@@ -40,6 +40,10 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  *
  * Reuses [NodeId]/[Sha1Hash], [Endpoint]/[CompactNode] (compact node info),
  * [ImmutableItem]/[MutableItem] (BEP-44 values) and [DhtKeySizes].
+ *
+ * ### Ownership
+ * A message is on its way from or to the wire, so its arrays are not copied: whoever makes it does not
+ * change them any more, and neither does whoever gets it.
  */
 sealed class DhtMessage {
 

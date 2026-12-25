@@ -89,7 +89,7 @@ object UtMetadata {
     }
 
     /**
-     * A decoded `ut_metadata` message.
+     * A decoded `ut_metadata` message. [data] is not copied, so nobody may change it any more.
      *
      * @property type the [Type] (request / data / reject).
      * @property piece the 0-based 16 KiB piece index.

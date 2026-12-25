@@ -58,7 +58,7 @@ class IpFilter {
         require(first.isV4 == last.isV4) {
             "ip_filter range endpoints must be the same family: $startIp .. $endIp"
         }
-        require(RangeFilter.compareKeys(first.bytes, last.bytes) <= 0) {
+        require(RangeFilter.compareKeys(first.raw, last.raw) <= 0) {
             "ip_filter range start must not exceed end: $startIp .. $endIp"
         }
         if (first.isV4) {
@@ -78,7 +78,7 @@ class IpFilter {
     fun access(ip: String): Int {
         val addr = PeerAddress.parseOrNull(ip)
             ?: throw IllegalArgumentException("not an IP address: $ip")
-        return if (addr.isV4) filter4.access(addr.bytes) else filter6.access(addr.bytes)
+        return if (addr.isV4) filter4.access(addr.raw) else filter6.access(addr.raw)
     }
 
     /**

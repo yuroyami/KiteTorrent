@@ -20,20 +20,23 @@ package io.github.yuroyami.kitetorrent.peer
  * @property bytes the address in network byte order: 4 bytes for IPv4, 16 for
  *   IPv6. The array is owned by this instance and must not be mutated.
  */
-class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAddress> {
+class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<PeerAddress> {
+
+    /** The address in network byte order, 4 bytes for IPv4 or 16 for IPv6. This is a copy. */
+    val bytes: ByteArray get() = raw.copyOf()
 
     /** True if this is an IPv4 (4-byte) address. */
-    val isV4: Boolean get() = bytes.size == 4
+    val isV4: Boolean get() = raw.size == 4
 
     /** True if this is an IPv6 (16-byte) address. */
-    val isV6: Boolean get() = bytes.size == 16
+    val isV6: Boolean get() = raw.size == 16
 
     /**
      * True for the "unspecified" / any address (`0.0.0.0` or `::`). This is the
      * analogue of comparing against a default-constructed `address`. libtorrent's
      * `add_peer` ignores such endpoints.
      */
-    val isUnspecified: Boolean get() = isAllZero(0, bytes.size)
+    val isUnspecified: Boolean get() = isAllZero(0, raw.size)
 
     /**
      * True for an IPv6 link-local address (`fe80::/10`): the port of
@@ -43,8 +46,8 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
      */
     val isV6LinkLocal: Boolean
         get() = isV6 &&
-            (bytes[0].toInt() and 0xFF) == 0xFE &&
-            (bytes[1].toInt() and 0xC0) == 0x80
+            (raw[0].toInt() and 0xFF) == 0xFE &&
+            (raw[1].toInt() and 0xC0) == 0x80
 
     /**
      * True if this address is "local" in the sense of
@@ -59,10 +62,10 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
     val isLocal: Boolean
         get() {
             if (isV4) {
-                val ip = ((bytes[0].toLong() and 0xFF) shl 24) or
-                    ((bytes[1].toLong() and 0xFF) shl 16) or
-                    ((bytes[2].toLong() and 0xFF) shl 8) or
-                    (bytes[3].toLong() and 0xFF)
+                val ip = ((raw[0].toLong() and 0xFF) shl 24) or
+                    ((raw[1].toLong() and 0xFF) shl 16) or
+                    ((raw[2].toLong() and 0xFF) shl 8) or
+                    (raw[3].toLong() and 0xFF)
                 return (ip and 0xFF000000L) == 0x0A000000L ||  // 10.x.x.x
                     (ip and 0xFFF00000L) == 0xAC100000L ||      // 172.16.x.x
                     (ip and 0xFFFF0000L) == 0xC0A80000L ||      // 192.168.x.x
@@ -71,10 +74,10 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
                     (ip and 0xFFC00000L) == 0x64400000L         // 100.64.0.0/10
             }
             // IPv6
-            val b0 = bytes[0].toInt() and 0xFF
-            val b1 = bytes[1].toInt() and 0xFF
+            val b0 = raw[0].toInt() and 0xFF
+            val b1 = raw[1].toInt() and 0xFF
             // ::1 loopback
-            if (isAllZero(0, 15) && bytes[15].toInt() == 1) return true
+            if (isAllZero(0, 15) && raw[15].toInt() == 1) return true
             // fe80::/10 link-local
             if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
             // fec0::/10 site-local (deprecated)
@@ -87,7 +90,7 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
         }
 
     private fun isAllZero(from: Int, until: Int): Boolean {
-        for (i in from until until) if (bytes[i].toInt() != 0) return false
+        for (i in from until until) if (raw[i].toInt() != 0) return false
         return true
     }
 
@@ -98,21 +101,21 @@ class PeerAddress private constructor(val bytes: ByteArray) : Comparable<PeerAdd
      * ordering [PeerList] keeps its peer vector in.
      */
     override fun compareTo(other: PeerAddress): Int {
-        if (bytes.size != other.bytes.size) return bytes.size - other.bytes.size
-        for (i in bytes.indices) {
-            val d = (bytes[i].toInt() and 0xFF) - (other.bytes[i].toInt() and 0xFF)
+        if (raw.size != other.raw.size) return raw.size - other.raw.size
+        for (i in raw.indices) {
+            val d = (raw[i].toInt() and 0xFF) - (other.raw[i].toInt() and 0xFF)
             if (d != 0) return if (d < 0) -1 else 1
         }
         return 0
     }
 
     override fun equals(other: Any?): Boolean =
-        other is PeerAddress && bytes.contentEquals(other.bytes)
+        other is PeerAddress && raw.contentEquals(other.raw)
 
-    override fun hashCode(): Int = bytes.fold(0) { acc, b -> acc * 31 + b }
+    override fun hashCode(): Int = raw.fold(0) { acc, b -> acc * 31 + b }
 
     /** The address as text, which [parseOrNull] reads again: `1.2.3.4`, or `2001:db8::1` without brackets. */
-    override fun toString(): String = if (isV4) v4Literal(bytes) else v6Literal(bytes)
+    override fun toString(): String = if (isV4) v4Literal(raw) else v6Literal(raw)
 
     companion object {
         /** The address in [bytes], 4 for IPv4 or 16 for IPv6, in network byte order. They are copied. */

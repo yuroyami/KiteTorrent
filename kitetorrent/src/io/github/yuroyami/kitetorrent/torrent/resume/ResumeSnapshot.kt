@@ -4,6 +4,7 @@ import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
+import io.github.yuroyami.kitetorrent.frozen
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
@@ -14,6 +15,8 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
  *
  * All of it is taken over then. The three exceptions are for the application, and the engine only
  * keeps them: [savePath], the [name], and what is in [unsupported].
+ *
+ * It never changes. What it is made of is copied, and what it returns can only be read.
  *
  * @property torrent the metadata, if it is known.
  * @property infoHashV1 with [infoHashV2], says which torrent this is when there is no [torrent].
@@ -39,30 +42,86 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
  * @property unsupported what the file asks for that KiteTorrent cannot do, by the names in the file.
  *   An engine refuses such a snapshot, unless it is told to go on without that. It is not written.
  */
-data class ResumeSnapshot(
+class ResumeSnapshot(
     val torrent: TorrentInfo? = null,
     val infoHashV1: Sha1Hash? = torrent?.infoHashV1,
     val infoHashV2: Sha256Hash? = torrent?.infoHashV2,
     val name: String = torrent?.name.orEmpty(),
     val savePath: String = "",
-    val trackers: List<List<String>>? = null,
-    val webSeeds: List<String>? = null,
-    val dhtNodes: List<HostPort> = emptyList(),
-    val peers: List<Endpoint> = emptyList(),
-    val bannedPeers: List<Endpoint> = emptyList(),
-    val filePriorities: List<Int> = emptyList(),
-    val piecePriorities: List<Int> = emptyList(),
-    val havePieces: Bitfield = Bitfield(),
-    val unfinishedPieces: Map<Int, Bitfield> = emptyMap(),
-    val renamedFiles: Map<Int, String> = emptyMap(),
-    val fileFingerprints: List<String> = emptyList(),
+    trackers: List<List<String>>? = null,
+    webSeeds: List<String>? = null,
+    dhtNodes: List<HostPort> = emptyList(),
+    peers: List<Endpoint> = emptyList(),
+    bannedPeers: List<Endpoint> = emptyList(),
+    filePriorities: List<Int> = emptyList(),
+    piecePriorities: List<Int> = emptyList(),
+    havePieces: Bitfield = Bitfield(),
+    unfinishedPieces: Map<Int, Bitfield> = emptyMap(),
+    renamedFiles: Map<Int, String> = emptyMap(),
+    fileFingerprints: List<String> = emptyList(),
     val options: TorrentRuntimeOptions = TorrentRuntimeOptions(),
     val isPaused: Boolean = false,
     val history: TorrentHistory = TorrentHistory(),
     val completeSent: Boolean = false,
     val trackerKey: Int = 0,
-    val unsupported: List<String> = emptyList(),
-)
+    unsupported: List<String> = emptyList(),
+) {
+    val trackers: List<List<String>>? = trackers?.map { it.frozen() }?.frozen()
+    val webSeeds: List<String>? = webSeeds?.frozen()
+    val dhtNodes: List<HostPort> = dhtNodes.frozen()
+    val peers: List<Endpoint> = peers.frozen()
+    val bannedPeers: List<Endpoint> = bannedPeers.frozen()
+    val filePriorities: List<Int> = filePriorities.frozen()
+    val piecePriorities: List<Int> = piecePriorities.frozen()
+    val havePieces: Bitfield = havePieces.frozen()
+    val unfinishedPieces: Map<Int, Bitfield> = unfinishedPieces.mapValues { it.value.frozen() }.frozen()
+    val renamedFiles: Map<Int, String> = renamedFiles.frozen()
+    val fileFingerprints: List<String> = fileFingerprints.frozen()
+    val unsupported: List<String> = unsupported.frozen()
+
+    /** The same with some of it replaced. */
+    fun copy(
+        torrent: TorrentInfo? = this.torrent,
+        infoHashV1: Sha1Hash? = this.infoHashV1,
+        infoHashV2: Sha256Hash? = this.infoHashV2,
+        name: String = this.name,
+        savePath: String = this.savePath,
+        trackers: List<List<String>>? = this.trackers,
+        webSeeds: List<String>? = this.webSeeds,
+        dhtNodes: List<HostPort> = this.dhtNodes,
+        peers: List<Endpoint> = this.peers,
+        bannedPeers: List<Endpoint> = this.bannedPeers,
+        filePriorities: List<Int> = this.filePriorities,
+        piecePriorities: List<Int> = this.piecePriorities,
+        havePieces: Bitfield = this.havePieces,
+        unfinishedPieces: Map<Int, Bitfield> = this.unfinishedPieces,
+        renamedFiles: Map<Int, String> = this.renamedFiles,
+        fileFingerprints: List<String> = this.fileFingerprints,
+        options: TorrentRuntimeOptions = this.options,
+        isPaused: Boolean = this.isPaused,
+        history: TorrentHistory = this.history,
+        completeSent: Boolean = this.completeSent,
+        trackerKey: Int = this.trackerKey,
+        unsupported: List<String> = this.unsupported,
+    ): ResumeSnapshot = ResumeSnapshot(
+        torrent, infoHashV1, infoHashV2, name, savePath, trackers, webSeeds, dhtNodes, peers, bannedPeers,
+        filePriorities, piecePriorities, havePieces, unfinishedPieces, renamedFiles, fileFingerprints, options,
+        isPaused, history, completeSent, trackerKey, unsupported,
+    )
+
+    /** All of it, for the comparison. */
+    private fun parts(): List<Any?> = listOf(
+        torrent, infoHashV1, infoHashV2, name, savePath, trackers, webSeeds, dhtNodes, peers, bannedPeers,
+        filePriorities, piecePriorities, havePieces, unfinishedPieces, renamedFiles, fileFingerprints, options,
+        isPaused, history, completeSent, trackerKey, unsupported,
+    )
+
+    override fun equals(other: Any?): Boolean = this === other || other is ResumeSnapshot && parts() == other.parts()
+
+    override fun hashCode(): Int = parts().hashCode()
+
+    override fun toString(): String = "ResumeSnapshot($name, ${havePieces.count()} of ${havePieces.size()} pieces, isPaused=$isPaused)"
+}
 
 /**
  * What a torrent has been through, over all runs. Times are in seconds, and points in time are in

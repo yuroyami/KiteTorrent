@@ -18,11 +18,11 @@ data class Endpoint(val address: PeerAddress, val port: Int) {
     val isV6: Boolean get() = address.isV6
 
     /** The size of the compact form: 6 for IPv4, 18 for IPv6. */
-    val compactSize: Int get() = address.bytes.size + 2
+    val compactSize: Int get() = address.raw.size + 2
 
     /** Append the compact form to [out]. */
     fun encodeInto(out: ByteArrayBuilder) {
-        out.append(address.bytes)
+        out.append(address.raw)
         out.append((port ushr 8).toByte())
         out.append(port.toByte())
     }

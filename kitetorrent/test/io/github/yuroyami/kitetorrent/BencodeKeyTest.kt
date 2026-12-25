@@ -86,8 +86,11 @@ class BencodeKeyTest {
         val item = ImmutableItem.fromBencoded(original)
         assertContentEquals(original, Bencode.encode(item.value))
 
-        item.value["a"] = Entry.of(1L)
+        val value = item.value
+        value["a"] = Entry.of(1L)
         val edited = dictOf(listOf(bytes('a'.code), bytes(0xfe, 0x41), bytes(0xff, 0x41)))
-        assertContentEquals(edited, Bencode.encode(item.value))
+        assertContentEquals(edited, Bencode.encode(value))
+        assertContentEquals(edited, ImmutableItem.of(value).bencodedValue)
+        assertContentEquals(original, item.bencodedValue)
     }
 }

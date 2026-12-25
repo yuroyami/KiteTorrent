@@ -37,6 +37,10 @@ import io.github.yuroyami.kitetorrent.torrent.Merkle
  * negative one. The BEP-52 hash messages are the exception: they keep the raw bits so
  * that a request with nonsense in it can still be answered with a matching reject. Check
  * those with [HashRequestRules].
+ *
+ * ### Ownership
+ * A message is on its way from or to the wire, so its arrays are not copied: whoever makes it does not
+ * change them any more, and neither does whoever gets it.
  */
 sealed class PeerMessage {
 

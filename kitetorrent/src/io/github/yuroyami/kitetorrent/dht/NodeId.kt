@@ -126,7 +126,7 @@ fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom)
     // masked leading octets of the address
     val octets = ByteArray(numOctets)
     for (i in 0 until numOctets) {
-        octets[i] = ((ip.bytes[i].toInt() and 0xff) and mask[i]).toByte()
+        octets[i] = ((ip.raw[i].toInt() and 0xff) and mask[i]).toByte()
     }
     // ip[0] |= (r & 0x7) << 5;
     octets[0] = ((octets[0].toInt() and 0xff) or ((r and 0x7) shl 5)).toByte()

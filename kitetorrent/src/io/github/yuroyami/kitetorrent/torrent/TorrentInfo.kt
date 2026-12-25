@@ -14,6 +14,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.frozen
 
 /**
  * A parsed `.torrent` file. This is the pure-Kotlin counterpart of libtorrent's
@@ -56,12 +57,23 @@ class TorrentInfo private constructor(
     val createdBy: String?,
     /** Creation time as a Unix timestamp (seconds), or null. */
     val creationDate: Long?,
-    /** The exact bytes of the `info` dictionary. This is the info-hash preimage, and
-     *  what `ut_metadata` serves to magnet peers. */
-    val infoBytes: ByteArray,
+    /** The exact bytes of the `info` dictionary, see [infoBytes]. */
+    private val info: ByteArray,
     /** The `piece layers` of BEP 52: for the root of a file the hashes of its pieces, one after the other. All are checked. */
     private val pieceLayers: Map<Sha256Hash, ByteArray>,
 ) {
+    /**
+     * The exact bytes of the `info` dictionary. This is the info-hash preimage, and what `ut_metadata`
+     * serves to magnet peers. It is a copy, and can be large.
+     */
+    val infoBytes: ByteArray get() = info.copyOf()
+
+    /** The size of [infoBytes]. */
+    val infoSize: Int get() = info.size
+
+    /** A copy of [length] of the [infoBytes], beginning at [offset]. */
+    fun infoBytes(offset: Int, length: Int): ByteArray = info.copyOfRange(offset, offset + length)
+
     val name: String get() = storage.name
     val pieceLength: Int get() = storage.pieceLength
     val numPieces: Int get() = storage.numPieces
@@ -122,7 +134,7 @@ class TorrentInfo private constructor(
             all[root] = ByteArray(layer.size * Sha256Hash.SIZE).also { for ((i, hash) in layer.withIndex()) hash.toByteArray().copyInto(it, i * Sha256Hash.SIZE) }
         }
         return TorrentInfo(
-            storage, infoHashV1, infoHashV2, piecesBlob, metaVersion, isPrivate, trackers, webSeeds, dhtNodes, comment, createdBy, creationDate, infoBytes, all,
+            storage, infoHashV1, infoHashV2, piecesBlob, metaVersion, isPrivate, trackers, webSeeds, dhtNodes, comment, createdBy, creationDate, info, all,
         )
     }
 
@@ -130,7 +142,7 @@ class TorrentInfo private constructor(
     internal fun pieceLayersEntry(): Entry? {
         if (pieceLayers.isEmpty()) return null
         val entry = Entry.dict()
-        for ((root, layer) in pieceLayers) entry.dict()[BencodeKey.of(root.toByteArray())] = Entry.of(layer)
+        for ((root, layer) in pieceLayers) entry.dict()[BencodeKey.of(root.toByteArray())] = Entry.of(layer.copyOf())
         return entry
     }
 
@@ -243,7 +255,7 @@ class TorrentInfo private constructor(
                 comment = root.dictFindString("comment").takeIf { it.isValid }?.stringValue(),
                 createdBy = root.dictFindString("created by").takeIf { it.isValid }?.stringValue(),
                 creationDate = root.dictFindInt("creation date").takeIf { it.isValid }?.intValue(),
-                infoBytes = infoBytes,
+                info = infoBytes,
                 pieceLayers = if (hasV2) parsePieceLayers(root, storage, needsPieceLayers) else emptyMap(),
             )
         }
@@ -301,14 +313,14 @@ class TorrentInfo private constructor(
             if (tiers.isEmpty()) {
                 root.dictFindStringValue("announce").takeIf { it.isNotEmpty() }?.let { tiers.add(listOf(it)) }
             }
-            return tiers
+            return tiers.map { it.frozen() }.frozen()
         }
 
         // url-list / web seeds may be a single string or a list of strings
         private fun parseStringOrList(node: BdecodeNode): List<String> = when (node.type) {
-            BdecodeNode.Type.STRING -> listOf(node.stringValue())
+            BdecodeNode.Type.STRING -> listOf(node.stringValue()).frozen()
             BdecodeNode.Type.LIST -> (0 until node.listSize()).map { node.listStringValueAt(it) }
-                .filter { it.isNotEmpty() }
+                .filter { it.isNotEmpty() }.frozen()
             else -> emptyList()
         }
 
@@ -323,7 +335,7 @@ class TorrentInfo private constructor(
                     if (host.isNotEmpty() && port in 1..65535) out.add(HostPort(host, port.toInt()))
                 }
             }
-            return out
+            return out.frozen()
         }
     }
 }
