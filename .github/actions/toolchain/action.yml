@@ -4,16 +4,28 @@ inputs:
   for:
     description: The platform that most of the work is for. All jobs with the same one share what they keep.
     default: jvm
+  save:
+    description: Whether to keep what this job has. One job for each platform does, the one that needs the most.
+    default: 'false'
 runs:
   using: composite
   steps:
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # GitHub keeps 10 GB, which is not enough for a cache for each job. If every job could save it, the first one to end
+    # would, and that is the one that needs the least.
+    - if: inputs.save == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/JetBrains/Kotlin
           ~/Library/Caches/JetBrains/Kotlin
-        # Each platform needs other parts of it. What was kept for another one is a beginning. A cache for each job would
-        # be more than GitHub keeps.
         key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-${{ inputs.for }}
         # Not from other versions: what is left of an older one would be a file that dependencies.py does not know.
+        restore-keys: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-
+    - if: inputs.save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/JetBrains/Kotlin
+          ~/Library/Caches/JetBrains/Kotlin
+        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-${{ inputs.for }}
         restore-keys: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-
