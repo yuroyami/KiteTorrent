@@ -20,6 +20,8 @@ The engine opens sockets and files. On a phone the app that contains it needs pe
         }
         ```
 
+      Even then https can stop there for as long as the engine runs, because the selector of ktor ends when a connection is closed at the wrong moment. The library has one of its own for all other traffic, but `ktor-client-cio` does not take it. If https matters to you on these versions, use another ktor engine, such as `ktor-client-okhttp`. This project does not test with that one.
+
     - The Kotlin Toolchain 0.15.0 translates each library of an app without looking at the others. The app then fails with a `NoSuchMethodError` for a method such as `Job.cancel$default`. Set `minSdk: 24` there, as the sample does. The Android Gradle plugin does not have this problem.
 
 ### Permissions

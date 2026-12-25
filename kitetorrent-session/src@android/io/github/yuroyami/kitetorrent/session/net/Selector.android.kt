@@ -70,7 +70,15 @@ internal class OldAndroidSelector(
             ensureActive()
             isAwake.set(false) // before the look, so that whoever comes after it wakes us again
             while (true) apply(changed.poll() ?: break)
-            if (selector.keys().isEmpty()) work.receive() else handleReady()
+            if (selector.keys().isEmpty()) {
+                work.receive()
+            } else {
+                try {
+                    handleReady()
+                } catch (_: IOException) {
+                    break // the system has nothing left to wait with, so this is the end
+                }
+            }
         }
     }
 
@@ -123,6 +131,8 @@ internal class OldAndroidSelector(
     }
 
     private fun apply(selectable: Selectable) {
+        // It can have been closed before its waiter was there to be told.
+        if (selectable.isClosed) return fail(selectable.suspensions, ClosedChannelException())
         try {
             val channel = selectable.channel
             val key = channel.keyFor(selector)

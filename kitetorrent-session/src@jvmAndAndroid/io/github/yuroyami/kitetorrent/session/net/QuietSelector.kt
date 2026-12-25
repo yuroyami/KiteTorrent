@@ -15,7 +15,7 @@ import java.io.IOException
  * Java has other exceptions for both. What ktor runs for each UDP socket does not expect those. If the socket is being closed
  * as well, nobody is left to take them, and on Android that ends the whole app.
  */
-internal class QuietSelector(private val real: SelectorManager) : SelectorManager by real {
+internal class QuietSelector(internal val real: SelectorManager) : SelectorManager by real {
     override suspend fun select(selectable: Selectable, interest: SelectInterest) {
         try {
             real.select(selectable, interest)
