@@ -126,7 +126,7 @@ object UtPex {
         /** True if this peer's [flags] advertise uTP support ([PexFlags.UTP]); positive-only. */
         val supportsUtp: Boolean get() = PexFlags.isUtp(flags)
 
-        /** True if this peer's [flags] advertise hole-punch support ([PexFlags.HOLEPUNCH]); positive-only. */
+        /** True if this peer's [flags] advertise hole-punch support ([PexFlags.HOLEPUNCH]); positive-only. The engine has no use for it. */
         val supportsHolepunch: Boolean get() = PexFlags.supportsHolepunch(flags)
 
         override fun equals(other: Any?): Boolean {

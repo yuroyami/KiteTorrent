@@ -426,7 +426,7 @@ class KiteTorrentEngine(
         }
     }
 
-    /** True when libtorrent's `anonymous_mode` is set: force-proxy, suppress identity, gate listen/LSD. */
+    /** True when libtorrent's `anonymous_mode` is set: force-proxy, suppress identity, do not listen. */
     private fun anonymousMode(): Boolean = settings.getBool(BoolSetting.ANONYMOUS_MODE)
 
     /** An anonymous client does not say what it is. */
@@ -1107,13 +1107,15 @@ class KiteTorrentEngine(
      * @throws IllegalStateException if the engine is not running.
      * @throws TorrentRemovedException if somebody removes it before it has started.
      * @throws TorrentException with [LibtorrentError.DUPLICATE_TORRENT] if it is there already, and
-     *   [TorrentAddSpec.ifPresent] does not say to take that one.
+     *   [TorrentAddSpec.ifPresent] does not say to take that one. With
+     *   [LibtorrentError.REQUIRES_SSL_CONNECTION] if it is an SSL torrent.
      * @throws IllegalArgumentException if the resume data belongs to another torrent.
      * @throws UnsupportedResumeException if the resume data asks for something that we cannot do.
      */
     suspend fun addTorrent(spec: TorrentAddSpec): TorrentSession {
         var isNew = false
         val session = try {
+            if (spec.torrent.sslCertificate != null) throw TorrentException(LibtorrentError.REQUIRES_SSL_CONNECTION, "KiteTorrent has no TLS between peers")
             val snapshot = spec.snapshot()
             requireOurs(spec.torrent, snapshot) // before there is a storage that somebody would have to close
             register(spec.torrent, spec.ifPresent) {

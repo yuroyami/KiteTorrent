@@ -57,6 +57,12 @@ class TorrentInfo private constructor(
     val createdBy: String?,
     /** Creation time as a Unix timestamp (seconds), or null. */
     val creationDate: Long?,
+    /**
+     * The `ssl-cert` of an SSL torrent (PEM), or null for any other. The peers of such a torrent only talk
+     * to each other over TLS, with certificates that this one has signed. The engine cannot do that and
+     * refuses the torrent.
+     */
+    val sslCertificate: String?,
     /** The exact bytes of the `info` dictionary, see [infoBytes]. */
     private val info: ByteArray,
     /** The `piece layers` of BEP 52: for the root of a file the hashes of its pieces, one after the other. All are checked. */
@@ -137,7 +143,8 @@ class TorrentInfo private constructor(
             all[root] = ByteArray(layer.size * Sha256Hash.SIZE).also { for ((i, hash) in layer.withIndex()) hash.toByteArray().copyInto(it, i * Sha256Hash.SIZE) }
         }
         return TorrentInfo(
-            storage, infoHashV1, infoHashV2, piecesBlob, metaVersion, isPrivate, trackers, webSeeds, dhtNodes, comment, createdBy, creationDate, info, all,
+            storage, infoHashV1, infoHashV2, piecesBlob, metaVersion, isPrivate, trackers, webSeeds, dhtNodes, comment, createdBy, creationDate, sslCertificate,
+            info, all,
         )
     }
 
@@ -258,6 +265,7 @@ class TorrentInfo private constructor(
                 comment = root.dictFindString("comment").takeIf { it.isValid }?.stringValue(),
                 createdBy = root.dictFindString("created by").takeIf { it.isValid }?.stringValue(),
                 creationDate = root.dictFindInt("creation date").takeIf { it.isValid }?.intValue(),
+                sslCertificate = info.dictFindStringBytes("ssl-cert")?.decodeToString(),
                 info = infoBytes,
                 pieceLayers = if (hasV2) parsePieceLayers(root, storage, needsPieceLayers) else emptyMap(),
             )

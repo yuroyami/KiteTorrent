@@ -88,6 +88,23 @@ The session module covers the engine, the per-torrent session, peer connections,
 
 `https://` trackers and web seeds need a ktor client engine in your build. See [Getting started](getting-started.md) for the dependency set.
 
+## What libtorrent has and KiteTorrent does not
+
+None of these is planned. If you need one of them, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). Where you can still ask for one, you hear that it does not work.
+
+| Feature | What happens if you ask for it |
+|---|---|
+| Local service discovery (LSD) | `applySettings` returns `enable_lsd` as a setting without effect. Use `connect` for peers that you know of. |
+| I2P | `ProxyType.I2P_PROXY` throws an `IllegalArgumentException`, and the proxy stays as it was. The other I2P settings are returned as without effect. Resume data of an I2P torrent throws an `UnsupportedResumeException`. |
+| Hole punching (BEP 55) | There is no setting. The engine does not offer it to peers. The core reads and writes the flag in peer exchange messages, because it is part of their format. |
+| SSL torrents, and TLS between peers | `addTorrent` and `addMagnet` throw a `TorrentException` with `REQUIRES_SSL_CONNECTION`. The core can create such a torrent, and `TorrentInfo.sslCertificate` shows the certificate. |
+| Port Control Protocol (PCP) | There is no setting. Ports are mapped with UPnP and NAT-PMP. |
+| Plugins | There is no interface for them. The extensions are `ut_metadata` and `ut_pex`. |
+| Peer classes | There is no interface for them. Limits are for the engine and for each torrent. |
+| Disk cache, `mmap` and settings for disk threads | The settings are returned as without effect. A `DiskIo` of your own can do what you want. |
+
+[Every setting](settings.md) has all the settings without an effect.
+
 ## Disk I/O
 
 The session reads and writes piece data through the `DiskIo` interface. It is a suspending contract: `read`, `write`, `hashPiece`, `flush`, `close`, and friends. Two implementations ship in the session module.

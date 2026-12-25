@@ -24,7 +24,7 @@ object PeerSource {
     /** The peer was received through peer exchange (PEX). `2_bit`. */
     const val PEX: Int = 1 shl 2
 
-    /** The peer was received through local service discovery (LSD). `3_bit`. */
+    /** The peer was received through local service discovery (LSD). `3_bit`. The engine has none, so no peer of its own has this. */
     const val LSD: Int = 1 shl 3
 
     /** The peer was read back from resume data. `4_bit`. */
@@ -56,7 +56,7 @@ object PexFlags {
     /** The peer supports uTP. `2_bit`. */
     const val UTP: Int = 1 shl 2
 
-    /** The peer supports holepunching. `3_bit`. */
+    /** The peer supports holepunching. `3_bit`. KiteTorrent does not, so the engine neither says it of anybody nor uses it. */
     const val HOLEPUNCH: Int = 1 shl 3
 
     /**

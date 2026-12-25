@@ -11,7 +11,7 @@ import kotlinx.coroutines.withTimeout
  * I/O. The live [NatPmp] class layers the actual UDP round-trips on top.
  *
  * NAT-PMP is the simpler ancestor of PCP; libtorrent's `natpmp.cpp` speaks both and
- * falls back from PCP to NAT-PMP. We port only the NAT-PMP wire format
+ * falls back from PCP to NAT-PMP. KiteTorrent does not do PCP. We port only the NAT-PMP wire format
  * (`version == version_natpmp`, i.e. version byte 0): the fixed 2-byte / 12-byte
  * requests and the 12-byte / 16-byte responses the C++ builds in
  * `send_get_ip_address_request` / `send_map_request` and parses in `on_reply`.

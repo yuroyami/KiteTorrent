@@ -188,7 +188,7 @@ class TorrentPeer(
     var confirmedSupportsUtp: Boolean = false
         internal set
 
-    /** We think this peer supports holepunching. */
+    /** Somebody said that this peer supports holepunching, which KiteTorrent does not. */
     var supportsHolepunch: Boolean = false
         internal set
 

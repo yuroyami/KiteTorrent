@@ -179,7 +179,7 @@ class CreateTorrent(
 
     /**
      * Sets the X.509 root certificate (PEM) for an SSL torrent. The string is the
-     * certificate content, not a path.
+     * certificate content, not a path. The engine of KiteTorrent cannot share such a torrent.
      */
     fun setRootCert(cert: String): CreateTorrent { rootCert = cert; return this }
 

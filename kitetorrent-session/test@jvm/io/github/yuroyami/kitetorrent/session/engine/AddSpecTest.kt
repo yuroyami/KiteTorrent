@@ -17,7 +17,9 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
@@ -557,6 +559,22 @@ class AddSpecTest {
         assertEquals(setOf("mine", "t/b"), dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet())
         isBroken = false
         assertEquals(before.renamedFiles, session.saveResumeData().renamedFiles.filter { it.value != "t/b" })
+        engine.close()
+    }
+
+    /** Its peers talk to each other over TLS only, so in the clear nobody would answer, or somebody who should not. */
+    @Test
+    fun anSslTorrentIsRefused() = engineTest { scope ->
+        val storage = torrent().storage
+        val made = CreateTorrent(storage, TorrentFormat.V1).setRootCert("a certificate").apply {
+            for (piece in 0 until storage.numPieces) setHash(piece, torrent().pieceHashV1(piece)!!)
+        }
+        val secured = TorrentInfo.parse(made.generateBuffer())
+        assertEquals("a certificate" to null, secured.sslCertificate to torrent().sslCertificate)
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+        val refused = assertFailsWith<TorrentException> { engine.addTorrent(TorrentAddSpec(secured, { error("no files for it") })) }
+        assertEquals(LibtorrentError.REQUIRES_SSL_CONNECTION, refused.error)
+        assertTrue(engine.torrents().isEmpty())
         engine.close()
     }
 }
