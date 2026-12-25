@@ -218,6 +218,7 @@ internal object HttpTrackerCodec {
             peers = peers,
             minInterval = minInterval,
             trackerId = trackerId,
+            warning = root.dictFindString("warning message").let { if (it.isValid) it.stringValue() else "" },
         )
     }
 

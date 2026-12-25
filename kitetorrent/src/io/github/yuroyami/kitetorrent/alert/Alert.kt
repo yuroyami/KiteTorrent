@@ -6,8 +6,8 @@ package io.github.yuroyami.kitetorrent.alert
  *
  * Each alert belongs to one or more categories. libtorrent's
  * `settings_pack::alert_mask` is a combination of these flags; only alerts whose
- * category intersects the mask are posted (except non-discardable response alerts
- * such as [SaveResumeDataAlert] and [SessionStatsAlert]).
+ * category intersects the mask are posted. Some of the categories have no alert here. The docs list
+ * all alerts with theirs.
  *
  * In libtorrent the type is `flags::bitfield_flag<std::uint32_t>` where each
  * constant is a single set bit (`0_bit`, `1_bit`, ...). Here the same bit layout

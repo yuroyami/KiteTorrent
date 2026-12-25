@@ -9,8 +9,8 @@ import io.github.yuroyami.kitetorrent.TorrentId
  */
 
 /**
- * Generated each time a tracker announce is sent (or attempted). Ported from
- * `libtorrent::tracker_announce_alert` (alert_type 17).
+ * Posted when an announce is about to be sent to a tracker. How it went is in the alert that follows. Ported
+ * from `libtorrent::tracker_announce_alert` (alert_type 17).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> sending announce (<event>)`.
  *
@@ -36,8 +36,8 @@ data class TrackerAnnounceAlert(
 }
 
 /**
- * Informational alert generated when a tracker announce succeeds (UDP, HTTP or
- * DHT). Ported from `libtorrent::tracker_reply_alert` (alert_type 15).
+ * Posted when a tracker has accepted an announce. Ported from `libtorrent::tracker_reply_alert`
+ * (alert_type 15).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> received peers: <numPeers>`.
  *
@@ -63,8 +63,7 @@ data class TrackerReplyAlert(
 }
 
 /**
- * Generated on tracker timeouts, premature disconnects, invalid responses or a
- * non-`200 OK` HTTP response. Ported from `libtorrent::tracker_error_alert`
+ * Posted when an announce has failed, whatever the cause. Ported from `libtorrent::tracker_error_alert`
  * (alert_type 11).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> <error-message> "<failure-reason>" (<timesInRow>)`.
@@ -97,12 +96,11 @@ data class TrackerErrorAlert(
 }
 
 /**
- * Generated when a scrape request to a tracker succeeds. Ported from
- * `libtorrent::scrape_reply_alert` (alert_type 13). Non-discardable.
+ * Posted when a tracker has answered a `scrape()`. Without a torrent of that info-hash in the engine it has no
+ * name. Ported from `libtorrent::scrape_reply_alert` (alert_type 13).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> scrape reply: <incomplete> <complete>`
- * (note: incomplete is printed before complete). Either count may be `-1` if the
- * tracker's response was malformed.
+ * (note: incomplete is printed before complete).
  *
  * @property incomplete number of non-seed peers (leechers) reported, or `-1` if unknown.
  * @property complete number of seeds reported, or `-1` if unknown.
@@ -128,9 +126,8 @@ data class ScrapeReplyAlert(
 }
 
 /**
- * Generated when a scrape request fails (tracker timeout, refused connection or
- * an HTTP error response). Ported from `libtorrent::scrape_failed_alert`
- * (alert_type 14). Non-discardable.
+ * Posted when a tracker has not answered a `scrape()`. The next one in the list is asked after that. Ported
+ * from `libtorrent::scrape_failed_alert` (alert_type 14).
  *
  * libtorrent renders `<tracker-prefix> scrape failed: <errorMessage>`.
  *
@@ -155,11 +152,12 @@ data class ScrapeFailedAlert(
 }
 
 /**
- * Triggered when the tracker reply contains a warning field. The announce
- * usually succeeded but the tracker has a message for the client. Ported from
- * `libtorrent::tracker_warning_alert` (alert_type 12).
+ * Posted when an HTTP tracker has accepted an announce and has a warning for us. A [TrackerReplyAlert] follows.
+ * Ported from `libtorrent::tracker_warning_alert` (alert_type 12).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> warning: <warningMessage>`.
+ *
+ * What is in the warning is up to the tracker, but [message] leaves out what looks like a passkey.
  *
  * @property warningMessage the warning text from the tracker.
  * @property version the BitTorrent protocol version announced.
@@ -177,18 +175,18 @@ data class TrackerWarningAlert(
     override val category: Int get() = AlertCategory.tracker or AlertCategory.error
 
     override fun message(): String =
-        trackerPrefix() + " " + version.label + " warning: " + warningMessage
+        trackerPrefix() + " " + version.label + " warning: " + redactUrls(warningMessage, trackerUrl)
 
     companion object { const val ALERT_TYPE: Int = 12 }
 }
 
 /**
- * Generated each time the DHT returns peers for a torrent. Ported from
+ * Posted when the DHT has answered a lookup of a torrent, also if it knows no peer of it. Ported from
  * `libtorrent::dht_reply_alert` (alert_type 16). In libtorrent this derives from
  * `tracker_alert` but is constructed with an empty URL and endpoint, and its
  * `message()` omits the version/url, rendering only `<prefix> received DHT peers: <n>`.
  *
- * @property numPeers the number of peers received in this packet.
+ * @property numPeers how many peers it has found.
  */
 data class DhtReplyAlert(
     override val torrentName: String?,

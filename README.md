@@ -212,8 +212,7 @@ hashing and torrent creation work in the browser.
 - `progress()` counts pieces and not bytes, over the files you want.
 - There is no threaded disk cache. Writes go straight through to the file handle
   under a per-file mutex. There is no batching either.
-- The alert catalogue has 51 concrete classes, so some events have no alert you can
-  observe.
+- There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
 - `LocalInterfaces` returns loopback only on iOS; it needs an `<ifaddrs.h>`
   cinterop.
 - Nothing is published to Maven Central, and no CI runs the tests.

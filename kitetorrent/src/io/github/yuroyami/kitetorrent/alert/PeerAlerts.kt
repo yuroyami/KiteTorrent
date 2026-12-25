@@ -14,8 +14,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  */
 
 /**
- * Posted when an incoming connection passes the handshake and is associated with
- * a torrent, or an outgoing connection attempt succeeds. Ported from
+ * Posted when a peer has shown who it is and is one of ours from now on, whoever has called whom. Ported from
  * `libtorrent::peer_connect_alert` (alert_type 23).
  *
  * libtorrent renders `<peer-prefix> <incoming|outgoing> connection to peer (<socketType>)`.
@@ -42,9 +41,8 @@ data class PeerConnectAlert(
 }
 
 /**
- * Generated when a peer is disconnected for any reason not covered by
- * [PeerErrorAlert]. Ported from `libtorrent::peer_disconnected_alert`
- * (alert_type 24).
+ * Posted when a peer that had a [PeerConnectAlert] is gone, whatever the reason. Ported from
+ * `libtorrent::peer_disconnected_alert` (alert_type 24).
  *
  * libtorrent renders
  * `<peer-prefix> disconnecting (<socketType>) [<operation>] [<errorCategory>]: <errorMessage> (reason: <reason>)`.
@@ -78,8 +76,8 @@ data class PeerDisconnectedAlert(
 }
 
 /**
- * Generated when a peer sends invalid data over the peer protocol and is
- * disconnected. Ported from `libtorrent::peer_error_alert` (alert_type 22).
+ * Posted when a peer asks for something that it may not ask for, and is disconnected. Ported from
+ * `libtorrent::peer_error_alert` (alert_type 22).
  *
  * libtorrent renders `<peer-prefix> peer error [<operation>] [<errorCategory>]: <errorMessage>`.
  *
@@ -107,8 +105,8 @@ data class PeerErrorAlert(
 }
 
 /**
- * Generated when a peer is banned for sending too many corrupt pieces. Ported
- * from `libtorrent::peer_ban_alert` (alert_type 19).
+ * Posted when a peer is banned because it has provably sent wrong data too often. Ported from
+ * `libtorrent::peer_ban_alert` (alert_type 19).
  */
 data class PeerBanAlert(
     override val torrentName: String?,
@@ -126,8 +124,7 @@ data class PeerBanAlert(
 }
 
 /**
- * Posted when an incoming peer (or one about to be added) is blocked, e.g. by
- * the IP/port filter or protocol restrictions. Ported from
+ * Posted when we do not talk to an address, because of the IP filter or because no peer can be there. Ported from
  * `libtorrent::peer_blocked_alert` (alert_type 54). In libtorrent the peer id is
  * always null for this alert.
  *
@@ -154,8 +151,8 @@ data class PeerBlockedAlert(
 }
 
 /**
- * Generated when a peer is snubbed, because it stopped sending data we requested.
- * Ported from `libtorrent::peer_snubbed_alert` (alert_type 21).
+ * Posted when a peer has not sent what we asked it for in a long time, which is `piece_timeout`. It gets only
+ * one request at a time from then on. Ported from `libtorrent::peer_snubbed_alert` (alert_type 21).
  */
 data class PeerSnubbedAlert(
     override val torrentName: String?,
@@ -173,35 +170,7 @@ data class PeerSnubbedAlert(
 }
 
 /**
- * Generated when a block request receives a response (the block finished
- * downloading from this peer). Ported from `libtorrent::block_finished_alert`
- * (alert_type 30). Extends [PeerAlert].
- *
- * libtorrent renders `<peer-prefix> block finished downloading (piece: <piece> block: <block>)`.
- *
- * @property pieceIndex the index of the piece the block belongs to.
- * @property blockIndex the index of the block within the piece.
- */
-data class BlockFinishedAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    override val endpoint: String,
-    override val client: String = "Unknown",
-    val pieceIndex: Int,
-    val blockIndex: Int,
-) : PeerAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "block_finished"
-    override val category: Int get() = AlertCategory.blockProgress
-
-    override fun message(): String =
-        peerPrefix() + " block finished downloading (piece: " + pieceIndex + " block: " + blockIndex + ")"
-
-    companion object { const val ALERT_TYPE: Int = 30 }
-}
-
-/**
- * Generated when a snubbed peer starts sending data again. Ported from
+ * Posted when a peer that had a [PeerSnubbedAlert] sends something again. Ported from
  * `libtorrent::peer_unsnubbed_alert` (alert_type 20).
  */
 data class PeerUnsnubbedAlert(

@@ -96,6 +96,7 @@ nav:
   - Reference:
       - The pure core toolkit: core-toolkit.md
       - Engine and settings: engine-settings.md
+      - Alerts: alerts.md
       - Platform support: platforms.md
       - About and status: about.md
       - API reference ▸: https://yuroyami.github.io/KiteTorrent/api/

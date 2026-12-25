@@ -1,6 +1,5 @@
 package io.github.yuroyami.kitetorrent.alert
 
-import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.TorrentId
 
 /**
@@ -11,8 +10,9 @@ import io.github.yuroyami.kitetorrent.TorrentId
  */
 
 /**
- * Generated as a response to `pause()` once all disk IO is complete and files
- * are closed. Ported from `libtorrent::torrent_paused_alert` (alert_type 39).
+ * Posted when a torrent has paused, whoever wanted it, and all connections, writes and announces are over. It
+ * can have been the application, the queue, a seeding limit or an error. A torrent that is added as a paused
+ * one gets none. Ported from `libtorrent::torrent_paused_alert` (alert_type 39).
  */
 data class TorrentPausedAlert(
     override val torrentName: String?,
@@ -28,8 +28,7 @@ data class TorrentPausedAlert(
 }
 
 /**
- * Generated as a response to `resume()` when a torrent goes from paused to
- * active. Ported from `libtorrent::torrent_resumed_alert` (alert_type 40).
+ * Posted when a paused torrent goes on. Ported from `libtorrent::torrent_resumed_alert` (alert_type 40).
  */
 data class TorrentResumedAlert(
     override val torrentName: String?,
@@ -45,8 +44,8 @@ data class TorrentResumedAlert(
 }
 
 /**
- * Posted when a torrent finishes checking and is ready to start downloading.
- * Ported from `libtorrent::torrent_checked_alert` (alert_type 41).
+ * Posted when a check of the files has come to its end, also if resume data has left nothing to look at. One
+ * that a pause has cut short does not count. Ported from `libtorrent::torrent_checked_alert` (alert_type 41).
  */
 data class TorrentCheckedAlert(
     override val torrentName: String?,
@@ -62,57 +61,13 @@ data class TorrentCheckedAlert(
 }
 
 /**
- * Generated when a request to delete a torrent's files completes. Ported from
- * `libtorrent::torrent_deleted_alert` (alert_type 35).
- *
- * @property infoHash the v1 info-hash of the deleted torrent (`info_hashes.get_best()`).
- */
-data class TorrentDeletedAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val infoHash: Sha1Hash,
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "torrent_deleted"
-    override val category: Int get() = AlertCategory.storage
-
-    override fun message(): String = torrentPrefix() + " deleted"
-
-    companion object { const val ALERT_TYPE: Int = 35 }
-}
-
-/**
- * Generated when a request to delete a torrent's files fails. Ported from
- * `libtorrent::torrent_delete_failed_alert` (alert_type 36).
- *
- * @property errorMessage the description of why deletion failed.
- * @property infoHash the v1 info-hash of the torrent whose files failed to delete.
- */
-data class TorrentDeleteFailedAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val errorMessage: String,
-    val infoHash: Sha1Hash,
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "torrent_delete_failed"
-    override val category: Int get() = AlertCategory.storage or AlertCategory.error
-
-    override fun message(): String =
-        torrentPrefix() + " torrent deletion failed: " + errorMessage
-
-    companion object { const val ALERT_TYPE: Int = 36 }
-}
-
-/**
- * Generated when all disk IO has completed and a torrent's files have been moved
- * (after `move_storage()`). Ported from `libtorrent::storage_moved_alert`
+ * Posted when `moveStorage()` has moved all files. Ported from `libtorrent::storage_moved_alert`
  * (alert_type 33).
  *
  * libtorrent renders `<name> moved storage from "<oldPath>" to: "<newPath>"`.
  *
  * @property newPath the path the storage was moved to.
- * @property oldPath the path the storage was moved from.
+ * @property oldPath the path the storage was moved from. It is empty if nobody has told the torrent.
  */
 data class StorageMovedAlert(
     override val torrentName: String?,
@@ -131,13 +86,13 @@ data class StorageMovedAlert(
 }
 
 /**
- * Generated when an attempt to move a torrent's storage fails. Ported from
+ * Posted when `moveStorage()` has failed, and all files are where they were. Ported from
  * `libtorrent::storage_moved_failed_alert` (alert_type 34).
  *
  * libtorrent renders `<name> storage move failed. <operation> (<filePath>): <errorMessage>`.
  *
- * @property operation the underlying operation that failed (`operation_name`).
- * @property filePath the file the error happened on, if any.
+ * @property operation what was going on.
+ * @property filePath the first file that it is about, or empty if that is not known.
  * @property errorMessage the error description.
  */
 data class StorageMovedFailedAlert(
@@ -158,8 +113,8 @@ data class StorageMovedFailedAlert(
 }
 
 /**
- * Posted in response to `rename_file()` when the rename succeeds. Ported from
- * `libtorrent::file_renamed_alert` (alert_type 7).
+ * Posted when `renameFile()` has given a file another name. Ported from `libtorrent::file_renamed_alert`
+ * (alert_type 7).
  *
  * libtorrent renders `<name>: file <index> renamed from "<oldName>" to "<newName>"`.
  *
@@ -185,7 +140,7 @@ data class FileRenamedAlert(
 }
 
 /**
- * Posted in response to `rename_file()` when the rename fails. Ported from
+ * Posted when `renameFile()` has failed, and the file has the name that it had. Ported from
  * `libtorrent::file_rename_failed_alert` (alert_type 8).
  *
  * libtorrent renders `<name>: failed to rename file <index>: <errorMessage>`.
@@ -210,14 +165,14 @@ data class FileRenameFailedAlert(
 }
 
 /**
- * Generated when a fast-resume file is passed to `add_torrent()` but the on-disk
- * files do not match it. Ported from `libtorrent::fastresume_rejected_alert`
- * (alert_type 53).
+ * Posted when resume data could not be believed as it is. Files are not as they were when it was saved, so
+ * their pieces are hashed, or it could not be used at all. Ported from
+ * `libtorrent::fastresume_rejected_alert` (alert_type 53).
  *
  * libtorrent renders `<name> fast resume rejected. <operation>(<filePath>): <errorMessage>`.
  *
- * @property operation the underlying operation that failed (`operation_name`).
- * @property filePath the file the error happened on, if any.
+ * @property operation what was going on.
+ * @property filePath the first file that it is about, or empty if that is not known.
  * @property errorMessage the description of why the resume file was rejected.
  */
 data class FastresumeRejectedAlert(
@@ -238,7 +193,7 @@ data class FastresumeRejectedAlert(
 }
 
 /**
- * Generated when an HTTP/web-seed name lookup or request fails. Ported from
+ * Posted when a request to a web seed has failed. It is asked again later. Ported from
  * `libtorrent::url_seed_alert` (alert_type 42).
  *
  * libtorrent renders `<name> url seed (<serverUrl>) failed: <errorMessage>`.
@@ -264,27 +219,4 @@ data class UrlSeedAlert(
     override fun toString(): String = message()
 
     companion object { const val ALERT_TYPE: Int = 42 }
-}
-
-/**
- * Generated when a limit is reached that may hurt upload/download performance.
- * Ported from `libtorrent::performance_alert` (alert_type 9).
- *
- * libtorrent renders `<name>: performance warning: <warning-label>`.
- *
- * @property warning the specific performance warning.
- */
-data class PerformanceAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val warning: PerformanceWarning,
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "performance"
-    override val category: Int get() = AlertCategory.performanceWarning
-
-    override fun message(): String =
-        torrentPrefix() + ": performance warning: " + warning.label
-
-    companion object { const val ALERT_TYPE: Int = 9 }
 }

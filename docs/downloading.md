@@ -177,7 +177,7 @@ scope.launch { engine.alertFlow.collect { println(it.message()) } }
 
 An alert goes to one taker of that queue, and only if its category is in `ALERT_MASK`. The engine keeps the last 4096 for you, and `engine.droppedAlerts` counts those that were lost because nobody took them in time. The observers of a torrent do not take anything away from the queue, and get the alerts of every category.
 
-See [Engine & settings](engine-settings.md) for the full alert catalogue and categories.
+[Alerts](alerts.md) lists all of them, with their categories, their order, and what gets lost when.
 
 ## Pause and resume
 
@@ -191,7 +191,7 @@ session.resume()
 
 Pausing a single torrent is independent of the engine. You can also pause and resume the **entire** engine at once with `engine.pauseSession()` / `engine.resumeSession()`, which affects every torrent it holds.
 
-A torrent also pauses itself when its storage fails, for example because the disk is full. It raises a `TorrentErrorAlert`, and `session.storageError` says what went wrong. Call `resume()` once the disk is usable again.
+A torrent also pauses itself when its storage fails, for example because the disk is full. It raises a `FileErrorAlert` and a `TorrentErrorAlert`, and `session.storageError` says what went wrong. Call `resume()` once the disk is usable again.
 
 ## Priorities
 

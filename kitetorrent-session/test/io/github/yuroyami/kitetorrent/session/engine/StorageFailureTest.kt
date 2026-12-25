@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.alert.Alert
+import io.github.yuroyami.kitetorrent.alert.FileErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
@@ -53,7 +54,10 @@ class StorageFailureTest {
             download(session) { session.state == TorrentState.PAUSED }
             assertNotNull(session.storageError)
             assertEquals(expectedWrites, disk.writes)
-            assertEquals(expectedAlerts, alerts.count { it is TorrentErrorAlert })
+            assertEquals(expectedAlerts, alerts.count { it is FileErrorAlert })
+            // and one that says that it has stopped, after them
+            assertEquals(1, alerts.count { it is TorrentErrorAlert })
+            assertTrue(alerts.indexOfLast { it is FileErrorAlert } < alerts.indexOfFirst { it is TorrentErrorAlert })
             assertEquals(0, session.numHave())
 
             // the disk is back

@@ -91,40 +91,13 @@ enum class AlertTorrentState(val label: String) {
 }
 
 /**
- * Performance-warning codes, ported from
- * `libtorrent::performance_alert::performance_warning_t`. The [label] strings are
- * the `warning_str[]` table from `performance_warning_str()` in src/alert.cpp.
- */
-enum class PerformanceWarning(val label: String) {
-    OUTSTANDING_DISK_BUFFER_LIMIT_REACHED("max outstanding disk writes reached"),
-    OUTSTANDING_REQUEST_LIMIT_REACHED("max outstanding piece requests reached"),
-    UPLOAD_LIMIT_TOO_LOW("upload limit too low (download rate will suffer)"),
-    DOWNLOAD_LIMIT_TOO_LOW("download limit too low (upload rate will suffer)"),
-    SEND_BUFFER_WATERMARK_TOO_LOW("send buffer watermark too low (upload rate will suffer)"),
-    TOO_MANY_OPTIMISTIC_UNCHOKE_SLOTS("too many optimistic unchoke slots"),
-    TOO_HIGH_DISK_QUEUE_LIMIT(
-        "the disk queue limit is too high compared to the cache size. The disk queue eats into the cache size"
-    ),
-    AIO_LIMIT_REACHED("outstanding AIO operations limit reached"),
-
-    /** Deprecated slot (`bittyrant_with_no_uplimit`), empty in libtorrent. */
-    DEPRECATED_BITTYRANT(""),
-    TOO_FEW_OUTGOING_PORTS("too few ports allowed for outgoing connections"),
-    TOO_FEW_FILE_DESCRIPTORS("too few file descriptors are allowed for this process. connection limit lowered");
-}
-
-/**
- * The reason a peer was blocked, ported from
- * `libtorrent::peer_blocked_alert::reason_t`. The [label] strings are the
- * `reason_str[]` table from `peer_blocked_alert::message()`.
+ * Why we do not talk to an address, ported from `libtorrent::peer_blocked_alert::reason_t`. The others that
+ * libtorrent has are about settings that have no effect here.
  */
 enum class PeerBlockReason(val label: String) {
+    /** The application has blocked it. */
     IP_FILTER("ip_filter"),
-    PORT_FILTER("port_filter"),
-    I2P_MIXED("i2p_mixed"),
-    PRIVILEGED_PORTS("privileged_ports"),
-    UTP_DISABLED("utp_disabled"),
-    TCP_DISABLED("tcp_disabled"),
-    INVALID_LOCAL_INTERFACE("invalid_local_interface"),
+
+    /** Somebody else has named an address that is no peer's, such as one in our own network. */
     SSRF_MITIGATION("ssrf_mitigation");
 }

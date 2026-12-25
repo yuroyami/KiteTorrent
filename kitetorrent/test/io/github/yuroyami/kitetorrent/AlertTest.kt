@@ -5,18 +5,15 @@ import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
 import io.github.yuroyami.kitetorrent.alert.DhtAnnounceAlert
 import io.github.yuroyami.kitetorrent.alert.DhtBootstrapAlert
+import io.github.yuroyami.kitetorrent.alert.DhtErrorAlert
 import io.github.yuroyami.kitetorrent.alert.ExternalIpAlert
 import io.github.yuroyami.kitetorrent.alert.FileErrorAlert
 import io.github.yuroyami.kitetorrent.alert.HashFailedAlert
 import io.github.yuroyami.kitetorrent.alert.ListenSucceededAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectDirection
-import io.github.yuroyami.kitetorrent.alert.PerformanceAlert
-import io.github.yuroyami.kitetorrent.alert.PerformanceWarning
 import io.github.yuroyami.kitetorrent.alert.PieceFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.ProtocolVersion
-import io.github.yuroyami.kitetorrent.alert.SaveResumeDataAlert
-import io.github.yuroyami.kitetorrent.alert.SessionStatsAlert
 import io.github.yuroyami.kitetorrent.alert.StateChangedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
@@ -25,6 +22,7 @@ import io.github.yuroyami.kitetorrent.alert.TrackerAnnounceAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.alert.TrackerReplyAlert
+import io.github.yuroyami.kitetorrent.alert.TrackerWarningAlert
 import io.github.yuroyami.kitetorrent.crypto.Sha1
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,7 +46,6 @@ class AlertTest {
 
     @Test
     fun alertTypeConstantsMatchLibtorrent() {
-        assertEquals(9, PerformanceAlert.ALERT_TYPE)
         assertEquals(10, StateChangedAlert.ALERT_TYPE)
         assertEquals(11, TrackerErrorAlert.ALERT_TYPE)
         assertEquals(15, TrackerReplyAlert.ALERT_TYPE)
@@ -57,7 +54,6 @@ class AlertTest {
         assertEquals(23, PeerConnectAlert.ALERT_TYPE)
         assertEquals(26, TorrentFinishedAlert.ALERT_TYPE)
         assertEquals(27, PieceFinishedAlert.ALERT_TYPE)
-        assertEquals(37, SaveResumeDataAlert.ALERT_TYPE)
         assertEquals(43, FileErrorAlert.ALERT_TYPE)
         assertEquals(47, ExternalIpAlert.ALERT_TYPE)
         assertEquals(49, ListenSucceededAlert.ALERT_TYPE)
@@ -65,7 +61,7 @@ class AlertTest {
         assertEquals(62, DhtBootstrapAlert.ALERT_TYPE)
         assertEquals(64, TorrentErrorAlert.ALERT_TYPE)
         assertEquals(67, AddTorrentAlert.ALERT_TYPE)
-        assertEquals(70, SessionStatsAlert.ALERT_TYPE)
+        assertEquals(73, DhtErrorAlert.ALERT_TYPE)
     }
 
     // --- the instance `type` mirrors the companion constant -------------------
@@ -89,7 +85,6 @@ class AlertTest {
         assertEquals("tracker_announce", TrackerAnnounceAlert("x", null, "u", "e", TrackerEvent.NONE).what)
         assertEquals("listen_succeeded", ListenSucceededAlert("127.0.0.1", 1).what)
         assertEquals("dht_bootstrap", DhtBootstrapAlert().what)
-        assertEquals("session_stats", SessionStatsAlert(longArrayOf()).what)
     }
 
     // --- message() text, reproduced verbatim from src/alert.cpp ---------------
@@ -167,23 +162,6 @@ class AlertTest {
     }
 
     @Test
-    fun sessionStatsMessageJoinsValues() {
-        assertEquals(
-            "session stats (3 values): 1, 2, 3",
-            SessionStatsAlert(longArrayOf(1, 2, 3)).message(),
-        )
-        assertEquals(
-            "session stats (0 values): ",
-            SessionStatsAlert(longArrayOf()).message(),
-        )
-    }
-
-    @Test
-    fun saveResumeDataMessage() {
-        assertEquals("T resume data generated", SaveResumeDataAlert("T", null).message())
-    }
-
-    @Test
     fun fileErrorMessage() {
         val a = FileErrorAlert(
             torrentName = "T", torrentId = null,
@@ -229,12 +207,10 @@ class AlertTest {
     }
 
     @Test
-    fun performanceWarningLabel() {
-        val a = PerformanceAlert("T", null, PerformanceWarning.UPLOAD_LIMIT_TOO_LOW)
-        assertEquals(
-            "T: performance warning: upload limit too low (download rate will suffer)",
-            a.message(),
-        )
+    fun messagesHoldNoPasskey() {
+        val url = "http://tracker.example/0123456789abcdef/announce"
+        val warning = TrackerWarningAlert("T", null, url, "", "renew $url soon").message()
+        assertEquals("T (http://tracker.example/...)[] v1 warning: renew http://tracker.example/... soon", warning)
     }
 
     // --- category bitmask values match libtorrent's alert_category bits -------
@@ -259,7 +235,6 @@ class AlertTest {
         assertEquals(AlertCategory.connect, PeerConnectAlert("x", null, "1:1", direction = PeerConnectDirection.IN).category)
         assertEquals(AlertCategory.tracker, TrackerAnnounceAlert("x", null, "u", "e", TrackerEvent.NONE).category)
         assertEquals(AlertCategory.dht, DhtBootstrapAlert().category)
-        assertEquals(AlertCategory.stats, SessionStatsAlert(longArrayOf()).category)
         // combined categories use bit-or
         assertEquals(
             AlertCategory.error or AlertCategory.status,

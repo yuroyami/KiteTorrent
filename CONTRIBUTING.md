@@ -87,6 +87,13 @@ No two public types have the same name, because the Apple compiler would rename 
 python3 .github/scripts/check_names.py
 ```
 
+Every alert is really sent, `AlertsTest` forces it, and [docs/alerts.md](docs/alerts.md) lists it. With
+`--write` this writes that list anew:
+
+```bash
+python3 .github/scripts/alerts.py
+```
+
 ## Speed
 
 A change that is about speed needs numbers from before and after it. The benchmarks, how to compare

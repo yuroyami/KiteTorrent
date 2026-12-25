@@ -31,7 +31,10 @@ enum class Traffic {
  * Nothing was sent, because sending it would have broken a rule the user set: it could not go
  * through the proxy, or it pointed at a place that untrusted data may not reach.
  */
-class OutboundBlockedException(message: String) : IOException(message)
+open class OutboundBlockedException(message: String) : IOException(message)
+
+/** It pointed at a place that untrusted data may not reach. */
+internal class BlockedDestinationException(message: String) : OutboundBlockedException(message)
 
 /** Nobody knows the address of a host. */
 class NameNotFoundException(message: String) : IOException(message)
@@ -109,7 +112,7 @@ internal object Destinations {
         }
     }
 
-    fun blocked(host: String) = OutboundBlockedException("$host is not a public address")
+    fun blocked(host: String): OutboundBlockedException = BlockedDestinationException("$host is not a public address")
 }
 
 /** The most bytes a host name may take on the wire: SOCKS gives its length one byte. */

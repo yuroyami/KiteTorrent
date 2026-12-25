@@ -13,13 +13,14 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  */
 
 /**
- * Posted when the listen port succeeds to be opened on an interface. Ported from
- * `libtorrent::listen_succeeded_alert` (alert_type 49). Non-discardable.
+ * Posted when a port is open and others can reach us on it, once for TCP and once for UDP. That is when
+ * the engine starts, and when it listens again after anonymous mode. Ported from
+ * `libtorrent::listen_succeeded_alert` (alert_type 49).
  *
  * libtorrent renders `successfully listening on [<socketType>] <endpoint>`.
  *
- * @property address the local address libtorrent listened on.
- * @property port the port libtorrent listened on.
+ * @property address the local address.
+ * @property port the local port.
  * @property socketType the listen socket kind (e.g. `"TCP"`, `"uTP"`).
  * @property endpoint the formatted `address:port` (or `[address]:port` for IPv6).
  */
@@ -40,15 +41,15 @@ data class ListenSucceededAlert(
 }
 
 /**
- * Posted when none of the ports in the listen range could be opened. Ported from
- * `libtorrent::listen_failed_alert` (alert_type 48). Non-discardable.
+ * Posted when the port could not be opened. What was going on, which is the start of the engine or the end
+ * of anonymous mode, throws after that. Ported from `libtorrent::listen_failed_alert` (alert_type 48).
  *
  * libtorrent renders
  * `listening on <endpoint> (device: <listenInterface>) failed: [<operation>] [<socketType>] <errorMessage>`.
  *
- * @property listenInterface the network device or IP libtorrent tried to listen on.
- * @property address the address libtorrent attempted to listen on.
- * @property port the port libtorrent attempted to listen on.
+ * @property listenInterface what `listen_interfaces` says.
+ * @property address the address that was tried.
+ * @property port the port that was tried. 0 lets the system choose.
  * @property operation the underlying operation that failed (`operation_name`).
  * @property socketType the listen socket kind.
  * @property errorMessage the system error description.
@@ -75,8 +76,8 @@ data class ListenFailedAlert(
 }
 
 /**
- * Posted when the initial DHT bootstrap is done. Ported from
- * `libtorrent::dht_bootstrap_alert` (alert_type 62). Carries no payload.
+ * Posted when we have joined the DHT, because one of the routers has answered. If none has, there is a
+ * [DhtErrorAlert]. Ported from `libtorrent::dht_bootstrap_alert` (alert_type 62).
  */
 class DhtBootstrapAlert : Alert() {
     override val type: Int get() = ALERT_TYPE
@@ -92,13 +93,34 @@ class DhtBootstrapAlert : Alert() {
 }
 
 /**
- * Generated when a DHT node announces to an info-hash on our DHT node. Ported
- * from `libtorrent::dht_announce_alert` (alert_type 55).
+ * Posted when the DHT did not do what it was asked to: no router has answered, no node has answered a
+ * lookup, or none has accepted an announce. Ported from `libtorrent::dht_error_alert` (alert_type 73).
+ *
+ * libtorrent renders `DHT error [<operation>] (<error value>) <errorMessage>`. There is no number here.
+ *
+ * @property operation what was going on: `bootstrap`, `get_peers` or `announce`.
+ */
+data class DhtErrorAlert(
+    val operation: String,
+    val errorMessage: String,
+) : Alert() {
+    override val type: Int get() = ALERT_TYPE
+    override val what: String get() = "dht_error"
+    override val category: Int get() = AlertCategory.dht or AlertCategory.error
+
+    override fun message(): String = "DHT error [" + operation + "] " + errorMessage
+
+    companion object { const val ALERT_TYPE: Int = 73 }
+}
+
+/**
+ * Posted when another node announces a peer to our DHT node, and has the token for it. Ported from
+ * `libtorrent::dht_announce_alert` (alert_type 55).
  *
  * libtorrent renders `incoming dht announce: <ip>:<port> (<info-hash hex>)`.
  *
- * @property ip the announcing node's address.
- * @property port the announcing node's port.
+ * @property ip the address of the peer, which is that of the node.
+ * @property port the port of the peer.
  * @property infoHash the info-hash being announced.
  */
 data class DhtAnnounceAlert(
@@ -117,8 +139,8 @@ data class DhtAnnounceAlert(
 }
 
 /**
- * Generated when a DHT node sends a `get_peers` message to our DHT node. Ported
- * from `libtorrent::dht_get_peers_alert` (alert_type 56).
+ * Posted when another node asks our DHT node for the peers of a torrent. Ported from
+ * `libtorrent::dht_get_peers_alert` (alert_type 56).
  *
  * libtorrent renders `incoming dht get_peers: <info-hash hex>`.
  *
@@ -137,9 +159,8 @@ data class DhtGetPeersAlert(
 }
 
 /**
- * Posted when libtorrent learns its external IP address (from a tracker or a
- * peer supporting the extension protocol). Ported from
- * `libtorrent::external_ip_alert` (alert_type 47).
+ * Posted when we learn which address others see us under, and again when they see another one. Ported
+ * from `libtorrent::external_ip_alert` (alert_type 47).
  *
  * libtorrent renders `external IP received: <externalAddress>`.
  *
@@ -158,12 +179,12 @@ data class ExternalIpAlert(
 }
 
 /**
- * Posted on a UDP socket error (uTP, DHT and UDP-tracker traffic is global to
- * the session). Ported from `libtorrent::udp_error_alert` (alert_type 46).
+ * Posted when UDP cannot go through the proxy. uTP, the DHT and UDP trackers all need that. It is tried
+ * again. Ported from `libtorrent::udp_error_alert` (alert_type 46).
  *
  * libtorrent renders `UDP error: <errorMessage> from: <address> op: <operation>`.
  *
- * @property address the source address associated with the error (if any).
+ * @property address the address of the proxy.
  * @property operation the operation that failed (`operation_name`).
  * @property errorMessage the error description.
  */
@@ -183,8 +204,8 @@ data class UdpErrorAlert(
 }
 
 /**
- * Posted every time an incoming connection is accepted (through any means).
- * Ported from `libtorrent::incoming_connection_alert` (alert_type 66).
+ * Posted when somebody connects to us, before it is known which torrent it is for, if any. Ported from
+ * `libtorrent::incoming_connection_alert` (alert_type 66).
  *
  * libtorrent renders `incoming connection from <endpoint> (<socketType>)`.
  *
@@ -203,43 +224,6 @@ data class IncomingConnectionAlert(
         "incoming connection from " + endpoint + " (" + socketType + ")"
 
     companion object { const val ALERT_TYPE: Int = 66 }
-}
-
-/**
- * Posted as a response to `post_session_stats()`. Carries a snapshot of all the
- * session-wide counters. Ported from `libtorrent::session_stats_alert`
- * (alert_type 70). Non-discardable.
- *
- * libtorrent renders `session stats (<n> values): <v0>, <v1>, ...` (the values
- * joined by `", "`).
- *
- * @property counters the raw 64-bit counter values for this snapshot.
- */
-data class SessionStatsAlert(
-    val counters: LongArray,
-) : Alert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "session_stats"
-    override val category: Int get() = AlertCategory.stats
-
-    override fun message(): String {
-        val sb = StringBuilder("session stats (")
-        sb.append(counters.size)
-        sb.append(" values): ")
-        for (i in counters.indices) {
-            if (i != 0) sb.append(", ")
-            sb.append(counters[i])
-        }
-        return sb.toString()
-    }
-
-    // LongArray needs structural equals/hashCode for a sensible data class.
-    override fun equals(other: Any?): Boolean =
-        other is SessionStatsAlert && counters.contentEquals(other.counters)
-
-    override fun hashCode(): Int = counters.contentHashCode()
-
-    companion object { const val ALERT_TYPE: Int = 70 }
 }
 
 /**

@@ -1,8 +1,6 @@
 package io.github.yuroyami.kitetorrent.alert
 
-import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.TorrentId
-import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 
 /**
  * Concrete torrent status/storage/error alerts ported from
@@ -12,9 +10,9 @@ import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
  */
 
 /**
- * Posted every time a torrent is successfully added (or fails to be added),
- * carrying the result of the add operation. Ported from
- * `libtorrent::add_torrent_alert` (alert_type 67).
+ * Posted when a torrent was added, and when adding one has failed. Not when the caller was cancelled, and not
+ * if it was there and the caller is content with that. Ported from `libtorrent::add_torrent_alert`
+ * (alert_type 67).
  *
  * libtorrent renders `"added torrent: <name>"` on success, or
  * `"failed to add torrent \"<name>\": [<category>] <error>"` on failure.
@@ -65,9 +63,8 @@ data class TorrentRemovedAlert(
 }
 
 /**
- * Posted when a torrent transitions from downloader to seed. Generated at most
- * once per torrent. Ported from `libtorrent::torrent_finished_alert`
- * (alert_type 26).
+ * Posted when the last piece that was still wanted is here. It comes again if more is wanted later and that
+ * arrives too. Ported from `libtorrent::torrent_finished_alert` (alert_type 26).
  */
 data class TorrentFinishedAlert(
     override val torrentName: String?,
@@ -83,8 +80,8 @@ data class TorrentFinishedAlert(
 }
 
 /**
- * Posted whenever a torrent is transitioned into the error state. Ported from
- * `libtorrent::torrent_error_alert` (alert_type 64).
+ * Posted when a torrent stops because of an error, which `resume()` can end. What is wrong with a file is in
+ * the [FileErrorAlert] before it. Ported from `libtorrent::torrent_error_alert` (alert_type 64).
  *
  * libtorrent renders `"<name> ERROR: (<value> <message>) <filename>"` when an
  * error code is set, or `"<name> ERROR: <filename>"` otherwise.
@@ -116,7 +113,8 @@ data class TorrentErrorAlert(
 }
 
 /**
- * Generated whenever a torrent changes its state. Ported from
+ * Posted when a torrent goes from one state to another. To pause is no change of the state here, see
+ * [TorrentPausedAlert], and neither is the end of the torrent. Ported from
  * `libtorrent::state_changed_alert` (alert_type 10).
  *
  * @property state the new state.
@@ -139,7 +137,7 @@ data class StateChangedAlert(
 }
 
 /**
- * Generated when a finished piece fails its hash check. Ported from
+ * Posted when a piece that was just downloaded does not match its hash. It is downloaded again. Ported from
  * `libtorrent::hash_failed_alert` (alert_type 18).
  *
  * @property pieceIndex the index of the piece that failed.
@@ -160,8 +158,8 @@ data class HashFailedAlert(
 }
 
 /**
- * Posted every time a piece completes downloading and passes the hash check.
- * Ported from `libtorrent::piece_finished_alert` (alert_type 27).
+ * Posted when a piece was downloaded, written and matches its hash. Ported from
+ * `libtorrent::piece_finished_alert` (alert_type 27).
  *
  * @property pieceIndex the index of the piece that finished.
  */
@@ -181,9 +179,8 @@ data class PieceFinishedAlert(
 }
 
 /**
- * Posted when an individual file completes downloading (all overlapping pieces
- * have passed their hash check). Ported from `libtorrent::file_completed_alert`
- * (alert_type 6).
+ * Posted when the last piece of a file was downloaded. A file that a check finds to be complete gets none.
+ * Ported from `libtorrent::file_completed_alert` (alert_type 6).
  *
  * @property index the index of the file that completed.
  */
@@ -203,13 +200,13 @@ data class FileCompletedAlert(
 }
 
 /**
- * Generated when the storage fails to read or write a file; the torrent is
- * paused. Ported from `libtorrent::file_error_alert` (alert_type 43).
+ * Posted when the storage fails to read or write. If the torrent has to stop for that, a [TorrentErrorAlert]
+ * follows. Ported from `libtorrent::file_error_alert` (alert_type 43).
  *
  * libtorrent renders `"<name> <operation> (<filename>) error: <message>"`.
  *
- * @property operation the underlying operation name (from `operation_name(op)`).
- * @property filename the file that experienced the error.
+ * @property operation what was going on: `file_read`, `file_write` or `check`.
+ * @property filename the path of the file in the torrent, or empty if that is not known.
  * @property errorMessage the error description.
  */
 data class FileErrorAlert(
@@ -231,8 +228,7 @@ data class FileErrorAlert(
 }
 
 /**
- * Generated when metadata has been fully received and can start downloading.
- * Only fires for torrents that fetch metadata from peers. Ported from
+ * Posted when a peer has sent us the metadata for a magnet link. The torrent is added next. Ported from
  * `libtorrent::metadata_received_alert` (alert_type 45).
  */
 data class MetadataReceivedAlert(
@@ -249,170 +245,20 @@ data class MetadataReceivedAlert(
 }
 
 /**
- * Generated when received metadata fails to match the info-hash (corrupt
- * metadata); libtorrent retries automatically. Ported from
+ * Posted when a magnet link comes to nothing, because no peer had the metadata or because what they sent
+ * makes no torrent. libtorrent posts it for each peer that sends something wrong. Ported from
  * `libtorrent::metadata_failed_alert` (alert_type 44).
  */
 data class MetadataFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
+    val errorMessage: String,
 ) : TorrentAlert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "metadata_failed"
     override val category: Int get() = AlertCategory.error
 
-    override fun message(): String = torrentPrefix() + " invalid metadata received"
+    override fun message(): String = torrentPrefix() + " invalid metadata received: " + errorMessage
 
     companion object { const val ALERT_TYPE: Int = 44 }
-}
-
-/**
- * Generated as a response to `save_resume_data()` once the resume state has been
- * written. Ported from `libtorrent::save_resume_data_alert` (alert_type 37).
- *
- * The application saves [params], and passes them on when it adds the torrent again. This alert is
- * non-discardable.
- *
- * @property params the resume payload describing how to re-add this torrent.
- */
-data class SaveResumeDataAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val params: ResumeSnapshot = ResumeSnapshot(),
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "save_resume_data"
-    override val category: Int get() = AlertCategory.storage
-
-    override fun message(): String = torrentPrefix() + " resume data generated"
-
-    companion object { const val ALERT_TYPE: Int = 37 }
-}
-
-/**
- * Generated instead of [SaveResumeDataAlert] when resume-data generation failed.
- * Ported from `libtorrent::save_resume_data_failed_alert` (alert_type 38).
- *
- * @property errorMessage the description of why resume data was not generated.
- */
-data class SaveResumeDataFailedAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val errorMessage: String,
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "save_resume_data_failed"
-    override val category: Int get() = AlertCategory.storage or AlertCategory.error
-
-    override fun message(): String =
-        torrentPrefix() + " resume data was not generated: " + errorMessage
-
-    companion object { const val ALERT_TYPE: Int = 38 }
-}
-
-/**
- * Posted in response to `read_piece()` once the asynchronous read completes.
- * Ported from `libtorrent::read_piece_alert` (alert_type 5). Non-discardable.
- *
- * On success [buffer] holds the full piece payload and [errorMessage] is `null`;
- * on failure the torrent is paused, [buffer] is `null` and [errorMessage]
- * describes what went wrong. libtorrent renders
- * `<name>: read_piece <piece> successful` or `<name>: read_piece <piece> failed: <error>`.
- *
- * @property pieceIndex the index of the piece that was read.
- * @property buffer the piece data on success, or `null` on failure.
- * @property size the number of bytes read (the piece size on success).
- * @property errorMessage the failure description, or `null` on success.
- */
-data class ReadPieceAlert(
-    override val torrentName: String?,
-    override val torrentId: TorrentId?,
-    val pieceIndex: Int,
-    val buffer: ByteArray? = null,
-    val size: Int = 0,
-    val errorMessage: String? = null,
-) : TorrentAlert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "read_piece"
-    override val category: Int get() = AlertCategory.storage
-
-    override fun message(): String =
-        if (!errorMessage.isNullOrEmpty())
-            torrentPrefix() + ": read_piece " + pieceIndex + " failed: " + errorMessage
-        else
-            torrentPrefix() + ": read_piece " + pieceIndex + " successful"
-
-    // [buffer] is a ByteArray, so override structural equals/hashCode like other
-    // byte-array-carrying data classes in this catalogue.
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is ReadPieceAlert) return false
-        return torrentName == other.torrentName && pieceIndex == other.pieceIndex &&
-            size == other.size && errorMessage == other.errorMessage &&
-            contentEqualsNullable(buffer, other.buffer)
-    }
-
-    override fun hashCode(): Int {
-        var h = torrentName?.hashCode() ?: 0
-        h = 31 * h + pieceIndex
-        h = 31 * h + size
-        h = 31 * h + (errorMessage?.hashCode() ?: 0)
-        h = 31 * h + (buffer?.contentHashCode() ?: 0)
-        return h
-    }
-
-    companion object {
-        const val ALERT_TYPE: Int = 5
-
-        private fun contentEqualsNullable(a: ByteArray?, b: ByteArray?): Boolean =
-            if (a == null || b == null) a === b else a.contentEquals(b)
-    }
-}
-
-/**
- * A minimal snapshot of a torrent's runtime state, the pure-Kotlin stand-in for
- * the slice of `libtorrent::torrent_status` (include/libtorrent/torrent_status.hpp)
- * that [StateUpdateAlert] carries. Only the headline fields clients typically poll
- * are modelled; the full C++ struct has many more.
- *
- * @property infoHash the v1 info-hash identifying the torrent.
- * @property state the torrent's current state.
- * @property progress fraction of wanted data downloaded, 0.0..1.0 (`torrent_status::progress`).
- * @property totalDone bytes of wanted data downloaded and verified (`total_done`).
- * @property downloadRate current payload download rate in bytes/sec (`download_payload_rate`).
- * @property uploadRate current payload upload rate in bytes/sec (`upload_payload_rate`).
- * @property numPeers number of connected peers (`num_peers`).
- * @property numSeeds number of connected peers that are seeds (`num_seeds`).
- */
-data class TorrentStatus(
-    val infoHash: Sha1Hash,
-    val state: AlertTorrentState,
-    val progress: Float = 0f,
-    val totalDone: Long = 0L,
-    val downloadRate: Int = 0,
-    val uploadRate: Int = 0,
-    val numPeers: Int = 0,
-    val numSeeds: Int = 0,
-)
-
-/**
- * Posted in response to `post_torrent_updates()`, carrying the status of every
- * torrent that changed since the last such post. Ported from
- * `libtorrent::state_update_alert` (alert_type 68). Not subject to alert-mask
- * filtering (it is only ever posted on request).
- *
- * libtorrent renders `state updates for <n> torrents`.
- *
- * @property status the changed torrents' status snapshots.
- */
-data class StateUpdateAlert(
-    val status: List<TorrentStatus>,
-) : Alert() {
-    override val type: Int get() = ALERT_TYPE
-    override val what: String get() = "state_update"
-    override val category: Int get() = AlertCategory.status
-
-    override fun message(): String = "state updates for " + status.size + " torrents"
-
-    companion object { const val ALERT_TYPE: Int = 68 }
 }

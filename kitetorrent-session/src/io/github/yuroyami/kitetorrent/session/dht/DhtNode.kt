@@ -123,6 +123,12 @@ class DhtNode(
     /** Seconds since the node was created. */
     private fun now(): Long = started.elapsedNow().inWholeSeconds
 
+    /** Told what other nodes ask us for. Set it before [start]. It must not wait or throw. */
+    internal var onGetPeers: (infoHash: Sha1Hash) -> Unit = {}
+
+    /** Told whom other nodes announce to us. Set it before [start]. It must not wait or throw. */
+    internal var onAnnounce: (infoHash: Sha1Hash, peer: Endpoint) -> Unit = { _, _ -> }
+
     private val job = SupervisorJob(scope.coroutineContext[Job])
     private val confined =
         CoroutineScope(scope.coroutineContext + job + Dispatchers.Default.limitedParallelism(1))
@@ -463,6 +469,7 @@ class DhtNode(
             }
 
             is DhtMessage.Args.GetPeers -> {
+                onGetPeers(a.infoHash)
                 val peers = storage.getPeers(
                     a.infoHash, wantV4 = address.size == 4, now = now(), noseed = a.noseed,
                 )?.peers.orEmpty()
@@ -475,7 +482,10 @@ class DhtNode(
             is DhtMessage.Args.AnnouncePeer -> {
                 if (tokens.verify(a.token, address, a.infoHash)) {
                     val endpoint = Endpoint.of(host, if (a.impliedPort) port else a.port)
-                    if (endpoint != null) storage.announcePeer(a.infoHash, endpoint, now(), a.seed, a.name)
+                    if (endpoint != null) {
+                        storage.announcePeer(a.infoHash, endpoint, now(), a.seed, a.name)
+                        onAnnounce(a.infoHash, endpoint)
+                    }
                     DhtMessage.buildPingResponse(tid, nodeId) // bare {id} ack
                 } else {
                     DhtMessage.buildError(tid, "bad token")

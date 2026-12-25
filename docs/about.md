@@ -46,7 +46,7 @@ These ship today and fail silently. If you are building against KiteTorrent, rea
 These are not defects. They are gaps you may hit, and work that is planned:
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
-- **A partial alert catalogue.** 51 concrete alert classes exist, so some events have no alert you can observe.
+- **Fewer alerts than libtorrent.** [All that there are](alerts.md) are sent, but libtorrent has more.
 - **No CI workflow that runs the tests.**
 
 ## Reporting bugs

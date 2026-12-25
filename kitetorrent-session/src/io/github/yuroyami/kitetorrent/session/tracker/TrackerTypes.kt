@@ -89,6 +89,8 @@ data class AnnounceResponse(
     val peers: List<HostPort>,
     val minInterval: Int = DEFAULT_MIN_INTERVAL,
     val trackerId: String = "",
+    /** What the tracker wants the user to know, although it has accepted the announce. Empty if nothing. */
+    val warning: String = "",
 ) {
     companion object {
         /**

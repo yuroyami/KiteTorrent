@@ -286,19 +286,19 @@ for ((area, record) in engine.failures.value) println("$area: ${record.count} ti
 
 | What fails | `Area` | What else you see |
 |---|---|---|
-| The listen port is taken | `LISTEN` | `start()` or `applySettings()` throws |
+| The listen port is taken | `LISTEN` | `ListenFailedAlert`, and `start()` or `applySettings()` throws |
 | Accepting a connection | `ACCEPT` | nothing, it is tried again |
 | Someone calls and does not get through the handshake | `INBOUND` | nothing |
 | A peer cannot be reached, or fails the handshake | `PEER_CONNECT`, `PEER_HANDSHAKE` | nothing |
 | A peer breaks the rules | `PEER` | `PeerDisconnectedAlert` with the reason |
 | An announce | `TRACKER` | `TrackerErrorAlert` |
-| A scrape | `SCRAPE` | in the `EngineException`, if none answers |
+| A scrape | `SCRAPE` | `ScrapeFailedAlert`, and in the `EngineException` if none answers |
 | A web seed | `WEB_SEED` | `UrlSeedAlert` |
-| The DHT | `DHT` | `status().dht`, and `bootstrapDht()` returns 0 if no router answers |
-| Metadata of a magnet link | `METADATA` | in the `EngineException`, if no peer has it |
+| The DHT | `DHT` | `DhtErrorAlert`, `status().dht`, and `bootstrapDht()` returns 0 if no router answers |
+| Metadata of a magnet link | `METADATA` | `MetadataFailedAlert`, and in the `EngineException` if no peer has it |
 | The router does not map a port | `PORT_MAPPING` | `PortmapErrorAlert`, `status().upnp` and `natPmp` |
 | UDP through the proxy | `PROXY` | `UdpErrorAlert`, `engine.proxyError`, `status().udp` |
-| Files | `STORAGE` | `TorrentErrorAlert` and `session.storageError`, if the torrent has to stop |
+| Files | `STORAGE` | `FileErrorAlert`, and if the torrent has to stop `TorrentErrorAlert` and `session.storageError` |
 
 `FailureKind` says why: a name that does not resolve, TLS, a time limit, a refusal, and so on. `BLOCKED` means that your settings forbid it, and nothing was sent. A coroutine that you cancel has not failed, and is not counted.
 
@@ -471,7 +471,7 @@ The settings model, rate limiter, both transports, the DHT node, both tracker ty
 
 uTP congestion control is in: LEDBAT against a 100 ms target delay, a retransmission timer with exponential backoff, selective ACK both ways, duplicate-ACK fast resend, and packet size probing, covered by `UtpStreamTest`, `UtpManagerTest`, `UtpLedbatTest`, `UtpCongestionTest`, `UtpRetransmitTest`, `UtpFastResendTest` and `UtpFlowControlTest`. Proxies are in: SOCKS5 including UDP ASSOCIATE, SOCKS4/4a and HTTP CONNECT, covered by `Socks5Test`, `Socks5UdpTest`, `Socks4Test`, `HttpProxyTest`, `HttpTrackerProxyTest` and `PrivacyTest`. MSE runs on live connections in both directions with plaintext sniffing on the inbound path, covered by `MseHandshakeTest` and `TwoEngineExchangeTest.twoEnginesExchangeWithEncryptionForced`.
 
-What is not here: there is no threaded disk cache, so writes go straight through to the file handle with no batching. The alert catalogue has 51 concrete classes, so some events have no alert you can observe. The full list of limits is in [About and status](about.md).
+What is not here: there is no threaded disk cache, so writes go straight through to the file handle with no batching. [Alerts](alerts.md) lists what is reported. The full list of limits is in [About and status](about.md).
 
 ## Related
 
