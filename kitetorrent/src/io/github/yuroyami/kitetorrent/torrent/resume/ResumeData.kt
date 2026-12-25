@@ -51,10 +51,10 @@ object ResumeData {
 
     /**
      * The version of what KiteTorrent puts into a file, in `snapshot_version`. Files without one are
-     * from libtorrent, or from KiteTorrent before there was one. In both `paused` says nothing about
-     * what the user wants: libtorrent says so of every torrent that waits, and the old KiteTorrent said
-     * it always. So these are read as not paused. The old KiteTorrent also said that there are no web
-     * seeds when it meant that it does not know.
+     * from libtorrent, or from KiteTorrent before there was one. In those of libtorrent `paused` only
+     * means the user if the torrent takes no turns. In the old ones of KiteTorrent it means nothing, and
+     * neither do the limits on the rates, the trackers, the web seeds and the switches for the DHT, for
+     * peer exchange and for the queue: nothing went by them.
      */
     const val SNAPSHOT_VERSION: Long = 1
 
@@ -160,9 +160,10 @@ object ResumeData {
             d["unfinished"] = up
         }
 
-        // Both are only there if they are known. An empty list says that there are none.
-        snapshot.trackers?.let { tiers -> d["trackers"] = Entry.ListEntry(tiers.mapTo(ArrayList(), ::textList)) }
-        snapshot.webSeeds?.let { d["url-list"] = textList(it) }
+        // Both are only there if they are known. An empty list says that there are none. The metadata does
+        // not include them, so those of the torrent would be lost.
+        (snapshot.trackers ?: torrent?.trackers)?.let { tiers -> d["trackers"] = Entry.ListEntry(tiers.mapTo(ArrayList(), ::textList)) }
+        (snapshot.webSeeds ?: torrent?.webSeeds)?.let { d["url-list"] = textList(it) }
 
         // DHT bootstrap nodes: a list of [host, port] pairs (the `nodes` key, as in
         // write_torrent_file). Emitted only when present so old/empty data is unaffected.
@@ -274,8 +275,10 @@ object ResumeData {
 
         val name = rd.dictFindStringValue("name")
 
-        var infoHashV1 = if (v1Len == Sha1Hash.SIZE) Sha1Hash.of(infoHashBytes!!) else null
-        var infoHashV2 = if (v2Len == Sha256Hash.SIZE) Sha256Hash.of(infoHash2Bytes!!) else null
+        // libtorrent always writes both, and all zeros for the one that the torrent does not have
+        var infoHashV1 = if (v1Len == Sha1Hash.SIZE) Sha1Hash.of(infoHashBytes!!).takeIf { it != Sha1Hash.ZERO } else null
+        var infoHashV2 = if (v2Len == Sha256Hash.SIZE) Sha256Hash.of(infoHash2Bytes!!).takeIf { it != Sha256Hash.ZERO } else null
+        if (infoHashV1 == null && infoHashV2 == null) throw TorrentException(LibtorrentError.MISSING_INFO_HASH)
 
         // an embedded info dict: verify it matches the declared hash(es) before adopting
         // it, exactly like read_resume_data.
@@ -328,20 +331,29 @@ object ResumeData {
         )
 
         fun isSet(key: String, default: Boolean = false) = rd.dictFindIntValue(key, if (default) 1 else 0) != 0L
+        // Before there were versions, KiteTorrent wrote this and libtorrent never did. Those files have
+        // options in them that nothing went by at the time, and that must not begin to count now.
+        val isOldOwn = snapshotVersion == 0L && rd.dictFind("complete_sent").isValid
+        val maxUploads = rd.dictFindIntValue("max_uploads", -1)
         val options = TorrentRuntimeOptions(
             maxConnections = rd.intFrom("max_connections", 0).takeIf { it > 0 },
-            maxUploads = rd.intFrom("max_uploads", 0).let { if (it == 0) null else if (it >= UNLIMITED) TorrentRuntimeOptions.NO_LIMIT else it },
-            uploadLimit = rd.intFrom("upload_rate_limit", 0),
-            downloadLimit = rd.intFrom("download_rate_limit", 0),
+            maxUploads = when {
+                maxUploads < 0 || maxUploads == 0L && snapshotVersion == 0L -> null
+                maxUploads >= UNLIMITED -> TorrentRuntimeOptions.NO_LIMIT
+                else -> maxUploads.toInt()
+            },
+            uploadLimit = if (isOldOwn) 0 else rd.intFrom("upload_rate_limit", 0),
+            downloadLimit = if (isOldOwn) 0 else rd.intFrom("download_rate_limit", 0),
             sequentialDownload = isSet("sequential_download"),
             superSeeding = isSet("super_seeding"),
-            useDht = !isSet("disable_dht"),
-            usePeerExchange = !isSet("disable_pex"),
-            isAutoManaged = isSet("auto_managed", default = true),
+            useDht = isOldOwn || !isSet("disable_dht"),
+            usePeerExchange = isOldOwn || !isSet("disable_pex"),
+            isAutoManaged = isOldOwn || isSet("auto_managed", default = true),
             shareRatioLimit = rd.intFrom("share_ratio_limit", 0),
             seedTimeLimitSeconds = rd.intFrom("seed_time_limit", 0),
         )
-        val isPaused = snapshotVersion > 0 && isSet("paused")
+        // libtorrent also pauses those that wait for their turn, and the user only one that takes no turns
+        val isPaused = isSet("paused") && (snapshotVersion > 0 || !options.isAutoManaged)
 
         // What would change what the torrent does, and what nobody here would do.
         val unsupported = ArrayList<String>()
@@ -373,8 +385,8 @@ object ResumeData {
         }
 
         val trackersNode = rd.dictFindList("trackers")
-        val trackers = if (!trackersNode.isValid) null else List(trackersNode.listSize()) { textsOf(trackersNode.listAt(it)) }.filter { it.isNotEmpty() }
-        val webSeeds = rd.dictFindList("url-list").takeIf { it.isValid }?.let(::textsOf)?.takeIf { snapshotVersion > 0 || it.isNotEmpty() }
+        val trackers = if (!trackersNode.isValid || isOldOwn) null else List(trackersNode.listSize()) { textsOf(trackersNode.listAt(it)) }.filter { it.isNotEmpty() }
+        val webSeeds = rd.dictFindList("url-list").takeIf { it.isValid }?.let(::textsOf)?.takeIf { snapshotVersion > 0 || !isOldOwn && it.isNotEmpty() }
 
         // pieces bitmask
         var havePieces = Bitfield()

@@ -1,17 +1,22 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.bencode.Bdecode
+import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
+import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.Endpoint
@@ -21,6 +26,7 @@ import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import java.io.File
 import java.lang.reflect.Modifier
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -259,6 +265,7 @@ class AddSpecTest {
         assertFailsWith<IllegalArgumentException> { spec.copy(filePriorities = listOf(1)) }
         assertFailsWith<IllegalArgumentException> { spec.copy(filePriorities = listOf(1, 8)) }
         assertFailsWith<IllegalArgumentException> { spec.copy(renamedFiles = mapOf(2 to "x")) }
+        assertFailsWith<IllegalArgumentException> { spec.copy(renamedFiles = mapOf(0 to "../x")) }
         engine.close()
     }
 
@@ -287,11 +294,156 @@ class AddSpecTest {
         assertEquals(mapOf(0 to "t/b", 1 to "t/a"), session.saveResumeData().renamedFiles)
         assertContentEquals(data.copyOf(65536), File(dir, "t/b").readBytes())
         engine.close()
-        for (names in listOf(mapOf(0 to "../x"), mapOf(0 to "t/b"))) {
+        for (names in listOf(mapOf(0 to "../x"), mapOf(0 to "t/b"), mapOf(0 to "x", 1 to "x/y"), mapOf(0 to "x/y/z", 1 to "x"))) {
             val disk = FileDiskIo(torrent.storage, dir.path)
             assertFailsWith<Exception> { disk.restoreNames(names) }
             assertEquals(emptyMap(), disk.renamedFiles())
         }
+    }
+
+    /** The storage is in use, so it has to move the files, and that can fail. */
+    @Test
+    fun resumeDataIsTakenOverWholeOrNotAtAll() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        val session = engine.addTorrent(TorrentAddSpec(torrent, { FileDiskIo(it.storage, dir.path) }, isPaused = true))
+        ScriptedPeer.fill(session.disk, torrent, data)
+        session.recheck()
+        val before = session.saveResumeData()
+        val other = before.copy(
+            options = options, trackers = listOf(listOf("http://127.0.0.1:1/new")), webSeeds = listOf("http://127.0.0.1:1/new"), filePriorities = listOf(1, 0),
+            history = history,
+        )
+        File(dir, "busy").writeText("somebody else's")
+        // the second name is taken, and two that change places are too much
+        for (names in listOf(mapOf(0 to "new", 1 to "busy"), mapOf(0 to "t/b", 1 to "t/a"))) {
+            assertFailsWith<StorageCollisionException> { session.applyResumeData(other.copy(renamedFiles = names)) }
+            assertEquals(before, session.saveResumeData())
+            assertEquals(setOf("t/a", "t/b", "busy"), dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet())
+        }
+        session.applyResumeData(before.copy(renamedFiles = mapOf(0 to "x", 1 to "y/z")))
+        assertEquals(setOf("x", "y/z", "busy"), dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet())
+        engine.removeTorrent(session)
+
+        // these files are there from an earlier run, and nothing is at the other place
+        val again = engine.addTorrent(TorrentAddSpec(torrent, { FileDiskIo(it.storage, dir.path) }, isPaused = true))
+        assertEquals(0, again.numHave())
+        again.recheck()
+        again.applyResumeData(before.copy(renamedFiles = mapOf(0 to "x", 1 to "y/z")), ResumeCheck.EVERYTHING)
+        assertEquals(torrent.numPieces, again.numHave())
+        // null is what the torrent says, for trackers as well as for web seeds
+        again.applyResumeData(ResumeSnapshot(torrent, trackers = listOf(listOf("http://127.0.0.1:1/x"))))
+        again.applyResumeData(ResumeSnapshot(torrent))
+        assertEquals(torrent.trackers, again.saveResumeData().trackers)
+        engine.close()
+    }
+
+    /** What the guide says about saving and going on. */
+    @Test
+    fun aDownloadGoesOnInTheNextRun() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val one = engine(scope)
+        val session = one.addTorrent(torrent, FileDiskIo(torrent.storage, dir.path))
+        val removed = one.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)) as RemoveTorrentResult.Removed
+        val bytes = ResumeData.write(removed.resumeData!!)
+        one.close()
+
+        val restored = ResumeData.read(bytes)
+        val two = engine(scope)
+        val again = two.addTorrent(restored.torrent!!, FileDiskIo(restored.torrent!!.storage, dir.path), restored)
+        again.connect(listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort)))
+        until("the rest of it") { again.isSeeding() }
+        two.close()
+        seeder.close()
+    }
+
+    @Test
+    fun aFullDiskIsNotAPauseOfTheUser() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val engine = engine(scope)
+        val inner = memory(torrent)
+        val full = object : DiskIo by inner {
+            override suspend fun write(piece: Int, offset: Int, data: ByteArray) = throw java.io.IOException("No space left on device")
+        }
+        val session = engine.addTorrent(TorrentAddSpec(torrent, { full }, peers = listOf(PeerEndpoint("127.0.0.1", seeder.boundListenPort))))
+        until("the failure") { session.state == TorrentState.PAUSED }
+        assertFalse(session.saveResumeData().isPaused)
+        val removed = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)) as RemoveTorrentResult.Removed
+        assertFalse(removed.resumeData!!.isPaused)
+        engine.close()
+        seeder.close()
+    }
+
+    @Test
+    fun nodesThatAreGoneDoNotDelayTheSearch() = engineTest { scope ->
+        UdpSink.dhtNode().use { node -> UdpSink { null }.use { gone ->
+            val torrent = torrent()
+            val engine = engine(scope, dht = true)
+            val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
+            val nodes = List(20) { "127.0.0.1" to gone.port } + ("127.0.0.1" to node.port)
+            val start = System.nanoTime()
+            engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = nodes))
+            until("the search") { node.received.any { hash in String(it.data, Charsets.ISO_8859_1) } }
+            assertTrue(System.nanoTime() - start < 3_000_000_000, "a node that is gone takes 15 s")
+            engine.close()
+        } }
+    }
+
+    @Test
+    fun aSearchThatIsNotWantedAnyMoreDoesNotAnnounce() = engineTest { scope ->
+        val gate = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        val node = UdpSink { query ->
+            val message = Bdecode.decodeExact(query).node
+            if (message.dictFindStringValue("q") == "get_peers") {
+                asked.countDown()
+                gate.await()
+            }
+            Bencode.encode(Entry.dict().apply {
+                this["r"] = Entry.dict().apply { this["id"] = Entry.of(ByteArray(20) { 5 }); this["token"] = Entry.of(byteArrayOf(1, 2, 3)) }
+                this["t"] = Entry.of(message.dictFindStringBytes("t")!!)
+                this["y"] = Entry.of("r")
+            })
+        }
+        node.use {
+            val engine = engine(scope, dht = true)
+            engine.bootstrapDht(listOf("127.0.0.1" to node.port))
+            val torrent = torrent()
+            val session = engine.addTorrent(torrent, memory(torrent))
+            asked.await()
+            session.updateOptions { it.copy(useDht = false) }
+            gate.countDown()
+            delay(1_000)
+            assertFalse(node.received.any { "announce_peer" in String(it.data, Charsets.ISO_8859_1) })
+            engine.close()
+        }
+    }
+
+    @Test
+    fun whatAMagnetLinkSaysIsUsed() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val engine = engine(scope)
+        val magnet = MagnetUri.parseMagnetUri(
+            "magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&x.pe=127.0.0.1:${seeder.boundListenPort}&ws=http%3A%2F%2F127.0.0.1%3A1%2Fseed&dht=127.0.0.1:1&so=1",
+        )
+        val session = engine.addMagnet(magnet, configure = { it.copy(isPaused = true, options = TorrentRuntimeOptions(uploadLimit = 5000)) }) { memory(it) }
+        assertEquals(TorrentState.PAUSED, session.state)
+        assertEquals(5000, session.options.uploadLimit)
+        val saved = session.saveResumeData()
+        assertEquals(listOf(0, 4), saved.filePriorities)
+        assertEquals(listOf("http://127.0.0.1:1/seed"), saved.webSeeds)
+        assertEquals(listOf("127.0.0.1" to 1), saved.dhtNodes)
+        assertEquals(listOf(seeder.boundListenPort), saved.peers.map { it.port })
+        session.resume()
+        until("the second file") { session.isFinished() }
+        engine.close()
+        seeder.close()
     }
 
     @Test

@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
+import io.github.yuroyami.kitetorrent.torrent.RelativePath
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
@@ -15,7 +16,8 @@ import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
  * its usual value. So this has the last word.
  *
  * @property storage makes the storage. It is called once, and only if the torrent is really added. From
- *   then on the torrent owns the result, and closes it.
+ *   then on the torrent owns the result, and closes it. No other torrent can be added or removed
+ *   meanwhile, so do nothing slow in there.
  * @property resume the state of an earlier run.
  * @property resumeCheck how much of [resume] to believe.
  * @property options what can also be changed later, with [TorrentSession.updateOptions].
@@ -52,6 +54,7 @@ data class TorrentAddSpec(
             for (priority in filePriorities) require(priority in 0..7) { "priority $priority is outside 0..7" }
         }
         for (index in renamedFiles.orEmpty().keys) require(index in 0 until torrent.numFiles) { "there is no file $index" }
+        for (name in renamedFiles.orEmpty().values) require(RelativePath.ofOrNull(name) != null) { "'$name' is not a path below the directory of the storage" }
     }
 
     /** All that a session begins with, in one place. */

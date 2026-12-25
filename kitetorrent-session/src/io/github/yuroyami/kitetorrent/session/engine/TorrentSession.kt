@@ -122,10 +122,11 @@ internal data class EngineLinks(
     val advertisedPort: (() -> Int)? = null,
     /** The UDP port of the DHT node, or 0 when there is none. */
     val dhtPort: () -> Int = { 0 },
-    /** Looks for peers in the DHT and announces there. Called whenever the torrent becomes active. */
-    val searchDht: suspend () -> Unit = {},
-    /** Tells the DHT about nodes, given as host and port. */
-    val addDhtNodes: suspend (List<Pair<String, Int>>) -> Unit = {},
+    /**
+     * Tells the DHT about nodes, given as host and port, looks for peers there and announces. Called
+     * whenever the torrent becomes active.
+     */
+    val searchDht: suspend (List<Pair<String, Int>>) -> Unit = {},
     /** It may be somebody else's turn to run now. */
     val queueChanged: () -> Unit = {},
     /** Gets every alert of the torrent. This and the two below are for the engine alone, and must not throw or wait. */
@@ -234,7 +235,7 @@ enum class TorrentState {
  * What an observer gets is a value or a copy, and it gets it after the change is complete. It runs in
  * its own coroutine, so it can call whatever it likes on the torrent, and nothing here waits for it.
  */
-class TorrentSession(
+class TorrentSession internal constructor(
     val torrent: TorrentInfo,
     val disk: DiskIo,
     private val network: NetworkRuntime,
@@ -503,7 +504,7 @@ class TorrentSession(
     private val hashFails = HashMap<String, Int>()
 
     /** Hosts that sent too much corrupt data. No connection to or from them is made. */
-    private val bannedHosts = HashSet<String>()
+    private val bannedHosts = LinkedHashSet<String>()
 
     /** What the torrent has been through in earlier runs, and in this one up to now. Guarded by [lock]. */
     private val past = TorrentPast()
@@ -665,10 +666,9 @@ class TorrentSession(
         } while (options !== now) // somebody else was faster, and must not be undone
     }
 
-    /** Look for peers in the DHT, after we have told it of the nodes that we know. */
+    /** Look for peers in the DHT, which hears of the nodes that we know. */
     private suspend fun searchDht() {
-        links.addDhtNodes(dhtNodes)
-        links.searchDht()
+        links.searchDht(dhtNodes)
     }
 
     // --- lifecycle ---------------------------------------------------------------
@@ -703,10 +703,18 @@ class TorrentSession(
     private suspend fun adoptOwnResumeDataLocked() {
         if (resumeAdopted) return
         resumeAdopted = true
-        resumeData?.let { adoptResumeData(it, resumeCheck) }
+        try {
+            resumeData?.let { adoptResumeData(it, resumeCheck) }
+        } catch (e: Throwable) {
+            adoptionFailed = true
+            throw e
+        }
     }
 
     private var resumeAdopted = false
+
+    /** What [resumeData] says could not be taken over, and has to be kept as it is. */
+    private var adoptionFailed = false
 
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
@@ -753,7 +761,8 @@ class TorrentSession(
      * saved. The others are hashed first, and with [ResumeCheck.EVERYTHING] that is all of them. Blocks of an
      * unfinished piece need no such care, because the piece is hashed once it is complete.
      *
-     * This returns when all of that is done. As with [recheck], the connections are closed meanwhile.
+     * This returns when all of that is done. As with [recheck], the connections are closed meanwhile. If
+     * the files cannot get the names that it says, this throws and nothing has changed.
      *
      * @throws IllegalArgumentException if [atp] belongs to another torrent.
      * @throws UnsupportedResumeException if it asks for something that we cannot do.
@@ -762,11 +771,12 @@ class TorrentSession(
         requireOurs(torrent, atp)
         checkAnew {
             val cutShort = !checked && (started || checkOwed)
-            resumeAdopted = true
-            val before = optionsNow.getAndUpdate { atp.options }
-            announcing.withLock { lock.withLock { adoptPolicyLocked(atp) } }
-            optionsChanged(before)
-            adoptResumeData(atp, check)
+            adoptResumeData(atp, check) {
+                resumeAdopted = true
+                val before = optionsNow.getAndUpdate { atp.options }
+                announcing.withLock { lock.withLock { adoptPolicyLocked(atp) } }
+                optionsChanged(before)
+            }
             if (cutShort) unchecked = null // then the check looks at everything that it would have
         }
     }
@@ -776,13 +786,13 @@ class TorrentSession(
      * [lock], with nothing running.
      */
     private fun adoptPolicyLocked(atp: ResumeSnapshot) {
-        atp.trackers?.let { urls ->
-            // one that we know already keeps what we know of it
-            val known = tiers.flatten().associateBy { it.url }
-            tiers = urls.mapIndexed { tier, inTier -> inTier.distinct().map { known[it]?.takeIf { entry -> entry.tier == tier } ?: AnnounceEntry(it, tier) } }
+        // one that we know already keeps what we know of it
+        val known = tiers.flatten().associateBy { it.url }
+        tiers = (atp.trackers ?: torrent.trackers).mapIndexed { tier, inTier ->
+            inTier.distinct().map { known[it]?.takeIf { entry -> entry.tier == tier } ?: AnnounceEntry(it, tier) }
         }
         webSeeds = atp.webSeeds ?: torrent.webSeeds
-        dhtNodes = (torrent.dhtNodes + atp.dhtNodes).distinct().take(MAX_DHT_NODES)
+        dhtNodes = (atp.dhtNodes + torrent.dhtNodes).distinct().take(MAX_DHT_NODES)
         labels = atp.name.ifEmpty { torrent.name } to atp.savePath
         for (peer in atp.bannedPeers) bannedHosts += identityOf(addressLiteral(peer.address.bytes))
         past.takeOver(atp.history)
@@ -797,8 +807,11 @@ class TorrentSession(
         return BooleanArray(files.size) { !files[it].isPadFile && (now[it].isEmpty() || now[it] != then.getOrNull(it)) }
     }
 
-    /** Take over what [atp] says. This looks at the files, but does not read them, so a queued torrent can do it too. */
-    private suspend fun adoptResumeData(atp: ResumeSnapshot, check: ResumeCheck) = priorityChanges.withLock {
+    /**
+     * Take over what [atp] says. This looks at the files, but does not read them, so a queued torrent can do
+     * it too. [andPolicy] runs when nothing can fail any more.
+     */
+    private suspend fun adoptResumeData(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit = {}) = priorityChanges.withLock {
         if (atp.renamedFiles.isNotEmpty()) disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
         atp.torrent?.let { info ->
             treeLock.withLock {
@@ -815,6 +828,7 @@ class TorrentSession(
         val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
         val doubted = Bitfield(numPieces)
         if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
+        andPolicy()
         lock.withLock {
             val hp = atp.havePieces
             val have = verified.copy()
@@ -858,6 +872,9 @@ class TorrentSession(
         await(atp.peers.filter { it.port != 0 }.map { Dial(PeerEndpoint(addressLiteral(it.address.bytes), it.port), discovered = false) })
     }
 
+    /** It can also have paused because it waits for its turn, or because of its storage. */
+    private val pausedByUser: Boolean get() = paused && !isQueued && storageError == null
+
     /**
      * Capture the current piece state as fast-resume [ResumeSnapshot]. This is the port
      * of `save_resume_data` / `write_resume_data`. The result round-trips through
@@ -871,20 +888,23 @@ class TorrentSession(
      */
     suspend fun saveResumeData(savePath: String? = null): ResumeSnapshot {
         requireOpen()
-        return resumeDataNow(savePath, isPaused = paused && !isQueued).also { requireOpen() }
+        return resumeDataNow(savePath, isPaused = pausedByUser).also { requireOpen() }
     }
 
     private suspend fun resumeDataNow(savePath: String?, isPaused: Boolean): ResumeSnapshot {
         // Before the pieces: what is written in between then looks like a change, and not the other way round.
-        val fingerprints = try {
-            disk.fingerprints().orEmpty().toMutableList()
+        val fingerprints = ArrayList<String>()
+        var names = emptyMap<Int, String>()
+        var isKnown = true
+        try {
+            names = disk.renamedFiles()
+            fingerprints += disk.fingerprints().orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             links.failures.record(Area.STORAGE, e)
-            mutableListOf() // without them everything is hashed
+            isKnown = false // then everything has to be hashed
         }
-        val names = disk.renamedFiles()
         // Everything else waits for the lock, so what is copied here is small, and the rest comes after it.
         val haveBf: Bitfield
         val unfinished: Map<Int, Bitfield>
@@ -895,7 +915,7 @@ class TorrentSession(
         val banned: List<String>
         lock.withLock {
             // Without a look at the files we know nothing. To say that there is nothing would be wrong.
-            val known = checked || unchecked != null
+            val known = isKnown && (checked || unchecked != null)
             haveBf = if (known) have.copy().also { for (piece in claimed) it.setBit(piece) } else Bitfield()
             // nobody has looked at these yet, so they must not be believed the next time either
             if (claimed.isNotEmpty()) for (file in fingerprints.indices) if (changedFiles[file]) fingerprints[file] = ""
@@ -905,7 +925,7 @@ class TorrentSession(
             // With those that will be called when it goes on. While it is paused that is all of them.
             reachable = (peers.values.mapNotNull { it.reachable } + called.keys + waiting.value.map { it.peer }).distinct().take(MAX_SAVED_PEERS)
             history = historyLocked()
-            banned = bannedHosts.take(MAX_SAVED_PEERS)
+            banned = bannedHosts.toList().takeLast(MAX_SAVED_PEERS)
         }
         // for warm reconnect on next run
         val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
@@ -1319,7 +1339,7 @@ class TorrentSession(
     /** Hold [transitions]. */
     private suspend fun endLocked(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
         if (closed) return null
-        val wasPaused = paused && !isQueued
+        val wasPaused = pausedByUser
         closed = true
         isQueued = false
         lock.withLock { paused = true }
@@ -1336,16 +1356,18 @@ class TorrentSession(
         put { disk.flush() }
         // It may never have started, and then all we know is in what it was given.
         if (options.saveResumeData) put { adoptOwnResumeDataLocked() }
-        var resumeData = if (options.saveResumeData) resumeDataNow(null, wasPaused) else null
+        // If that has failed, nothing was done with the files, and what it was given is still the best we know.
+        val isAsGiven = adoptionFailed && !checked
+        var saved = if (!options.saveResumeData) null else if (isAsGiven) resumeData else resumeDataNow(null, wasPaused)
         put { disk.close() }
         // Nobody knows what has reached the disk, so all of it has to be hashed the next time.
-        if (failures.isNotEmpty()) resumeData = resumeData?.copy(fileFingerprints = emptyList())
+        if (failures.isNotEmpty() && !isAsGiven) saved = saved?.copy(havePieces = Bitfield(), unfinishedPieces = emptyMap(), fileFingerprints = emptyList())
         waiting.value = emptyList()
         ended = true
         alert(TorrentRemovedAlert(torrent.name, id)) // whoever sees the state may add it again at once
         publishState()
         checkDone?.complete(Unit)
-        return RemoveTorrentResult.Removed(id, resumeData, failures)
+        return RemoveTorrentResult.Removed(id, saved, failures)
     }
 
     /** Run [block] as a part of what this torrent does. It is cut short when that ends, and left out if it is paused. */

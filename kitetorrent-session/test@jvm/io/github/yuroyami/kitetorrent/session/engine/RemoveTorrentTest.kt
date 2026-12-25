@@ -256,7 +256,7 @@ class RemoveTorrentTest {
             override suspend fun flush() = throw IOException("the disk is full")
         })
         val saved = assertIs<RemoveTorrentResult.Removed>(engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true))).resumeData!!
-        assertEquals(torrent.numPieces, saved.havePieces.count())
+        assertTrue(saved.havePieces.isEmpty()) // which means that nobody knows
         val hashed = ConcurrentHashMap.newKeySet<Int>()
         val again = FileDiskIo(torrent.storage, dir.path)
         engine.addTorrent(torrent, object : DiskIo by again {
@@ -375,6 +375,37 @@ class RemoveTorrentTest {
         assertEquals(12_345, data.history.totalUploaded)
         assertTrue(data.completeSent)
         network.close()
+    }
+
+    @Test
+    fun whatCouldNotBeTakenOverIsReturnedAsItWas() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val saved = ResumeSnapshot(torrent, havePieces = Bitfield(torrent.numPieces, true), renamedFiles = mapOf(0 to "elsewhere"), filePriorities = listOf(2))
+        val inner = full(torrent)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val session = TorrentSession(torrent, object : DiskIo by inner {
+            override suspend fun restoreNames(names: Map<Int, String>) = throw IOException("not now")
+        }, network, scope, listenPort = 0, resumeData = saved)
+        val removed = session.end(RemoveTorrentOptions(saveResumeData = true))!!
+        assertEquals(saved, removed.resumeData)
+        assertEquals(1, removed.failures.size)
+        network.close()
+    }
+
+    @Test
+    fun aStorageThatDoesNotKnowItsNamesIsClosedAllTheSame() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val spy = SpyDisk(torrent)
+        val session = engine.addTorrent(torrent, object : DiskIo by spy {
+            override suspend fun renamedFiles(): Map<Int, String> = throw IOException("gone")
+        })
+        val removed = assertIs<RemoveTorrentResult.Removed>(engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)))
+        assertTrue(removed.resumeData!!.havePieces.isEmpty())
+        assertEquals(1, spy.closes.get())
+        assertEquals(TorrentState.CLOSED, session.state)
+        engine.close()
     }
 
     @Test

@@ -402,9 +402,8 @@ class FileDiskIo internal constructor(
 
     override suspend fun restoreNames(names: Map<Int, String>) {
         for (file in names.keys) require(file in storage.files.indices) { "file index $file out of range" }
-        val restored = exclusively {
+        exclusively {
             if (closed) throw StorageClosedException()
-            if (ready) return@exclusively false
             load()
             val new = paths.copyOf()
             for ((file, name) in names) new[file] = name
@@ -413,10 +412,33 @@ class FileDiskIo internal constructor(
                 val at = root.locate(name)
                 if (!taken.add(name)) throw StorageCollisionException(at)
             }
+            // a file cannot be a directory of another one as well
+            for (name in new) {
+                var above = name.substringBeforeLast('/', "")
+                while (above.isNotEmpty()) {
+                    if (above in taken) throw StorageCollisionException(root.locate(above))
+                    above = above.substringBeforeLast('/', "")
+                }
+            }
+            if (ready) moveToNames(new)
             new.copyInto(paths)
-            true
         }
-        if (!restored) for ((file, name) in names) rename(file, name)
+    }
+
+    /** Move what is there to the names in [new], all or nothing. */
+    private suspend fun moveToNames(new: Array<String>) {
+        val changed = paths.indices.filter { paths[it] != new[it] && !storage.files[it].isPadFile }
+        val moves = ArrayList<Pair<String, String>>()
+        for (file in changed) {
+            val from = root.locate(paths[file])
+            val to = root.locate(new[file])
+            // If only the new one is there, it is ours from an earlier run.
+            if (existsFile(from)) moves += from to to else if (!existsFile(to)) mover(root).checkFree(to)
+        }
+        for ((_, to) in moves) mover(root).checkFree(to)
+        for (file in changed) pool.close(file)
+        mover(root).run(moves)
+        removeEmptyDirectories(root, changed.map { paths[it] })
     }
 
     override suspend fun renamedFiles(): Map<Int, String> = exclusively {

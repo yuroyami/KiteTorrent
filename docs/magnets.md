@@ -116,7 +116,7 @@ scope.launch {
 
 ### Supplying your own peers
 
-If you have already discovered peers (from your own tracker logic, a cached peer list, or the magnet's embedded `x.pe=` peers), pass them to the explicit overload and skip the engine's discovery:
+If you have already discovered peers (from your own tracker logic or a cached peer list), pass them to the explicit overload and skip the engine's discovery:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.tracker.PeerEndpoint
@@ -133,11 +133,24 @@ val session = engine.addMagnet(magnet, peers) { torrent ->
 
 Peers are `PeerEndpoint(host, port)` from the session module. The engine tries each peer in turn, fetches the metadata from the first one that cooperates, then connects to the whole list to download the data.
 
+## Choosing options before it starts
+
+The torrent begins with the web seeds (`ws=`), the DHT nodes (`dht=`) and the choice of files (`so=`) of the link. To begin with something else, change the `TorrentAddSpec` in `configure`. It is in force before the torrent does anything:
+
+```kotlin
+val session = engine.addMagnet(
+    magnet,
+    configure = { it.copy(isPaused = true, options = TorrentRuntimeOptions(uploadLimit = 100_000)) },
+) { torrent -> FileDiskIo(torrent.storage, "/downloads") }
+```
+
+The search for the metadata comes before that. It asks the trackers of the link and the DHT for peers.
+
 ## How the metadata fetch works
 
 When you call `addMagnet`, the engine performs these steps, all driven by the info-hash the magnet carries:
 
-1. **Find peers.** The convenience overload calls `discoverPeers`, which unions a DHT `get_peers` lookup (when the DHT is up) with announces to the magnet's trackers. The explicit overload uses the peers you provide.
+1. **Find peers.** The convenience overload calls `discoverPeers`, which unions a DHT `get_peers` lookup (when the DHT is up) with announces to the magnet's trackers and the `x.pe=` peers in the link. The explicit overload uses the peers you provide.
 2. **Fetch metadata.** The engine opens a peer connection, completes the BitTorrent handshake with the extension bit set, exchanges an extended handshake (BEP-10), and requests the info dictionary in pieces via `ut_metadata` (BEP-9). It verifies the assembled bytes against the magnet's info-hash before trusting them.
 3. **Build the torrent.** The verified info section is spliced verbatim into a bencoded dictionary (preserving the info-hash exactly), the magnet's trackers are attached, and `TorrentInfo.parse` produces the `TorrentInfo` your factory then receives.
 4. **Download.** The engine connects to the peer set and runs the normal rarest-first download pipeline: request blocks, write to disk, hash-verify each piece, and announce `have`.

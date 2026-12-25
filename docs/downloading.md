@@ -264,10 +264,10 @@ With `full = true` it reads every piece, also the ones of which nothing seems to
 To persist and restore progress, save the session's resume data and feed it back on the next launch:
 
 ```kotlin
-// before closing: capture progress, priorities, and peer state. Pause first, because what is
-// written after the save looks like a file that somebody changed, and is hashed again.
-session.pause()
-val bytes = ResumeData.write(session.saveResumeData())   // store these yourself
+// before closing: take the torrent out, and get its progress, priorities and peers of that moment
+val removed = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true))
+val resume = (removed as RemoveTorrentResult.Removed).resumeData!!
+val bytes = ResumeData.write(resume)   // store these yourself
 
 // next launch: read them and resume
 val restored = ResumeData.read(bytes)
@@ -275,12 +275,15 @@ val torrent = restored.torrent!!   // the torrent is in there too
 val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/downloads"), resume = restored)
 ```
 
+`session.saveResumeData()` returns the same while the torrent runs, which is good for a copy now and then in case the app crashes. What is written to a file after that looks like a change of the file, and is hashed again. If you pause the torrent before you save, that is saved too, and it waits for a `resume()` in the next run. Pass `isPaused = false` in a `TorrentAddSpec` if you do not want that.
+
 A `ResumeSnapshot` is everything a torrent needs to go on as if it had never stopped: its pieces and the blocks of unfinished ones, priorities, renamed files, trackers, web seeds, DHT nodes, known and banned peers, the options, whether it was paused, and its totals and times. For a v2 magnet link it also has the piece hashes that came from peers. What a `TorrentAddSpec` says itself counts more than what is in its `resume`.
 
-The bytes are in libtorrent's format, and files of libtorrent can be read too. Three things about them:
+The bytes are in libtorrent's format, and files of libtorrent can be read too. Some things about them:
 
 - libtorrent has features that KiteTorrent has not, such as `seed_mode`, `upload_mode` or a full allocation. If a file asks for one of these, its name is in `unsupported`, and `addTorrent` throws an `UnsupportedResumeException`. To go on without it, pass `resume.copy(unsupported = emptyList())`.
-- Files that KiteTorrent has written have a `snapshot_version`. In files without one, from libtorrent or from KiteTorrent before this, `paused` is ignored, because it says so of nearly every torrent. All other options in them count. Older versions of KiteTorrent ignored the rate limits, the trackers, the web seeds, the peers, the renamed files and the switches for the DHT and peer exchange in a file.
+- Files that KiteTorrent has written have a `snapshot_version`. In files of libtorrent, `paused` counts only for a torrent that takes no turns (`auto_managed` is 0), because libtorrent also pauses those that wait for theirs.
+- Files of KiteTorrent from before there was a `snapshot_version` have options in them that no version went by: the rate limits, the trackers, the web seeds, `paused`, and the switches for the DHT, peer exchange and the queue. They still do not count. To use the trackers of the torrent, add it from its `.torrent` file, or pass `trackers`.
 - A file from a newer version is refused.
 
 `ResumeData.read` throws a `TorrentException` if the progress, priorities or names cannot belong to the torrent, and a `BdecodeException` or `TorrentException` if the bytes are damaged. Then add the torrent without resume data, and the files are checked.
