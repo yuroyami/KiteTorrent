@@ -123,6 +123,7 @@ class UtpSocketManagerTest {
             val slow = SlowReceiver(network, gate)
             val manager = UtpSocketManager(slow, scope)
             val dht = manager.dhtTransport()
+            manager.onIncomingConnection = {}
             network.deliver(packet, "10.0.0.9", 7)
             manager.start()
             slow.read.await()
@@ -185,6 +186,11 @@ class UtpSocketManagerTest {
         b.send(ByteArray(4), "127.0.0.1", a.localPort)
         val came = withTimeoutOrNull(1000) { a.receiveWith { way.also { way = "new"; a.goDirect() } } }
         assertNotEquals("new", came?.second, "it came before the new way was open")
+
+        // the way closes after the question, and before the look at it
+        a.goDirect()
+        b.send(ByteArray(4), "127.0.0.1", a.localPort)
+        assertNull(withTimeoutOrNull(1000) { a.receiveWith { a.block() } }, "it came a way that is closed by now")
         a.close()
         b.close()
     }

@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -410,6 +411,46 @@ class RemoveTorrentTest {
         assertEquals(torrent.numPieces, now.havePieces.count())
         val atTheEnd = session.end(RemoveTorrentOptions(saveResumeData = true))!!.resumeData!!
         assertEquals("/new" to mapOf(0 to "other"), atTheEnd.savePath to atTheEnd.renamedFiles)
+        network.close()
+    }
+
+    @Test
+    fun aFileThatWasRenamedInTheLastRunCanBeMovedBeforeTheStart() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val changes = listOf<suspend (TorrentSession, String) -> Unit>(
+            { _, _ -> },
+            { session, _ -> session.renameFile(0, "third") },
+            { session, _ -> session.renameFile(0, torrent.files[0].path) },
+            { session, new -> session.moveStorage(new) },
+        )
+        for ((n, change) in changes.withIndex()) {
+            val folder = temporaryFolder()
+            val old = File(folder, "old").path
+            val before = FileDiskIo(torrent.storage, old)
+            ScriptedPeer.fill(before, torrent, data)
+            before.rename(0, "other")
+            val given = ResumeSnapshot(
+                torrent, havePieces = Bitfield(torrent.numPieces, true), renamedFiles = mapOf(0 to "other"), savePath = old, fileFingerprints = before.fingerprints(),
+            )
+            before.close()
+
+            val session = TorrentSession(torrent, FileDiskIo(torrent.storage, old), network, scope, listenPort = 0, resumeData = given)
+            change(session, File(folder, "new").path)
+            val saved = session.saveResumeData()
+            val names = session.renamedFiles()
+            session.start()
+            assertEquals(names, session.renamedFiles(), "the start has undone change $n")
+            session.end(RemoveTorrentOptions())
+            assertEquals(names, saved.renamedFiles)
+
+            // the next run finds the files
+            val next = TorrentSession(torrent, FileDiskIo(torrent.storage, saved.savePath), network, scope, listenPort = 0, resumeData = saved)
+            next.start()
+            while (next.numHave() < torrent.numPieces) delay(10)
+            next.end(RemoveTorrentOptions())
+            folder.deleteRecursively()
+        }
         network.close()
     }
 

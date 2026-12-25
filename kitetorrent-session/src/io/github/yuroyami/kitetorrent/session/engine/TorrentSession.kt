@@ -813,6 +813,9 @@ public class TorrentSession internal constructor(
     @Volatile
     private var isAsGiven = resumeData != null
 
+    /** The storage knows the names in [resumeData], although nothing else of that has been taken over. Guarded by `priorityChanges`. */
+    private var knowsNames = false
+
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
      * ends with the first round of announces. Hold `transitions`, with nothing running.
@@ -933,7 +936,8 @@ public class TorrentSession internal constructor(
 
     /** Hold `priorityChanges`. */
     private suspend fun adoptResumeDataLocked(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit) {
-        if (atp.renamedFiles.isEmpty()) return adoptNamedResumeDataLocked(atp, check, andPolicy)
+        // What the application has renamed since then keeps its new name.
+        if (atp.renamedFiles.isEmpty() || (isAsGiven && knowsNames && atp === resumeData)) return adoptNamedResumeDataLocked(atp, check, andPolicy)
         val names = disk.renamedFiles()
         val before = atp.renamedFiles.mapValues { (file, _) -> names[file] ?: torrent.files.getOrNull(file)?.path.orEmpty() }
         try {
@@ -1035,7 +1039,7 @@ public class TorrentSession internal constructor(
     private suspend fun whatItWasGiven(savePath: String?): ResumeSnapshot? {
         val given = resumeData?.takeIf { isAsGiven } ?: return null
         var names = given.renamedFiles
-        links.failures.quietly(Area.STORAGE) { names = names + disk.renamedFiles() }
+        if (knowsNames) links.failures.quietly(Area.STORAGE) { names = disk.renamedFiles() }
         val movedTo = lock.withLock { labels.second.takeIf { hasMoved } }
         return given.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: movedTo ?: given.savePath, renamedFiles = names, isPaused = pausedByUser)
     }
@@ -1586,10 +1590,16 @@ public class TorrentSession internal constructor(
     /** The files that have another path than in the torrent. */
     public suspend fun renamedFiles(): Map<Int, String> = withStorage { disk.renamedFiles() }
 
-    /** Run [block] to its end, and before the storage is closed. */
+    /** Run [block] to its end, and before the storage is closed. The files have the names that they had in the last run, even before the start. */
     private suspend fun <T> withStorage(block: suspend () -> T): T = priorityChanges.withLock {
         requireOpen()
-        nonCancellable { block() }
+        nonCancellable {
+            if (isAsGiven && !knowsNames) {
+                resumeData?.renamedFiles?.takeIf { it.isNotEmpty() }?.let { disk.restoreNames(it) }
+                knowsNames = true
+            }
+            block()
+        }
     }
 
     // --- priorities ---------------------------------------------------------------
