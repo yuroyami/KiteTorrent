@@ -415,6 +415,39 @@ class RemoveTorrentTest {
     }
 
     @Test
+    fun prioritiesThatAreSetBeforeTheStartStay() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val last = torrent.numPieces - 1
+        val given = ResumeSnapshot(torrent, havePieces = Bitfield(torrent.numPieces), filePriorities = listOf(6), piecePriorities = List(last) { 6 } + 5)
+        var heard = emptyList<Int>()
+        val disk = object : DiskIo by InMemoryDiskIo(torrent.storage) {
+            override suspend fun setFilePriorities(priorities: IntArray) { heard = priorities.toList() }
+        }
+        val same = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = given)
+        same.start()
+        assertEquals(listOf(6) to given.piecePriorities, same.saveResumeData().run { filePriorities to piecePriorities })
+        assertEquals(listOf(6), heard)
+        same.end(RemoveTorrentOptions())
+
+        val session = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = given)
+        session.setPiecePriority(0, 7)
+        val wanted = listOf(6) to listOf(7) + given.piecePriorities.drop(1)
+        assertEquals(wanted, session.saveResumeData().run { filePriorities to piecePriorities })
+        session.start()
+        assertEquals(wanted, session.saveResumeData().run { filePriorities to piecePriorities }, "after the start")
+        session.end(RemoveTorrentOptions())
+
+        val none = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = given)
+        none.setFilePriority(0, 0)
+        none.start()
+        assertEquals(listOf(0) to List(torrent.numPieces) { 0 }, none.saveResumeData().run { filePriorities to piecePriorities })
+        assertEquals(listOf(0), heard)
+        none.end(RemoveTorrentOptions())
+        network.close()
+    }
+
+    @Test
     fun aFileThatWasRenamedInTheLastRunCanBeMovedBeforeTheStart() = engineTest { scope ->
         val torrent = testTorrent(data)
         val network = NetworkRuntime(Dispatchers.IO)

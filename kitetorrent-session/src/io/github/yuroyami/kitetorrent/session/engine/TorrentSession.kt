@@ -648,6 +648,8 @@ public class TorrentSession internal constructor(
         for (piece in if (torrent.storage.piecesEndWithFiles) 0 until numPieces else numPieces - 1 until numPieces) {
             picker.setBlocksInPiece(piece, (torrent.storage.pieceSize(piece) + blockSize - 1) / blockSize)
         }
+        // The storage hears of them at the start.
+        resumeData?.let(::adoptPrioritiesLocked)
         // The scope may be cancelled without a word to us, and the disk has to be closed even so.
         work.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -816,6 +818,10 @@ public class TorrentSession internal constructor(
     /** The storage knows the names in [resumeData], although nothing else of that has been taken over. Guarded by `priorityChanges`. */
     private var knowsNames = false
 
+    /** The priorities are not those in [resumeData] any more, because the application has changed them. */
+    @Volatile
+    private var hasOtherPriorities = false
+
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
      * ends with the first round of announces. Hold `transitions`, with nothing running.
@@ -957,12 +963,10 @@ public class TorrentSession internal constructor(
                 updateCheckable()
             }
         }
-        val priorities = filePriorities.copyOf()
-        for (i in 0 until minOf(priorities.size, atp.filePriorities.size)) {
-            // the file may have been damaged or edited
-            if (atp.filePriorities[i] in PRIORITIES) priorities[i] = atp.filePriorities[i]
-        }
-        if (!priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
+        // Those of the last run are known since the beginning. What the application has changed since then stays.
+        val areKnown = isAsGiven && atp === resumeData
+        val priorities = if (areKnown) filePriorities.copyOf() else filePrioritiesWith(atp)
+        if (if (areKnown) priorities.any { it != DEFAULT_PRIORITY } else !priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
         val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
         val doubted = Bitfield(numPieces)
         if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
@@ -987,14 +991,7 @@ public class TorrentSession internal constructor(
                     if (blocks.getBit(b)) picker.markAsFinished(PieceBlock(piece, b))
                 }
             }
-            if (atp.filePriorities.isNotEmpty()) {
-                priorities.copyInto(filePriorities)
-                applyFilePrioritiesLocked()
-            }
-            // after those of the files, because these are more exact
-            for (p in 0 until minOf(numPieces, atp.piecePriorities.size)) {
-                if (atp.piecePriorities[p] in PRIORITIES) picker.setPiecePriority(p, atp.piecePriorities[p])
-            }
+            if (!areKnown) adoptPrioritiesLocked(atp)
             // a negative total means nothing
             downloadedBytes = atp.history.totalDownloaded.coerceAtLeast(0L)
             uploadedBytes = atp.history.totalUploaded.coerceAtLeast(0L)
@@ -1009,6 +1006,27 @@ public class TorrentSession internal constructor(
         completedOwed = !completeSent && downloadedBytes > 0 && lock.withLock { picker.isFinished() && picker.numWant() > 0 }
         // The application saved them, so they count as its own. They are called once the torrent is active.
         await(atp.peers.filter { it.port != 0 }.map { Dial(HostPort(addressLiteral(it.address.bytes), it.port), discovered = false) })
+    }
+
+    private fun filePrioritiesWith(atp: ResumeSnapshot): IntArray {
+        val priorities = filePriorities.copyOf()
+        for (i in 0 until minOf(priorities.size, atp.filePriorities.size)) {
+            // the file may have been damaged or edited
+            if (atp.filePriorities[i] in PRIORITIES) priorities[i] = atp.filePriorities[i]
+        }
+        return priorities
+    }
+
+    /** Hold `lock`. */
+    private fun adoptPrioritiesLocked(atp: ResumeSnapshot) {
+        if (atp.filePriorities.isNotEmpty()) {
+            filePrioritiesWith(atp).copyInto(filePriorities)
+            applyFilePrioritiesLocked()
+        }
+        // after those of the files, because these are more exact
+        for (p in 0 until minOf(numPieces, atp.piecePriorities.size)) {
+            if (atp.piecePriorities[p] in PRIORITIES) picker.setPiecePriority(p, atp.piecePriorities[p])
+        }
     }
 
     /** What the user wants. It can also have paused because it waits for its turn, or because of its storage. */
@@ -1041,7 +1059,9 @@ public class TorrentSession internal constructor(
         var names = given.renamedFiles
         if (knowsNames) links.failures.quietly(Area.STORAGE) { names = disk.renamedFiles() }
         val movedTo = lock.withLock { labels.second.takeIf { hasMoved } }
-        return given.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: movedTo ?: given.savePath, renamedFiles = names, isPaused = pausedByUser)
+        val now = given.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: movedTo ?: given.savePath, renamedFiles = names, isPaused = pausedByUser)
+        if (!hasOtherPriorities) return now
+        return lock.withLock { now.copy(filePriorities = filePriorities.toList(), piecePriorities = picker.piecePriorities().toList()) }
     }
 
     private suspend fun resumeDataNow(savePath: String?, isPaused: Boolean): ResumeSnapshot {
@@ -1594,12 +1614,16 @@ public class TorrentSession internal constructor(
     private suspend fun <T> withStorage(block: suspend () -> T): T = priorityChanges.withLock {
         requireOpen()
         nonCancellable {
-            if (isAsGiven && !knowsNames) {
-                resumeData?.renamedFiles?.takeIf { it.isNotEmpty() }?.let { disk.restoreNames(it) }
-                knowsNames = true
-            }
+            nameFilesAsGiven()
             block()
         }
+    }
+
+    /** Before the start, tell the storage the names in [resumeData]. Hold `priorityChanges`. */
+    private suspend fun nameFilesAsGiven() {
+        if (!isAsGiven || knowsNames) return
+        resumeData?.renamedFiles?.takeIf { it.isNotEmpty() }?.let { disk.restoreNames(it) }
+        knowsNames = true
     }
 
     // --- priorities ---------------------------------------------------------------
@@ -1609,7 +1633,10 @@ public class TorrentSession internal constructor(
         return priorityChanges.withLock {
             requireOpen()
             nonCancellable {
-                lock.withLock { picker.setPiecePriority(piece, priority) }.also { wantedChanged() }
+                lock.withLock { picker.setPiecePriority(piece, priority) }.also {
+                    hasOtherPriorities = true
+                    wantedChanged()
+                }
             }
         }
     }
@@ -1638,7 +1665,9 @@ public class TorrentSession internal constructor(
         val priorities = filePriorities.copyOf().also(change)
         for (priority in priorities) require(priority in PRIORITIES) { "priority $priority is outside $PRIORITIES" }
         nonCancellable {
+            nameFilesAsGiven()
             disk.setFilePriorities(priorities)
+            hasOtherPriorities = true
             lock.withLock {
                 priorities.copyInto(filePriorities)
                 applyFilePrioritiesLocked()
