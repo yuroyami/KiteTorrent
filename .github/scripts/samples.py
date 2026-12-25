@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compile the Kotlin samples of README.md and docs/. Run `./kotlin build -p jvm` first.
 
+  samples.py                  against what that has left
+  samples.py --staged FOLDER  against the artifacts in FOLDER, where stage.py has published them
+
 A sample is the body of a function, and sees the names that `NAMES` has below, so that it can speak of
 `engine` or `torrent` without making one. It has to import what it does not leave to the reader: all
 packages of the library are imported, but not those of others. These are left out: build scripts, what
@@ -13,7 +16,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from api import MODULES, ROOT  # noqa: E402
-from compiler import compile_kotlin  # noqa: E402
+from compiler import compile_kotlin, staged  # noqa: E402
 
 NAMES = """
 @Suppress("unused")
@@ -100,7 +103,7 @@ def main():
                 file.write_text("\n".join(text) + "\n")
                 where[file.name] = (page, first, len(head), len(lines))
         said = compile_kotlin([names, *(Path(folder) / one for one in where)], "-nowarn", "-opt-in=" + ",".join((
-            "io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi", "kotlinx.coroutines.ExperimentalCoroutinesApi")))
+            "io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi", "kotlinx.coroutines.ExperimentalCoroutinesApi")), libraries=staged(Path(sys.argv[2]).resolve()) if sys.argv[1:2] == ["--staged"] else None)
     for name, line, text in re.findall(r"(\w+\.kt):(\d+):\d+: error: (.*)", said):
         page, first, head, size = where.get(name, (name, 0, 0, 0))
         at = int(line) - head - 1

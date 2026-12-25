@@ -22,10 +22,16 @@ def kotlin_version():
     return re.search(r"kotlin:\n\s+version: (\S+)", (ROOT / "kitetorrent/module.yaml").read_text())[1]
 
 
-def classpath():
+def staged(folder):
+    """The jars of the libraries in a repository that stage.py has filled."""
+    found = [sorted((folder / "io/github/yuroyami" / f"{m}-jvm").glob(f"*/{m}-jvm-*[0-9T].jar")) for m in MODULES]
+    return [jars[-1] for jars in found if jars] if all(found) else sys.exit(f"{folder} does not have the libraries")
+
+
+def classpath(libraries=None):
     """The libraries, the standard library, coroutines, and then the rest of what the libraries need."""
     version, ktor, coroutines = kotlin_version(), catalog("ktor"), catalog("coroutines")
-    jars = [task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES]
+    jars = libraries or [task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES]
     jars.append(repository(f"org/jetbrains/kotlin/kotlin-stdlib/{version}/kotlin-stdlib-{version}.jar"))
     jars.append(repository(f"org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/{coroutines}/kotlinx-coroutines-core-jvm-{coroutines}.jar"))
     for name in ("client-core", "client-cio", "http", "utils", "io", "network-tls", "network"):
@@ -35,9 +41,9 @@ def classpath():
     return jars
 
 
-def compile_kotlin(files, *options):
+def compile_kotlin(files, *options, libraries=None):
     """What the compiler says about [files]. It sees what an app sees: the libraries and what they export."""
-    version, library = kotlin_version(), classpath()
+    version, library = kotlin_version(), classpath(libraries)
     kotlin, stdlib, coroutines = "org/jetbrains/kotlin", library[2], library[3]
     compiler = [repository(f"{kotlin}/kotlin-compiler-embeddable/{version}/kotlin-compiler-embeddable-{version}.jar"), stdlib,
                 repository(f"{kotlin}/kotlin-reflect/*/kotlin-reflect-*[0-9].jar"), coroutines]
