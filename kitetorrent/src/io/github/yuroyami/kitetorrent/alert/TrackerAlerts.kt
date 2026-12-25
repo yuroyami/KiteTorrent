@@ -9,7 +9,8 @@ import io.github.yuroyami.kitetorrent.TorrentId
  */
 
 /**
- * Posted when an announce is about to be sent to a tracker. How it went is in the alert that follows. Ported
+ * Posted when an announce is about to be sent to a tracker. How it went is in the alert that follows.
+ * There is none for a magnet link that has no metadata yet, nor for `discoverPeers()`. Ported
  * from `libtorrent::tracker_announce_alert` (alert_type 17).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> sending announce (<event>)`.
@@ -63,7 +64,7 @@ data class TrackerReplyAlert(
 }
 
 /**
- * Posted when an announce has failed, whatever the cause. Ported from `libtorrent::tracker_error_alert`
+ * Posted when an announce of a torrent has failed, whatever the cause. Ported from `libtorrent::tracker_error_alert`
  * (alert_type 11).
  *
  * libtorrent renders `<tracker-prefix> <v1|v2> <error-message> "<failure-reason>" (<timesInRow>)`.

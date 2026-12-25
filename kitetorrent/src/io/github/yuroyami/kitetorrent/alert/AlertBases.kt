@@ -12,7 +12,8 @@ import io.github.yuroyami.kitetorrent.TorrentId
  *
  * @property torrentName the torrent's name, or `null` when the handle would be
  *   invalid (rendered as `" - "`, matching libtorrent).
- * @property torrentId which torrent it is. The engine always says so.
+ * @property torrentId which torrent it is. Null only for a connection that
+ *   nobody knows the torrent of, and for a scrape of one that the engine does not have.
  */
 abstract class TorrentAlert : Alert() {
 

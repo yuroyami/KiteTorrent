@@ -11,7 +11,8 @@ import io.github.yuroyami.kitetorrent.TorrentId
 
 /**
  * Posted when a torrent was added, and when adding one has failed. Not when the caller was cancelled, and not
- * if it was there and the caller is content with that. Ported from `libtorrent::add_torrent_alert`
+ * if it was there and the caller is content with that. If it was added and then cannot start, there is one
+ * for each, and it is removed again. Ported from `libtorrent::add_torrent_alert`
  * (alert_type 67).
  *
  * libtorrent renders `"added torrent: <name>"` on success, or
@@ -179,7 +180,8 @@ data class PieceFinishedAlert(
 }
 
 /**
- * Posted when the last piece of a file was downloaded. A file that a check finds to be complete gets none.
+ * Posted when the last piece of a file was downloaded. A file that a check finds to be complete gets none,
+ * and neither does one that is not wanted, though its data can come along with that of others.
  * Ported from `libtorrent::file_completed_alert` (alert_type 6).
  *
  * @property index the index of the file that completed.

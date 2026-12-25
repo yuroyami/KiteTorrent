@@ -221,7 +221,7 @@ class AlertsTest {
         assertEquals("bootstrap", await<DhtErrorAlert>(engine).operation)
         val session = add(engine, torrent)
         session.resume()
-        await<DhtErrorAlert>(engine, session) { it.operation == "get_peers" }
+        await<DhtErrorAlert>(engine, session) { it.operation == "get_peers" && it.torrentId == session.id }
         assertTrue(of(engine).none { it is DhtBootstrapAlert || it is DhtReplyAlert })
         engine.close()
     }
@@ -337,11 +337,41 @@ class AlertsTest {
         engine.start()
         assertFailsWith<IOException> { engine.addTorrent(spec.copy(storage = { throw IOException("no such directory") })) }
         await<AddTorrentAlert>(engine) { it.errorMessage == "no such directory" }
+
+        // This one gets into the engine, and then cannot start.
+        val stubborn = object : DiskIo by InMemoryDiskIo(torrent.storage) {
+            override suspend fun restoreNames(names: Map<Int, String>): Unit = throw IOException("no other names")
+        }
+        val renamed = ResumeSnapshot(torrent, renamedFiles = mapOf(0 to "x"))
+        assertFailsWith<IOException> { engine.addTorrent(torrent, stubborn, renamed) }
+        await<TorrentRemovedAlert>(engine)
+        val told = of(engine).filterIsInstance<TorrentAlert>().dropWhile { it !is AddTorrentAlert || it.errorMessage != null }
+        assertEquals(listOf(null, "no other names"), told.filterIsInstance<AddTorrentAlert>().map { it.errorMessage })
+        assertTrue(told.last() is TorrentRemovedAlert)
         engine.addTorrent(spec)
         engine.addTorrent(spec.copy(ifPresent = IfPresent.RETURN_EXISTING)) // which is no news
         assertFailsWith<TorrentException> { engine.addTorrent(spec) }
-        until("all four") { of(engine).count { it is AddTorrentAlert } == 4 }
-        assertEquals(listOf(true, true, false, true), of(engine).filterIsInstance<AddTorrentAlert>().map { it.errorMessage != null })
+        until("all of them") { of(engine).count { it is AddTorrentAlert } == 6 }
+        assertEquals(listOf(true, true, false, true, false, true), of(engine).filterIsInstance<AddTorrentAlert>().map { it.errorMessage != null })
+        engine.close()
+    }
+
+    @Test
+    fun aFileThatIsNotWanted() = alerts {
+        val names = listOf("ignored" to 10_000, "wanted" to data.size - 10_000)
+        val two = testTorrent(data, files = names.map { (name, size) ->
+            Entry.dict().apply {
+                this["length"] = Entry.of(size.toLong())
+                this["path"] = Entry.list().apply { items.add(Entry.of(name)) }
+            }
+        })
+        val engine = engine().also { it.start() }
+        val session = add(engine, two) { it.copy(filePriorities = listOf(0, 4)) }
+        session.resume()
+        ScriptedPeer.seed(session, "10.0.0.1:1", done = { session.isFinished() }, answer = ::answer)
+        await<TorrentFinishedAlert>(engine, session)
+        // All of it was in the first piece, and it is still not there under its name.
+        assertEquals(listOf(1), of(engine).filterIsInstance<FileCompletedAlert>().map { it.index })
         engine.close()
     }
 
@@ -438,6 +468,10 @@ class AlertsTest {
 
         val nobody = Sha1Hash.of(ByteArray(20) { 9 })
         assertFailsWith<EngineException> { engine.addMagnet(magnet(nobody), listOf(local(seeder.boundListenPort))) { error("there is none") } }
+        engine.ipFilter = IpFilter().apply { addRule("127.0.0.1", "127.0.0.1", IpFilter.BLOCKED) }
+        val blocked = assertFailsWith<EngineException> { engine.addMagnet(magnet(nobody), listOf(local(seeder.boundListenPort))) { error("there is none") } }
+        assertTrue("IP filter" in blocked.failures.single().message)
+        assertEquals("127.0.0.1:${seeder.boundListenPort}", await<PeerBlockedAlert>(engine).endpoint)
         val alert = await<MetadataFailedAlert>(engine)
         assertEquals("the name" to TorrentId(nobody, null), alert.torrentName to alert.torrentId)
         engine.close()
@@ -507,9 +541,15 @@ class AlertsTest {
             // Nobody can observe the torrent as early as that.
             val alert = await<FastresumeRejectedAlert>(engine)
             assertEquals("check" to "t.bin", alert.operation to alert.filePath)
-            changed.applyResumeData(saved)
-            until("another one") { seenBy(changed).any { it is FastresumeRejectedAlert } }
+            // Someone else has written this one. It says nothing about the files, which are as they were.
             changed.close()
+            add(saved.copy(fileFingerprints = emptyList())).close()
+            await<FastresumeRejectedAlert>(engine) { it.errorMessage.startsWith("it does not say") }
+
+            val again = add(saved)
+            again.applyResumeData(saved)
+            until("another one") { seenBy(again).any { it is FastresumeRejectedAlert } }
+            again.close()
 
             val stubborn = object : DiskIo by InMemoryDiskIo(torrent.storage) {
                 override suspend fun restoreNames(names: Map<Int, String>): Unit = throw IOException("no")
@@ -628,10 +668,17 @@ class AlertsTest {
         session.connect(listOf(local(9)))
         assertEquals("127.0.0.1:9", await<PeerBlockedAlert>(engine, session) { it.reason == PeerBlockReason.IP_FILTER }.endpoint)
         // by its address, and by its name
-        session.connectDiscovered(List(1000) { HostPort("127.0.0.2", 1 + it) } + HostPort("localhost", 7))
+        session.connectDiscovered(listOf(HostPort("127.0.0.2", 1), HostPort("localhost", 7)))
         await<PeerBlockedAlert>(engine, session) { it.reason == PeerBlockReason.SSRF_MITIGATION && it.endpoint == "127.0.0.2:1" }
         await<PeerBlockedAlert>(engine, session) { it.reason == PeerBlockReason.SSRF_MITIGATION && it.endpoint == "localhost:7" }
-        assertTrue(of(engine).count { it is PeerBlockedAlert } < 20, "one tracker must not drown out everything else")
+        // There is a limit for both reasons together, and nobody calls again what is blocked.
+        session.connect(List(200) { HostPort("127.0.0.1", 1000 + it) })
+        delay(2_500)
+        session.connectDiscovered(List(1000) { HostPort("127.0.0.2", 1000 + it) })
+        delay(2_500) // a second call would come after two
+        val blocked = of(engine).filterIsInstance<PeerBlockedAlert>()
+        assertTrue(blocked.size <= 100, "one tracker must not drown out everything else")
+        assertEquals(blocked.size, blocked.map { it.endpoint }.distinct().size)
 
         Socket("127.0.0.1", engine.boundListenPort).use { socket ->
             await<PeerBlockedAlert>(engine) { it.torrentId == null && it.endpoint == "127.0.0.1:${socket.localPort}" }

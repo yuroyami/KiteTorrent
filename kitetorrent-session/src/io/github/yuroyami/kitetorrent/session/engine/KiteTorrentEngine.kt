@@ -24,6 +24,7 @@ import io.github.yuroyami.kitetorrent.alert.PeerBlockedAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapTransport
+import io.github.yuroyami.kitetorrent.alert.ProtocolVersion
 import io.github.yuroyami.kitetorrent.alert.ScrapeFailedAlert
 import io.github.yuroyami.kitetorrent.alert.ScrapeReplyAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent
@@ -287,7 +288,12 @@ class KiteTorrentEngine(
         alertsWaiting.update { it - 1 }
     }
 
-    /** How many alerts were lost so far because nobody took them with [popAlerts] in time. */
+    /** The alerts that anybody can cause without having to be a peer of ours, each kind with a limit of its own. */
+    private val limits = listOf(
+        PeerBlockedAlert.ALERT_TYPE, IncomingConnectionAlert.ALERT_TYPE, DhtGetPeersAlert.ALERT_TYPE, DhtAnnounceAlert.ALERT_TYPE,
+    ).associateWith { AlertLimit(MAX_ALERTS_OF_STRANGERS, timeSource) }
+
+    /** How many alerts were lost so far, because nobody took them with [popAlerts] in time or strangers caused too many. */
     val droppedAlerts: Long get() = alertsDropped.value
 
     private val log = FailureLog()
@@ -860,11 +866,13 @@ class KiteTorrentEngine(
      * Buffer one alert (off the hot path). The alerts of all torrents come here too. Honours the
      * `alert_mask` from [settings]: an alert whose [Alert.category] shares no bit with the mask is
      * dropped (mirroring `alert_manager::should_post`), and with a mask of 0 that is every one. When
-     * nobody takes them, the oldest are lost, whatever they are about, and counted in [droppedAlerts].
+     * nobody takes them, the oldest are lost, whatever they are about, and counted in [droppedAlerts]. So
+     * are those that go over the limit for what strangers can cause, see [limits].
      */
     fun postAlert(a: Alert) {
         val mask = settings.getInt(IntSetting.ALERT_MASK)
         if ((a.category and mask) == 0) return // filtered out by alert_mask
+        if (limits[a.type]?.allow() == false) return alertsDropped.update { it + 1 }
         alertsWaiting.update { it + 1 }
         if (!alerts.trySend(a).isSuccess) alertsWaiting.update { it - 1 } // the engine is closed
     }
@@ -985,9 +993,7 @@ class KiteTorrentEngine(
      */
     private suspend fun routeInbound(stream: ByteStream, transport: String, close: suspend () -> Unit, onSettled: () -> Unit) {
         try {
-            // IpFilter.access throws on a non-literal host; treat unfilterable hosts as allowed
-            val host = hostOf(stream.remoteAddress)
-            if (host != null && runCatching { ipFilter.access(host) }.getOrDefault(0) == IpFilter.BLOCKED) {
+            if (hostOf(stream.remoteAddress)?.let(::isFiltered) == true) {
                 postAlert(PeerBlockedAlert(null, null, stream.remoteAddress, PeerBlockReason.IP_FILTER))
                 return
             }
@@ -1012,6 +1018,9 @@ class KiteTorrentEngine(
             log.record(Area.INBOUND, e)
         }
     }
+
+    /** IpFilter.access throws on a host that is not an address, and that one is allowed. */
+    private fun isFiltered(host: String): Boolean = runCatching { ipFilter.access(host) }.getOrDefault(0) == IpFilter.BLOCKED
 
     /** Tells an answer of null apart from none. */
     private class Hello(val of: Pair<ByteStream, Handshake>?)
@@ -1077,11 +1086,8 @@ class KiteTorrentEngine(
             register(spec.torrent, spec.ifPresent) {
                 newSession(spec.torrent, spec.storage(spec.torrent), snapshot, spec.resumeCheck).also { isNew = true }
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
-            val category = if (e is TorrentException) "libtorrent" else "system"
-            postAlert(AddTorrentAlert(spec.torrent.name, spec.torrent.id, e.message ?: e::class.simpleName ?: "it failed", category))
+            alertNotAdded(spec.torrent, e)
             throw e
         }
         if (!isNew) return session
@@ -1089,10 +1095,17 @@ class KiteTorrentEngine(
             session.connect(spec.peers) // they wait until it has started
             session.start()
         } catch (e: Throwable) {
+            alertNotAdded(spec.torrent, e) // which takes back that it was added
             removeTorrent(session)
             throw e
         }
         return session
+    }
+
+    private fun alertNotAdded(torrent: TorrentInfo, e: Throwable) {
+        if (e is CancellationException) return
+        val category = if (e is TorrentException) "libtorrent" else "system"
+        postAlert(AddTorrentAlert(torrent.name, torrent.id, e.message ?: e::class.simpleName ?: "it failed", category))
     }
 
     /**
@@ -1250,14 +1263,14 @@ class KiteTorrentEngine(
         orAlert(session, "get_peers") {
             val result = node.getPeers(infoHash)
             canAnnounce = result.closestWithTokens.isNotEmpty()
-            if (!canAnnounce) session.alert(DhtErrorAlert("get_peers", "no node has answered"))
+            if (!canAnnounce) session.alert(DhtErrorAlert("get_peers", "no node has answered", session.id))
             else session.alert(DhtReplyAlert(session.torrent.name, session.id, result.peers.size))
             session.connectDiscovered(result.peers.map { HostPort(it.address.toString(), it.port) })
         }
         // a failure there must not lose the announce
         orAlert(session, "announce") {
             if (canAnnounce && !anonymousMode() && session.usesDht && node.announce(infoHash, advertisedPort()) == 0) {
-                session.alert(DhtErrorAlert("announce", "no node has accepted it"))
+                session.alert(DhtErrorAlert("announce", "no node has accepted it", session.id))
             }
         }
     }
@@ -1270,7 +1283,7 @@ class KiteTorrentEngine(
             currentCoroutineContext().ensureActive() // or something was closed under us
         } catch (_: DhtClosedException) {
         } catch (e: Exception) {
-            session.alert(DhtErrorAlert(operation, log.record(Area.DHT, e).message))
+            session.alert(DhtErrorAlert(operation, log.record(Area.DHT, e).message, session.id))
         }
     }
 
@@ -1576,7 +1589,7 @@ class KiteTorrentEngine(
             val session = registry.sessions[infoHash]
             val alert =
                 if (resp == null) ScrapeFailedAlert(session?.torrent?.name, session?.id, url, "", problem)
-                else ScrapeReplyAlert(session?.torrent?.name, session?.id, url, "", resp.leechers, resp.seeders)
+                else ScrapeReplyAlert(session?.torrent?.name, session?.id, url, "", resp.leechers, resp.seeders, session?.announcedAs ?: ProtocolVersion.V1)
             if (session == null) postAlert(alert) else session.alert(alert)
             if (resp != null) return resp
         }
@@ -1616,6 +1629,11 @@ class KiteTorrentEngine(
         verifyHash: Digest,
         attempt: Attempt,
     ): ByteArray? {
+        if (isFiltered(peer.host)) {
+            postAlert(PeerBlockedAlert(null, null, peer.label(), PeerBlockReason.IP_FILTER))
+            attempt.failed(Area.METADATA, FailureKind.REFUSED, "the IP filter blocks a peer")
+            return null
+        }
         try {
             val bytes = withTimeoutOrNull(METADATA_TIMEOUT_MS) { fetchMetadataFrom(peer, wireHash, verifyHash) }
             if (bytes == null) attempt.failed(Area.METADATA, FailureKind.TIMEOUT, "no metadata in time")
@@ -2093,6 +2111,9 @@ class KiteTorrentEngine(
 
         /** How many alerts are kept for [popAlerts], libtorrent's `alert_queue_size`. */
         const val ALERT_QUEUE_SIZE = 4096
+
+        /** How many alerts of one kind that strangers can cause are taken in a minute. */
+        private const val MAX_ALERTS_OF_STRANGERS = 1000
         private const val MAX_PROXY_RETRY_MS = 60_000L
         private const val NAT_TEARDOWN_TIMEOUT_MS = 5_000L
 

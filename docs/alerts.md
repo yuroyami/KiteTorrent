@@ -13,9 +13,10 @@ An alert says that something has happened: a peer came, a tracker answered, a di
 The first two take from the same queue, so use one of them, and in one place. Observers of a torrent take nothing away from it. [Downloading](downloading.md#events) has examples of both.
 
 - **The mask.** `IntSetting.ALERT_MASK` is a sum of `AlertCategory` values. An alert goes to the queue if one of its categories is in it. The default is only `error`, so set it to `AlertCategory.all` to see everything. With 0 there is nothing in the queue.
-- **Losing some.** Nothing ever waits for you. The queue holds 4096 alerts. When it is full the oldest are lost, whatever they are about, and `engine.droppedAlerts` counts them. Do not build something on an alert that must not be missed. What you have to know is also in `session.state`, `engine.status()` or the result of the call.
-- **Which torrent.** `torrentId` says so, also after the torrent is gone. It is null for a connection that was refused before anyone knew what it wants, and for a `scrape()` of a torrent that the engine does not have.
+- **Losing some.** Nothing ever waits for you. The queue holds 4096 alerts. When it is full the oldest are lost, whatever they are about, and `engine.droppedAlerts` counts them. Some alerts can be caused by anybody: `IncomingConnectionAlert`, `PeerBlockedAlert`, `DhtGetPeersAlert` and `DhtAnnounceAlert`. Of each of these the queue takes only 1000 in a minute, and the rest counts as lost. Leave the categories `peer`, `ipBlock` and `dht` out of the mask if you do not need them. Do not build something on an alert that must not be missed. What you have to know is also in `session.state`, `engine.status()` or the result of the call.
+- **Which torrent.** `torrentId` says so, also after the torrent is gone. It is null for a connection that was refused before anyone knew what it wants, for a peer that we did not ask for metadata because it is blocked, and for a `scrape()` of a torrent that the engine does not have.
 - **Too early.** You can only observe a torrent that `addTorrent` has returned. What happens before that is just in the queue: `AddTorrentAlert`, and `FastresumeRejectedAlert` if the resume data came with the torrent. Add it with `isPaused = true` and resume it later, and an observer misses nothing else.
+- **Before there is a torrent.** While the engine looks for the metadata of a magnet link, or runs `discoverPeers()`, there are no alerts about trackers and the DHT. What went wrong is in the exception or the result.
 
 ## Order
 
@@ -73,7 +74,7 @@ The numbers are those of `alert_type` in libtorrent. *About* says which properti
 | `TorrentRemovedAlert` | 4 | `status` | torrent | Posted when a torrent is gone, whoever has removed or closed it, and after everything of it is over. |
 | `TorrentResumedAlert` | 40 | `status` | torrent | Posted when a paused torrent goes on. |
 | `TrackerAnnounceAlert` | 17 | `tracker` | tracker | Posted when an announce is about to be sent to a tracker. |
-| `TrackerErrorAlert` | 11 | `tracker`, `error` | tracker | Posted when an announce has failed, whatever the cause. |
+| `TrackerErrorAlert` | 11 | `tracker`, `error` | tracker | Posted when an announce of a torrent has failed, whatever the cause. |
 | `TrackerReplyAlert` | 15 | `tracker` | tracker | Posted when a tracker has accepted an announce. |
 | `TrackerWarningAlert` | 12 | `tracker`, `error` | tracker | Posted when an HTTP tracker has accepted an announce and has a warning for us. |
 | `UdpErrorAlert` | 46 | `error` | engine | Posted when UDP cannot go through the proxy. |

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.alert
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.TorrentId
 
 /**
  * Concrete session-wide alerts (not tied to a torrent or peer) ported from
@@ -21,7 +22,7 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  *
  * @property address the local address.
  * @property port the local port.
- * @property socketType the listen socket kind (e.g. `"TCP"`, `"uTP"`).
+ * @property socketType the listen socket kind `"TCP"`, or `"UDP"` for uTP and the DHT.
  * @property endpoint the formatted `address:port` (or `[address]:port` for IPv6).
  */
 data class ListenSucceededAlert(
@@ -99,10 +100,12 @@ class DhtBootstrapAlert : Alert() {
  * libtorrent renders `DHT error [<operation>] (<error value>) <errorMessage>`. There is no number here.
  *
  * @property operation what was going on: `bootstrap`, `get_peers` or `announce`.
+ * @property torrentId the torrent that it was for, or null for `bootstrap`.
  */
 data class DhtErrorAlert(
     val operation: String,
     val errorMessage: String,
+    val torrentId: TorrentId? = null,
 ) : Alert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "dht_error"

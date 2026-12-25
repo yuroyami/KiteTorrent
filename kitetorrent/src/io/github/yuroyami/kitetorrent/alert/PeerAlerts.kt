@@ -124,7 +124,8 @@ data class PeerBanAlert(
 }
 
 /**
- * Posted when we do not talk to an address, because of the IP filter or because no peer can be there. Ported from
+ * Posted when we do not talk to an address, because of the IP filter or because no peer can be there. There
+ * is a limit to how many there are in a minute, since anybody can name such addresses to us. Ported from
  * `libtorrent::peer_blocked_alert` (alert_type 54). In libtorrent the peer id is
  * always null for this alert.
  *

@@ -25,6 +25,25 @@ def without_comments(text: str) -> str:
     return re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
 
 
+def without_strings(text: str) -> str:
+    return re.sub(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"', '""', text)
+
+
+def declared() -> set[str]:
+    """Every class or object that is an alert, however it is written, and also if it has another as its base."""
+    source = "\n".join(without_strings(without_comments(path.read_text())) for path in MODELS.glob("*.kt"))
+    kinds = re.findall(r"(\babstract |\bsealed )?\b(?:class|object)\s+(\w+)((?:(?!\b(?:class|object)\s+\w).)*?)(?=\n\}|\n\n|\Z)", source, re.S)
+    alerts, bases = set(), {"Alert"}
+    while True:
+        more = {
+            (name, bool(is_abstract)) for is_abstract, name, body in kinds
+            if (base := re.search(r"(?:^|\))\s*:\s*(\w+)\(", body)) and base[1] in bases
+        }
+        if {name for name, _ in more} <= bases:
+            return {name for name, is_abstract in more if not is_abstract}
+        bases |= {name for name, _ in more}
+
+
 def first_sentence(kdoc: str) -> str:
     text = " ".join(line.strip().removeprefix("*").strip() for line in kdoc.split("\n")).strip()
     text = re.sub(r"\[(\w+)\]", r"`\1`", text)
@@ -59,15 +78,12 @@ def main() -> int:
     alerts = models()
     problems = []
     production = "".join(
-        without_comments(path.read_text())
+        without_strings(without_comments(path.read_text()))
         for folder in SESSION.glob("src*") for path in sorted(folder.rglob("*.kt"))
     )
-    declared = sum(
-        len(re.findall(r"^(?:data |open )?class \w+Alert\b", path.read_text(), re.M)) for path in MODELS.glob("*.kt")
-    )
-    if declared != len(alerts):
-        problems.append(f"{declared} alerts are declared and {len(alerts)} understood")
-    test = without_comments(TEST.read_text())
+    for name in sorted(declared() ^ {alert["name"] for alert in alerts}):
+        problems.append(f"{name} is not declared like the other alerts, so this script does not understand it")
+    test = without_strings(without_comments(TEST.read_text()))
     for alert in alerts:
         name = alert["name"]
         if not re.search(rf"\b{name}\(", production):
