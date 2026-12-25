@@ -13,6 +13,8 @@ package io.github.yuroyami.kitetorrent.session.net
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import io.github.yuroyami.kitetorrent.session.peer.ByteStream
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import kotlinx.coroutines.CancellationException
 
 /** Raised when a proxy negotiation fails. */
@@ -61,7 +63,7 @@ internal data class Socks4Config(
 ) : ProxyConfig
 
 /** Offer the methods [auth] allows and go through the one the proxy picks (RFC 1928 §3, RFC 1929). */
-private suspend fun socks5Authenticate(proxy: TcpConnection, auth: Socks5Config) {
+private suspend fun socks5Authenticate(proxy: ByteStream, auth: Socks5Config) {
     val credentials = auth.username?.let { name ->
         byteArrayOf(0x01, *lengthPrefixed("user name", name), *lengthPrefixed("password", auth.password ?: ""))
     }
@@ -97,7 +99,7 @@ private fun lengthPrefixed(what: String, value: String): ByteArray {
  * username/password auth. Throws [ProxyException] on any negotiation failure.
  */
 internal suspend fun socks5Connect(
-    proxy: TcpConnection,
+    proxy: ByteStream,
     targetHost: String,
     targetPort: Int,
     auth: Socks5Config,
@@ -127,7 +129,7 @@ internal suspend fun socks5Connect(
  * Sends HTTP Basic `Proxy-Authorization` when [auth] carries credentials. Throws on non-200.
  */
 internal suspend fun httpConnect(
-    proxy: TcpConnection,
+    proxy: ByteStream,
     targetHost: String,
     targetPort: Int,
     auth: HttpProxyConfig,
@@ -166,7 +168,7 @@ internal suspend fun httpConnect(
  * connection carries raw bytes to the target. SOCKS4 has no IPv6 support. Throws on rejection.
  */
 internal suspend fun socks4Connect(
-    proxy: TcpConnection,
+    proxy: ByteStream,
     targetHost: String,
     targetPort: Int,
     auth: Socks4Config,
@@ -289,7 +291,7 @@ internal class Socks5UdpDatagram(val host: String, val port: Int, val payload: B
  * `udp_socket.cpp`. Throws [ProxyException] on any negotiation failure.
  */
 internal suspend fun socks5UdpAssociate(control: TcpConnection, config: Socks5Config): Socks5UdpAssociation {
-    socks5Authenticate(control, config)
+    socks5Authenticate(control.asByteStream(), config)
 
     // --- UDP ASSOCIATE request: VER, CMD=3, RSV, ATYP=IPv4, 0.0.0.0, port 0 ---
     control.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0))

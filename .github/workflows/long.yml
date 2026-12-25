@@ -1,0 +1,58 @@
+name: Long tests
+
+# What takes too long for each change: other inputs for the fuzz targets, and the live tests again and again on a
+# busy machine. A failure here is a mistake somewhere. Do not start it again to see whether it goes away.
+
+on:
+  schedule:
+    - cron: '23 1 * * 3,6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KOTLIN_CLI_NO_WELCOME_BANNER: 1
+
+jobs:
+  fuzz:
+    name: Fuzz each target for fifteen minutes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: python3 .github/scripts/fuzz.py --seconds 900 --write
+      # results.json has how much was reached. The rest are the inputs, and the corpus with what is new in it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fuzz
+          path: |
+            build/fuzz
+            kitetorrent-session/testResources/fuzz
+          retention-days: 90
+
+  repeat:
+    name: Live tests ${{ matrix.part }}, many times
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: python3 .github/scripts/repeat.py --loopback --part ${{ matrix.part }}/4 --times 200 --cpus 2 --load 4
+      # How often each test failed and how long it took
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: repeat-${{ matrix.part }}
+          path: build/repeat
+          retention-days: 90

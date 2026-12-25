@@ -93,13 +93,14 @@ public class Repeat {
         }
         // how often it failed, and its median and longest time
         boolean failed = false;
+        StringBuilder list = new StringBuilder();
         for (var one : all.entrySet()) {
             Runs runs = one.getValue();
             Collections.sort(runs.times);
             int bad = runs.failures.values().stream().mapToInt(Integer::intValue).sum();
             failed |= bad > 0;
-            out.printf("%d of %d failed  %6d ms  %6d ms  %s%n", bad, runs.times.size(), runs.times.get(runs.times.size() / 2), runs.times.getLast(), one.getKey());
-            runs.failures.forEach((what, n) -> out.println("    " + n + " x " + what.lines().findFirst().orElse("")));
+            list.append(String.format("%d of %d failed  %6d ms  %6d ms  %s%n", bad, runs.times.size(), runs.times.get(runs.times.size() / 2), runs.times.getLast(), one.getKey()));
+            runs.failures.forEach((what, n) -> list.append("    " + n + " x " + what.lines().findFirst().orElse("") + "\n"));
         }
         List<String> after = left();
         for (int i = 0; i < 50 && after.size() > before.size(); i++) { // what ends by itself has five seconds for it
@@ -109,11 +110,13 @@ public class Repeat {
         }
         if (times > warm && after.size() > before.size()) {
             failed = true;
-            out.println("left behind: " + (after.size() - before.size()) + " more than after run " + warm);
+            list.append("left behind: " + (after.size() - before.size()) + " more than after run " + warm + "\n");
             List<String> more = new ArrayList<>(after);
             before.forEach(more::remove);
-            more.stream().limit(20).forEach(one -> out.println("    " + one));
+            more.stream().limit(20).forEach(one -> list.append("    " + one + "\n"));
         }
+        out.print(list);
+        if (System.getenv("REPEAT_RESULTS") != null) Files.writeString(Path.of(System.getenv("REPEAT_RESULTS")), list);
         System.exit(failed ? 1 : 0);
     }
 

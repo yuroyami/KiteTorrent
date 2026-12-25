@@ -5,6 +5,7 @@ package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.session.blockingCalls
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.ASocket
 import io.ktor.network.sockets.BoundDatagramSocket
@@ -206,9 +207,9 @@ public suspend fun NetworkRuntime.connectTcp(
         val conn = TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port))))
         try {
             when (proxy) {
-                is Socks5Config -> socks5Connect(conn, target, port, proxy)
-                is Socks4Config -> socks4Connect(conn, target, port, proxy)
-                is HttpProxyConfig -> httpConnect(conn, target, port, proxy)
+                is Socks5Config -> socks5Connect(conn.asByteStream(), target, port, proxy)
+                is Socks4Config -> socks4Connect(conn.asByteStream(), target, port, proxy)
+                is HttpProxyConfig -> httpConnect(conn.asByteStream(), target, port, proxy)
             }
         } catch (e: Throwable) {
             conn.close()

@@ -137,7 +137,7 @@ internal object Mse {
     ): ByteStream {
         val secret = withKeyExchange(rng) { dh ->
             raw.write(dh.publicKey + randomPad(rng))                     // A->B: Ya, PadA
-            dh.computeSecret(raw.readExactly(DhKeyExchange.KEY_LEN))     // B->A: Yb (PadB follows, skipped at the VC sync)
+            dh.secretWith(raw.readExactly(DhKeyExchange.KEY_LEN))     // B->A: Yb (PadB follows, skipped at the VC sync)
         }
         return try {
             initiate(raw, infoHash, secret, allowedEncLevel)
@@ -228,7 +228,7 @@ internal object Mse {
         val ya = raw.readExactly(DhKeyExchange.KEY_LEN)
         val secret = withKeyExchange(rng) { dh ->
             raw.write(dh.publicKey + randomPad(rng))                     // B->A: Yb, PadB
-            dh.computeSecret(ya)
+            dh.secretWith(ya)
         }
         return try {
             acceptWith(raw, secret, allowedEncLevel, preferRc4, find)
@@ -331,6 +331,12 @@ internal object Mse {
         } finally {
             dh.destroy()
         }
+    }
+
+    private fun DhKeyExchange.secretWith(peerKey: ByteArray): ByteArray = try {
+        computeSecret(peerKey)
+    } catch (_: IllegalArgumentException) {
+        throw MseException("MSE: the peer's public key would give the secret away")
     }
 
     private fun randomPad(rng: SecureRandom): ByteArray = rng.nextBytes(rng.nextInt(MAX_PAD + 1))

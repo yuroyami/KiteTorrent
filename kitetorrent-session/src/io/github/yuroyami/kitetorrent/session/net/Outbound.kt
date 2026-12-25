@@ -208,7 +208,7 @@ internal class HttpUrl private constructor(val secure: Boolean, val host: String
             }
             val port = when {
                 portText.isEmpty() || portText == ":" -> defaultPort
-                portText.length <= 6 && portText.drop(1).all { it in '0'..'9' } -> portText.drop(1).toInt()
+                portText.length <= 6 && portText[0] == ':' && portText.drop(1).all { it in '0'..'9' } -> portText.drop(1).toInt()
                 else -> null
             }
             if (port == null || port !in 1..0xffff) return null

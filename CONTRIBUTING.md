@@ -160,12 +160,43 @@ The format is that of `.editorconfig`, and `--fix` corrects most of it:
 python3 .github/scripts/lint.py style
 ```
 
+There are three kinds of tests. Unit tests open no socket and wait for no clock, and what depends on time gets a
+clock of its own there. Loopback tests, which are the classes that use `liveTest`, talk to this machine only. The
+long ones are the two below, and `long.yml` runs them twice a week. No test is tried again when it fails, and none
+is switched off for failing now and then.
+
 A test that uses sockets or time has to pass always, not mostly. This runs it 200 times in one process while
 every core is busy, and says how often it failed, how long it took, and which files, sockets and threads it left:
 
 ```bash
 python3 .github/scripts/repeat.py --load 4 TcpServerTest
 ```
+
+`--loopback` runs all of that kind. The list with the times is in `build/repeat/results.txt`.
+
+This throws made-up inputs at each parser and state machine, guided by the code that they reach. The targets are
+in `kitetorrent-session/test@jvm`, each with what has to be true whatever comes in. If you write a parser for
+what a stranger sends, add a target:
+
+```bash
+python3 .github/scripts/fuzz.py bdecode
+```
+
+If it finds something, it prints the input. Fix the cause, and add the line to
+`kitetorrent-session/testResources/fuzz/<target>.txt`. The normal tests run everything in there. With
+`--seconds 600 --write` it looks for longer and adds the inputs that reached something new.
+
+This measures which lines and branches the tests reach, with unit tests on their own and together with the loopback
+tests. It fails if a package loses more than a little, or if less than 80 % of the lines that are new since a
+commit are reached:
+
+```bash
+python3 .github/scripts/coverage.py --since origin/main
+```
+
+`build/coverage/all/index.html` shows each line. If the tests reach more than `coverage.txt` says, record it with
+`--write`. Never record less without a reason in the commit message. Code that only Android or iOS has is not
+measured. Look at the numbers before a release: they say what was never run, and not whether the rest is right.
 
 The scripts that judge versions test their own rules:
 

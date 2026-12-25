@@ -1,0 +1,30 @@
+# How much the tests reach, in percent: `coverage.py --write` writes this, see CONTRIBUTING.md.
+# A number may go down by 1 for the unit tests and by 3 for all of them, and not further. Parsers and state
+# machines, which are what strangers talk to, are held to their branches as well.
+# package | unit: lines, branches | all: lines, branches
+. | 98, 84 | 98, 85
+alert | 56, 83 | 84, 83
+bandwidth | 93, 78 | 97, 82
+bencode | 91, 70 | 91, 70
+compression | 99, 95 | 99, 95
+crypto | 99, 93 | 99, 93
+dht | 86, 74 | 86, 74
+error | 100, 100 | 100, 100
+extensions | 80, 76 | 80, 77
+io | 100, 92 | 100, 92
+peer | 91, 77 | 91, 77
+picker | 95, 83 | 95, 83
+protocol | 88, 74 | 88, 74
+session | 100, 100 | 100, 100
+session/dht | 90, 68 | 93, 71
+session/disk | 93, 75 | 95, 77
+session/engine | 66, 44 | 95, 78
+session/net | 79, 70 | 96, 84
+session/peer | 79, 57 | 96, 78
+session/tracker | 80, 67 | 98, 83
+settings | 99, 80 | 99, 84
+stat | 96, 85 | 96, 85
+torrent | 91, 78 | 92, 78
+torrent/resume | 99, 92 | 99, 93
+util | 95, 81 | 95, 81
+total | 84, 68 | 94, 80
