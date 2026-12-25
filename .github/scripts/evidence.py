@@ -146,7 +146,7 @@ def self_test():
 if __name__ == "__main__":
     if sys.argv[1:] == ["self-test"]:
         self_test()
-    elif len(sys.argv) > 3 and sys.argv[2] == "--" and re.fullmatch(r"[\w-]+", sys.argv[1]):
+    elif len(sys.argv) > 3 and sys.argv[2] == "--" and re.fullmatch(r"\w[\w.-]*", sys.argv[1]):
         sys.exit(record(sys.argv[1], sys.argv[3:]))
     else:
         sys.exit(__doc__)
