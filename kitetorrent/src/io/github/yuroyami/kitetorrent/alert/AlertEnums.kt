@@ -1,3 +1,16 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/info_hash.hpp, include/libtorrent/torrent_status.hpp,
+//   include/libtorrent/tracker_manager.hpp
+// Copyright (c) 2004-2022, Arvid Norberg
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016, 2020, Alden Torres
+// Copyright (c) 2016-2018, Steven Siloti
+// Copyright (c) 2017, AllSeeingEyeTolledEweSew
+// Copyright (c) 2018, BitTorrent Inc
+// Copyright (c) 2020, Mike Tzou
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.alert
 
 /**

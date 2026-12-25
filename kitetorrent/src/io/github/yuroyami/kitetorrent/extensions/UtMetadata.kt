@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: src/ut_metadata.cpp
+// Copyright (c) 2007-2020, Arvid Norberg
+// Copyright (c) 2009, Andrew Resch
+// Copyright (c) 2015, Steven Siloti
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2022, Joris CARRIER
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.extensions
 
 import io.github.yuroyami.kitetorrent.Digest

@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/string_util.hpp, src/escape_string.cpp, src/string_util.cpp
+// Copyright (c) 2004, 2006-2007, 2009-2020, Arvid Norberg
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.util
 
 /**

@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent
 
 /** A copy that nobody can change, neither whoever has made the original nor whoever gets this one. */

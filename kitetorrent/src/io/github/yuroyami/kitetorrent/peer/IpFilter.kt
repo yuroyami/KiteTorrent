@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/ip_filter.hpp, src/ip_filter.cpp
+// Copyright (c) 2005-2007, 2009-2010, 2013, 2015-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 /**
@@ -13,7 +20,7 @@ package io.github.yuroyami.kitetorrent.peer
  * ranges the **last one applied wins** (so you can block a wide range then poke a
  * hole back in it).
  *
- * IPv4 and IPv6 are kept in two independent [RangeFilter]s exactly as libtorrent
+ * IPv4 and IPv6 are kept in two independent `RangeFilter`s exactly as libtorrent
  * keeps `m_filter4` and `m_filter6`: a v4 query never consults v6 rules and vice
  * versa. Addresses are supplied as literal strings and parsed with
  * [PeerAddress]; their network-byte-order [PeerAddress.bytes] are the keys the

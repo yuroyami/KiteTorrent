@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/ip_voter.hpp, src/torrent_peer.cpp
+// Copyright (c) 2013-2017, 2019-2021, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi

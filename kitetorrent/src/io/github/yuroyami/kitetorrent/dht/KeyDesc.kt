@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/kademlia/msg.hpp, src/kademlia/msg.cpp
+// Copyright (c) 2007, 2009, 2015-2016, 2018-2019, Arvid Norberg
+// Copyright (c) 2015-2016, Steven Siloti
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -51,7 +58,7 @@ public class VerifyResult internal constructor(
     /**
      * Parallel to the descriptor array passed in: the matched node for each
      * descriptor, or [BdecodeNode.none] if absent (only possible for [KeyDesc.OPTIONAL]
-     * keys when [ok]). Index with the same position as the descriptor.
+     * keys when `ok`). Index with the same position as the descriptor.
      */
     public val values: List<BdecodeNode>,
     /** Human-readable failure reason, matching libtorrent's `error_string`; "" on success. */
@@ -70,7 +77,7 @@ public class VerifyResult internal constructor(
  * [KeyDesc.PARSE_CHILDREN]/[KeyDesc.LAST_CHILD] flags (libtorrent keeps an explicit
  * stack of up to 5 frames; we do the same).
  *
- * @return a [VerifyResult] whose [VerifyResult.values] line up index-for-index with
+ * @return a `VerifyResult` whose [VerifyResult.values] line up index-for-index with
  *   [desc]. This is the `ret[]` array libtorrent fills in.
  */
 @ExperimentalKiteTorrentApi

@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: src/storage_utils.cpp
+// Copyright (c) 2016-2022, Arvid Norberg
+// Copyright (c) 2017-2018, Alden Torres
+// Copyright (c) 2017-2018, Steven Siloti
+// Copyright (c) 2018, Pavel Pimenov
+// Copyright (c) 2019, Mike Tzou
+// Copyright (c) 2023, Vladimir Golovnev
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.Sha256Hash
@@ -31,13 +41,13 @@ import kotlinx.io.files.SystemFileSystem
  *
  * ## Concurrency
  *
- * All methods can be called from anywhere. Reads and writes run side by side, at most [maxOpenFiles]
+ * All methods can be called from anywhere. Reads and writes run side by side, at most `maxOpenFiles`
  * of them, and no more files than that are open at once. [move], [rename], [setFilePriorities] and
  * [close] wait until nothing else runs. After [close] everything else throws an
  * [IllegalStateException].
  *
- * The locks are taken in this order: [exclusive], [leases], [partLock], and in the end those of the
- * [FilePool]. The pool is not used while holding [partLock], except by who has all [leases].
+ * The locks are taken in this order: `exclusive`, `leases`, `partLock`, and in the end those of the
+ * `FilePool`. The pool is not used while holding `partLock`, except by who has all `leases`.
  */
 public class FileDiskIo internal constructor(
     private val storage: FileStorage,

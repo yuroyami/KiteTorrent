@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/file_storage.hpp
+// Copyright (c) 2008-2010, 2012-2021, Arvid Norberg
+// Copyright (c) 2016, 2020, Alden Torres
+// Copyright (c) 2017, 2019, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Sha256Hash
@@ -63,7 +70,7 @@ public class FileStorage internal constructor(
     files: List<FileEntry>,
     /**
      * True for a torrent that is v2 only. There a piece never goes past the end of its file, so the
-     * last piece of every file can be short. The rest of it is a pad file in [files], and no peer
+     * last piece of every file can be short. The rest of it is a pad file in `files`, and no peer
      * sends or asks for any of that. In v1 and hybrid torrents pad files are data like all others.
      */
     public val piecesEndWithFiles: Boolean = false,

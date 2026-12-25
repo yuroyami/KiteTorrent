@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/ip_filter.hpp, src/ip_filter.cpp
+// Copyright (c) 2005-2007, 2009-2010, 2013, 2015-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -10,7 +17,7 @@ import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
  * Primarily used to mark destination port ranges that should not be connected
  * to. A default-constructed filter sets the entire port range `0 … 65535` to
  * flag `0` (allowed). Upstream reuses the very same `filter_impl` engine
- * instantiated for `std::uint16_t`; we mirror that by reusing [RangeFilter] with
+ * instantiated for `std::uint16_t`; we mirror that by reusing `RangeFilter` with
  * a 2-byte **big-endian** key per port, so a port's coalescing and lookup are
  * identical to the IP case.
  *

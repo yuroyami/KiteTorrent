@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: src/udp_socket.cpp
+// Copyright (c) 2007-2021, Arvid Norberg
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2022, Andrei Borzenkov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -8,7 +18,7 @@ import kotlinx.coroutines.CancellationException
 /** Raised when a proxy negotiation fails. */
 internal class ProxyException(message: String) : KiteTorrentException(message)
 
-/** A proxy `connectTcp` tunnels outbound dials through. See [Socks5Config], [HttpProxyConfig]. */
+/** A proxy `connectTcp` tunnels outbound dials through. See `Socks5Config`, `HttpProxyConfig`. */
 @InternalKiteTorrentApi
 public sealed interface ProxyConfig {
     public val host: String

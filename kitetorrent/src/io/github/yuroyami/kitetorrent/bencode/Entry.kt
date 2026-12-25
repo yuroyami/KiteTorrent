@@ -1,3 +1,9 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/entry.hpp
+// Copyright (c) 2003-2009, 2013-2020, Arvid Norberg
+// Copyright (c) 2016-2017, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bencode
 
 /**
@@ -7,7 +13,7 @@ package io.github.yuroyami.kitetorrent.bencode
  *
  * A bencode string is a raw byte buffer, not text (BEP 3). The `pieces` field of a
  * torrent, for example, is a run of concatenated 20-byte SHA-1 hashes. So [Str] holds
- * a [ByteArray]. The [text] and [str] helpers cover the common case of UTF-8 keys and
+ * a [ByteArray]. The `text` and `str` helpers cover the common case of UTF-8 keys and
  * values.
  *
  * Dictionary keys are byte strings too, held as [BencodeKey]. They are nearly always

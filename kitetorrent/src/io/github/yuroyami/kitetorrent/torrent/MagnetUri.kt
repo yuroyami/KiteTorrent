@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: src/magnet_uri.cpp, src/parse_url.cpp
+// Copyright (c) 2007-2010, 2012-2022, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Hex
@@ -13,7 +20,7 @@ import io.github.yuroyami.kitetorrent.util.UrlEscape
 
 /**
  * The information extracted from a `magnet:` URI: the pure-Kotlin counterpart of the
- * subset of libtorrent's `add_torrent_params` that [parseMagnetUri] fills in
+ * subset of libtorrent's `add_torrent_params` that `parseMagnetUri` fills in
  * (src/magnet_uri.cpp, `parse_magnet_uri`).
  *
  * libtorrent parses a magnet link straight into an `add_torrent_params`; KiteTorrent
@@ -149,7 +156,7 @@ public object MagnetUri {
     }
 
     /**
-     * Non-throwing variant: returns a [Result] whose [Result.error] is set when parsing
+     * Non-throwing variant: returns a `Result` whose [Result.error] is set when parsing
      * failed (and [Result.link] is null), or whose [Result.link] is the parsed link and
      * [Result.error] is null on success. Mirrors the
      * `parse_magnet_uri(string_view, add_torrent_params&, error_code&)` overload.
@@ -362,7 +369,7 @@ public object MagnetUri {
      * URL containing a control character or space (RFC 3986 + CRLF-injection defence),
      * and anything not beginning (case-insensitively) with `http://`, `https://`, or
      * `udp://`. The remaining structural check from the C++ (`parse_url_components`
-     * succeeding) is reproduced by [parseUrlComponentsOk].
+     * succeeding) is reproduced by `parseUrlComponentsOk`.
      */
     public fun isValidTrackerUrl(url: String): Boolean {
         if (url.isEmpty()) return false
@@ -622,12 +629,12 @@ public object MagnetUri {
     }
 
     /**
-     * Result of [parseMagnetUriOrNull]: exactly one of [link] / [error] is non-null.
+     * Result of [parseMagnetUriOrNull]: exactly one of `link` and `error` is non-null.
      */
     public class Result internal constructor(
-        /** The parsed link on success, or null when [error] is set. */
+        /** The parsed link on success, or null when `error` is set. */
         public val link: MagnetLink?,
-        /** The fatal error on failure, or null when [link] is set. */
+        /** The fatal error on failure, or null when `link` is set. */
         public val error: LibtorrentError?,
     ) {
         public val isSuccess: Boolean get() = link != null

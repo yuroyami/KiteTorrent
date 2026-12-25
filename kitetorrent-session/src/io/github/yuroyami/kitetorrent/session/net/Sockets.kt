@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -79,7 +82,7 @@ public class NetworkRuntime(context: CoroutineContext) {
     /**
      * The proxy [traffic] has to go through, or null when it goes direct.
      *
-     * @throws OutboundBlockedException when it may do neither.
+     * @throws kotlinx.io.IOException when it may do neither.
      */
     public fun proxyFor(traffic: Traffic): ProxyConfig? {
         val throughProxy = when (traffic) {
@@ -156,7 +159,7 @@ public class TcpConnection(private val socket: Socket) {
  * once and connects to that very address, so a name cannot pass the check and then point
  * somewhere else. Through a proxy only [host] itself can be judged.
  *
- * @throws OutboundBlockedException if the proxy settings or [allow] forbid it.
+ * @throws kotlinx.io.IOException if the proxy settings or [allow] forbid it.
  */
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.connectTcp(
@@ -404,7 +407,7 @@ public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0
 /**
  * Bind a UDP socket for [traffic], routed through the proxy if it has to be.
  *
- * @throws OutboundBlockedException if the proxy cannot carry UDP.
+ * @throws kotlinx.io.IOException if the proxy cannot carry UDP.
  * @throws ProxyException if the proxy refuses the relay.
  */
 internal suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String = "0.0.0.0"): UdpSocket {

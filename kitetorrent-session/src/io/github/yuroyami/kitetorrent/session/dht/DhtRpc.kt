@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: src/kademlia/rpc_manager.cpp
+// Copyright (c) 2006-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2015, 2017, Steven Siloti
+// Copyright (c) 2015, Thomas
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException
@@ -20,7 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A reply counts only if it echoes the random transaction id **and** comes from the address and
  * port that was asked, so knowing or guessing the id is not enough to answer for another node.
  *
- * It holds no lock. Every call has to come from one thread at a time, which [DhtNode] arranges
+ * It holds no lock. Every call has to come from one thread at a time, which `DhtNode` arranges
  * by running everything on a dispatcher limited to one worker. It owns neither the socket nor
  * the receive loop.
  *
@@ -120,5 +131,5 @@ internal class DhtProtocolException(
     message: String,
 ) : KiteTorrentException("DHT error $code: $message")
 
-/** Thrown by a [DhtNode] operation that was called after, or interrupted by, [DhtNode.close]. */
+/** Thrown by a `DhtNode` operation that was called after, or interrupted by, [DhtNode.close]. */
 internal class DhtClosedException : IllegalStateException("the DHT node is closed")

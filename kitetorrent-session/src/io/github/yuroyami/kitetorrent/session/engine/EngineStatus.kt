@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
@@ -92,7 +95,7 @@ public data class EngineStatus internal constructor(
  * What [KiteTorrentEngine.discoverPeers] has found.
  *
  * @property failures what went wrong with single trackers or the DHT, at most
- *   [EngineException.MAX_FAILURES] of them.
+ *   `EngineException.MAX_FAILURES` of them.
  */
 @ConsistentCopyVisibility
 public data class DiscoveredPeers internal constructor(val peers: List<HostPort>, val failures: List<Failure>)

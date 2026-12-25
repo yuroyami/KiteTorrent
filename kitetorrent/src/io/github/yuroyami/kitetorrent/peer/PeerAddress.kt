@@ -1,3 +1,8 @@
+// Derived from libtorrent 2.0.12: src/ip_helpers.cpp
+// Copyright (c) 2020, Arvid Norberg
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 /**
@@ -52,7 +57,7 @@ public class PeerAddress private constructor(internal val raw: ByteArray) : Comp
     /**
      * True if this address is "local" in the sense of
      * `aux::is_local(address const&)` (`src/ip_helpers.cpp`). Local peers are
-     * always tried first in [comparePeer].
+     * always tried first in `comparePeer`.
      *
      * IPv4: the RFC 1918 / CGNAT / loopback / link-local ranges
      * (10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, 100.64/10).

@@ -1,3 +1,17 @@
+// Derived from libtorrent 2.0.12: src/kademlia/find_data.cpp, src/kademlia/get_item.cpp,
+//   src/kademlia/get_peers.cpp, src/kademlia/msg.cpp, src/kademlia/node.cpp, src/kademlia/put_data.cpp
+// Copyright (c) 2006-2020, Arvid Norberg
+// Copyright (c) 2006, Daniel Wallin
+// Copyright (c) 2013-2018, Steven Siloti
+// Copyright (c) 2015-2019, Alden Torres
+// Copyright (c) 2015, Thomas
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2020, Fonic
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -38,7 +52,7 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  *  - [DhtMessage.parse], the dual of [verifyMessage]: it reads a decoded
  *    [BdecodeNode] envelope back into a typed [DhtMessage].
  *
- * Reuses [NodeId]/[Sha1Hash], [Endpoint]/[CompactNode] (compact node info),
+ * Reuses `NodeId`/[Sha1Hash], [Endpoint]/[CompactNode] (compact node info),
  * [ImmutableItem]/[MutableItem] (BEP-44 values) and [DhtKeySizes].
  *
  * ### Ownership

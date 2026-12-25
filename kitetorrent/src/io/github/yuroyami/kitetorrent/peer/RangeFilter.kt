@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/ip_filter.hpp, src/ip_filter.cpp
+// Copyright (c) 2005-2007, 2009-2010, 2013, 2015-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 /**
@@ -12,7 +19,7 @@ package io.github.yuroyami.kitetorrent.peer
  * width, big-endian integer supporting `<`, increment and decrement. We capture
  * exactly that by keying every range on a fixed-width **big-endian** [ByteArray]:
  * IPv4 keys are 4 bytes, IPv6 keys 16 bytes, and a port is a 2-byte key. The
- * range arithmetic ([plusOne]/[minusOne]/[zero]/[maxAddr]) is the byte-wise
+ * range arithmetic ([plusOne]/[minusOne]/`zero`/`maxAddr`) is the byte-wise
  * carry/borrow loop from `src/ip_filter.cpp`, which is width-agnostic, so one
  * engine faithfully serves all three instantiations.
  *
@@ -28,7 +35,7 @@ package io.github.yuroyami.kitetorrent.peer
  *
  * Upstream backs this with a `std::set<range>`; we use a sorted [ArrayList] and a
  * binary-search `upperBound`, which gives the same O(log n) [access] and keeps
- * the entries contiguous for [exportRanges]. The width of every key handed to a
+ * the entries contiguous for `exportRanges`. The width of every key handed to a
  * single instance must match [keyWidth].
  *
  * This type is `internal`: callers use [IpFilter] / [PortFilter].
@@ -258,7 +265,7 @@ internal class RangeFilter(private val keyWidth: Int) {
 }
 
 /**
- * One coalesced range exported by [RangeFilter.exportRanges]. This is the port of
+ * One coalesced range exported by `RangeFilter.exportRanges`. This is the port of
  * `libtorrent::ip_range<Addr>` reduced to its raw form. [first] and [last] are
  * inclusive big-endian keys (4/16 bytes for an IP, 2 for a port) and [flags] the
  * access flags ([IpFilter.BLOCKED] or 0).

@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/gzip.hpp, include/libtorrent/puff.hpp, src/gzip.cpp,
+//   src/puff.cpp
+// Copyright (c) 2002-2013, Mark Adler
+// Copyright (c) 2008-2010, 2014-2019, Arvid Norberg
+// Copyright (c) 2017, 2019, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause AND Zlib
+
 package io.github.yuroyami.kitetorrent.compression
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -96,7 +104,7 @@ public enum class InflateError(public val code: Int, public val message: String)
 }
 
 /**
- * Thrown by [Inflate] and [Gzip] when decompression fails. Carries the
+ * Thrown by `Inflate` and [Gzip] when decompression fails. Carries the
  * faithful libtorrent [error] so callers can branch on the exact failure mode
  * (e.g. distinguish a bad gzip header from a truncated stream).
  */

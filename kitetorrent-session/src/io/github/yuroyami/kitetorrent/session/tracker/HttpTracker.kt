@@ -1,3 +1,15 @@
+// Derived from libtorrent 2.0.12: src/http_tracker_connection.cpp
+// Copyright (c) 2004-2022, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016-2018, Steven Siloti
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.tracker
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -13,23 +25,23 @@ import io.ktor.client.HttpClient
 
 /**
  * HTTP(S) tracker client, the network half of libtorrent's `http_tracker_connection`. The
- * protocol itself, meaning the announce URL and the bencoded answer, is in [HttpTrackerCodec].
+ * protocol itself, meaning the announce URL and the bencoded answer, is in `HttpTrackerCodec`.
  *
  * Tracker URLs come out of torrent files, so they are not trusted. A request goes only to public
- * addresses unless [allowPrivateAddresses] is set, and an answer may take up to
- * [maxResponseBytes] and has to be complete within [timeoutMs].
+ * addresses unless `allowPrivateAddresses` is set, and an answer may take up to
+ * `maxResponseBytes` and has to be complete within `timeoutMs`.
  *
  * [io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine] makes its own out of the
  * client and the settings it is given, so an application needs this class only to talk to a
  * tracker without an engine.
  *
- * It closes nothing: [client] and [network] stay yours.
+ * It closes nothing: `client` and `network` stay yours.
  *
- * @param client does the `https` requests, and the `http` ones when there is no [network]. The
+ * @param client does the `https` requests, and the `http` ones when there is no `network`. The
  *   application picks its engine, such as CIO on the JVM and Darwin on iOS.
  * @param network when set, `http` requests use it and so go through its proxy.
- * @param clientUsesProxy set this when [client] itself goes through a proxy. `https` requests are
- *   refused without it while [network] has a proxy to use.
+ * @param clientUsesProxy set this when `client` itself goes through a proxy. `https` requests are
+ *   refused without it while `network` has a proxy to use.
  */
 @InternalKiteTorrentApi
 public class HttpTracker(
@@ -51,9 +63,9 @@ public class HttpTracker(
     /**
      * Announce to [announceUrl] and parse the swarm response.
      *
-     * @throws OutboundBlockedException if the URL may not be opened.
+     * @throws kotlinx.io.IOException if the URL may not be opened.
      * @throws TorrentException if the answer is an error, malformed, too large or too late.
-     * @throws TrackerFailure if the tracker refuses the announce.
+     * @throws io.github.yuroyami.kitetorrent.KiteTorrentException if the tracker refuses the announce.
      */
     public suspend fun announce(announceUrl: String, req: AnnounceRequest): AnnounceResponse =
         HttpTrackerCodec.parseAnnounceResponse(fetch(HttpTrackerCodec.buildAnnounceUrl(announceUrl, req)))
@@ -66,9 +78,9 @@ public class HttpTracker(
      * for up to [MAX_HASHES_PER_SCRAPE], and more than that take several requests, one by one. If
      * one of them fails, all of this does.
      *
-     * @throws OutboundBlockedException if the URL may not be opened.
+     * @throws kotlinx.io.IOException if the URL may not be opened.
      * @throws TorrentException if the answer is an error, malformed, too large or too late.
-     * @throws TrackerFailure if the tracker refuses the scrape.
+     * @throws io.github.yuroyami.kitetorrent.KiteTorrentException if the tracker refuses the scrape.
      */
     public suspend fun scrape(announceUrl: String, infoHashes: List<Sha1Hash>): Map<Sha1Hash, ScrapeResponse> {
         if (HttpTrackerCodec.announceToScrape(announceUrl) == null) return emptyMap()

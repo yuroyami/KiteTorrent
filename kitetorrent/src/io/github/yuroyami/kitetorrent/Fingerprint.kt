@@ -1,3 +1,9 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/fingerprint.hpp, src/fingerprint.cpp
+// Copyright (c) 2003, 2006, 2009, 2013, 2016-2019, Arvid Norberg
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent
 
 /**

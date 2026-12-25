@@ -1,3 +1,15 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/kademlia/node_id.hpp, src/kademlia/node.cpp,
+//   src/kademlia/node_id.cpp
+// Copyright (c) 2006-2020, Arvid Norberg
+// Copyright (c) 2014-2018, Steven Siloti
+// Copyright (c) 2015-2019, Alden Torres
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2020, Fonic
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -31,7 +43,7 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  * routing-table scope, and they rely on a process-global mutable `secret`.
  */
 
-/** The number of bytes in a [NodeId] (160 bits). */
+/** The number of bytes in a `NodeId` (160 bits). */
 public const val NODE_ID_SIZE: Int = Sha1Hash.SIZE
 
 /**

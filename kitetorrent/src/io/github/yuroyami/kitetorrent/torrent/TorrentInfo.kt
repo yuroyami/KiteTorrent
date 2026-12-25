@@ -1,3 +1,12 @@
+// Derived from libtorrent 2.0.12: src/torrent_info.cpp
+// Copyright (c) 2003-2022, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, 2019, Andrei Kurushin
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2016-2019, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.HostPort

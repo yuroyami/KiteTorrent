@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/utp_stream.hpp, src/utp_stream.cpp
+// Copyright (c) 2010-2021, Arvid Norberg
+// Copyright (c) 2015-2018, Alden Torres
+// Copyright (c) 2016, Pavel Pimenov
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2018, V.G. Bulavintsev
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 

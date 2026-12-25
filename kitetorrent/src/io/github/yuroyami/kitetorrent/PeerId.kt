@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: src/generate_peer_id.cpp, src/string_util.cpp
+// Copyright (c) 2012, 2014-2020, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent
 
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom

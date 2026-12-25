@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/bandwidth_limit.hpp, src/bandwidth_limit.cpp
+// Copyright (c) 2007, 2009-2012, 2014, 2016-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2009, Georg Rudoy
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2018, 2020, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bandwidth
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -18,10 +26,10 @@ import kotlin.concurrent.Volatile
  * Consumers withdraw with [useQuota] and refund unused quota on disconnect with
  * [returnQuota].
  *
- * A [limit] of `0` means *infinite* (unlimited). Such a channel always reports
+ * A `limit` of `0` means *infinite* (unlimited). Such a channel always reports
  * [inf] quota and ignores [updateQuota], [useQuota] and [returnQuota].
  *
- * The fields [tmp] and [distributeQuota] are scratch space owned by the manager
+ * The fields `tmp` and [distributeQuota] are scratch space owned by the manager
  * during a distribution round; see [BandwidthManager.updateQuotas].
  *
  * ### Ownership

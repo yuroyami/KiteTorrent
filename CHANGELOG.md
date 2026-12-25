@@ -33,6 +33,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `ExperimentalKiteTorrentApi` marks what may still change.
 - `DocumentDiskIo` for Android writes into a folder that the user has picked. [docs/mobile.md](docs/mobile.md) says what else an app needs.
 - Java 11 is enough. It was 21.
+- The JVM and Android artifacts have the license and the notices in them, below `META-INF/licenses/`.
 
 ### Changed
 

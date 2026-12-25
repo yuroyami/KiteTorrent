@@ -1,3 +1,23 @@
+// Derived from libtorrent 2.0.12: src/session_impl.cpp
+// Copyright (c) 2003, Magnus Jonsson
+// Copyright (c) 2006-2022, Arvid Norberg
+// Copyright (c) 2009, Andrew Resch
+// Copyright (c) 2014-2020, Steven Siloti
+// Copyright (c) 2015-2021, Alden Torres
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2015, Thomas
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016, Falcosc
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2018, Xiyue Deng
+// Copyright (c) 2020, Fonic
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2022, Vladimir Golovnev (glassez)
+// Copyright (c) 2023, Joris Carrier
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Digest
@@ -150,8 +170,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The top-level engine, the KiteTorrent equivalent of libtorrent's `session`. It owns
- * the shared [NetworkRuntime], the [RateLimiter], the [ConnectionBudget], an optional
- * [DhtNode] and [UtpSocketManager], and the set of active [TorrentSession]s. This is
+ * the shared [NetworkRuntime], the `RateLimiter`, the `ConnectionBudget`, an optional
+ * `DhtNode` and [UtpSocketManager], and the set of active [TorrentSession]s. This is
  * the single object an app talks to.
  *
  * Configuration flows through the ported [SettingsPack], exactly like
@@ -160,7 +180,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [setUploadRateLimit]/[setDownloadRateLimit]), and the per-torrent engine reads its
  * request/choke/timeout knobs from the same pack.
  *
- * With [enableUtp], one UDP socket on [listenPort] carries µTP: outgoing connections
+ * With `enableUtp`, one UDP socket on [listenPort] carries µTP: outgoing connections
  * dial uTP first (TCP fallback) and inbound uTP connects are accepted and routed by
  * info-hash exactly like the TCP accept loop. When the DHT is enabled too, both share
  * that socket through the manager's demultiplexer. This is libtorrent's
@@ -183,8 +203,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * ## Shared state
  *
- * [lifecycle] is held for the length of a start, a close and a change of the network settings.
- * The torrents are in an immutable [Registry], which is replaced under [registryLock]. Whoever
+ * `lifecycle` is held for the length of a start, a close and a change of the network settings.
+ * The torrents are in an immutable `Registry`, which is replaced under `registryLock`. Whoever
  * only reads takes the one that is there. The rest are independent flags.
  *
  * ## When something fails
@@ -251,7 +271,7 @@ public class KiteTorrentEngine(
         fun findStreamKey(request: Sha1Hash): Sha1Hash? = byStreamKey[request]
     }
 
-    /** Those that are being removed, and are not in the [registry] any more. Guarded by [registryLock]. */
+    /** Those that are being removed, and are not in the [registry] any more. Guarded by `registryLock`. */
     private val leaving = HashMap<Sha1Hash, TorrentSession>()
 
     @Volatile
@@ -594,7 +614,7 @@ public class KiteTorrentEngine(
     /**
      * Point the shared UDP socket where the current proxy settings want it, and wait for the
      * outcome. Nothing goes in or out in between, so no datagram takes the old way. With
-     * [asSomebodyElse] nobody can tell from what we send that it is still us. Hold [lifecycle].
+     * [asSomebodyElse] nobody can tell from what we send that it is still us. Hold `lifecycle`.
      */
     private suspend fun rerouteUdp(asSomebodyElse: Boolean = false) {
         val socket = sharedUdp ?: return
@@ -757,7 +777,7 @@ public class KiteTorrentEngine(
     /**
      * Take over [change], and point the network where the settings then want it. Everything is
      * checked before anything changes, and at no point is there less protection than before or
-     * after. Hold [lifecycle].
+     * after. Hold `lifecycle`.
      */
     private suspend fun applyNetworkSettings(change: SettingsPack) {
         val next = SettingsPack().also { it.copyFrom(settings); it.copyFrom(change) }
@@ -791,7 +811,7 @@ public class KiteTorrentEngine(
 
     /**
      * Accept connections again after anonymous mode, on the port that the DHT and µTP have kept if
-     * they are in use. If the port is taken, the next [applySettings] tries again. Hold [lifecycle].
+     * they are in use. If the port is taken, the next [applySettings] tries again. Hold `lifecycle`.
      */
     private suspend fun listenAgain() {
         if (phase != EnginePhase.RUNNING || isAnonymous || server != null) return
@@ -806,7 +826,7 @@ public class KiteTorrentEngine(
     /**
      * End every connection, call [switch], and begin again with other peer ids. Those that were
      * connected know us by our address or by our id, and must not see the other one. A torrent that
-     * is added meanwhile waits, so that it cannot begin with what was true before. Hold [lifecycle].
+     * is added meanwhile waits, so that it cannot begin with what was true before. Hold `lifecycle`.
      */
     private suspend fun startOverWith(anonymous: Boolean, switch: suspend () -> Unit) = registryLock.withLock {
         if (anonymous) stopListeningFully()
@@ -1492,7 +1512,7 @@ public class KiteTorrentEngine(
 
     /**
      * Convenience magnet add with built-in peer discovery. Peers come from the magnet itself, from its
-     * trackers and from the DHT (when [enableDht]). Each is asked for the metadata (BEP-9 `ut_metadata`)
+     * trackers and from the DHT (when `enableDht`). Each is asked for the metadata (BEP-9 `ut_metadata`)
      * as soon as it is known, so a tracker that does not answer holds nobody up. Then the download starts.
      * [diskFactory] has the limits of [TorrentAddSpec.storage].
      *
@@ -1521,7 +1541,7 @@ public class KiteTorrentEngine(
     /**
      * Best-effort peer discovery for [infoHash]: a DHT `get_peers` lookup (when the DHT
      * is up) unioned with announces to [trackers] (http/https via the injected
-     * [HttpTracker], udp via an ephemeral [UdpTracker]). The result is the union without
+     * [HttpTracker], udp via an ephemeral `UdpTracker`). The result is the union without
      * duplicates, and what went wrong with single sources. This only throws when it is cancelled
      * or the engine is closed.
      */
@@ -2128,7 +2148,7 @@ public class KiteTorrentEngine(
         job.cancel()
     }
 
-    /** Hold [lifecycle]. */
+    /** Hold `lifecycle`. */
     private suspend fun endLocked(goodbye: Boolean) {
         phase = EnginePhase.CLOSED
         if (goodbye) stopListeningFully() else stopListening()

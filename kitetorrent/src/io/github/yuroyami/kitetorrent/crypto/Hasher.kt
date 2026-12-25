@@ -1,3 +1,12 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/hasher.hpp
+// Copyright (c) 2003-2004, 2007, 2009, 2012-2020, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2017, 2019, Andrei Kurushin
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.crypto
 
 import io.github.yuroyami.kitetorrent.Sha1Hash

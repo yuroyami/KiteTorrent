@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 /** A first-in first-out queue of bytes in one circular array. Not safe for use from several threads. */

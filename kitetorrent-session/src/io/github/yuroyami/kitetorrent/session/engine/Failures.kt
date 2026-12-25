@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException
@@ -135,7 +138,7 @@ public data class FailureRecord internal constructor(val count: Long, val last: 
  * Something that was asked for did not work out, whatever way was tried.
  *
  * @property reason what is missing.
- * @property failures what went wrong on the way, at most [MAX_FAILURES] of them. This is empty if
+ * @property failures what went wrong on the way, at most `MAX_FAILURES` of them. This is empty if
  *   nothing did, and there was nobody to ask or nobody who knew.
  */
 public class EngineException(public val reason: Reason, public val failures: List<Failure> = emptyList()) :

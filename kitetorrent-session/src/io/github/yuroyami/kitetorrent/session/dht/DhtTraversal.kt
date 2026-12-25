@@ -1,3 +1,12 @@
+// Derived from libtorrent 2.0.12: src/kademlia/traversal_algorithm.cpp
+// Copyright (c) 2006-2017, 2019, Arvid Norberg
+// Copyright (c) 2006, Daniel Wallin
+// Copyright (c) 2015-2016, Steven Siloti
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -31,7 +40,7 @@ import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
  * "keep the top-k queried" variation libtorrent documents in `add_requests` (it bounds
  * good outstanding requests rather than raw outstanding requests).
  *
- * **Deliberate simplifications** (the live-network nuances [DhtNode] doesn't need):
+ * **Deliberate simplifications** (the live-network nuances `DhtNode` doesn't need):
  *  - **No short-timeout / branch-factor inflation.** libtorrent escalates a slow node to
  *    a 1-second timeout and temporarily widens α; here a node either responds (→ alive)
  *    or is marked failed by the caller ([fail]) when its RPC returns null. The flat per-

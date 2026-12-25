@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/error_code.hpp, src/error_code.cpp
+// Copyright (c) 2008-2021, Arvid Norberg
+// Copyright (c) 2016-2017, 2019, Steven Siloti
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2018-2019, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.error
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException

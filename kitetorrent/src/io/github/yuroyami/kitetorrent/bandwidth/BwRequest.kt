@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/bandwidth_queue_entry.hpp,
+//   src/bandwidth_queue_entry.cpp
+// Copyright (c) 2007, 2009, 2012, 2014-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2009, Georg Rudoy
+// Copyright (c) 2016, 2018, 2020, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bandwidth
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi

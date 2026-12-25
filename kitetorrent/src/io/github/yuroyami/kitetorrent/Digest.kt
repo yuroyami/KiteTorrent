@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent
 
 /**
@@ -54,7 +57,7 @@ public sealed class Digest(internal val bytes: ByteArray) {
 
 /**
  * 20 bytes: a SHA-1 hash, such as the info-hash and the piece hashes of a v1 torrent. The
- * identifiers of the DHT ([io.github.yuroyami.kitetorrent.dht.NodeId]) are of this type as well,
+ * identifiers of the DHT (`io.github.yuroyami.kitetorrent.dht.NodeId`) are of this type as well,
  * because they and the info-hashes lie in one space and are compared with each other. That is what
  * the bit operations are for.
  */

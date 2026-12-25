@@ -1,3 +1,12 @@
+// Derived from libtorrent 2.0.12: src/pe_crypto.cpp
+// Copyright (c) 2007, Un Shyam
+// Copyright (c) 2011, 2014-2019, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016, 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.crypto
 
 /**

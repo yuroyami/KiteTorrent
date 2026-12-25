@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 @file:OptIn(ExperimentalForeignApi::class)
 
 package io.github.yuroyami.kitetorrent.session.disk

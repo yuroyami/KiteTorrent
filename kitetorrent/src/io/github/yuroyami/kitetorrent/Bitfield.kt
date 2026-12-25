@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/bitfield.hpp
+// Copyright (c) 2008-2009, 2012-2019, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2017, Falcosc
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent
 
 /**

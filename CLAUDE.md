@@ -16,9 +16,8 @@ Things that cost someone time already.
 - Everything under `build/` is ignored and overwritten by the next task. A number
   read from a generated report today may be gone tomorrow, so never cite one as
   durable evidence. See #85.
-- `libtorrent-ref/` is untracked, has no version-control metadata of its own and
-  no recorded upstream revision. A comparison against it is valid for the copy on
-  that machine and cannot be reproduced from a commit. Do not call it pinned. See
-  #85.
+- `libtorrent-ref/` is untracked. Only compare against the archive that
+  [PROVENANCE.md](PROVENANCE.md) names, and check it with `licenses.py --upstream`.
+  Comparisons from before that cannot be reproduced.
 - The x64 simulator tests cannot run on an Apple silicon host; only the x64
   frameworks link there. A missing x64 result is the host, not a failure. See #54.

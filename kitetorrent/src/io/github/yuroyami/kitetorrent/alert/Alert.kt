@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/alert.hpp
+// Copyright (c) 2003, Daniel Wallin
+// Copyright (c) 2004-2005, 2008-2009, 2013-2020, 2022, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.alert
 
 /**

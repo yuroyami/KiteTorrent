@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/peer_info.hpp, include/libtorrent/pex_flags.hpp,
+//   src/request_blocks.cpp
+// Copyright (c) 2003-2011, 2013-2021, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016, 2019-2020, Alden Torres
+// Copyright (c) 2018, Steven Siloti
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2021, Denis Kuzmenok
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 /**
@@ -10,7 +21,7 @@ package io.github.yuroyami.kitetorrent.peer
  * [TorrentPeer.source] is the bitwise OR of every source that has ever told us
  * about it.
  *
- * The numeric bit positions are load-bearing: [sourceRank] depends on them, and
+ * The numeric bit positions are load-bearing: `sourceRank` depends on them, and
  * so does any future serialization, so they must stay exactly as upstream
  * defines them.
  */

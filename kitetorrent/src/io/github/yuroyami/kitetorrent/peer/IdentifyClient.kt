@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/identify_client.hpp, src/identify_client.cpp
+// Copyright (c) 2003-2010, 2012-2020, Arvid Norberg
+// Copyright (c) 2016-2017, Alden Torres
+// Copyright (c) 2016, Pavel Pimenov
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Col-blimp
+// Copyright (c) 2021, SeaHOH
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -84,7 +94,7 @@ public enum class ClientStyle { AZUREUS, SHADOW, MAINLINE }
  *
  * Resolution order is identical to libtorrent:
  *  1. all-zero peer-id → `"Unknown"`.
- *  2. the non-standard [GenericMappings] table (offset + literal-prefix matches).
+ *  2. the non-standard `GenericMappings` table (offset + literal-prefix matches).
  *  3. the bespoke special cases: Bits on Wheels, eXeem, the two Experimental
  *     builds.
  *  4. Azureus style, then Shadow style, then Mainline style, each rendered via the

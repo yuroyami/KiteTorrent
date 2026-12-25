@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/piece_picker.hpp, src/piece_picker.cpp
+// Copyright (c) 2003-2021, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016, 2019, Steven Siloti
+// Copyright (c) 2017-2018, Pavel Pimenov
+// Copyright (c) 2021, Denis Kuzmenok
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.picker
 
 import io.github.yuroyami.kitetorrent.Bitfield
@@ -32,7 +43,7 @@ import kotlin.random.Random
  * ### Scope (faithful core)
  * Ported: availability + seed accounting, the exact priority formula and its
  * rarest-first / sequential / random ordering, the download-queue bucketing
- * (open / downloading / full / finished / zero-prio) via [updatePieceState], the
+ * (open / downloading / full / finished / zero-prio) via `updatePieceState`, the
  * full block state machine ([markAsDownloading]/[markAsWriting]/[markAsFinished]/
  * [markAsCanceled]/[abortDownload]/[writeFailed]/[restorePiece]), cursors, and the
  * want/have/num_have counters.
@@ -43,7 +54,7 @@ import kotlin.random.Random
  * files, and hashing-job details.
  *
  * ### What it costs
- * The pieces that can be picked are kept in [PieceBuckets] by that key, which every
+ * The pieces that can be picked are kept in `PieceBuckets` by that key, which every
  * change keeps up to date. So a pick looks at as many pieces as it takes until there
  * are enough blocks, and not at all of them. If a peer has few of them, those are looked
  * for in its bitfield instead. Only when a peer comes or goes that has a large part of
@@ -79,7 +90,7 @@ public class PiecePicker(
 
     /**
      * Availability counter per piece: the number of *non-seed* connected peers
-     * that have advertised this piece. Seeds are tracked once in [seeds] instead
+     * that have advertised this piece. Seeds are tracked once in `seeds` instead
      * of being added here. Mirrors `piece_pos::peer_count`.
      */
     private val peerCount: IntArray = IntArray(numPieces)
@@ -258,7 +269,7 @@ public class PiecePicker(
     }
 
     /**
-     * Register a connected seed: bumps the [seeds] counter for every piece at once.
+     * Register a connected seed: bumps the `seeds` counter for every piece at once.
      * Mirrors `inc_refcount_all`. Used when a seed joins the swarm.
      */
     public fun incRefcountAll(peerId: Any? = null) {
@@ -266,9 +277,9 @@ public class PiecePicker(
     }
 
     /**
-     * Unregister a seed. If [seeds] is positive it is simply decremented; if it is
+     * Unregister a seed. If `seeds` is positive it is simply decremented; if it is
      * already 0 (because a former seed was split into per-piece counts) every
-     * piece's [peerCount] is decremented instead. Mirrors `dec_refcount_all`.
+     * piece's `peerCount` is decremented instead. Mirrors `dec_refcount_all`.
      */
     public fun decRefcountAll(peerId: Any? = null) {
         if (seeds > 0) {

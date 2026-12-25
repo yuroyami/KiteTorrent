@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.Digest
@@ -18,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * The owning [pc] must already have completed the BitTorrent handshake with the
  * extension bit set, and must have been created with `numPieces = 0`, because we do not
- * know the piece count until the metadata arrives. [PeerConnection] tolerates an
+ * know the piece count until the metadata arrives. `PeerConnection` tolerates an
  * unknown-size bitfield in that mode.
  */
 internal class MetadataExchange(

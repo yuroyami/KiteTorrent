@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: src/kademlia/node.cpp
+// Copyright (c) 2006-2020, Arvid Norberg
+// Copyright (c) 2014-2018, Steven Siloti
+// Copyright (c) 2015-2019, Alden Torres
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2020, Fonic
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -5,7 +16,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 
 /**
- * A single entry in a DHT compact `nodes` / `nodes6` list: a 20-byte [NodeId]
+ * A single entry in a DHT compact `nodes` / `nodes6` list: a 20-byte `NodeId`
  * followed by a compact [Endpoint]. This is the on-wire form produced by
  * libtorrent's `write_nodes_entry` (src/kademlia/node.cpp), which concatenates
  * `id` and `write_endpoint(ep)` for each node.

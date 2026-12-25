@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/merkle.hpp, src/merkle.cpp
+// Copyright (c) 2015, 2017, 2019-2021, Arvid Norberg
+// Copyright (c) 2015, Mike Tzou
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Sha256Hash

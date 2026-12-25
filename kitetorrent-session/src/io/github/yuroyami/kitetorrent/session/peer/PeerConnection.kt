@@ -1,3 +1,18 @@
+// Derived from libtorrent 2.0.12: src/bt_peer_connection.cpp, src/peer_connection.cpp
+// Copyright (c) 2003-2022, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2007, Un Shyam
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2020, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016-2018, Pavel Pimenov
+// Copyright (c) 2016-2020, Steven Siloti
+// Copyright (c) 2017, Antoine Dahan
+// Copyright (c) 2018, Greg Hazel
+// Copyright (c) 2020, Viktor Elofsson
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException
@@ -212,7 +227,7 @@ internal class PeerConnection(
      * This is the analogue of libtorrent's `disconnect(...)` decision point.
      *
      * The underlying byte-stream/socket is owned by the orchestrator (it constructed
-     * the [TcpConnection]); closing it stays the orchestrator's responsibility, which
+     * the `TcpConnection`); closing it stays the orchestrator's responsibility, which
      * also unblocks the [receiveLoop]'s pending `readExactly`. This call only flips the
      * local guard so no half-frame is written in the meantime.
      */

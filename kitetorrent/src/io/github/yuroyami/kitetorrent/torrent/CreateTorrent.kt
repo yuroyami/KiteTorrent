@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/create_torrent.hpp, src/create_torrent.cpp
+// Copyright (c) 2008-2022, Arvid Norberg
+// Copyright (c) 2016-2017, 2019-2020, Alden Torres
+// Copyright (c) 2016, Markus
+// Copyright (c) 2016, Pavel Pimenov
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2018, Mike Tzou
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.HostPort
@@ -31,7 +41,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  *
  * ### v1 / v2 / hybrid
  * The [TorrentFormat] is chosen first, because the files lie differently in each: v2 and hybrid
- * torrents need every file to start with a piece. So the [storage] has to fit the format already
+ * torrents need every file to start with a piece. So the `storage` has to fit the format already
  * when the data is hashed. [Builder.build] and [FileStorage.alignedForV2] take care of that.
  *
  * All hashes of the format have to be set before [generate]. A SHA-1/SHA-256 hash of all zeros is
@@ -51,7 +61,7 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  * @param storage the files and piece geometry to encode. Must contain at least one
  *   file and a non-zero total size.
  * @param format which hashes the torrent has. For v2 and hybrid torrents the piece length must be a
- *   power of two from 16 KiB, and the [storage] must be [aligned][FileStorage.isAlignedForV2]. A v1
+ *   power of two from 16 KiB, and the `storage` must be [aligned][FileStorage.isAlignedForV2]. A v1
  *   torrent can have any piece length up to [FileStorage.MAX_PIECE_LENGTH], also an odd one.
  */
 public class CreateTorrent(
@@ -600,7 +610,7 @@ public class CreateTorrent(
         /**
          * Adds a file. [relPath] is a [RelativePath] below the torrent root (no leading name);
          * for a single-file torrent add exactly one file whose [relPath] equals the
-         * torrent [name] (or empty, treated as the name). A link has a [symlinkTarget], which is
+         * torrent `name` (or empty, treated as the name). A link has a [symlinkTarget], which is
          * below the torrent root as well, and no [size].
          */
         public fun addFile(

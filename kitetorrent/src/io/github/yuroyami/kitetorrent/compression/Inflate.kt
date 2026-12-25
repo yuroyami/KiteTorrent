@@ -1,3 +1,8 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/puff.hpp, src/puff.cpp
+// Copyright (c) 2002-2013, Mark Adler
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause AND Zlib
+
 package io.github.yuroyami.kitetorrent.compression
 
 /**

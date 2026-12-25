@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: src/part_file.cpp
+// Copyright (c) 2014-2020, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016-2017, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.Sha1Hash

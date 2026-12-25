@@ -1,3 +1,26 @@
+// Derived from libtorrent 2.0.12: src/request_blocks.cpp, src/torrent.cpp
+// Copyright (c) 2003-2022, Arvid Norberg
+// Copyright (c) 2003, Daniel Wallin
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2008, Andrew Resch
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2015-2020, Steven Siloti
+// Copyright (c) 2016-2020, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016, Jonathan McDougall
+// Copyright (c) 2016-2018, Pavel Pimenov
+// Copyright (c) 2017, 2020, AllSeeingEyeTolledEweSew
+// Copyright (c) 2017, Falcosc
+// Copyright (c) 2018, Fernando Rodriguez
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2021, AdvenT
+// Copyright (c) 2021, Denis Kuzmenok
+// Copyright (c) 2021, Joris CARRIER
+// Copyright (c) 2024, Elyas EL IDRISSI
+// Copyright (c) 2025, Vladimir Golovnev (glassez)
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
@@ -218,7 +241,7 @@ public enum class TorrentState {
 /**
  * The download/upload engine for a single torrent. It is the live counterpart of
  * libtorrent's `torrent` (torrent.cpp). It wires the pure-core pieces on coroutines:
- * announce → collect peers → run a [PeerConnection] per peer → a [PiecePicker]-driven
+ * announce → collect peers → run a `PeerConnection` per peer → a [PiecePicker]-driven
  * request pipeline → write blocks to [DiskIo] → verify completed pieces → broadcast
  * `have` → and serve blocks back to peers we've unchoked.
  *
@@ -245,9 +268,9 @@ public enum class TorrentState {
  *    unavailable. The engine also cancels its newest request when that request blocks a
  *    piece from completing. A replacement is requested first, so the picker cannot hand
  *    the same block back.
- *  - **Choking**: a periodic [Choker] round (`unchoke_interval`) limits uploads to
+ *  - **Choking**: a periodic `Choker` round (`unchoke_interval`) limits uploads to
  *    the fastest peers + one rotating optimistic slot. Choked peers are not served.
- *  - **Rate limiting**: payload moves through the engine's [RateLimiter], which is the
+ *  - **Rate limiting**: payload moves through the engine's `RateLimiter`, which is the
  *    live [io.github.yuroyami.kitetorrent.bandwidth.BandwidthManager] wiring. Uploads
  *    acquire quota before the send. Downloads acquire it after the receive, and a peer is asked
  *    for more only as earlier blocks get their quota, so the limit holds for the network too.
@@ -262,7 +285,7 @@ public enum class TorrentState {
  * coroutines for its connections, announces, web seeds and tick, and [pause] and [close] end that
  * group and wait for it before they touch the disk. So nothing of it can happen afterwards. The
  * torrent as a whole is a child of the scope it was given: cancelling that ends it as well, and
- * [close] does so properly, with a goodbye to the trackers. Either way its [disk] is closed. After
+ * [close] does so properly, with a goodbye to the trackers. Either way its `disk` is closed. After
  * that the torrent never does anything again. Its last numbers can still be read, and whatever would
  * change it throws a [TorrentRemovedException].
  *
@@ -270,16 +293,16 @@ public enum class TorrentState {
  *
  * All functions can be called from any thread. Every piece of state has one owner:
  *
- *  - [lock] guards the picker, the pieces we have, the peer set and all that belongs to a peer.
+ *  - `lock` guards the picker, the pieces we have, the peer set and all that belongs to a peer.
  *    Sends happen outside of it. What is read without it is volatile, and written under it.
- *  - [transitions] is held while the torrent starts, pauses, resumes or closes, and may be held for
- *    long. Flags such as [paused] change only under it.
- *  - [treeLock] guards the hashes of a v2 torrent, and [announcing] what we know of the trackers.
- *  - [publishing] is held while [state] changes and is told to the observers. So they hear of the
+ *  - `transitions` is held while the torrent starts, pauses, resumes or closes, and may be held for
+ *    long. Flags such as `paused` change only under it.
+ *  - `treeLock` guards the hashes of a v2 torrent, and `announcing` what we know of the trackers.
+ *  - `publishing` is held while [state] changes and is told to the observers. So they hear of the
  *    changes in their order.
  *
- * They are taken in this order: [transitions], [priorityChanges], then any one of the others, but
- * [treeLock] can also be taken while [lock] is held.
+ * They are taken in this order: `transitions`, `priorityChanges`, then any one of the others, but
+ * `treeLock` can also be taken while `lock` is held.
  *
  * What an observer gets is a value or a copy, and it gets it after the change is complete. It runs in
  * its own coroutine, so it can call whatever it likes on the torrent, and nothing here waits for it.
@@ -315,7 +338,7 @@ public class TorrentSession internal constructor(
     private val job = SupervisorJob(scope.coroutineContext[Job])
     private val work = CoroutineScope(scope.coroutineContext + job)
 
-    /** What runs while the torrent is not paused. Only a holder of [transitions] replaces it. */
+    /** What runs while the torrent is not paused. Only a holder of `transitions` replaces it. */
     @Volatile
     private var activity: CoroutineScope? = null
 
@@ -383,7 +406,7 @@ public class TorrentSession internal constructor(
         settings.getInt(IntSetting.OPTIMISTIC_UNCHOKE_INTERVAL) / maxOf(1, settings.getInt(IntSetting.UNCHOKE_INTERVAL)),
     )
 
-    /** The pieces we have. It is replaced under [lock] and never changed, so anyone may read it. */
+    /** The pieces we have. It is replaced under `lock` and never changed, so anyone may read it. */
     @Volatile
     private var verified = Bitfield(numPieces)
 
@@ -395,7 +418,7 @@ public class TorrentSession internal constructor(
     private val publishing = Mutex()
     private val peers = LinkedHashMap<PeerConnection, PeerContext>()
 
-    /** One change of [filePriorities] at a time, because the disk has to follow. It comes before [lock]. */
+    /** One change of [filePriorities] at a time, because the disk has to follow. It comes before `lock`. */
     private val priorityChanges = Mutex()
 
     /** Per-file download priorities (0 = don't download, 4 = normal, up to 7). */
@@ -445,7 +468,7 @@ public class TorrentSession internal constructor(
 
     /**
      * The trackers by tier (BEP 12), in the order in which they are tried. The one that answered
-     * last is at the front of its tier. Only a holder of [announcing] replaces this.
+     * last is at the front of its tier. Only a holder of `announcing` replaces this.
      */
     @Volatile
     private var tiers: List<List<AnnounceEntry>> =
@@ -557,7 +580,7 @@ public class TorrentSession internal constructor(
     /** Hosts that sent too much corrupt data. No connection to or from them is made. */
     private val bannedHosts = LinkedHashSet<String>()
 
-    /** What the torrent has been through in earlier runs, and in this one up to now. Guarded by [lock]. */
+    /** What the torrent has been through in earlier runs, and in this one up to now. Guarded by `lock`. */
     private val past = TorrentPast()
 
     /** The addresses of web seeds. They are read when the torrent becomes active. */
@@ -606,7 +629,7 @@ public class TorrentSession internal constructor(
     /** True when this torrent carries v2 metadata (advertised on the wire, BEP-52 upgrade bit). */
     private val hasV2: Boolean = torrent.infoHashV2 != null
 
-    /** The v2 hashes, or null if this is not a v2 torrent. Hold [treeLock]. */
+    /** The v2 hashes, or null if this is not a v2 torrent. Hold `treeLock`. */
     private val roots: PieceRoots? = if (hasV2) PieceRoots(torrent) else null
 
     /**
@@ -635,18 +658,18 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** Hold [treeLock]. A v1 hash is there for every piece, so those of v2 are only needed without them. */
+    /** Hold `treeLock`. A v1 hash is there for every piece, so those of v2 are only needed without them. */
     private fun updateCheckable() {
         checkable = if (torrent.isV1) null else roots?.checkable()
     }
 
     /**
      * For each file one of its pieces that was not here when we last looked. While that is so, there is no need
-     * to look at the others. Hold [lock].
+     * to look at the others. Hold `lock`.
      */
     private val gapInFile = IntArray(torrent.numFiles) { torrent.storage.pieceRangeForFile(it).first }
 
-    /** The files that [piece], which has just come, was the last one of. Hold [lock]. */
+    /** The files that [piece], which has just come, was the last one of. Hold `lock`. */
     private fun filesCompletedByLocked(piece: Int): List<Int> {
         val files = torrent.storage.files
         val end = (piece + 1L) * torrent.pieceLength
@@ -773,7 +796,7 @@ public class TorrentSession internal constructor(
 
     /**
      * Adopt [resumeData], but only once. It says what was true before this session, so it must not
-     * undo what a check has found out since. Hold [transitions], with nothing running.
+     * undo what a check has found out since. Hold `transitions`, with nothing running.
      */
     private suspend fun adoptOwnResumeDataLocked() {
         if (resumeAdopted) return
@@ -793,7 +816,7 @@ public class TorrentSession internal constructor(
 
     /**
      * Begin all that a torrent does while it is not paused. The result is the start of it, which
-     * ends with the first round of announces. Hold [transitions], with nothing running.
+     * ends with the first round of announces. Hold `transitions`, with nothing running.
      */
     private suspend fun activateLocked(): Job {
         val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
@@ -809,7 +832,7 @@ public class TorrentSession internal constructor(
         }.also { announceJob = it }
     }
 
-    /** End all that [activateLocked] began, and wait until it is over. Hold [transitions]. */
+    /** End all that [activateLocked] began, and wait until it is over. Hold `transitions`. */
     private suspend fun deactivateLocked() {
         val scope = activity ?: return
         activity = null
@@ -857,8 +880,8 @@ public class TorrentSession internal constructor(
     }
 
     /**
-     * Take over what [atp] says about how the torrent behaves and about its past. Hold [announcing] and
-     * [lock], with nothing running.
+     * Take over what [atp] says about how the torrent behaves and about its past. Hold `announcing` and
+     * `lock`, with nothing running.
      */
     private fun adoptPolicyLocked(atp: ResumeSnapshot) {
         // one that we know already keeps what we know of it
@@ -909,7 +932,7 @@ public class TorrentSession internal constructor(
         return (torrent.storage.fileForPiece(piece) until files.size).first { changedFiles[it] && files[it].size > 0 }
     }
 
-    /** Hold [priorityChanges]. */
+    /** Hold `priorityChanges`. */
     private suspend fun adoptResumeDataLocked(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit) {
         if (atp.renamedFiles.isEmpty()) return adoptNamedResumeDataLocked(atp, check, andPolicy)
         val names = disk.renamedFiles()
@@ -923,7 +946,7 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** The files have the names that [atp] says. Hold [priorityChanges]. */
+    /** The files have the names that [atp] says. Hold `priorityChanges`. */
     private suspend fun adoptNamedResumeDataLocked(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit) {
         atp.torrent?.let { info ->
             treeLock.withLock {
@@ -1108,7 +1131,7 @@ public class TorrentSession internal constructor(
         if (closed) throw TorrentRemovedException(id)
     }
 
-    /** Check the files of a torrent that does nothing else. Hold [transitions]. */
+    /** Check the files of a torrent that does nothing else. Hold `transitions`. */
     private fun checkWhilePausedLocked() {
         val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
         activity = scope
@@ -1326,7 +1349,7 @@ public class TorrentSession internal constructor(
         return Destinations.isPeer(address.bytes)
     }
 
-    /** Remember [peer]. False if it was known. Hold [lock]. */
+    /** Remember [peer]. False if it was known. Hold `lock`. */
     private fun rememberEndpointLocked(peer: HostPort): Boolean {
         val fresh = attemptedEndpoints.add(peer)
         if (attemptedEndpoints.size > MAX_REMEMBERED_ENDPOINTS) attemptedEndpoints.remove(attemptedEndpoints.first())
@@ -1360,7 +1383,7 @@ public class TorrentSession internal constructor(
         stateNow.value = TorrentState.PAUSED
     }
 
-    /** Once begun this goes on to the end, so that the torrent is never half paused. Hold [transitions]. */
+    /** Once begun this goes on to the end, so that the torrent is never half paused. Hold `transitions`. */
     private suspend fun pauseLocked() {
         if (paused || closed) return
         withContext(NonCancellable) {
@@ -1414,7 +1437,7 @@ public class TorrentSession internal constructor(
     /** Whoever called [recheck] waits for a check that has not come to its end. */
     private val checkOwed: Boolean get() = checkDone?.isActive == true
 
-    /** Begin again what [deactivateLocked] has ended. Hold [transitions]. */
+    /** Begin again what [deactivateLocked] has ended. Hold `transitions`. */
     private suspend fun continueLocked(): Job? {
         if (started && !paused) return activateLocked()
         if (checkOwed) checkWhilePausedLocked()
@@ -1466,7 +1489,7 @@ public class TorrentSession internal constructor(
         job.cancel()
     }
 
-    /** Hold [transitions]. */
+    /** Hold `transitions`. */
     private suspend fun endLocked(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
         if (closed) return null
         closed = true
@@ -1598,7 +1621,7 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** Call the peers again that we left alone while there was nothing to download. Hold [lock]. */
+    /** Call the peers again that we left alone while there was nothing to download. Hold `lock`. */
     private fun recallSpareLocked() {
         if (picker.isFinished()) return
         await(spare.values.toList())
@@ -1956,7 +1979,7 @@ public class TorrentSession internal constructor(
         return (first * fails * fails).coerceAtMost(maxOf(first, TrackerBackoff.MAX_DELAY_SECS.toLong()))
     }
 
-    /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold [lock]. */
+    /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold `lock`. */
     private fun pickRunLocked(source: Any): List<PieceBlock> {
         if (storageError != null || picker.isFinished()) return emptyList()
         val order = if (options.sequentialDownload) PiecePicker.OPTION_SEQUENTIAL else PiecePicker.OPTION_RAREST_FIRST
@@ -2481,7 +2504,7 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** Whatever [ctx] still owes us is free for the others. Hold [lock]. */
+    /** Whatever [ctx] still owes us is free for the others. Hold `lock`. */
     private fun releaseInflightLocked(ctx: PeerContext) {
         for (block in ctx.inflight.keys) picker.abortDownload(block, ctx.pc)
         ctx.inflight.clear()
@@ -2523,7 +2546,7 @@ public class TorrentSession internal constructor(
      * Bring the picker's availability counts in line with what this peer has now. The
      * counts remember nothing about who raised them, so [PeerContext.countedPieces] records
      * exactly what was counted for this peer: repeating a message then changes nothing, and
-     * a disconnect takes back precisely what was added. Hold [lock].
+     * a disconnect takes back precisely what was added. Hold `lock`.
      */
     private fun syncAvailabilityLocked(ctx: PeerContext) {
         picker.decRefcount(ctx.countedPieces, ctx.pc)
@@ -2592,7 +2615,7 @@ public class TorrentSession internal constructor(
         }
     }
 
-    /** Keep the newest `max_suggest_pieces` suggestions for pieces we still lack. Hold [lock]. */
+    /** Keep the newest `max_suggest_pieces` suggestions for pieces we still lack. Hold `lock`. */
     private fun rememberSuggestionLocked(ctx: PeerContext, piece: Int) {
         if (maxSuggestPieces <= 0 || picker.havePiece(piece)) return
         ctx.suggested.remove(piece)
@@ -2715,7 +2738,7 @@ public class TorrentSession internal constructor(
     /**
      * Super-seeding piece selection (`torrent::superseed_picking`): release [ctx]'s previous
      * piece, then pick the rarest piece the peer lacks that isn't already handed to another
-     * peer, reserve it, and return it (or -1 if none remain). Hold [lock].
+     * peer, reserve it, and return it (or -1 if none remain). Hold `lock`.
      */
     private fun pickSuperSeedLocked(ctx: PeerContext): Int {
         if (ctx.superSeedPiece >= 0) {
@@ -2897,7 +2920,7 @@ public class TorrentSession internal constructor(
     /**
      * Take [block] for [requester], who has delivered it, or null if somebody else did before.
      * The result is who was also asked for it, and gets a cancel (`torrent::cancel_block`).
-     * Hold [lock].
+     * Hold `lock`.
      */
     private fun claimLocked(block: PieceBlock, requester: Any): List<PeerContext>? {
         if (picker.havePiece(block.pieceIndex) || picker.isDownloaded(block)) return null
@@ -2987,7 +3010,7 @@ public class TorrentSession internal constructor(
     }
 
     /**
-     * The pick-and-mark core of [maybeRequest]; the caller holds [lock] and sends. When
+     * The pick-and-mark core of [maybeRequest]; the caller holds `lock` and sends. When
      * [allowedFastOnly] is set (the peer is choking us but granted `allowed_fast` pieces) only
      * blocks belonging to a granted allowed-fast piece are picked (BEP-6).
      */
@@ -3228,7 +3251,7 @@ public class TorrentSession internal constructor(
 
     /**
      * Count how often each host provably spoiled a piece. The result is who has to go now, with
-     * their connections. Hold [lock].
+     * their connections. Hold `lock`.
      */
     private fun strikeLocked(strikes: Map<String, Int>): Map<String, List<PeerContext>> = strikes.filter { (host, more) ->
         val fails = (hashFails[host] ?: 0) + more
@@ -3236,7 +3259,7 @@ public class TorrentSession internal constructor(
         fails >= MAX_HASH_FAILS_BEFORE_BAN && bannedHosts.add(host)
     }.keys.associateWith { host -> peers.values.filter { it.host == host } }
 
-    /** Let go of the solo pieces of [source]. Hold [lock]. */
+    /** Let go of the solo pieces of [source]. Hold `lock`. */
     private fun releaseSoloLocked(source: Any) {
         for (solo in soloPieces.entries) if (solo.value == source) solo.setValue(null)
     }
@@ -3309,7 +3332,7 @@ public class TorrentSession internal constructor(
      * advertised `ut_pex` about the *connectable* peers it hasn't heard from us yet.
      * Only outbound peers (with a known [PeerContext.reachable] listen endpoint) are
      * gossiped; inbound peers' listen ports are unknown so we never relay them. Built
-     * under [lock], sent outside it.
+     * under `lock`, sent outside it.
      */
     private suspend fun runPexRound() {
         if (!usesPex) return
@@ -3356,7 +3379,7 @@ public class TorrentSession internal constructor(
     private fun bytesHereLocked(): Long =
         (0 until numPieces).sumOf { if (picker.havePiece(it)) torrent.storage.pieceSize(it).toLong() else 0L }
 
-    /** The last [state] that libtorrent knows too. Being paused is none to it. Hold [publishing]. */
+    /** The last [state] that libtorrent knows too. Being paused is none to it. Hold `publishing`. */
     private var alertedState = AlertTorrentState.CHECKING_FILES
 
     /**
@@ -3396,7 +3419,7 @@ public class TorrentSession internal constructor(
 
     private class ArrivedBlock(val block: PieceBlock, val data: ByteArray)
 
-    /** All mutable per-peer state. Lives in [peers] under [lock]. */
+    /** All mutable per-peer state. Lives in [peers] under `lock`. */
     private inner class PeerContext(
         val pc: PeerConnection,
         val close: suspend () -> Unit,

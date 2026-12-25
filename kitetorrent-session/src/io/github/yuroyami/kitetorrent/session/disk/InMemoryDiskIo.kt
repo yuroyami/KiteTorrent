@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -9,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
  * files, so it only remembers what [move] and [rename] say, and priorities make no difference.
  * Nothing that was never written can be read, just as with files.
  *
- * @throws IllegalArgumentException if the torrent has more than [MAX_SIZE] bytes.
+ * @throws IllegalArgumentException if the torrent has more than `MAX_SIZE` bytes.
  */
 public class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
 

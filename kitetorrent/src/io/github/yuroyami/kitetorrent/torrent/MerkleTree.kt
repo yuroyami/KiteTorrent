@@ -1,3 +1,8 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/merkle_tree.hpp, src/merkle_tree.cpp
+// Copyright (c) 2020-2021, Arvid Norberg
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.Bitfield
@@ -24,7 +29,7 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  *    those below a piece once there are hashes for its blocks,
  *  - filling interior nodes from a complete leaf set ([fillFromLeaves]),
  *  - filling interior nodes from the piece layer ([fillFromPieces]),
- *  - reading the [root] and arbitrary nodes,
+ *  - reading the `root` and arbitrary nodes,
  *  - verifying a candidate root / piece layer against a known root,
  *  - tracking which block hashes have been *verified* against the root.
  *
@@ -42,9 +47,9 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  * @param blocksPerPiece blocks contained in one piece, always a power of two. This
  *   fixes where the piece layer sits relative to the leaves. For the common case
  *   where a piece *is* a block, pass `1`.
- * @param root the file's known root hash (the apex). Verification compares against
+ * @param expectedRoot the file's known root hash (the apex). Verification compares against
  *   this. May be null when the root is not yet known (e.g. building a tree to then
- *   read its [root]).
+ *   read its root).
  */
 public class MerkleTree(
     public val numBlocks: Int,
@@ -559,14 +564,14 @@ public class MerkleTree(
      * plus `proofLayers` of uncle hashes to anchor the run up toward the root. Layers are
      * counted *up from the block layer*: `base == 0` is the block/leaf layer, and
      * `base == blocksPerPieceLog` is the piece layer. This returns the run of `count` hashes
-     * followed by the uncle hashes, exactly the [PeerMessage.Hashes.hashes] layout the
+     * followed by the uncle hashes, exactly the `PeerMessage.Hashes.hashes` layout the
      * requester folds with [Merkle.verifyProof].
      *
      * Returns `null` (libtorrent's empty-vector decline) when we cannot answer with hashes
      * that are all present in our tree: any requested run node is missing (and is not an
      * implicit zero pad), or any required proof node / sibling is missing, or the request
      * indices fall outside the tree. We never fabricate hashes. We return only nodes actually
-     * present in [tree], so anything returned verifies against our known root.
+     * present in `tree`, so anything returned verifies against our known root.
      *
      * @param base the requested layer, counted up from the block layer (0 = block leaves).
      * @param index offset of the first hash within the `base` layer (>= 0).
@@ -646,7 +651,7 @@ public class MerkleTree(
 
         /**
          * Builds a fully-computed tree from a complete leaf set and returns it. The
-         * resulting tree's [root] is the file root; pass `blocksPerPiece` to position
+         * resulting tree's `root` is the file root; pass `blocksPerPiece` to position
          * the piece layer.
          */
         public fun fromLeaves(leaves: List<Sha256Hash>, blocksPerPiece: Int = 1): MerkleTree {

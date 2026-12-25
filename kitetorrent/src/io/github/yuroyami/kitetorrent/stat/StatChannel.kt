@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/stat.hpp, src/stat.cpp
+// Copyright (c) 2003-2005, 2007-2012, 2014-2017, 2019, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.stat
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi

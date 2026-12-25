@@ -1,9 +1,15 @@
+// Derived from libtorrent 2.0.12: src/gzip.cpp
+// Copyright (c) 2008, 2010, 2014-2019, Arvid Norberg
+// Copyright (c) 2017, 2019, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.compression
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 
 /**
- * gzip (RFC 1952) / zlib (RFC 1950) wrapper handling on top of [Inflate]: a
+ * gzip (RFC 1952) / zlib (RFC 1950) wrapper handling on top of `Inflate`: a
  * pure-Kotlin port of libtorrent's `inflate_gzip` + `gzip_header` (src/gzip.cpp).
  *
  * BitTorrent HTTP trackers and scrape endpoints frequently return their bencoded
@@ -46,7 +52,7 @@ public object Gzip {
      *   input that would expand to gigabytes never gets that far.
      * @throws InflateException with [InflateError.INVALID_GZIP_HEADER] if neither
      *   a valid gzip nor zlib header is present, [InflateError.INFLATED_DATA_TOO_LARGE]
-     *   if the cap is hit, or one of the DEFLATE-level errors from [Inflate].
+     *   if the cap is hit, or one of the DEFLATE-level errors from `Inflate`.
      */
     public fun decompress(input: ByteArray, maximumSize: Int = DEFAULT_MAXIMUM_SIZE): ByteArray {
         require(maximumSize > 0) { "maximumSize must be > 0" }

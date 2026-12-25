@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/aux_/bandwidth_manager.hpp, src/bandwidth_manager.cpp
+// Copyright (c) 2007, 2009, 2011-2017, 2019-2020, Arvid Norberg
+// Copyright (c) 2015-2016, 2018, 2020, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bandwidth
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -133,7 +140,7 @@ public class BandwidthManager(private val channel: Int) {
      *    clamped to 3000 ms so a long stall cannot dump a huge burst;
      * 2. disconnecting peers are pulled out, their assigned quota refunded to their
      *    channels, and they are dispatched with 0;
-     * 3. each live channel's [BandwidthChannel.tmp] accumulates the summed priority
+     * 3. each live channel's `BandwidthChannel.tmp` accumulates the summed priority
      *    of the requests competing for it, then its token bucket is refilled once;
      * 4. each request takes its proportional share; requests that are now full, or
      *    that have run out of [BwRequest.ttl] with something assigned, are

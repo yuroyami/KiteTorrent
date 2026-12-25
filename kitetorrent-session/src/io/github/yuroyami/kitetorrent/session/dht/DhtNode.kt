@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: src/kademlia/node.cpp
+// Copyright (c) 2006-2020, Arvid Norberg
+// Copyright (c) 2014-2018, Steven Siloti
+// Copyright (c) 2015-2019, Alden Torres
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2020, Fonic
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.dht
 
 import io.github.yuroyami.kitetorrent.HostPort
@@ -44,7 +55,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
- * What a [DhtNode] is doing.
+ * What a `DhtNode` is doing.
  *
  * @property nodes how many nodes it knows.
  * @property pendingQueries queries that wait for an answer.

@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: src/kademlia/dht_storage.cpp
+// Copyright (c) 2015-2018, Alden Torres
+// Copyright (c) 2015-2020, Arvid Norberg
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2018, Amir Abrams
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash

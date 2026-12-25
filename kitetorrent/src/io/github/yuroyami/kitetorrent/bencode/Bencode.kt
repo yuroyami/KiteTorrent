@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/bencode.hpp
+// Copyright (c) 2003-2005, 2007-2009, 2012-2019, Arvid Norberg
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bencode
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi

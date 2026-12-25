@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/bdecode.hpp
+// Copyright (c) 2015-2016, Alden Torres
+// Copyright (c) 2015-2020, 2022, Arvid Norberg
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.bencode
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException

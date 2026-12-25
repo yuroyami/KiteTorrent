@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/torrent_peer.hpp, src/torrent_peer.cpp
+// Copyright (c) 2014-2017, 2019-2021, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -155,14 +162,14 @@ public class TorrentPeer(
      * Trust score in `[-7, 8]` (a signed 4-bit field upstream): incremented for
      * each valid piece this peer helped deliver, decremented for each bad one.
      * If it sinks far enough the peer is treated as bad. Used as a tie-breaker
-     * when choosing which peer to evict ([comparePeerErase]).
+     * when choosing which peer to evict (`comparePeerErase`).
      */
     public var trustPoints: Int = 0
         internal set
 
     /**
      * Bitmap of [PeerSource] flags: every channel that has told us about this
-     * peer, OR-ed together. Drives [sourceRank] in connect ordering.
+     * peer, OR-ed together. Drives `sourceRank` in connect ordering.
      */
     public var source: Int = source and 0x3F // 6-bit field upstream
         internal set

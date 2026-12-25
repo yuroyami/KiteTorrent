@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/socket_io.hpp
+// Copyright (c) 2009, 2013-2019, Arvid Norberg
+// Copyright (c) 2016-2017, Alden Torres
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi

@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: src/utp_socket_manager.cpp
+// Copyright (c) 2010-2021, Arvid Norberg
+// Copyright (c) 2016-2019, Alden Torres
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -75,7 +83,7 @@ public data class UtpStats internal constructor(
  *  - A uTP datagram belongs to the stream with its address, port and connection id. All three
  *    count, because a stranger can choose the last two.
  *  - A SYN creates a stream. It is handed to [onIncomingConnection] when the peer has shown that
- *    it gets our answer, and within [limits].
+ *    it gets our answer, and within `limits`.
  *  - What belongs to no stream is answered with a RESET, so that the peer does not wait for one
  *    that is gone. There is a limit to that too.
  *

@@ -1,3 +1,20 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/settings_pack.hpp, src/bt_peer_connection.cpp,
+//   src/pe_crypto.cpp
+// Copyright (c) 2006-2022, Arvid Norberg
+// Copyright (c) 2007, Un Shyam
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2020, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016-2018, Pavel Pimenov
+// Copyright (c) 2016-2020, Steven Siloti
+// Copyright (c) 2017, Antoine Dahan
+// Copyright (c) 2018, Greg Hazel
+// Copyright (c) 2018, TheOriginalWinCat
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2022, Kevin Bracey
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.crypto
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi

@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: src/escape_string.cpp
+// Copyright (c) 2004, 2006-2007, 2009-2011, 2013, 2015-2020, Arvid Norberg
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2017, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.util
 
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder

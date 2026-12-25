@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/peer_list.hpp, src/peer_list.cpp
+// Copyright (c) 2003-2021, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2009, Daniel Wallin
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016, 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
@@ -74,12 +85,12 @@ public class PeerListContext {
  *
  * ### What is ported faithfully
  *  - the connect-candidate predicate [isConnectCandidate],
- *  - the candidate **ranking** ([comparePeer], [findConnectCandidates]): lower
+ *  - the candidate **ranking** ([comparePeer], `findConnectCandidates`): lower
  *    failcount first, local peers first, least-recently-tried first, then source
  *    rank and BEP 40 peer rank,
  *  - dedupe-on-insert keyed by endpoint, with the peer vector kept sorted by
  *    address,
- *  - list-size weeding ([erasePeers] + the erase-candidate predicates),
+ *  - list-size weeding (`erasePeers` + the erase-candidate predicates),
  *  - the connect-candidate counter bookkeeping that every mutator nudges,
  *  - [banPeer], [setSeed], [setConnected], [incFailcount], [setFailcount],
  *    [updatePeerPort], [erasePeer], reconnect back-off in candidate selection.
@@ -200,7 +211,7 @@ public class PeerList {
      *  - **invalid endpoints** are ignored: a port outside `2..65535`, and IPv6
      *    link-local addresses (which need a scope to be usable);
      *  - **dedupe**: if we already know this endpoint we update the existing record
-     *    ([updatePeer]) instead of inserting a duplicate, and set
+     *    (`updatePeer`) instead of inserting a duplicate, and set
      *    [PeerListContext.firstTimeSeen] to false; a brand-new peer sets it true;
      *  - the new peer is created **connectable** (we have a port for it) with the
      *    given [source] and any [pexFlags] hints folded in.
@@ -388,7 +399,7 @@ public class PeerList {
     /**
      * Mark [p] as connected or not. This is the candidate-bookkeeping core of
      * `peer_list::set_connection` (when connecting) and `connection_closed`'s
-     * pointer clearing. Setting connected clears the [TorrentPeer.maybeUploadOnly]
+     * pointer clearing. Setting connected clears the `TorrentPeer.maybeUploadOnly`
      * hint (we will soon learn the truth) and removes the peer from the candidate
      * count; clearing it may make the peer a candidate again.
      */
@@ -403,13 +414,13 @@ public class PeerList {
     /**
      * Record that a connection to [p] just closed. This is the port of the bookkeeping in
      * `peer_list::connection_closed`. Clears the connected flag and optimistic
-     * unchoke, optionally stamps [lastConnected] with [sessionTime], bumps the
+     * unchoke, optionally stamps `lastConnected` with [sessionTime], bumps the
      * failcount when [failed], and re-counts the peer as a candidate if it now is
      * one. If multiple-connections-per-IP is on and this was a non-connectable
      * incoming peer, the entry is erased (we can't reliably identify it again).
      * A no-op for a peer that is not connected, so a repeated close counts once.
      *
-     * @param fastReconnect if true, [lastConnected] is left untouched (mirrors
+     * @param fastReconnect if true, `lastConnected` is left untouched (mirrors
      *   `!c.fast_reconnect()`).
      */
     public fun onConnectionClosed(
@@ -435,7 +446,7 @@ public class PeerList {
     /**
      * Increment [p]'s failcount (saturating at 31). This is the port of
      * `peer_list::inc_failcount`. Updates the candidate count if this pushes the
-     * peer past [maxFailcount].
+     * peer past `maxFailcount`.
      */
     public fun incFailcount(p: TorrentPeer) {
         if (p.failcount == 31) return
@@ -580,7 +591,7 @@ public class PeerList {
         for (p in peers) if (isConnectCandidate(p)) connectCandidateCount++
     }
 
-    /** Re-evaluate the candidate count if [PeerListContext.maxFailcount] changed. */
+    /** Re-evaluate the candidate count if `PeerListContext.maxFailcount` changed. */
     public fun setMaxFailcount(state: PeerListContext) {
         if (state.maxFailcount == maxFailcount) return
         recalculateConnectCandidates(state)
@@ -696,7 +707,7 @@ public class PeerList {
      * Return the single best peer to try to connect to next, or `null` if there is
      * none. This is the port of `peer_list::connect_one_peer`. It maintains a cache of
      * pre-ranked candidates: stale entries (no longer candidates) are dropped, the
-     * cache is refilled via [findConnectCandidates] when empty, and the front (best)
+     * cache is refilled via `findConnectCandidates` when empty, and the front (best)
      * peer is popped and returned. The returned peer is guaranteed to be a current
      * connect candidate (not banned, not connected, connectable).
      *
@@ -726,12 +737,12 @@ public class PeerList {
      * True if [lhs] is a **better connect candidate** than [rhs]. This is the port of the
      * file-local `compare_peer` in `src/peer_list.cpp`. The ordering, in priority
      * order:
-     *  1. lower [failcount] wins;
+     *  1. lower `failcount` wins;
      *  2. a [PeerAddress.isLocal] peer wins (try LAN peers first);
-     *  3. smaller [lastConnected] wins (least-recently-tried first; 0 = never);
-     *  4. when [finished], a peer that is *not* [maybeUploadOnly] wins (de-prioritise
+     *  3. smaller `lastConnected` wins (least-recently-tried first; 0 = never);
+     *  4. when [finished], a peer that is *not* `maybeUploadOnly` wins (de-prioritise
      *     suspected seeds);
-     *  5. higher [sourceRank] wins (tracker > LSD > DHT > PEX);
+     *  5. higher `sourceRank` wins (tracker > LSD > DHT > PEX);
      *  6. higher BEP 40 [TorrentPeer.rank] wins (compared unsigned).
      */
     public fun comparePeer(
@@ -767,10 +778,10 @@ public class PeerList {
     /**
      * True if [lhs] is a **better erase candidate** than [rhs] (i.e. should be
      * dropped first). This is the port of the file-local `compare_peer_erase`. Priority:
-     *  1. higher [failcount] is dropped first;
+     *  1. higher `failcount` is dropped first;
      *  2. a peer whose only source is resume data is dropped first;
-     *  3. a non-[connectable] peer is dropped first;
-     *  4. lower [trustPoints] is dropped first.
+     *  3. a non-`connectable` peer is dropped first;
+     *  4. lower `trustPoints` is dropped first.
      */
     public fun comparePeerErase(lhs: TorrentPeer, rhs: TorrentPeer): Boolean {
         if (lhs.failcount != rhs.failcount) return lhs.failcount > rhs.failcount

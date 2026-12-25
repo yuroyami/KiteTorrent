@@ -1,3 +1,6 @@
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.engine
 
 /** Which pieces that resume data claims are hashed before the torrent offers them to anybody. */

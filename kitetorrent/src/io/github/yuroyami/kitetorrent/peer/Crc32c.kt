@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: src/crc32c.cpp
+// Copyright (c) 2014-2020, Arvid Norberg
+// Copyright (c) 2016, Alden Torres
+// Copyright (c) 2018, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.peer
 
 /**

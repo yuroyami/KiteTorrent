@@ -1,3 +1,10 @@
+// Derived from libtorrent 2.0.12: src/hash_picker.cpp
+// Copyright (c) 2017, BitTorrent Inc
+// Copyright (c) 2019-2021, Arvid Norberg
+// Copyright (c) 2019-2020, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.protocol
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi

@@ -1,3 +1,13 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/peer_connection.hpp
+// Copyright (c) 2003-2022, Arvid Norberg
+// Copyright (c) 2004, Magnus Jonsson
+// Copyright (c) 2016-2018, 2020, Alden Torres
+// Copyright (c) 2016, Falcosc
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2017-2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.Bitfield
@@ -22,7 +32,7 @@ import kotlin.concurrent.Volatile
  * Both peers start out choked and not interested, exactly as `peer_connection`'s
  * constructor initialises `m_choked(true)` and leaves the interest bits clear.
  *
- * This is a plain mutable holder with no I/O: [PeerConnection] flips these as
+ * This is a plain mutable holder with no I/O: `PeerConnection` flips these as
  * messages arrive and are sent, and the session orchestrator reads them to drive the
  * request scheduler / unchoke algorithm (which live above this class).
  *

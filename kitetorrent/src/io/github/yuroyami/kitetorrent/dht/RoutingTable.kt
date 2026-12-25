@@ -1,3 +1,15 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/kademlia/routing_table.hpp, src/kademlia/routing_table.cpp,
+//   src/settings_pack.cpp
+// Copyright (c) 2006-2022, Arvid Norberg
+// Copyright (c) 2015-2018, Steven Siloti
+// Copyright (c) 2015, Thomas Yuan
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016, Angel Leon
+// Copyright (c) 2016, Pavel Pimenov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -18,21 +30,21 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  * **What this port covers (the faithful core):**
  *  - [addNode] and [addNodeImpl]: the full insert and replace state machine,
  *    including the "same IP, new ID" eviction, replacement-cache promotion, and
- *    the bucket-split decision ([canSplit]).
+ *    the bucket-split decision (`canSplit`).
  *  - [nodeSeen] and [heardAbout]: the two public entry points, for a pinged node
  *    and for a node we have only been told about.
  *  - [findNode]: gather the `count` nodes closest to a target id by XOR distance.
- *  - [splitBucket], [fillFromReplacements] and [nodeFailed]: bucket maintenance.
- *  - [classifyPrefix], [allInSameBucket], [mostlyVerifiedNodes] and
- *    [replaceNodeImpl]: the free functions the table is built on.
+ *  - `splitBucket`, `fillFromReplacements` and [nodeFailed]: bucket maintenance.
+ *  - `classifyPrefix`, `allInSameBucket`, `mostlyVerifiedNodes` and
+ *    `replaceNodeImpl`: the free functions the table is built on.
  *
  * **Deliberate omissions / simplifications** (each noted at its call site):
  *  - **Endpoints are `host: String` + `port: Int`** (no socket types in
  *    `commonMain`), matching [NodeEntry]. IP identity for de-duplication and the
  *    BEP 42 `verified` flag come from [NodeEntry.addr] ([PeerAddress]).
- *  - **`restrict_routing_ips`** is honoured via [compareIpCidr] and [IpSet], but
+ *  - **`restrict_routing_ips`** is honoured via `compareIpCidr` and `IpSet`, but
  *    a node whose host is not a parseable IP literal (so `addr == null`) is
- *    treated as having no IP identity. It never collides in [IpSet] and is never
+ *    treated as having no IP identity. It never collides in `IpSet` and is never
  *    rejected by the CIDR-closeness check. Real libtorrent always has a numeric
  *    address here.
  *  - **RTT-based refresh scheduling** (`next_refresh`) and the
@@ -167,7 +179,7 @@ public class RoutingTable(
 
     /**
      * The number of bits down we have full buckets. Port of `int depth()`. This
-     * uses (and updates) [depthCache] exactly like the upstream `mutable m_depth`.
+     * uses (and updates) `depthCache` exactly like the upstream `mutable m_depth`.
      */
     public fun depth(): Int {
         if (depthCache >= buckets.size) depthCache = buckets.size - 1
@@ -204,7 +216,7 @@ public class RoutingTable(
      * transaction id). Port of `bool routing_table::node_seen(...)`: the node is
      * created as *pinged* and added; the return value is `true` if the table
      * wants a refresh (i.e. a [findNode] on our own id should be issued). The node
-     * is only considered if it passes [verifyNodeAddress].
+     * is only considered if it passes `verifyNodeAddress`.
      */
     public fun nodeSeen(id: Sha1Hash, host: String, port: Int, rtt: Int): Boolean {
         val addr = PeerAddress.parseOrNull(host)
@@ -805,7 +817,7 @@ internal fun allInSameBucket(b: List<NodeEntry>, nodeId: Sha1Hash, bucketIndex: 
  * after the bucket's shared prefix. Port of
  * `std::uint8_t classify_prefix(int bucket_idx, bool last_bucket, int bucket_size, node_id nid)`.
  *
- * The return value is in `0 until bucketSize`. [replaceNodeImpl] uses it to keep a
+ * The return value is in `0 until bucketSize`. `replaceNodeImpl` uses it to keep a
  * good spread of ids in each bucket so that lookups branch out evenly.
  *
  * @param lastBucket whether this is the routing table's last (not-yet-split)
@@ -850,14 +862,14 @@ private fun countLeadingZerosByte(v: Int): Int {
  * rules. Port of `routing_table::add_node_status_t replace_node_impl(...)`:
  *
  *  1. If any node has failed at least once, replace the most-failed one.
- *  2. Otherwise, classify by [classifyPrefix]: if there is already a node in
+ *  2. Otherwise, classify by `classifyPrefix`: if there is already a node in
  *     `e`'s prefix slot, replace it only if `e` is strictly better; if the slot
  *     is empty, replace the "worst" node among the prefix slots that have a
  *     duplicate.
  *  3. If nothing was replaced, return [RoutingTable.AddNodeStatus.NEED_BUCKET_SPLIT].
  *
  * [ips] is updated for any eviction/insertion. The [bucketSizeLimit] is the size
- * the bucket is being held to, and [lastBucket] feeds [classifyPrefix].
+ * the bucket is being held to, and [lastBucket] feeds `classifyPrefix`.
  */
 internal fun replaceNodeImpl(
     e: NodeEntry,

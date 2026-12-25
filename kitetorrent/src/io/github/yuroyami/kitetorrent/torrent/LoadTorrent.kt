@@ -1,3 +1,8 @@
+// Derived from libtorrent 2.0.12: src/load_torrent.cpp
+// Copyright (c) 2022, Arvid Norberg
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.torrent
 
 import io.github.yuroyami.kitetorrent.HostPort
@@ -7,8 +12,8 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.frozen
 
 /**
- * A torrent file as it was read: the [torrent], and the hints next to its info dictionary for whoever
- * adds it to an engine. An engine takes them from the [torrent] by itself, unless its add
+ * A torrent file as it was read: the `torrent`, and the hints next to its info dictionary for whoever
+ * adds it to an engine. An engine takes them from the `torrent` by itself, unless its add
  * specification says something else.
  */
 public class LoadedTorrent internal constructor(
@@ -16,7 +21,7 @@ public class LoadedTorrent internal constructor(
     public val torrent: TorrentInfo,
     /** Flat list of announce URLs (all tiers), in tier order. */
     public val trackers: List<String>,
-    /** Tier index for each entry of [trackers], aligned 1:1. */
+    /** Tier index for each entry of `trackers`, aligned 1:1. */
     public val trackerTiers: List<Int>,
     /** BEP 19 web seeds (`url-list`). */
     public val urlSeeds: List<String>,
@@ -44,7 +49,7 @@ public class LoadedTorrent internal constructor(
  * list) lives in `torrent_info`, which KiteTorrent already implements as [TorrentInfo].
  * So [loadTorrent] is simply `TorrentInfo.parse`, and [loadTorrentParsed] /
  * [loadTorrentBuffer] add the `update_atp` step: lifting the announce list, web seeds and
- * DHT nodes out of the parsed torrent into an [LoadedTorrent].
+ * DHT nodes out of the parsed torrent into an `LoadedTorrent`.
  *
  * **Scope note (faithful omission):** the second half of `update_atp` rebuilds the v2
  * per-file merkle trees from the torrent's piece layers and verifies each computed root
@@ -68,14 +73,14 @@ internal object LoadTorrent {
 
     /**
      * Full `load_torrent_buffer`: parse [buffer] and drain its session-level metadata
-     * into an [LoadedTorrent] (see [LoadedTorrent] and the scope note on
+     * into an `LoadedTorrent` (see `LoadedTorrent` and the scope note on
      * [LoadTorrent] for what is and isn't carried across).
      */
     fun loadTorrentBuffer(buffer: ByteArray): LoadedTorrent =
         updateAtp(TorrentInfo.parse(buffer))
 
     /**
-     * `load_torrent_parsed`: build an [LoadedTorrent] from an already-decoded root
+     * `load_torrent_parsed`: build an `LoadedTorrent` from an already-decoded root
      * torrent dictionary [node], avoiding a re-decode when the caller already has one.
      */
     fun loadTorrentParsed(node: BdecodeNode): LoadedTorrent =
@@ -84,7 +89,7 @@ internal object LoadTorrent {
     /**
      * The drain step of libtorrent's `update_atp`: copy the announce list (with tiers),
      * the url-seed web seeds and the DHT nodes out of [ti] into a fresh
-     * [LoadedTorrent].
+     * `LoadedTorrent`.
      *
      * [TorrentInfo] already exposes trackers as a list of tiers (each inner list a tier);
      * here they are flattened to the parallel `(url, tier)` representation libtorrent's

@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/disk_interface.hpp, include/libtorrent/storage_defs.hpp
+// Copyright (c) 2006-2007, 2009, 2013-2022, Arvid Norberg
+// Copyright (c) 2016, 2018, 2021, Alden Torres
+// Copyright (c) 2017-2018, Steven Siloti
+// Copyright (c) 2023, Vladimir Golovnev
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
@@ -126,7 +134,7 @@ internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int)
 
 /**
  * Call [action] for each part of a range of the torrent that lies in one file, without the ones
- * in pad files. [at] is where the part begins within the range.
+ * in pad files. `at` is where the part begins within the range.
  */
 internal inline fun FileStorage.forEachSegment(
     piece: Int, offset: Int, length: Int,

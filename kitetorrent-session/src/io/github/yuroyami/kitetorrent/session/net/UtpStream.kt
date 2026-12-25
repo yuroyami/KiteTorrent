@@ -1,3 +1,14 @@
+// Derived from libtorrent 2.0.12: src/utp_stream.cpp
+// Copyright (c) 2010-2021, Arvid Norberg
+// Copyright (c) 2015-2018, Alden Torres
+// Copyright (c) 2016, Pavel Pimenov
+// Copyright (c) 2017, Andrei Kurushin
+// Copyright (c) 2017, Steven Siloti
+// Copyright (c) 2018, V.G. Bulavintsev
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
@@ -32,10 +43,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ### How it works
  * - **Ids.** Whoever connects picks `send_id` and receives on `send_id - 1`, which is what the SYN
  *   carries. The other side swaps the two.
- * - **Sequence numbers** are 16-bit counters that wrap, see [seqLessWrap]. SYN, DATA and FIN use
+ * - **Sequence numbers** are 16-bit counters that wrap, see `seqLessWrap`. SYN, DATA and FIN use
  *   one up. Both sides start at a random one: an acknowledgement of it proves that the peer
  *   receives what we send to its address, so an accepted stream is [isConfirmed] by the first.
- * - **Sending.** [write] appends to a queue, and [pump] cuts it into packets as far as the window
+ * - **Sending.** [write] appends to a queue, and `pump` cuts it into packets as far as the window
  *   allows. A short last packet waits for more data while others are unacknowledged (Nagle).
  * - **Loss.** A packet is sent again when three later ones have arrived (SACK or duplicate
  *   acknowledgements), or when its timer runs out, which doubles each time.
@@ -114,7 +125,7 @@ public class UtpStream(
     private val sendQueue = ByteQueue()
     /** Woken when [sendQueue] got shorter. */
     private val writeSignal = Channel<Unit>(Channel.CONFLATED)
-    /** Some coroutine is in [pump]. A second one would only put the packets out of order. */
+    /** Some coroutine is in `pump`. A second one would only put the packets out of order. */
     private var pumping = false
 
     /**
@@ -310,7 +321,7 @@ public class UtpStream(
     /**
      * Wait for [n] bytes and return them.
      *
-     * @throws UtpEofException if the stream ends before.
+     * @throws KiteTorrentException if the stream ends before.
      */
     override suspend fun readExactly(n: Int): ByteArray {
         val out = ByteArray(n)

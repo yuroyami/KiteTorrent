@@ -1,3 +1,16 @@
+// Derived from libtorrent 2.0.12: src/bt_peer_connection.cpp
+// Copyright (c) 2006-2022, Arvid Norberg
+// Copyright (c) 2007, Un Shyam
+// Copyright (c) 2015, Mikhail Titov
+// Copyright (c) 2016-2020, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016-2018, Pavel Pimenov
+// Copyright (c) 2016-2020, Steven Siloti
+// Copyright (c) 2017, Antoine Dahan
+// Copyright (c) 2018, Greg Hazel
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.KiteTorrentException
@@ -20,7 +33,7 @@ internal class MseException(message: String) : KiteTorrentException(message)
  * A [ByteStream] that transparently RC4-encrypts writes and decrypts reads for an
  * established MSE/PE connection. This is the live counterpart of libtorrent's `rc4_handler`
  * sitting in `bt_peer_connection`'s send/recv path. RC4 is a byte-stream cipher, so the
- * chunk boundaries a [PeerConnection] happens to read/write in are irrelevant; only the
+ * chunk boundaries a `PeerConnection` happens to read/write in are irrelevant; only the
  * total byte order matters, and the per-direction locks keep encrypt-order == wire-order.
  *
  * ### Ownership

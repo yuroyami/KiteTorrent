@@ -1,3 +1,17 @@
+// Derived from libtorrent 2.0.12: src/file_storage.cpp, src/web_connection_base.cpp, src/web_peer_connection.cpp
+// Copyright (c) 2006-2022, Arvid Norberg
+// Copyright (c) 2009, Georg Rudoy
+// Copyright (c) 2016-2020, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016, Falcosc
+// Copyright (c) 2016-2019, Steven Siloti
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2021, Dmtry Soloviev
+// Copyright (c) 2022, Konstantin Morozov
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.error.LibtorrentError

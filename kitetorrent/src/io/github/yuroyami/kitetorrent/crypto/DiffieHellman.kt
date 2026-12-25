@@ -1,3 +1,12 @@
+// Derived from libtorrent 2.0.12: src/pe_crypto.cpp
+// Copyright (c) 2007, Un Shyam
+// Copyright (c) 2011, 2014-2019, Arvid Norberg
+// Copyright (c) 2016-2018, Alden Torres
+// Copyright (c) 2016, Andrei Kurushin
+// Copyright (c) 2016, 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.crypto
 
 import io.github.yuroyami.kitetorrent.Hex
@@ -10,7 +19,7 @@ import io.github.yuroyami.kitetorrent.Hex
  * `x`, publishes `g^x mod P` (96 bytes, big-endian, left-padded with zeros) and derives
  * `remote^x mod P`. Both peers arrive at the same value.
  *
- * The exponentiation takes the same steps for every secret, see [ModExp768]. MSE is obfuscation: a
+ * The exponentiation takes the same steps for every secret, see `ModExp768`. MSE is obfuscation: a
  * 768-bit group and an unauthenticated exchange do not replace TLS.
  *
  * Call [destroy] when the handshake is over, so the secret does not stay in memory.

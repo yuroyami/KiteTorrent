@@ -1,3 +1,16 @@
+// Derived from libtorrent 2.0.12: src/upnp.cpp
+// Copyright (c) 2007-2022, Arvid Norberg
+// Copyright (c) 2009, Andrew Resch
+// Copyright (c) 2015, Mike Tzou
+// Copyright (c) 2016-2019, Alden Torres
+// Copyright (c) 2016-2017, Andrei Kurushin
+// Copyright (c) 2016-2017, Pavel Pimenov
+// Copyright (c) 2016, Steven Siloti
+// Copyright (c) 2019, Amir Abrams
+// Copyright (c) 2020, Paul-Louis Ageneau
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.peer.PeerAddress

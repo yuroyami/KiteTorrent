@@ -1,3 +1,11 @@
+// Derived from libtorrent 2.0.12: src/natpmp.cpp
+// Copyright (c) 2007-2010, 2012, 2015-2020, 2022, Arvid Norberg
+// Copyright (c) 2016-2017, 2019, Alden Torres
+// Copyright (c) 2017, Pavel Pimenov
+// Copyright (c) 2018, Steven Siloti
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder

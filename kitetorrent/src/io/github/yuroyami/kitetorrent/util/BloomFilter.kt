@@ -1,3 +1,9 @@
+// Derived from libtorrent 2.0.12: include/libtorrent/bloom_filter.hpp, src/bloom_filter.cpp
+// Copyright (c) 2010-2011, 2015-2017, 2019, Arvid Norberg
+// Copyright (c) 2016-2017, Alden Torres
+// Copyright (c) 2026, yuroyami
+// SPDX-License-Identifier: BSD-3-Clause
+
 package io.github.yuroyami.kitetorrent.util
 
 import io.github.yuroyami.kitetorrent.Digest
@@ -95,7 +101,7 @@ public class BloomFilter(public val numBytes: Int) {
         return ln(c.toDouble() / m.toDouble()) / (2.0 * ln(1.0 - 1.0 / m.toDouble()))
     }
 
-    /** Number of zero bits: the count of cleared bits across [bits]. */
+    /** Number of zero bits: the count of cleared bits across `bits`. */
     public fun countZeroBits(): Int {
         var ret = 0
         for (i in 0 until numBytes) {
