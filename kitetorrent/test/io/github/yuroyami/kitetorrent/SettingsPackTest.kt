@@ -15,6 +15,7 @@ import io.github.yuroyami.kitetorrent.settings.Settings
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.settings.StringSettingDefaults
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -245,4 +246,43 @@ class SettingsPackTest {
 
     private fun stringsWithDefault(): Int =
         StringSettingDefaults.DEFAULTS.count { it != null }
+
+    @Test
+    fun the_order_does_not_depend_on_the_order_of_setting() {
+        val all = SettingsPack.defaults()
+        val names = ArrayList<Int>().also { all.forEach { name, _ -> it += name } }
+        assertEquals(names.sorted(), names)
+        assertEquals(all.size, names.size)
+
+        for (order in listOf(names.reversed(), names.shuffled(Random(1)), names.shuffled(Random(2)))) {
+            val pack = SettingsPack()
+            for (name in order) when {
+                SettingType.isString(name) -> pack.setString(name, all.getString(name))
+                SettingType.isInt(name) -> pack.setInt(name, all.getInt(name))
+                else -> pack.setBool(name, all.getBool(name))
+            }
+            pack.clear(names[3])
+            pack.setString(names[3], "again") // the last one that is set, but not the last in the order
+            assertEquals(names, ArrayList<Int>().also { pack.forEach { name, _ -> it += name } })
+        }
+    }
+
+    /** These are in no order that a hash map would give them. */
+    @Test
+    fun the_order_is_the_same_on_every_target() {
+        val pack = SettingsPack()
+        pack.setBool(BoolSetting.ENABLE_DHT, false)
+        pack.setInt(IntSetting.ALERT_MASK, 1)
+        pack.setInt(IntSetting.PEER_TIMEOUT, 2)
+        pack.setString(StringSetting.PROXY_HOSTNAME, "p")
+        pack.setBool(BoolSetting.ANONYMOUS_MODE, true)
+        pack.setString(StringSetting.USER_AGENT, "u")
+        val seen = ArrayList<Pair<Int, Any>>().also { pack.forEach { name, value -> it += name to value } }
+        val expected = listOf(
+            StringSetting.USER_AGENT to "u", StringSetting.PROXY_HOSTNAME to "p",
+            IntSetting.PEER_TIMEOUT to 2, IntSetting.ALERT_MASK to 1,
+            BoolSetting.ANONYMOUS_MODE to true, BoolSetting.ENABLE_DHT to false,
+        )
+        assertEquals<List<Pair<Int, Any>>>(expected, seen)
+    }
 }

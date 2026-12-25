@@ -20,7 +20,7 @@ import kotlin.concurrent.atomics.update
  *
  * Unlike the C++ version, which keeps its vectors sorted for binary search, this port
  * uses hash maps. The semantics (override-or-default, last-write-wins) are
- * identical; only the storage layout differs.
+ * identical, and so is the order in which [forEach] goes through them.
  *
  * ### Ownership
  * The maps are replaced and never changed, so a pack can be read while it is written to: a
@@ -124,11 +124,12 @@ class SettingsPack {
     /**
      * Visit every override in this pack (port of `settings_pack::for_each`). The
      * callback receives the 16-bit key and the value (`String`, `Int` or `Boolean`).
+     *
+     * The keys come in numeric order, so all strings are first, then the ints, then the bools. The order
+     * is the same on every platform, whatever they were set in.
      */
     fun forEach(action: (name: Int, value: Any) -> Unit) {
-        for ((k, v) in strings) action(k, v)
-        for ((k, v) in ints) action(k, v)
-        for ((k, v) in bools) action(k, v)
+        for (values in listOf(strings, ints, bools)) for (name in values.keys.sorted()) action(name, values.getValue(name))
     }
 
     companion object {
