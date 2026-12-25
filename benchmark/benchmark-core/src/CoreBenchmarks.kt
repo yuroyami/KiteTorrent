@@ -106,7 +106,7 @@ private fun bencode() = listOf(1 to 10_000, 10_000 to 10_000).flatMap { (files, 
 )
 
 private fun resumeData() = ResumeSnapshot(
-    infoHashV1 = Sha1Hash.of(ByteArray(20)),
+    infoHashV1 = Sha1Hash.of(ByteArray(20) { 1 }),
     havePieces = Bitfield(100_000).also { for (i in 0 until 100_000 step 2) it.setBit(i) },
     filePriorities = List(10_000) { it % 8 },
     piecePriorities = List(100_000) { it % 8 },

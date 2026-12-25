@@ -116,6 +116,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -129,12 +130,11 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -209,6 +209,9 @@ class KiteTorrentEngine(
     @Volatile
     private var phase = EnginePhase.NEW
     private val lifecycle = Mutex()
+
+    /** Before there is a job that somebody would have to end, because it may refuse. */
+    private val ownHttps: HttpsClient? = https?.take()?.takeIf { it.isOwned }
 
     /** The parent of all that the engine runs. */
     private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -399,7 +402,7 @@ class KiteTorrentEngine(
 
     init {
         // When the last coroutine is over, which is the end of a close and also of the scope.
-        https?.take()?.let { if (it.isOwned) job.invokeOnCompletion { _ -> it.client.close() } }
+        ownHttps?.let { job.invokeOnCompletion { _ -> it.client.close() } }
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         // The proxy is set up in [start]. Whatever is asked for before that may not go around it.
@@ -879,7 +882,13 @@ class KiteTorrentEngine(
      * The alerts as they come, instead of [popAlerts]. Each alert goes to one taker only, so collect
      * this in one place. It ends when the engine is closed and the last alert was taken.
      */
-    val alertFlow: Flow<Alert> = alerts.receiveAsFlow().onEach { alertsWaiting.update { it - 1 } }
+    val alertFlow: Flow<Alert> = flow {
+        while (true) {
+            val alert = alerts.next() ?: break
+            alertsWaiting.update { it - 1 }
+            emit(alert)
+        }
+    }
 
     // --- session control ------------------------------------------------------------
 
@@ -1220,22 +1229,13 @@ class KiteTorrentEngine(
     private fun advertisedPort(): Int = natpmpTcp?.grant?.externalPort ?: boundListenPort
 
     /**
-     * Tell [node] of [nodes]. If it knows no others, this waits for the first of them to answer, because
-     * a search would find nobody before that. The rest of them get their time in the result.
+     * Tell [node] of [nodes]. If it knows no others, this waits until it does, because a search would find
+     * nobody before that. The rest of them get their time in the scope that this is called in.
      */
-    private suspend fun CoroutineScope.introduceTo(node: DhtNode, nodes: List<HostPort>): Job {
-        val someoneAnswers = CompletableDeferred<Unit>()
-        val all = launch {
-            coroutineScope {
-                for ((host, port) in nodes) launch {
-                    log.quietly(Area.DHT) { feedDhtNode(host, port) }
-                    if (node.stats().nodes > 0) someoneAnswers.complete(Unit)
-                }
-            }
-            someoneAnswers.complete(Unit)
-        }
-        if (nodes.isNotEmpty() && node.stats().nodes == 0) someoneAnswers.await()
-        return all
+    private suspend fun CoroutineScope.introduceTo(node: DhtNode, nodes: List<HostPort>) {
+        val all = nodes.map { (host, port) -> launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } }
+        // Somebody else may tell it of others meanwhile, so it is asked and not only [nodes].
+        while (node.stats().nodes == 0 && all.any { it.isActive }) delay(DHT_POLL_MS)
     }
 
     /**
@@ -1318,26 +1318,44 @@ class KiteTorrentEngine(
         peers: List<HostPort>,
         configure: (TorrentAddSpec) -> TorrentAddSpec = { it },
         diskFactory: (TorrentInfo) -> DiskIo,
-    ): TorrentSession = addMagnet(magnet, peers, peersIfPrivate = peers, Attempt(log), configure, diskFactory)
+    ): TorrentSession = addMagnet(magnet, Attempt(log), configure, diskFactory) { found -> found(peers, false) }
 
-    /** Whether a torrent is private shows only in its metadata. Then just [peersIfPrivate] are used for it. */
+    /** Tells of peers, and whether they come from the DHT. */
+    private fun interface OnFound {
+        suspend operator fun invoke(peers: List<HostPort>, fromDht: Boolean)
+    }
+
+    /** All peers come from [search], and each is asked as soon as it is known. */
     private suspend fun addMagnet(
         magnet: MagnetLink,
-        peers: List<HostPort>,
-        peersIfPrivate: List<HostPort>,
         attempt: Attempt,
         configure: (TorrentAddSpec) -> TorrentAddSpec,
         diskFactory: (TorrentInfo) -> DiskIo,
+        search: suspend (OnFound) -> Unit,
     ): TorrentSession {
         // v1-or-v2: a btmh-only (v2) magnet has no v1 hash, so fetch and verify against the v2 SHA-256.
         // For a hybrid magnet prefer v1 (the metadata verifies against either; v1 is the wire hash).
         val wireHash = wireHashOf(magnet)
         val verifyHash: Digest = magnet.infoHashV1 ?: magnet.infoHashV2!!
         val id = TorrentId(magnet.infoHashV1, magnet.infoHashV2)
+        val fromDht = MutableStateFlow(emptySet<HostPort>())
+        val fromElsewhere = MutableStateFlow(emptySet<HostPort>())
         val torrent = try {
-            if (peers.isEmpty()) throw EngineException(EngineException.Reason.NO_PEERS, attempt.failures)
-            val infoBytes = onThisRoute { fetchMetadata(peers, wireHash, verifyHash, attempt) }
-                ?: throw EngineException(EngineException.Reason.NO_METADATA, attempt.failures)
+            val infoBytes = onThisRoute {
+                fromDht.value = emptySet()
+                fromElsewhere.value = emptySet()
+                fetchMetadata(wireHash, verifyHash, attempt) { onNew ->
+                    search { peers, isDht ->
+                        val fresh = peers.toSet() - fromDht.value - fromElsewhere.value
+                        (if (isDht) fromDht else fromElsewhere).update { (it + peers).take(MAX_DISCOVERED_PEERS).toSet() }
+                        onNew(fresh)
+                    }
+                }
+            }
+            if (infoBytes == null) {
+                val isAnyone = fromDht.value.isNotEmpty() || fromElsewhere.value.isNotEmpty()
+                throw EngineException(if (isAnyone) EngineException.Reason.NO_METADATA else EngineException.Reason.NO_PEERS, attempt.failures)
+            }
             TorrentInfo.fromInfoDict(infoBytes, magnet.trackers.map(::listOf))
         } catch (e: CancellationException) {
             throw e
@@ -1352,7 +1370,8 @@ class KiteTorrentEngine(
                     torrent, diskFactory,
                     webSeeds = magnet.webSeeds,
                     dhtNodes = magnet.dhtNodes,
-                    peers = if (torrent.isPrivate) peersIfPrivate else peers, // they have the data too
+                    // They have the data too. That a torrent is private shows only now, and then the DHT does not count.
+                    peers = (if (torrent.isPrivate) fromElsewhere.value else fromElsewhere.value + fromDht.value).toList(),
                     filePriorities = magnet.selectOnly?.let { wanted -> List(torrent.numFiles) { if (it in wanted) DownloadPriority.DEFAULT_PRIORITY else DownloadPriority.DONT_DOWNLOAD } },
                 ),
             ),
@@ -1363,24 +1382,42 @@ class KiteTorrentEngine(
     private fun wireHashOf(magnet: MagnetLink): Sha1Hash =
         requireNotNull(magnet.infoHashV1 ?: magnet.infoHashV2?.truncated()) { "the magnet link has no info-hash" }
 
-    /** Ask [peers] for the metadata, a few at a time, until one has it. */
-    private suspend fun fetchMetadata(peers: List<HostPort>, wireHash: Sha1Hash, verifyHash: Digest, attempt: Attempt): ByteArray? =
-        withTimeoutOrNull(MAGNET_TIMEOUT_MS) {
+    /**
+     * Ask the peers that [search] finds for the metadata, a few at a time, until one has it. When the
+     * search is over there is a limit to how long the rest may take.
+     */
+    private suspend fun fetchMetadata(
+        wireHash: Sha1Hash,
+        verifyHash: Digest,
+        attempt: Attempt,
+        search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
+    ): ByteArray? = coroutineScope {
+        val rest = Channel<HostPort>(MAX_DISCOVERED_PEERS)
+        val searching = launch {
+            search { peers -> for (peer in peers) rest.trySend(peer) }
+            rest.close()
+        }
+        val result = async {
             channelFlow {
-                val rest = Channel<HostPort>(Channel.UNLIMITED)
-                for (peer in peers) rest.trySend(peer)
-                rest.close()
-                repeat(minOf(peers.size, MAX_METADATA_PEERS)) {
+                repeat(MAX_METADATA_PEERS) {
                     launch { for (peer in rest) fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it) } }
                 }
             }.firstOrNull()
         }
+        val metadata = select {
+            result.onAwait { it }
+            searching.onJoin { withTimeoutOrNull(MAGNET_TIMEOUT_MS) { result.await() } }
+        }
+        searching.cancel()
+        result.cancel()
+        metadata
+    }
 
     /**
-     * Convenience magnet add with built-in peer discovery. Pools peers for the magnet's
-     * info-hash from the DHT (when [enableDht]), from the magnet's trackers and from the magnet itself, then
-     * delegates to the peer-list [addMagnet] overload, which fetches the metadata via
-     * BEP-9 `ut_metadata` and starts the download.
+     * Convenience magnet add with built-in peer discovery. Peers come from the magnet itself, from its
+     * trackers and from the DHT (when [enableDht]). Each is asked for the metadata (BEP-9 `ut_metadata`)
+     * as soon as it is known, so a tracker that does not answer holds nobody up. Then the download starts.
+     * [diskFactory] has the limits of [TorrentAddSpec.storage].
      *
      * @throws EngineException with [EngineException.Reason.NO_PEERS] if nobody was found, or with
      *   [EngineException.Reason.NO_METADATA] if none of them could supply the metadata. Its
@@ -1394,14 +1431,14 @@ class KiteTorrentEngine(
         diskFactory: (TorrentInfo) -> DiskIo,
     ): TorrentSession {
         val attempt = Attempt(log)
-        val named = magnet.peers.mapNotNull(::endpointOf)
-        val found = onThisRoute {
+        val named = magnet.peers.mapNotNull(::endpointOf).take(MAX_DISCOVERED_PEERS)
+        return addMagnet(magnet, attempt, configure, diskFactory) { found ->
             coroutineScope {
-                val telling = dht?.let { introduceTo(it, magnet.dhtNodes.take(MAX_MAGNET_NODES)) }
-                discover(wireHashOf(magnet), magnet.trackers, attempt, named).also { telling?.cancel() }
+                // those with a name have to be looked up, which can take a while
+                for (some in named.partition { PeerAddress.parseOrNull(it.host) != null }.toList()) launch { found(usable(some), false) }
+                discover(wireHashOf(magnet), magnet.trackers, magnet.dhtNodes.take(MAX_MAGNET_NODES), attempt, found)
             }
         }
-        return addMagnet(magnet, found.all, peersIfPrivate = found.fromTrackers, attempt, configure, diskFactory)
     }
 
     /**
@@ -1416,24 +1453,28 @@ class KiteTorrentEngine(
         trackers: List<String> = emptyList(),
     ): DiscoveredPeers {
         val attempt = Attempt(log)
-        val found = onThisRoute { discover(infoHash, trackers, attempt) }
-        return DiscoveredPeers(found.all, attempt.failures)
+        val found = MutableStateFlow(emptySet<HostPort>())
+        onThisRoute { discover(infoHash, trackers, emptyList(), attempt) { peers, _ -> found.update { it + peers } } }
+        return DiscoveredPeers(found.value.toList(), attempt.failures)
     }
 
-    private class Discovered(val fromTrackers: List<HostPort>, val fromDht: List<HostPort>) {
-        val all: List<HostPort> get() = (fromDht + fromTrackers).distinct()
-    }
-
-    private suspend fun discover(infoHash: Sha1Hash, trackers: List<String>, attempt: Attempt, named: List<HostPort> = emptyList()): Discovered = coroutineScope {
-        val node = dht
-        val fromDht = async {
-            if (node == null) emptyList()
-            else orEmpty({ attempt.failed(Area.DHT, it) }) { node.getPeers(infoHash).peers.map { HostPort(it.address.toString(), it.port) } }
+    /** Ask all trackers and the DHT at once, and tell [found] what each has said. The DHT hears of [nodes] first. */
+    private suspend fun discover(infoHash: Sha1Hash, trackers: List<String>, nodes: List<HostPort>, attempt: Attempt, found: OnFound) {
+        coroutineScope {
+            dht?.let { node ->
+                launch {
+                    introduceTo(node, nodes)
+                    val peers = orEmpty({ attempt.failed(Area.DHT, it) }) { node.getPeers(infoHash).peers.map { HostPort(it.address.toString(), it.port) } }
+                    currentCoroutineContext().cancelChildren() // the rest of [nodes] do not matter any more
+                    found(usable(peers), true)
+                }
+            }
+            // metadata not yet known, so announce as a leecher
+            val request = requestFor(infoHash, left = Long.MAX_VALUE, event = TrackerEvent.STARTED)
+            for (url in trackers.distinct()) launch {
+                found(usable(orEmpty({ attempt.failed(Area.TRACKER, it, url) }) { announceForPeers(url, request).peers }), false)
+            }
         }
-        // metadata not yet known, so announce as a leecher
-        val request = requestFor(infoHash, left = Long.MAX_VALUE, event = TrackerEvent.STARTED)
-        val fromTrackers = trackers.distinct().map { url -> async { orEmpty({ attempt.failed(Area.TRACKER, it, url) }) { announceForPeers(url, request).peers } } }
-        Discovered(usable(named + fromTrackers.awaitAll().flatten()), usable(fromDht.await()))
     }
 
     /** The peer in `host:port` or `[host]:port`, or null if it is something else. */
@@ -2035,6 +2076,7 @@ class KiteTorrentEngine(
         /** The most peers taken from one [discoverPeers]. */
         private const val MAX_DISCOVERED_PEERS = 1000
         private const val MAX_MAGNET_NODES = 50
+        private const val DHT_POLL_MS = 20L
         private const val MAX_LOOKUPS = 16
         private const val LOOKUP_TIMEOUT_MS = 10_000L
 

@@ -263,6 +263,7 @@ private fun underLoad(pieces: Int, peers: Int) = Scenario("session/under-load/pi
 
 private fun local() = SettingsPack().apply {
     setBool(BoolSetting.SSRF_MITIGATION, false)
+    setBool(BoolSetting.ENABLE_UPNP, false) // it would ask the network that this runs in
     setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 4)
 }
 

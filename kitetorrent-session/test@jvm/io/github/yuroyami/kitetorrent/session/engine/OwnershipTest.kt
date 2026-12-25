@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.ktor.client.HttpClient
@@ -7,8 +8,12 @@ import io.ktor.client.engine.HttpClientEngineBase
 import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.cookies.CookiesStorage
+import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
+import io.ktor.http.Cookie
+import io.ktor.http.Url
 import io.ktor.utils.io.InternalAPI
 import java.io.File
 import java.io.IOException
@@ -136,6 +141,66 @@ class OwnershipTest {
         assertFailsWith<TorrentRemovedException> { session.renameFile(0, "x") }
         assertFailsWith<TorrentRemovedException> { session.moveStorage("$dir/three") }
         assertTrue(engine.addTorrent(torrent, FileDiskIo(torrent.storage, saved.savePath), saved).isSeeding())
+        engine.close()
+        dir.deleteRecursively()
+    }
+
+    /** Its plugins are its owner's as well. */
+    @Test
+    fun whatABorrowedClientUsesStaysOpenToo() = engineTest { scope ->
+        val closed = AtomicInteger()
+        val cookies = object : CookiesStorage {
+            override suspend fun get(requestUrl: Url): List<Cookie> = emptyList()
+            override suspend fun addCookie(requestUrl: Url, cookie: Cookie) = Unit
+            override fun close() {
+                closed.incrementAndGet()
+            }
+        }
+        val factory = Counting()
+        val client = HttpClient(factory) { install(HttpCookies) { storage = cookies } }
+        lifeOf(scope, HttpsClient.borrowed(client), SpyDisk(torrent))
+        assertEquals(0, closed.get())
+        client.close()
+        assertEquals(1 to 1, closed.get() to factory.closed.get())
+    }
+
+    /** This looks to us like a cancellation, which would have ended all announces. */
+    @Test
+    fun aBorrowedClientThatIsClosedTooEarlyFailsOnlyWhatNeedsIt() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce() }.use { tracker ->
+            val client = HttpClient(CIO)
+            val engine = KiteTorrentEngine(scope, listenPort = 0, https = HttpsClient.borrowed(client), settings = localSettings())
+            engine.start()
+            client.close()
+            val url = "https://127.0.0.1:1/announce"
+            val both = testTorrent(data, listOf(listOf(url), listOf("http://127.0.0.1:${tracker.port}/announce")))
+            engine.addTorrent(both, SpyDisk(both))
+            assertEquals(url, engine.awaitAlert<TrackerErrorAlert>().trackerUrl)
+            assertEquals(1, tracker.requests.size)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun anEngineThatCannotBeMadeLeavesNothing() = engineTest { scope ->
+        HttpsClient.owned(HttpClient(Counting())).let { https ->
+            val engine = KiteTorrentEngine(scope, https = https, settings = localSettings())
+            repeat(5) { assertFailsWith<IllegalStateException> { KiteTorrentEngine(scope, https = https) } }
+            engine.close()
+        }
+        assertEquals(0, scope.coroutineContext.job.children.count { it.isActive })
+    }
+
+    @Test
+    fun olderResumeDataDoesNotUndoAMove() = engineTest { scope ->
+        val dir = Files.createTempDirectory("kite").toFile()
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "$dir/one").also { ScriptedPeer.fill(it, torrent, data) })
+        val saved = session.saveResumeData("$dir/one")
+        session.moveStorage("$dir/two")
+        session.applyResumeData(saved)
+        assertEquals("$dir/two", session.saveResumeData().savePath)
         engine.close()
         dir.deleteRecursively()
     }

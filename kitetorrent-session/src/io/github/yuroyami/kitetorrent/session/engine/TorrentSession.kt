@@ -567,6 +567,7 @@ class TorrentSession internal constructor(
     /** What the application calls the torrent and where it has put it. We only keep these for it. */
     @Volatile
     private var labels: Pair<String, String> = torrent.name to ""
+    private var hasMoved = false
 
     private val stateNow = MutableStateFlow(if (paused) TorrentState.PAUSED else TorrentState.CHECKING)
 
@@ -863,7 +864,8 @@ class TorrentSession internal constructor(
         }
         webSeeds = atp.webSeeds ?: torrent.webSeeds
         dhtNodes = (atp.dhtNodes + torrent.dhtNodes).distinct().take(MAX_DHT_NODES)
-        labels = atp.name.ifEmpty { torrent.name } to atp.savePath
+        // after a move we know better than [atp], which may be from before that
+        labels = atp.name.ifEmpty { torrent.name } to (if (hasMoved) labels.second else atp.savePath)
         for (peer in atp.bannedPeers) bannedHosts += identityOf(addressLiteral(peer.address.bytes))
         past.takeOver(atp.history)
     }
@@ -902,7 +904,20 @@ class TorrentSession internal constructor(
 
     /** Hold [priorityChanges]. */
     private suspend fun adoptResumeDataLocked(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit) {
-        if (atp.renamedFiles.isNotEmpty()) disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
+        if (atp.renamedFiles.isEmpty()) return adoptNamedResumeDataLocked(atp, check, andPolicy)
+        val names = disk.renamedFiles()
+        val before = atp.renamedFiles.mapValues { (file, _) -> names[file] ?: torrent.files.getOrNull(file)?.path.orEmpty() }
+        disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
+        try {
+            adoptNamedResumeDataLocked(atp, check, andPolicy)
+        } catch (e: Exception) {
+            withContext(NonCancellable) { links.failures.quietly(Area.STORAGE) { disk.restoreNames(before) } }
+            throw e
+        }
+    }
+
+    /** The files have the names that [atp] says. Hold [priorityChanges]. */
+    private suspend fun adoptNamedResumeDataLocked(atp: ResumeSnapshot, check: ResumeCheck, andPolicy: suspend () -> Unit) {
         atp.torrent?.let { info ->
             treeLock.withLock {
                 roots?.adoptLayers(info)
@@ -962,8 +977,9 @@ class TorrentSession internal constructor(
         await(atp.peers.filter { it.port != 0 }.map { Dial(HostPort(addressLiteral(it.address.bytes), it.port), discovered = false) })
     }
 
-    /** It can also have paused because it waits for its turn, or because of its storage. */
-    private val pausedByUser: Boolean get() = paused && !isQueued && storageError == null
+    /** What the user wants. It can also have paused because it waits for its turn, or because of its storage. */
+    @Volatile
+    private var pausedByUser = resumeData?.isPaused == true
 
     /**
      * Capture the current piece state as fast-resume [ResumeSnapshot]. This is the port
@@ -1313,6 +1329,7 @@ class TorrentSession internal constructor(
     suspend fun pause() {
         transitions.withLock {
             isQueued = false
+            pausedByUser = true
             pauseLocked()
         }
     }
@@ -1354,7 +1371,7 @@ class TorrentSession internal constructor(
      * @throws TorrentRemovedException if the torrent is closed.
      */
     suspend fun resume() {
-        (transitions.withLock { resumeLocked() } ?: return).join()
+        (transitions.withLock { pausedByUser = false; resumeLocked() } ?: return).join()
     }
 
     /** Resume it if the queue still holds it. This does not wait for the trackers. */
@@ -1440,7 +1457,6 @@ class TorrentSession internal constructor(
     /** Hold [transitions]. */
     private suspend fun endLocked(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
         if (closed) return null
-        val wasPaused = pausedByUser
         closed = true
         isQueued = false
         lock.withLock { paused = true }
@@ -1459,7 +1475,7 @@ class TorrentSession internal constructor(
         if (options.saveResumeData) put { adoptOwnResumeDataLocked() }
         // If that has failed, nothing was done with the files, and what it was given is still the best we know.
         val isAsGiven = adoptionFailed && !checked
-        var saved = if (!options.saveResumeData) null else if (isAsGiven) resumeData else resumeDataNow(null, wasPaused)
+        var saved = if (!options.saveResumeData) null else if (isAsGiven) resumeData else resumeDataNow(null, pausedByUser)
         put { disk.close() }
         // Nobody knows what has reached the disk, so all of it has to be hashed the next time.
         if (failures.isNotEmpty() && !isAsGiven) saved = saved?.copy(havePieces = Bitfield(), unfinishedPieces = emptyMap(), fileFingerprints = emptyList())
@@ -1493,7 +1509,7 @@ class TorrentSession internal constructor(
             alert(StorageMovedFailedAlert(torrent.name, id, "move", path, e.message ?: e::class.simpleName ?: "it failed"))
             throw e
         }
-        val before = lock.withLock { labels.second.also { labels = labels.first to newSavePath } }
+        val before = lock.withLock { labels.second.also { labels = labels.first to newSavePath; hasMoved = true } }
         alert(StorageMovedAlert(torrent.name, id, newPath = newSavePath, oldPath = before))
     }
 

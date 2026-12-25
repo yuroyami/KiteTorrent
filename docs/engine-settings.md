@@ -380,7 +380,7 @@ To accept inbound connections behind a home router, the listen port needs to be 
 - **UPnP**: `io.github.yuroyami.kitetorrent.session.net.Upnp`
 - **NAT-PMP**: `io.github.yuroyami.kitetorrent.session.net.NatPmp`
 
-Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
+Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. UPnP looks for the router with multicast. On iOS that takes a usage text for the local network (`NSLocalNetworkUsageDescription`) and Apple's multicast entitlement. Without them the search finds nothing, so switch UPnP off there if you do not have them. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
 
 ```kotlin
 val engine = KiteTorrentEngine(

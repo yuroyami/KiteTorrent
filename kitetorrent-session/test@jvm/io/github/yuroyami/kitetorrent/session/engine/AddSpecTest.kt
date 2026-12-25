@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
@@ -14,7 +15,6 @@ import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
-import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
@@ -38,6 +38,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Everything that can be said about a torrent when it is added has an effect, or is refused. */
 class AddSpecTest {
@@ -464,6 +465,98 @@ class AddSpecTest {
         session.applyResumeData(session.saveResumeData().copy(history = now.copy(finishedSeconds = 60)))
         until("the limit") { session.state == TorrentState.PAUSED }
         assertFalse(session.isQueued)
+        engine.close()
+    }
+
+    /** What the user wants counts, whatever else has stopped it. */
+    @Test
+    fun aPauseOfTheUserOutlivesAFailure() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        var isBroken = false
+        val inner = memory(torrent)
+        val disk = object : DiskIo by inner {
+            override suspend fun hashPiece(piece: Int) = if (isBroken) throw java.io.IOException("EIO") else inner.hashPiece(piece)
+            override suspend fun checkExistingFiles() = BooleanArray(torrent.numPieces) { true }
+        }
+        val session = engine.addTorrent(torrent, disk)
+        session.pause()
+        isBroken = true
+        session.recheck()
+        assertTrue(session.storageError != null)
+        assertTrue(session.saveResumeData().isPaused, "paused, and then it failed")
+
+        session.resume()
+        until("the failure") { session.storageError != null && session.state == TorrentState.PAUSED }
+        assertFalse(session.saveResumeData().isPaused)
+        session.pause()
+        assertTrue(session.saveResumeData().isPaused, "failed, and then it was paused")
+        val removed = engine.removeTorrent(session, RemoveTorrentOptions(saveResumeData = true)) as RemoveTorrentResult.Removed
+        assertTrue(removed.resumeData!!.isPaused)
+        engine.close()
+    }
+
+    /** One of them is always slow or gone, and it must not hold up those that answer. */
+    @Test
+    fun aMagnetLinkGoesOnWithTheFirstThatAnswers() = engineTest { scope ->
+        val torrent = torrent()
+        val seeder = engine(scope)
+        seeder.addTorrent(torrent, memory(torrent).also { ScriptedPeer.fill(it, torrent, data) })
+        val port = seeder.boundListenPort
+        val peer = byteArrayOf(127, 0, 0, 1, (port shr 8).toByte(), port.toByte())
+        val release = CountDownLatch(1)
+        UdpSink { null }.use { gone ->
+            HttpOrigin { release.await(); HttpOrigin.announce() }.use { slow ->
+                HttpOrigin { HttpOrigin.announce(peer) }.use { quick ->
+                    val base = "magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&dht=127.0.0.1:${gone.port}&tr=${slow.url()}"
+                    for (source in listOf("x.pe=127.0.0.1:$port", "tr=${quick.url()}")) {
+                        val engine = engine(scope, dht = true)
+                        val start = System.nanoTime()
+                        engine.addMagnet(MagnetUri.parseMagnetUri("$base&$source"), configure = { it.copy(isPaused = true) }) { memory(it) }
+                        assertTrue(System.nanoTime() - start < 5_000_000_000, "a node that is gone takes 15 s, and that tracker forever")
+                        engine.cancel()
+                    }
+                }
+                release.countDown()
+            }
+        }
+        seeder.close()
+    }
+
+    @Test
+    fun theSearchBeginsWhenTheDhtKnowsAnyone() = engineTest { scope ->
+        UdpSink.dhtNode().use { node -> UdpSink { null }.use { gone ->
+            val torrent = torrent()
+            val engine = engine(scope, dht = true)
+            val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
+            val adding = scope.launch { engine.addTorrent(TorrentAddSpec(torrent, ::memory, dhtNodes = listOf(HostPort("127.0.0.1", gone.port)))) }
+            until("the question to the node that is gone") { gone.received.isNotEmpty() }
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
+            until("the search", 5_000) { node.received.any { hash in String(it.data, Charsets.ISO_8859_1) } }
+            engine.close()
+            adding.join()
+        } }
+    }
+
+    /** The names are the first that changes, so they have to go back if something else fails. */
+    @Test
+    fun filesGetTheirNamesBackIfTheRestFails() = engineTest { scope ->
+        val torrent = torrent()
+        val engine = engine(scope)
+        val inner = FileDiskIo(torrent.storage, dir.path)
+        var isBroken = false
+        val disk = object : DiskIo by inner {
+            override suspend fun fingerprints() = if (isBroken) throw java.io.IOException("EIO") else inner.fingerprints()
+        }
+        ScriptedPeer.fill(inner, torrent, data)
+        val session = engine.addTorrent(torrent, disk)
+        session.renameFile(0, "mine")
+        val before = session.saveResumeData()
+        isBroken = true
+        assertFailsWith<java.io.IOException> { session.applyResumeData(before.copy(renamedFiles = mapOf(0 to "x", 1 to "y"))) }
+        assertEquals(setOf("mine", "t/b"), dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet())
+        isBroken = false
+        assertEquals(before.renamedFiles, session.saveResumeData().renamedFiles.filter { it.value != "t/b" })
         engine.close()
     }
 }

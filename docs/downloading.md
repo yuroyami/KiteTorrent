@@ -146,14 +146,16 @@ scope.launch {
 
 - **What.** `PieceVerified` comes once per piece, after the data has been written to disk **and** its hash has matched. A piece that fails is requested again, and there is no such event for it.
 - **Order.** Changes of the state come in the order in which they happened. `CLOSED` is the last event, and the flow ends after it.
-- **Where.** An observer runs in your coroutine. It can call the torrent, wait, throw or be cancelled, and neither the torrent nor other observers notice.
+- **Several pieces at once.** Their events come in the order in which they are done, and a `PieceVerified` can come shortly after the state it has led to. Two observers can see such events in a different order.
+- **Where.** An observer runs in your coroutine. It can call the torrent, wait, throw or be cancelled, and neither the torrent nor other observers notice. A `StateFlow` such as `session.states` is different: do not collect one on `Dispatchers.Unconfined`, because that would run your code inside the torrent.
 - **Too slow.** The torrent does not wait. Each observer has a buffer of 1024 events. When it is full the oldest are lost, and a `Missed` says how many.
 
-A coroutine that you launch begins a moment later. To be sure that nothing is missed, call `observe()`, which begins at once and can have a buffer of another size. Close what it returns when you do not need it any more:
+A torrent begins as soon as it is added, and `addTorrent` returns after the first round of announces. Much can have happened by then, and a coroutine that you launch begins later still. To miss nothing, add the torrent paused, call `observe()`, and then resume it. `observe()` begins at once, and can have a buffer of another size. Close what it returns when you do not need it any more:
 
 ```kotlin
+val session = engine.addTorrent(TorrentAddSpec(torrent, { disk }, isPaused = true))
 session.observe(capacity = 10_000).use { observer ->
-    session.resume()
+    scope.launch { session.resume() }   // it returns after the first round of announces, so do not wait for it
     observer.events.collect { println(it) }
 }
 ```
@@ -178,6 +180,17 @@ scope.launch { engine.alertFlow.collect { println(it.message()) } }
 An alert goes to one taker of that queue, and only if its category is in `ALERT_MASK`. The engine keeps the last 4096 for you, and `engine.droppedAlerts` counts those that were lost because nobody took them in time. The observers of a torrent do not take anything away from the queue, and get the alerts of every category.
 
 [Alerts](alerts.md) lists all of them, with their categories, their order, and what gets lost when.
+
+## Move and rename files
+
+The torrent can move its files while it goes on, and give single ones another name:
+
+```kotlin
+session.moveStorage("/data/finished")
+session.renameFile(0, "film/better name.mkv")   // below that directory
+```
+
+Neither replaces a file that is there already. If one of them throws, everything is where it was. `saveResumeData()` has the new directory in `savePath` and the new names in `renamedFiles`. In the next run, open the storage at `savePath`. The names are applied for you. To begin with other names, pass `renamedFiles` in the `TorrentAddSpec`.
 
 ## Pause and resume
 

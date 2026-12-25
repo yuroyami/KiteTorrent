@@ -2,13 +2,16 @@ package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.alert.Alert
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /** Something that has happened to a torrent, see [TorrentSession.events]. */
 sealed interface TorrentEvent {
@@ -44,13 +47,16 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
     private val channel = Channel<TorrentEvent>(capacity, BufferOverflow.DROP_OLDEST) { missed.update { it + 1 } }
 
     /**
-     * What happens, in order. It ends when the observer or the torrent is closed. Collect it once, in a
+     * What happens, in order. When several things happen at once, two observers can see them in a different
+     * order, and [TorrentEvent.PieceVerified] can come after the state that it led to. It ends when the observer or the torrent is closed. Collect it once, in a
      * coroutine of yours: an exception in there is yours too.
      */
     val events: Flow<TorrentEvent> = flow {
-        for (event in channel) {
+        while (true) {
+            val event = channel.next() ?: break
             if (closed) break
             reportMissed()?.let { emit(it) }
+            if (closed) break // that may have been too much for them
             emit(event)
         }
     }
@@ -74,6 +80,14 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
         channel.close()
     }
 }
+
+/**
+ * What comes next, or null at the end. Whoever is on `Dispatchers.Unconfined` would go on wherever it was
+ * sent, which is inside the torrent with its locks held. So the waiting is done elsewhere.
+ */
+internal suspend fun <T : Any> ReceiveChannel<T>.next(): T? =
+    (tryReceive().takeIf { it.isSuccess || it.isClosed } ?: withContext(Dispatchers.Default) { receiveCatching() })
+        .also { result -> result.exceptionOrNull()?.let { throw it } }.getOrNull()
 
 /** Hands the events of one torrent to all who observe it. Nothing here waits or runs foreign code. */
 internal class TorrentEvents {

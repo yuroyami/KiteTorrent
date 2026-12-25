@@ -22,7 +22,7 @@ The first two take from the same queue, so use one of them, and in one place. Ob
 These come in a fixed order:
 
 - An announce: `TrackerAnnounceAlert`, then `TrackerErrorAlert`, or `TrackerWarningAlert` if there is a warning and `TrackerReplyAlert`.
-- The end of a download: `PieceFinishedAlert`, `FileCompletedAlert`, `TorrentFinishedAlert`, `StateChangedAlert`.
+- The last piece of a download: `PieceFinishedAlert`, `FileCompletedAlert`, `TorrentFinishedAlert`, `StateChangedAlert`. Several pieces can be done at the same time, and then their alerts are mixed.
 - A disk that fails: `FileErrorAlert`, `TorrentErrorAlert`, `TorrentPausedAlert`.
 - `TorrentRemovedAlert` is the last one about a torrent.
 

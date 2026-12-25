@@ -223,8 +223,8 @@ object MagnetUri {
                     if (divider >= 0) {
                         val port = atoi(value.substring(divider + 1))
                         // port > 0 && port < 65535 (the C++ uses uint16 max == 65535)
-                        val host = UrlEscape.unescape(value.substring(0, divider)).textOrNull()
-                        if (port in 1 until 65535 && host != null) {
+                        val host = UrlEscape.unescape(value.substring(0, divider)).textOrNull()?.removeSurrounding("[", "]")
+                        if (port in 1 until 65535 && !host.isNullOrEmpty()) {
                             dhtNodes.add(HostPort(host, port))
                         }
                     }

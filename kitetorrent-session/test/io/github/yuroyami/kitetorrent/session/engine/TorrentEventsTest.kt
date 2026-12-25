@@ -8,6 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -33,10 +35,13 @@ class TorrentEventsTest {
         data.copyOfRange(at, at + it.length)
     }
 
+    /** What goes wrong here would otherwise wait forever. */
+    private fun limited(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(60_000, block) }
+
     private fun state(n: Int) = TorrentEvent.PieceVerified(n)
 
     @Test
-    fun everyObserverAndTheEngineGetEverythingOnceAndInOrder() = runBlocking {
+    fun everyObserverAndTheEngineGetEverythingOnceAndInOrder() = limited {
         ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage)) { session ->
             val engine = ArrayList<Alert>()
             val states = ArrayList<TorrentState>()
@@ -63,7 +68,7 @@ class TorrentEventsTest {
     }
 
     @Test
-    fun aBadObserverHurtsOnlyItself() = runBlocking {
+    fun aBadObserverHurtsOnlyItself() = limited {
         ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage)) { session ->
             val good = session.observe()
             coroutineScope {
@@ -87,7 +92,7 @@ class TorrentEventsTest {
     }
 
     @Test
-    fun aSlowObserverLosesTheOldestAndIsTold() = runBlocking {
+    fun aSlowObserverLosesTheOldestAndIsTold() = limited {
         val hub = TorrentEvents()
         val slow = hub.observe(3)
         val fast = hub.observe(10)
@@ -100,7 +105,7 @@ class TorrentEventsTest {
     }
 
     @Test
-    fun nothingComesAfterTheEnd() = runBlocking {
+    fun nothingComesAfterTheEnd() = limited {
         val hub = TorrentEvents()
         val closed = hub.observe(10)
         val other = hub.observe(10)
@@ -116,7 +121,7 @@ class TorrentEventsTest {
     }
 
     @Test
-    fun observersThatComeAndGoLoseNothingForTheOthers() = runBlocking {
+    fun observersThatComeAndGoLoseNothingForTheOthers() = limited {
         val hub = TorrentEvents()
         val count = 20_000
         val stays = hub.observe(count)
@@ -154,5 +159,43 @@ class TorrentEventsTest {
         }
         hub.end()
         assertEquals((0 until count).map(::state), stays.events.toList())
+    }
+
+    @Test
+    fun nothingComesAfterACloseInTheMiddle() = limited {
+        val hub = TorrentEvents()
+        val observer = hub.observe(2)
+        repeat(5) { hub.post(state(it)) }
+        val seen = ArrayList<TorrentEvent>()
+        observer.events.collect { event ->
+            seen += event
+            if (event is TorrentEvent.Missed) observer.close()
+        }
+        assertEquals(listOf<TorrentEvent>(TorrentEvent.Missed(3)), seen)
+    }
+
+    /** It goes on wherever it is woken up, which must not be in the middle of the torrent. */
+    @Test
+    fun anUnconfinedObserverHoldsNobodyUp() = limited {
+        val hub = TorrentEvents()
+        val observer = hub.observe(10)
+        val gate = CompletableDeferred<Unit>()
+        val seen = CompletableDeferred<Unit>()
+        val reader = launch(Dispatchers.Unconfined) {
+            observer.events.collect {
+                seen.complete(Unit)
+                runBlocking { gate.await() } // as bad as can be
+            }
+        }
+        withContext(Dispatchers.Default) {
+            delay(100) // it waits now
+            hub.post(state(1))
+            hub.post(state(2))
+            seen.await()
+            hub.post(state(3))
+        }
+        gate.complete(Unit)
+        hub.end()
+        reader.join()
     }
 }

@@ -9,8 +9,13 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpMethod
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.EOFException
+import kotlinx.io.IOException
 
 /** Which URLs out of untrusted data may be opened. */
 internal data class UrlRules(
@@ -129,8 +134,16 @@ internal class HttpFetcher(
             followRedirects = false
             expectSuccess = false
         }
-        // It shares the connections, and as long as it is open those of [client] cannot be closed.
-        return own.use { overClient(it, url, maxBytes, headers, body, idleTimeoutMs) }
+        // It shares the connections, and as long as it is active those of [client] cannot be closed. To
+        // close it would close what the plugins of [client] use, such as its cookies.
+        return try {
+            overClient(own, url, maxBytes, headers, body, idleTimeoutMs)
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw IOException("the HttpClient is closed", e) // it says so as if we had been cancelled
+        } finally {
+            own.cancel()
+        }
     }
 
     private suspend fun overClient(

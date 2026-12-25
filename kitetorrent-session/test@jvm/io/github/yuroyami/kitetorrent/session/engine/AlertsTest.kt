@@ -362,9 +362,11 @@ class AlertsTest {
         assertEquals((0 until two.numPieces).toList(), of(engine).filterIsInstance<PieceFinishedAlert>().map { it.pieceIndex }.sorted())
         val files = of(engine).filterIsInstance<FileCompletedAlert>()
         assertEquals(listOf(0, 2), files.map { it.index }.sorted(), "an empty file needs no download")
-        // the last of each comes in this order
-        val order = seenBy(session).filter { it is PieceFinishedAlert || it is FileCompletedAlert || it is TorrentFinishedAlert || it is StateChangedAlert }.takeLast(4)
-        assertEquals(listOf(PieceFinishedAlert.ALERT_TYPE, FileCompletedAlert.ALERT_TYPE, TorrentFinishedAlert.ALERT_TYPE, StateChangedAlert.ALERT_TYPE), order.map { it.type })
+        val seen = seenBy(session)
+        val file = seen.indexOfFirst { it is FileCompletedAlert }
+        assertTrue(seen.take(file).any { it is PieceFinishedAlert })
+        val end = seen.filter { it is FileCompletedAlert || it is TorrentFinishedAlert || it is StateChangedAlert }.takeLast(3)
+        assertEquals(listOf(FileCompletedAlert.ALERT_TYPE, TorrentFinishedAlert.ALERT_TYPE, StateChangedAlert.ALERT_TYPE), end.map { it.type })
         await<PieceFinishedAlert>(engine, session)
         await<TorrentFinishedAlert>(engine, session)
         assertEquals(1, of(engine).count { it is TorrentFinishedAlert })

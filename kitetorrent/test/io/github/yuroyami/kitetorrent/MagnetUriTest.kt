@@ -115,7 +115,16 @@ class MagnetUriTest {
         val link = MagnetUri.parseMagnetUri(
             "magnet:?xt=urn:btih:$v1Hex&dht=[2001:db8::1]:1234",
         )
-        assertEquals(listOf(HostPort("[2001:db8::1]", 1234)), link.dhtNodes)
+        assertEquals(listOf(HostPort("2001:db8::1", 1234)), link.dhtNodes)
+        assertEquals(link.dhtNodes, MagnetUri.parseMagnetUri(MagnetUri.makeMagnetUri(link.infoHashV1, dhtNodes = link.dhtNodes)).dhtNodes)
+    }
+
+    @Test
+    fun a_dht_node_without_a_host_is_skipped() {
+        for (node in listOf(":6881", "[]:6881", "6881", "")) {
+            val link = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:$v1Hex&dht=$node&dht=1.2.3.4:5")
+            assertEquals(listOf(HostPort("1.2.3.4", 5)), link.dhtNodes, node)
+        }
     }
 
     @Test
@@ -250,6 +259,6 @@ class MagnetUriTest {
         assertNull(link.displayName)
         assertEquals(listOf("http://b.example/x"), link.trackers)
         assertEquals(listOf("http://d.example/"), link.webSeeds)
-        assertEquals(listOf(HostPort("[::1]", 80)), link.dhtNodes)
+        assertEquals(listOf(HostPort("::1", 80)), link.dhtNodes)
     }
 }
