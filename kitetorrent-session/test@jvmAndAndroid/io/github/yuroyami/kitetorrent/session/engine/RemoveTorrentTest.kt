@@ -398,6 +398,36 @@ class RemoveTorrentTest {
     }
 
     @Test
+    fun whatChangesBeforeTheStartIsSavedToo() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val saved = ResumeSnapshot(torrent, havePieces = Bitfield(torrent.numPieces, true), savePath = "/old")
+        val network = NetworkRuntime(Dispatchers.IO)
+        val session = TorrentSession(torrent, full(torrent), network, scope, listenPort = 0, resumeData = saved)
+        session.renameFile(0, "other")
+        session.moveStorage("/new")
+        val now = session.saveResumeData()
+        assertEquals("/new" to mapOf(0 to "other"), now.savePath to now.renamedFiles)
+        assertEquals(torrent.numPieces, now.havePieces.count())
+        val atTheEnd = session.end(RemoveTorrentOptions(saveResumeData = true))!!.resumeData!!
+        assertEquals("/new" to mapOf(0 to "other"), atTheEnd.savePath to atTheEnd.renamedFiles)
+        network.close()
+    }
+
+    @Test
+    fun whatCouldNotBeTakenOverIsReturnedWithTheTorrentAndThePause() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val saved = ResumeSnapshot(null, infoHashV1 = torrent.infoHashV1, havePieces = Bitfield(torrent.numPieces, true), renamedFiles = mapOf(0 to "elsewhere"))
+        val inner = full(torrent)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val session = TorrentSession(torrent, object : DiskIo by inner {
+            override suspend fun restoreNames(names: Map<Int, String>) = throw IOException("not now")
+        }, network, scope, listenPort = 0, resumeData = saved)
+        session.pause()
+        assertEquals(saved.copy(torrent = torrent, isPaused = true), session.end(RemoveTorrentOptions(saveResumeData = true))!!.resumeData)
+        network.close()
+    }
+
+    @Test
     fun aStorageThatDoesNotKnowItsNamesIsClosedAllTheSame() = engineTest { scope ->
         val torrent = testTorrent(data)
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())

@@ -1027,10 +1027,17 @@ public class TorrentSession internal constructor(
         return priorityChanges.withLock {
             requireOpen()
             // The engine shows a torrent before it starts, and what is saved then must not lose what it was given.
-            val given = resumeData?.takeIf { isAsGiven }
-            val saved = given?.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: given.savePath, isPaused = pausedByUser)
-            (saved ?: resumeDataNow(savePath, isPaused = pausedByUser)).also { requireOpen() }
+            (whatItWasGiven(savePath) ?: resumeDataNow(savePath, isPaused = pausedByUser)).also { requireOpen() }
         }
+    }
+
+    /** [resumeData] as long as that is the best we know, with what has been changed since, or null. */
+    private suspend fun whatItWasGiven(savePath: String?): ResumeSnapshot? {
+        val given = resumeData?.takeIf { isAsGiven } ?: return null
+        var names = given.renamedFiles
+        links.failures.quietly(Area.STORAGE) { names = names + disk.renamedFiles() }
+        val movedTo = lock.withLock { labels.second.takeIf { hasMoved } }
+        return given.copy(torrent = given.torrent ?: torrent, savePath = savePath ?: movedTo ?: given.savePath, renamedFiles = names, isPaused = pausedByUser)
     }
 
     private suspend fun resumeDataNow(savePath: String?, isPaused: Boolean): ResumeSnapshot {
@@ -1518,11 +1525,11 @@ public class TorrentSession internal constructor(
         // It may never have started, and then all we know is in what it was given.
         if (options.saveResumeData) put { adoptOwnResumeDataLocked() }
         // If that has failed, nothing was done with the files, and what it was given is still the best we know.
-        val isAsGiven = isAsGiven
-        var saved = if (!options.saveResumeData) null else if (isAsGiven) resumeData else resumeDataNow(null, pausedByUser)
+        val given = if (options.saveResumeData) whatItWasGiven(null) else null
+        var saved = if (options.saveResumeData) given ?: resumeDataNow(null, pausedByUser) else null
         put { disk.close() }
         // Nobody knows what has reached the disk, so all of it has to be hashed the next time.
-        if (failures.isNotEmpty() && !isAsGiven) saved = saved?.copy(havePieces = Bitfield(), unfinishedPieces = emptyMap(), fileFingerprints = emptyList())
+        if (failures.isNotEmpty() && given == null) saved = saved?.copy(havePieces = Bitfield(), unfinishedPieces = emptyMap(), fileFingerprints = emptyList())
         waiting.value = emptyList()
         ended = true
         alert(TorrentRemovedAlert(torrent.name, id)) // whoever sees the state may add it again at once

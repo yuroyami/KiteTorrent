@@ -175,7 +175,8 @@ public class UtpSocketManager(
                     if (isUtp(packet.data)) {
                         dispatch(packet, cameBy)
                     } else if (hasOtherReader) {
-                        val _ = otherInbox.trySend(packet)
+                        // with the lock, so that abortAll() either finds it there or keeps it out
+                        lock.withLock { if (cameBy.isOpen) { val _ = otherInbox.trySend(packet) } }
                     }
                 }
             } catch (e: Exception) {
