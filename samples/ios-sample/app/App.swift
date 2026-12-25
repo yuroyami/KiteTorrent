@@ -10,7 +10,7 @@ struct SampleApp: App {
     var body: some Scene {
         WindowGroup {
             Screen(model: model)
-                .onOpenURL { model.add($0.absoluteString) } // Info.plist says that the app takes magnet links
+                .onOpenURL { model.open($0.absoluteString) } // Info.plist says that the app takes magnet links
         }
         .onChange(of: phase) { new in
             if new == .active { model.start() }
@@ -58,7 +58,10 @@ final class Model: ObservableObject {
             await before?.value
             await attempt { try await self.engine.start() }
             // A link can come as an argument too. That is how the project tries this app.
-            if let link = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("magnet:") }) { add(link) }
+            // Not with add(), which would wait for this.
+            if let link = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("magnet:") }) {
+                Task { await attempt { try await self.engine.add(link: link) } }
+            }
         }
         watching?.cancel()
         watching = Task {
@@ -81,8 +84,18 @@ final class Model: ObservableObject {
         }
     }
 
+    /// A link from another app. It can come before the app knows that it is on the screen.
+    func open(_ link: String) {
+        start()
+        add(link)
+    }
+
     func add(_ link: String) {
-        Task { await attempt { try await self.engine.add(link: link) } }
+        let before = last
+        Task {
+            await before?.value // the app may have been opened with it, and then the engine is only starting
+            await attempt { try await self.engine.add(link: link) }
+        }
     }
 
     private func attempt(_ what: () async throws -> Void) async {

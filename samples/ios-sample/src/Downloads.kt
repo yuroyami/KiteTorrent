@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -23,6 +24,8 @@ import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSSearchPathDirectory
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 
 /** What the screen shows of a torrent. */
@@ -45,6 +48,7 @@ public class Downloads {
     @Throws(Exception::class)
     public suspend fun start(): Unit = changing.withLock {
         if (engine != null) return@withLock
+        withContext(Dispatchers.IO) { makeFolder() }
         val new = KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true)
         try {
             new.start()
@@ -105,4 +109,11 @@ public class Downloads {
     }
 
     private fun folder(which: NSSearchPathDirectory) = NSSearchPathForDirectoriesInDomains(which, NSUserDomainMask, true).first() as String
+
+    /** Everybody can fetch the files again, so they do not have to fill the backup of the phone. */
+    @OptIn(ExperimentalForeignApi::class)
+    private fun makeFolder() {
+        SystemFileSystem.createDirectories(Path(files))
+        NSURL.fileURLWithPath(files).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
+    }
 }
