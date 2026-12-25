@@ -4,7 +4,7 @@ The engine opens sockets and files. On a phone the app that contains it needs pe
 
 ## Android
 
-[samples/android-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/android-sample) is a small app that does everything described here. Build it with `./kotlin build -m android-sample`.
+[samples/android-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/android-sample) is a small app that downloads into its own storage or into a folder that the user has picked, and goes on after a restart. It stops when Android ends its process, because it has no service. Build it with `./kotlin build -m android-sample`.
 
 ### Permissions
 
@@ -46,7 +46,7 @@ val disk = DocumentDiskIo(torrent.storage) { file, forWriting ->
 }
 ```
 
-`Folder.kt` in the sample has the part that finds and makes the documents. Three things are different from `FileDiskIo`:
+If a document is not there any more, the function has to return null and not throw, or the file is not fetched again. `Folder.kt` in the sample has the part that finds and makes the documents. Three things are different from `FileDiskIo`:
 
 - `moveStorage` and `renameFile` fail, because there are no paths.
 - There is no part file. If you do not want a file, and it shares a piece with one that you want, it is made anyway and gets the bytes of that piece.

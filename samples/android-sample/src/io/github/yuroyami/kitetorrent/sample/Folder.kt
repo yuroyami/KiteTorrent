@@ -7,6 +7,7 @@ import android.provider.DocumentsContract.Document
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.DocumentDiskIo
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /** A folder that the user has picked with ACTION_OPEN_DOCUMENT_TREE. */
@@ -16,10 +17,15 @@ class Folder(private val resolver: ContentResolver, private val tree: Uri) {
     fun diskFor(torrent: TorrentInfo): DiskIo {
         val known = HashMap<Int, Uri>()
         return DocumentDiskIo(torrent.storage) { file, forWriting ->
-            val uri = synchronized(known) {
+            fun document() = synchronized(known) {
                 known[file] ?: find(torrent.files[file].path.split('/'), forWriting)?.also { known[file] = it }
             }
-            uri?.let { resolver.openFileDescriptor(it, "rw") }
+            try {
+                document()?.let { resolver.openFileDescriptor(it, "rw") }
+            } catch (e: FileNotFoundException) { // the user has deleted it since
+                synchronized(known) { known.remove(file) }
+                document()?.let { resolver.openFileDescriptor(it, "rw") }
+            }
         }
     }
 

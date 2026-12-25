@@ -3,6 +3,9 @@
     <!-- The library cannot bring this along. Without INTERNET every connection fails. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- The app targets SDK 37, so the user is asked for this one. It is for port mapping, and peers in the same network. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application android:label="KiteTorrent sample" android:theme="@android:style/Theme.DeviceDefault">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

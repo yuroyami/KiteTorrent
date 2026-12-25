@@ -10,7 +10,7 @@ The public declarations, as the files in [`kitetorrent/api`](https://github.com/
 
 Three things are not part of it:
 
-- What is marked `@ExperimentalKiteTorrentApi`. It may change or go in any version. The compiler warns you until you opt in.
+- What is marked `@ExperimentalKiteTorrentApi`. It may change or go in any version. The compiler warns you until you opt in. What was not marked does not become so later, unless the version may break your code.
 - What is marked `@InternalKiteTorrentApi`. It is for the modules of KiteTorrent, and the compiler refuses it.
 - Texts for people: `message()` of an alert, the message of an exception, and `toString()`.
 

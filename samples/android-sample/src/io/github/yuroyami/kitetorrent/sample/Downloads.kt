@@ -1,8 +1,8 @@
 package io.github.yuroyami.kitetorrent.sample
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
-import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -11,6 +11,7 @@ import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,7 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The engine of the app. It lives as long as the process, not as long as a screen. */
-class Downloads private constructor(context: Context) {
+class Downloads private constructor(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Nobody but the app gets at it, it needs no permission, and it goes with the app. */
@@ -31,11 +32,19 @@ class Downloads private constructor(context: Context) {
     /** Start the engine once, with everything that an earlier run has saved. */
     private suspend fun engine(): KiteTorrentEngine = starting.withLock {
         engine ?: KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true).also {
-            it.start()
-            for (file in saved.listFiles { f -> f.extension != "new" }.orEmpty()) try {
+            try {
+                it.start()
+            } catch (e: Exception) { // another app may have the port
+                it.close()
+                throw e
+            }
+            for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) try {
                 val resume = ResumeData.read(file.readBytes())
                 val torrent = resume.torrent ?: continue
-                it.addTorrent(torrent, FileDiskIo(torrent.storage, files), resume)
+                val folder = File(saved, "${file.name}.folder").takeIf(File::exists)?.let { f -> Uri.parse(f.readText()) }
+                it.addTorrent(torrent, diskFor(torrent, folder), resume)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("Downloads", "cannot go on with ${file.name}", e)
             }
@@ -45,15 +54,19 @@ class Downloads private constructor(context: Context) {
 
     suspend fun torrents(): List<TorrentSession> = engine().torrents()
 
-    /** @param disk where it goes, or null for the storage of the app. */
-    suspend fun add(link: String, disk: ((TorrentInfo) -> DiskIo)? = null): TorrentSession {
-        val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = disk ?: { FileDiskIo(it.storage, files) })
-        if (disk == null) save(session)
+    private fun diskFor(torrent: TorrentInfo, folder: Uri?) =
+        if (folder == null) FileDiskIo(torrent.storage, files) else Folder(context.contentResolver, folder).diskFor(torrent)
+
+    /** @param folder one that the user has picked, or null for the storage of the app. */
+    suspend fun add(link: String, folder: Uri?): TorrentSession {
+        val session = engine().addMagnet(MagnetUri.parseMagnetUri(link), diskFactory = { diskFor(it, folder) })
+        if (folder != null) File(saved, "${name(session)}.folder").writeText("$folder")
+        save(session)
         return session
     }
 
     /** Android ends the process without a word, so this is for every time that the app goes out of sight. */
-    suspend fun saveAll() = starting.withLock { engine }?.torrents()?.filter { File(saved, name(it)).exists() }?.forEach { save(it) }
+    suspend fun saveAll() = starting.withLock { engine }?.torrents()?.forEach { save(it) }
 
     private suspend fun save(session: TorrentSession) {
         val new = File(saved, name(session) + ".new")

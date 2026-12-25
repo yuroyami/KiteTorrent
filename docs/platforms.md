@@ -37,7 +37,7 @@ A target in the first table compiles and is published. That is not the same as p
 | | Shared tests | Tests with real sockets and files | An app that uses the library |
 |---|---|---|---|
 | **Kotlin/JVM** | all | all | the tests in `consumer/`, also from Java |
-| **Android** | all, on the build machine | all, on the build machine, with substitutes for a few calls to the system | the sample app is built, but has not been run on a device |
+| **Android** | all, on the build machine | all, on the build machine, with substitutes for a few calls to the system | `consumer/` on the build machine. The sample app is built, but has not been run on a device |
 | **iOS** | written, but the project has not run them since they were last changed | written: two engines that exchange a torrent, files, a full disk. Not run either. | `consumer/` compiles |
 | **Kotlin/JS** | all of the core, in Node and Chrome | none, there are none | the tests in `consumer/`, in Node |
 

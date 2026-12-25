@@ -154,29 +154,44 @@ def changes(before, after):
     return went, came
 
 
-CLASS = re.compile(r"\b(?:class|interface|object) (?!class )(\S+)(?: : (.*?))? \{")
-HEAD = re.compile(r"\b(?:class|interface|object) (?!class )(\S+)")
+TYPE = re.compile(r"\b(?:class|interface|object) (?:<.*?> )?([\w.$]+/[\w.$]+)(?:<.*?>)?(?: : (.*?))?(?= \{| @|$)")
+MODIFIERS = re.compile(r"^((?:(?:public|protected|final|open|abstract|sealed|static|synthetic|bridge) )*)")
+# docs/compatibility.md: these get parameters with defaults in minor versions
+GROWING = ("TorrentAddSpec", "TorrentRuntimeOptions", "ResumeSnapshot")
+
+
+def is_type(last):
+    return bool(OPENS.search(last) and TYPE.search(last))
 
 
 def plain(one):
-    """What stays the same about a line when it changes in a way that breaks nobody, and what it had besides."""
-    path, _, last = one.rpartition(" > ")
-    last = re.sub(r" @(Experimental|Deprecated\(\w+\))", "", last)
-    path = re.sub(r" : [^>]*?(?= > |$)", "", re.sub(r" @\w+(\(\w+\))?", "", path))
-    if OPENS.search(last):
-        types = CLASS.search(last)
-        supertypes = set((types[2] or "").split(", ")) if types else set()
-        return (path, re.sub(r" : .*", "", re.sub(r"\s*\{.*", "", last)).replace(" final ", " ").removeprefix("final ")), supertypes - {""}
-    defaults = set()
-    if " fun " in last and " // " in last and "(" in last:
+    """What stays the same about a line when it changes in a way that breaks nobody, and what somebody can do with it."""
+    *outer, last = one.split(" > ")
+    marks = set(re.findall(r" @(\w+(?:\(\w+\))?)", last))
+    last = re.sub(r" @\w+(\(\w+\))?", "", last)
+    words = MODIFIERS.match(last)[1].split()
+    last = MODIFIERS.sub("", last)
+    can = {"extend"} if "final" not in words and "sealed" not in words and "Sealed" not in marks else set()
+    can |= {"reach"} if "protected" not in words else set()
+    can |= {"rely"} if "Experimental" not in marks else set()
+    can |= {"use"} if not marks & {"Deprecated(ERROR)", "Deprecated(HIDDEN)"} else set()
+    can |= marks & {"Operator", "Infix"}
+    outer = tuple(TYPE.search(each)[1] if TYPE.search(each) else each for each in outer)
+    kind = "static " if "static" in words else ""
+    if is_type(last):
+        found = TYPE.search(last)
+        return (outer, last[:found.start()] + found[0].split(" : ")[0]), can | {f": {each}" for each in (found[2] or "").split(", ") if each}
+    if re.match(r"(const )?var ", last):
+        last, can = last.replace("var ", "val ", 1), can | {"write"}
+    if " // " in last and "(" in last:
         head, names = last.split(" // ", 1)
         if "|" not in names:  # the names of the parameters in a JVM dump
-            defaults = {i for i, name in enumerate(names.split(", ")) if name.endswith("?")}
-            return (path, head + " // " + names.replace("?", "")), defaults
+            can |= {f"leave out {i}" for i, name in enumerate(names.split(", ")) if name.endswith("?")}
+            return (outer, kind + head + " // " + names.replace("?", "")), can
     parts = last.split(" = ...")
     for i in range(len(parts) - 1):
-        defaults.add("".join(parts[:i + 1]).count(","))
-    return (path, "".join(parts)), defaults
+        can.add(f"leave out {''.join(parts[:i + 1]).count(',')}")
+    return (outer, kind + "".join(parts)), can
 
 
 def experimental(dump):
@@ -203,35 +218,121 @@ def experimental(dump):
     return names | {re.sub(r"/\w+Kt\.", "/", one) for one in names}
 
 
-def breaking(before, after, free=frozenset()):
-    """What of [changes] can stop somebody's code from working. [free] are the names of experimental parts."""
-    went, came = changes(before, after)
+def parameters(one):
+    """The parameters of a constructor or `copy`, each with whether it has a default, or None for something else."""
+    last = one.split(" > ")[-1]
+    jvm = re.search(r" fun (?:<init>|copy) \((.*?)\)\S+ // ([^@]*)", last)
+    if jvm:
+        types = re.findall(r"\[*(?:L[^;]+;|[A-Z])", jvm[1])
+        names = jvm[2].strip().split(", ")
+        return [(f"{type_} {name.rstrip('?')}", name.endswith("?")) for type_, name in zip(types, names)]
+    klib = re.search(r"(?:constructor <init>|fun copy)\((.*?)\)", last)
+    if klib:
+        found = re.split(r", (?![^<]*>)", klib[1])
+        return [(each.replace(" = ...", ""), each.endswith(" = ...")) for each in found]
+    return None
+
+
+def has_grown(one, after):
+    """Whether a constructor or `copy` that went is there again, with more parameters that all have a default."""
+    holder = one.split(" > ")[0]
+    type_ = TYPE.search(holder)
+    if " > " not in one or not type_ or type_[1].split("/")[-1] not in GROWING:
+        return False
+    if re.search(r"DefaultConstructorMarker;\)|copy\$default", one):
+        return True  # the constructor and `copy` themselves are looked at
+    old = parameters(one)
+    for other, _ in after:
+        if old and other.split(" > ")[0].split(" {")[0].split(" : ")[0] == holder.split(" : ")[0]:
+            new = parameters(other)
+            if new and len(new) > len(old) and [o[0] for o in old] == [n[0] for n in new[:len(old)]] \
+                    and all(n[1] for n in new[len(old):]) and all(n[1] or not o[1] for o, n in zip(old, new)):
+                return True
+    return False
+
+
+def breaking(before, after, free=frozenset(), grown=None):
+    """What of [changes] can stop somebody's code from working. [free] are the names of experimental parts.
+
+    What the types in GROWING may do in a minor version goes to [grown], if it is a list.
+    """
+    old, new = declarations(before), declarations(after)
+    went = set(changes(before, after)[0])
     now = {}
-    for one, targets in declarations(after):
-        key, extra = plain(one)
-        now.setdefault(key, []).append((extra, targets))
+    for one, targets in new:
+        key, can = plain(one)
+        now.setdefault(key, []).append((can, targets))
 
     def is_free(one):
-        name = re.search(r"// ([\w.]+/[^|\s{]+)\|?", one)
-        full = name[1] if name else ""
-        return " @Experimental" in one or any(full == each or full.startswith(each + ".") for each in free)
+        if " @Experimental" in one:
+            return True
+        name = re.search(r"// ([\w.]+/[^|\s{]+)\|", one)  # a klib dump
+        if name:
+            full = name[1]
+        else:
+            type_ = TYPE.search(one.split(" > ")[0])
+            package, _, inner = (type_[1] if type_ else "").rpartition("/")
+            full = f"{package.replace('/', '.')}/{inner.replace('$', '.')}"
+            if inner.endswith("Kt") and " > " not in one:
+                return True  # the class that a file becomes, which no code names
+        return any(full == each or full.startswith(each + ".") for each in free)
 
     broken = []
-    for one, targets in declarations(before):
-        key, extra = plain(one)
-        if not is_free(one) and not any(extra <= more and targets <= there for more, there in now.get(key, [])):
-            broken.append(one if one in went else f"{one} [on fewer targets]")
-    # whoever implements the type has to add it
-    old = {plain(one)[0] for one, _ in declarations(before)}
-    types = {plain(one)[0] for one, _ in declarations(before) if CLASS.search(one.rpartition(" > ")[2])}
-    for one, _ in declarations(after):
-        (path, line), _ = plain(one)
-        outer, _, holder = path.rpartition(" > ")
-        holder = HEAD.search(holder)
-        if "abstract" not in line.split(" fun ")[0].split(" val ")[0] or CLASS.search(one.rpartition(" > ")[2]) or (path, line) in old or is_free(one):
+    for one, targets in old:
+        key, can = plain(one)
+        if is_free(one) or any(can <= more and targets <= there for more, there in now.get(key, [])):
             continue
-        if holder and any(o == outer and HEAD.search(l)[1] == holder[1] for o, l in types) and "sealed" not in path.rpartition(" > ")[2]:
-            broken.append(f"{one} [new, and abstract]")
+        if has_grown(one, new):
+            if grown is not None:
+                grown.append(one)
+            continue
+        broken.append(one if one in went else f"{one} [on fewer targets]")
+
+    # Whoever implements a type has to have what is abstract in it, or in what it extends.
+    def types(all_):
+        out = {}
+        for one, _ in all_:
+            if is_type(one.split(" > ")[-1]):
+                key, can = plain(one)
+                out[(key[0], TYPE.search(one.split(" > ")[-1])[1])] = (one, {each[2:] for each in can if each.startswith(": ")}, "extend" in can)
+        return out
+
+    def members(all_):
+        out = {}
+        for one, _ in all_:
+            *outer, last = one.split(" > ")
+            if outer and not is_type(last):
+                (_, line), _ = plain(one)
+                out.setdefault(TYPE.search(outer[-1])[1] if TYPE.search(outer[-1]) else "", {})[re.sub(r" // .*", "", line)] = "abstract" in MODIFIERS.match(last)[1]
+        return out
+    old_types, new_types, old_members, new_members = types(old), types(new), members(old), members(new)
+    by_name = {name: one for (_, name), one in new_types.items()}
+
+    def missing(name, seen):
+        """What is abstract in [name] and above it, or None for a type that is not in the dump."""
+        if name in seen:
+            return {}
+        seen.add(name)
+        bare = name.split("<")[0]
+        if bare not in by_name:
+            return {} if bare in ("kotlin/Any", "java/lang/Object", "kotlin/Enum", "java/lang/Enum") else {f"whatever {bare} wants": True}
+        out = {}
+        for above in by_name[bare][1]:
+            out |= missing(above, seen)
+        return out | new_members.get(bare, {})
+
+    old_names = {name: one for (_, name), one in old_types.items()}
+    for (outer, name), (one, supertypes, can_extend) in old_types.items():
+        if not can_extend or name not in by_name or is_free(one):
+            continue
+        had = old_members.get(name, {})
+        wanted = {}
+        for above in by_name[name][1] - supertypes:
+            wanted |= missing(above, {each for each in old_names if each in supertypes})
+        wanted |= new_members.get(name, {})
+        for line, is_abstract in wanted.items():
+            if is_abstract and line not in had and not any(is_free(each) and each.endswith(line) for each, _ in new):
+                broken.append(f"{one} [whoever implements it now needs {line}]")
     return broken
 
 
@@ -243,8 +344,8 @@ def report(title, went, came):
 
 
 def since(revision):
-    """Say what changed, and return whether some of it breaks somebody."""
-    broken = []
+    """Say what changed, and return what breaks somebody, and what only a new minor version may do."""
+    broken, grown = [], []
 
     def then(module, name):
         done = subprocess.run(["git", "show", f"{revision}:{module}/api/{name}"], cwd=ROOT, text=True, capture_output=True)
@@ -259,12 +360,18 @@ def since(revision):
             went, came = changes(old, new)
             if went or came:
                 report(f"{module}/api/{name}", went, came)
-            broken += breaking(old, new, free)
+            if "android" in name:
+                # what the JVM has got too since then is there as well
+                jvm = f"{module}.api"
+                old, new = old + "\n\n" + then(module, jvm), new + "\n\n" + (ROOT / module / "api" / jvm).read_text()
+            broken += [one for one in breaking(old, new, free, grown) if one not in broken]
+    if grown:
+        report("Fine in a new minor version, but whoever compiled against it has to compile again:", grown, [])
     if broken:
         report("This breaks compatibility:", broken, [])
     else:
         print("What used it still works.")
-    return bool(broken)
+    return broken, grown
 
 
 def self_test():
@@ -295,7 +402,7 @@ final class a/D : a/I { // a/D|null[0]
         (jvm, "= 5", "= 6", True),
         (jvm, "// x, y", "// x, y?", False),
         (jvm, "// x, y", "// x, z", True),
-        (jvm, "// x, y", "// x, y @Experimental", False),
+        (jvm, "// x, y", "// x, y @Experimental", True),
         (jvm, "a/D : a/I {", "a/D : a/I, a/J {", False),
         (jvm, "a/D : a/I {", "a/D {", True),
         (jvm, "\tpublic final fun g (II)V // x, y\n", "", True),
@@ -312,10 +419,83 @@ final class a/D : a/I { // a/D|null[0]
         (klib, "    // Targets: [js]\n    final fun h() // a/D.h|h(){}[0]\n", "", False),
         (klib, "    final fun g(kotlin/Int, kotlin/Int) // a/D.g|g(kotlin.Int;kotlin.Int){}[0]\n", "", True),
     ]
+    jvm2 = """public abstract interface class a/Disk {
+	public abstract fun read (I)V // x
+}
+
+public abstract class a/Event { @Sealed
+	public abstract fun name ()Ljava/lang/String;
+}
+
+public final class a/ResumeSnapshot {
+	public fun <init> (ILjava/lang/String;)V // x, y?
+	public synthetic fun <init> (ILjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy (ILjava/lang/String;)La/ResumeSnapshot; // x?, y?
+	public static synthetic fun copy$default (La/ResumeSnapshot;ILjava/lang/String;ILjava/lang/Object;)La/ResumeSnapshot;
+}
+
+public final class a/Bits {
+	public final fun get (I)Z // x @Operator
+	protected final fun low ()V
+}
+
+public final class a/Bits$Companion {
+	public final fun of ()V
+}
+
+public final class a/Try { @Experimental
+}
+
+public final class a/Try$Companion {
+	public final fun of ()V
+}
+
+public final class a/FileKt {
+	public static final fun top ()V @Experimental
+}
+"""
+    klib2 = """// Klib ABI Dump
+// Targets: [js]
+final enum class a/Area : kotlin/Enum<a/Area> { // a/Area|null[0]
+    final fun values(): kotlin/Array<a/Area> // a/Area.values|values(){}[0]
+}
+final class a/ResumeSnapshot { // a/ResumeSnapshot|null[0]
+    constructor <init>(kotlin/Int, kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...) // a/ResumeSnapshot.<init>|<init>(kotlin.Int){}[0]
+    final val x // a/ResumeSnapshot.x|{}x[0]
+}
+"""
+    init = "\tpublic fun <init> (ILjava/lang/String;)V // x, y?\n"
+    cases += [
+        (jvm, "// x, y", "// x, y @Deprecated(WARNING)", False),
+        (jvm, "// x, y", "// x, y @Deprecated(ERROR)", True),
+        (jvm2, "class a/Disk {", "class a/Disk : a/More {", True),
+        (jvm2, "public abstract interface class a/Disk {", "public abstract interface class a/More {\n\tpublic abstract fun more ()V\n}\n\npublic abstract interface class a/Disk : a/More {", True),
+        (jvm2, "public abstract interface class a/Disk {", "public abstract interface class a/More {\n\tpublic fun more ()V\n}\n\npublic abstract interface class a/Disk : a/More {", False),
+        (jvm2, "\tpublic abstract fun name", "\tpublic abstract fun more ()V\n\tpublic abstract fun name", False),
+        (jvm2, "public abstract fun read", "public fun read", False),
+        (jvm2, "public final class a/Bits {", "public class a/Bits {", False),
+        (jvm2, "public abstract class a/Event { @Sealed", "public abstract class a/Event {", False),
+        (jvm2, "public abstract interface class a/Disk {", "public abstract interface class a/Disk { @Sealed", True),
+        (jvm2, "public final fun get", "public fun get", False),
+        (jvm2, "protected final fun low", "public final fun low", False),
+        (jvm2, "public final fun get", "protected final fun get", True),
+        (jvm2, " @Operator", "", True),
+        (jvm2, "public final class a/Bits$Companion {\n\tpublic final fun of ()V\n}\n", "", True),
+        (jvm2, "public final class a/Try { @Experimental\n}\n\npublic final class a/Try$Companion {\n\tpublic final fun of ()V\n}\n", "", False),
+        (jvm2, "public final class a/FileKt {\n\tpublic static final fun top ()V @Experimental\n}\n", "", False),
+        (jvm2, init, init.replace(";)V", ";Z)V").replace("y?", "y?, z?"), False),
+        (jvm2, init, init.replace(";)V", ";Z)V").replace("y?", "y?, z"), True),
+        (jvm2, init, init.replace("(I", "(ZI").replace("x,", "z?, x,"), True),
+        (jvm2, init, "", True),
+        (klib2, "kotlin/Enum<a/Area> {", "kotlin/Enum<a/Area>, a/Named {", False),
+        (klib2, "kotlin/Int> = ...)", "kotlin/Int> = ..., kotlin/Boolean = ...)", False),
+        (klib2, "kotlin/Int> = ...)", "kotlin/Int> = ..., kotlin/Boolean)", True),
+        (klib2, "final val x", "final var x", False),
+    ]
     wrong = []
     for dump, old, new, expected in cases:
         assert not old or dump.count(old) == 1, old
-        found = breaking(dump, dump.replace(old, new) if old else dump, experimental(jvm))
+        found = breaking(dump, dump.replace(old, new) if old else dump, experimental(jvm) | experimental(jvm2))
         if bool(found) != expected:
             wrong.append(f"{old!r} -> {new!r}: {'breaks' if expected else 'does not break'}, but it found {found}")
     sys.exit("\n".join(wrong) or 0)

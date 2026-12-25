@@ -2,6 +2,8 @@
 
 `v1.2.3` is a tag of one commit, and [release.yml](.github/workflows/release.yml) makes the artifacts from it. Nobody uploads from their own machine: a klib has the path of its sources in it, and that would be yours.
 
+This is not final. The next version is to be published in the kar format, with the kar-publish plugin, which is not ready yet. Until then nothing is released, and the steps below describe what works today.
+
 ## Once
 
 1. Register the namespace `io.github.yuroyami` in the [Central Portal](https://central.sonatype.com) and make a user token there.

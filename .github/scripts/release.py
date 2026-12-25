@@ -194,10 +194,13 @@ def check(tag, published):
     last = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", *(["--exclude", tag] if tag else []))
     if not last:
         print("No version has a tag yet, so there is nothing to compare the API with.")
-    elif api.since(last):
-        if "### Breaking" not in body:
+    else:
+        broken, grown = api.since(last)
+        if grown and numbers(now)[:2] == numbers(last[1:])[:2]:
+            problems.append(f"{', '.join(api.GROWING)} only get new parameters in a new minor version, and {now} is none")
+        if broken and "### Breaking" not in body:
             problems.append(f'something of the API of {last} went, and CHANGELOG.md has no "### Breaking" for it')
-        if not allows_breaking(last[1:], now):
+        if broken and not allows_breaking(last[1:], now):
             problems.append(f"something of the API of {last} went, and {now} may not break anything")
 
     if published:

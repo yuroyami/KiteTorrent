@@ -39,7 +39,7 @@ import org.jetbrains.kotlin.abi.tools.KlibTarget;
  * What is annotated with MARKER is left out. The tools leave out some more that somebody depends on, so the
  * JVM dump gets it at the end of the lines: the names of the parameters, with a ? after those that have a
  * default, the value of a constant, which the compiler copies into the code that uses it, and what is
- * experimental or deprecated.
+ * experimental, deprecated, sealed, an operator or infix.
  */
 public class Api {
     public static void main(String[] args) throws Exception {
@@ -70,7 +70,9 @@ public class Api {
             for (String block : dump.split("\n\n")) {
                 String type = block.lines().findFirst().orElse("").replaceFirst(".*?(?:class|interface|annotation) (\\S+/\\S+).*", "$1");
                 if (type.isEmpty() || isInHidden(jar, type, "L" + marker.replace('.', '/') + ";")) continue;
-                Map<String, String> names = namesOf(Class.forName(type.replace('/', '.'), false, loader));
+                Class<?> loaded = Class.forName(type.replace('/', '.'), false, loader);
+                Map<String, String> names = namesOf(loaded);
+                Map<String, String> kinds = kindsOf(loaded);
                 ClassModel model = read(jar, type);
                 ClassModel companion = jar.getEntry(type + "$Companion.class") == null ? null : read(jar, type + "$Companion");
                 for (String line : block.lines().toList()) {
@@ -84,8 +86,9 @@ public class Api {
                             if (found != null) out.append(" // ").append(found);
                         }
                         out.append(more(model, companion, name, descriptor));
+                        out.append(kinds.getOrDefault(name + descriptor, ""));
                     } else if (line.endsWith("{")) {
-                        out.append(marks(model));
+                        out.append(marks(model)).append(kinds.getOrDefault("", ""));
                     }
                     out.append('\n');
                 }
@@ -172,6 +175,29 @@ public class Api {
             for (KmFunction each : declared.getFunctions()) add(names, JvmExtensionsKt.getSignature(each), each.getValueParameters());
         }
         return names;
+    }
+
+    /** What the metadata says about how something can be used: a class under "", a function like in [namesOf]. */
+    private static Map<String, String> kindsOf(Class<?> type) {
+        Map<String, String> kinds = new HashMap<>();
+        Metadata metadata = type.getAnnotation(Metadata.class);
+        if (metadata == null) return kinds;
+        KotlinClassMetadata read = KotlinClassMetadata.Companion.readStrict(metadata);
+        KmDeclarationContainer declared = null;
+        if (read instanceof KotlinClassMetadata.Class one) {
+            declared = one.getKmClass();
+            if (kotlin.metadata.Attributes.getModality(one.getKmClass()) == kotlin.metadata.Modality.SEALED) kinds.put("", " @Sealed");
+        } else if (read instanceof KotlinClassMetadata.FileFacade one) {
+            declared = one.getKmPackage();
+        }
+        if (declared != null) {
+            for (KmFunction each : declared.getFunctions()) {
+                String kind = (kotlin.metadata.Attributes.isOperator(each) ? " @Operator" : "") + (kotlin.metadata.Attributes.isInfix(each) ? " @Infix" : "");
+                JvmMethodSignature signature = JvmExtensionsKt.getSignature(each);
+                if (signature != null && !kind.isEmpty()) kinds.put(signature.toString(), kind);
+            }
+        }
+        return kinds;
     }
 
     private static void add(Map<String, String> names, JvmMethodSignature signature, List<KmValueParameter> parameters) {
