@@ -69,11 +69,11 @@ def detekt(*folders):
 
 
 def guessed(*folders):
-    """Where [folders] use random numbers that can be guessed, without an import."""
+    """Where [folders] use random numbers that can be guessed, without an import that detekt would see."""
     return [("GuessableRandom", file, n, "It can be guessed. Keys, ids and tokens come from SystemRandom.")
             for folder in folders for file in sorted(folder.rglob("*.kt"))
             for n, line in enumerate(file.read_text().splitlines(), 1)
-            if GUESSED.search(line) and not re.match(r"\s*(import|\*|//|/\*)", line)]
+            if line.startswith("import java.util.*") or GUESSED.search(line) and not re.match(r"\s*(import|\*|//|/\*)", line)]
 
 
 def function(file, line):
@@ -163,7 +163,12 @@ def android(extra=()):
         or sys.exit("run ./kotlin build -m android-sample first")
     level = re.search(r"apiLevel: (\d+)", (ROOT / "samples/android-sample/module.yaml").read_text())[1]
     jars = [*classpath(), task("android-sample", "jarAndroidDebug") / "android-sample-jvm.jar"]
-    # The library has no manifest of its own. With that of the sample it is held to the same oldest version.
+    # The library has no manifest of its own, so it gets that of the sample, but with the oldest version that the library
+    # supports. device.py runs the sample there as well.
+    oldest = re.search(r"minSdk: (\d+)", (ROOT / "kitetorrent-session/module.yaml").read_text())[1]
+    held, replaced = re.subn(r'(android:minSdkVersion=")\d+', rf"\g<1>{oldest}", merged[-1].read_text())
+    if replaced != 1:
+        sys.exit(f"{merged[-1]} does not say what its oldest version is")
     parts = {"kitetorrent": "true", "kitetorrent-session": "true", "samples/android-sample": "false"}
     modules = ""
     for name, is_library in parts.items():
@@ -171,11 +176,12 @@ def android(extra=()):
         if is_library == "false":
             files += extra
         modules += f'<module name="{Path(name).name}" android="true" library="{is_library}" compile-sdk-version="{level}">' \
-            + f"<manifest file={quoteattr(str(merged[-1]))}/>" \
+            + "<manifest file=\"AndroidManifest.xml\"/>" \
             + "".join(f"<src file={quoteattr(str(f))}/>" for f in files) \
             + "".join(f"<classpath jar={quoteattr(str(j))}/>" for j in jars) + "</module>"
     with tempfile.TemporaryDirectory() as temp:
         project, report = Path(temp) / "project.xml", Path(temp) / "report.xml"
+        (Path(temp) / "AndroidManifest.xml").write_text(held)
         project.write_text(f'<project client="kitetorrent"><sdk dir={quoteattr(sdk)}/>{modules}</project>')
         done = subprocess.run([str(tools[-1]), "--project", str(project), "--xml", str(report), "--disable", ",".join(NOT_FOR_SAMPLE)],
                               cwd=ROOT, text=True, capture_output=True, env={**os.environ, "JAVA_HOME": str(java().parents[1])})
@@ -185,7 +191,7 @@ def android(extra=()):
         for issue in ET.parse(report).getroot():
             place = issue.find("location")
             file = Path(os.path.normpath(Path(temp).resolve() / place.get("file")))
-            if ROOT / "build/tasks" in file.parents:
+            if Path(temp).resolve() in file.parents:
                 continue  # the manifest that the build has made
             issues.append(f"{os.path.relpath(file, ROOT)}:{place.get('line')}: {issue.get('id')}: {issue.get('message')}")
     return issues
@@ -225,6 +231,9 @@ def self_test():
         file.write_text("package a\n\n// kotlin.random.Random\nfun <T> id(): Int = kotlin.random.Random.nextInt()\n")
         if [(line, function(at, line)) for _, at, line, _ in guessed(Path(temp))] != [(4, "id")]:
             missing.append("code: a random number without an import is not found")
+        file.write_text("package a\n\nimport java.util.*\n")
+        if not guessed(Path(temp)):
+            missing.append("code: an import of all of java.util is not found")
         module = "dependencies:\n  - $libs.ktor.network\n  - $libs.kotlinx.io.core: exported\n  - $libs.other\n"
         if len(unneeded("a", module, {"": "import kotlinx.io.Buffer\n"}, "")) != 3:
             missing.append("code: a dependency that nobody needs is not found")

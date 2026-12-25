@@ -329,8 +329,11 @@ object CoreFuzz {
             plain.copyOfRange(10, plain.size)
     }
 
-    /** A length that is not the complement of the one next to it, and codes that say that there is more than fits. */
-    private val brokenBlocks = listOf(byteArrayOf(1, 3, 0, 0, 0, 1, 2, 3))
+    /** A length that is not the complement of the one next to it, and three codes for distances with one bit each, of which nothing else is wrong. */
+    private val brokenBlocks = listOf(
+        byteArrayOf(1, 3, 0, 0, 0, 1, 2, 3),
+        byteArrayOf(5, -62, -127, 0, 0, 0, 0, 0, 16, -1, -43, 32) + byteArrayOf(-115, -17, 2, -46, 1, 0, 0, 0),
+    )
 
     val gzip = FuzzTarget(
         "gzip",
