@@ -8,7 +8,8 @@ public enum class ResumeCheck {
     /**
      * Those in files whose size, time of change or identity is not what it was when the resume data was
      * saved. This finds everything that happens to files by accident. It cannot find resume data
-     * that somebody made up on purpose.
+     * that somebody made up on purpose, and before Android 8.1 no change of the same size in the
+     * second of the save, because the system only tells the second there.
      */
     CHANGED_FILES,
 

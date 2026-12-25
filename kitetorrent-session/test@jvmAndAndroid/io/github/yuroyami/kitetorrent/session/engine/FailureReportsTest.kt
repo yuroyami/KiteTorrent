@@ -118,6 +118,8 @@ class FailureReportsTest {
                     socket.use {
                         it.getInputStream().read()
                         it.getOutputStream().write(ByteArray(64) { 'x'.code.toByte() })
+                        it.shutdownOutput()
+                        runCatching { it.getInputStream().readBytes() } // closing with something unread would break the connection off
                     }
                 }
             }

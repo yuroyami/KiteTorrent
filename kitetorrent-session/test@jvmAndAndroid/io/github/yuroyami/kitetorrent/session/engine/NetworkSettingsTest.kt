@@ -17,10 +17,15 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.channels.SocketChannel
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -272,7 +277,15 @@ class NetworkSettingsTest {
     @Proves(IntSetting.PEER_CONNECT_TIMEOUT)
     fun aPeerThatDoesNotAnswerTheCall() = engineTest { scope ->
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { full ->
-            val waiting = List(4) { runCatching { Socket().apply { connect(full.localSocketAddress, 200) } } } // nobody takes them, so the next one gets no answer
+            // Nobody takes these, so the next one gets no answer. The Linux of Android 5 needs a few new ones at all times for that.
+            val waiting = ConcurrentLinkedQueue<SocketChannel>()
+            val filling = scope.launch(Dispatchers.IO) {
+                while (true) {
+                    repeat(4) { waiting += SocketChannel.open().apply { configureBlocking(false).also { connect(full.localSocketAddress) } } }
+                    delay(200)
+                }
+            }
+            delay(500)
             suspend fun isGivenUp(seconds: Int): Boolean {
                 val engine = engine(scope) { setInt(IntSetting.PEER_CONNECT_TIMEOUT, seconds) }
                 engine.start()
@@ -283,7 +296,8 @@ class NetworkSettingsTest {
             }
             assertTrue(isGivenUp(1))
             assertTrue(!isGivenUp(15))
-            waiting.forEach { it.getOrNull()?.close() }
+            filling.cancelAndJoin()
+            waiting.forEach { it.close() }
         }
     }
 

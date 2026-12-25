@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import java.io.DataInputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.DatagramPacket
@@ -302,7 +303,7 @@ class SwitchesTest {
         repeat(1_000) { round ->
             coroutineScope {
                 launch(Dispatchers.Default) { session.recheck() }
-                launch(Dispatchers.Default) { repeat(round % 50) { Thread.onSpinWait() }; session.pause() }
+                launch(Dispatchers.Default) { repeat(round % 50) { Thread.yield() }; session.pause() }
             }
             session.pause()
             until("the pause, round $round", timeoutMs = 2_000) { session.state == TorrentState.PAUSED }
@@ -357,7 +358,7 @@ class SwitchesTest {
             session.pause()
             repeat(200) { round ->
                 val check = scope.launch { session.recheck() }
-                repeat(round * 20) { Thread.onSpinWait() }
+                repeat(round * 20) { Thread.yield() }
                 engine.applySettings(if (round % 2 == 0) anonymousOver(proxy.port) else openAgain())
                 assertNotNull(withTimeoutOrNull(5_000) { check.join() }, "round $round")
             }
@@ -644,9 +645,9 @@ class SwitchesTest {
     private fun answerHandshake(server: ServerSocket, id: PeerId) = thread(isDaemon = true) {
         runCatching {
             server.accept().use { socket ->
-                socket.getInputStream().readNBytes(68)
+                DataInputStream(socket.getInputStream()).readFully(ByteArray(68))
                 socket.getOutputStream().write(Handshake.encode(torrent.wireInfoHash(), id, Handshake.defaultReserved()))
-                socket.getInputStream().readAllBytes()
+                socket.getInputStream().readBytes()
             }
         }
     }

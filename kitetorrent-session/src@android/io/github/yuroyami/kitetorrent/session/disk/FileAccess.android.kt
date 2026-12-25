@@ -3,6 +3,7 @@
 
 package io.github.yuroyami.kitetorrent.session.disk
 
+import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -18,7 +19,9 @@ internal actual fun isLink(path: String): Boolean = try {
 
 internal actual fun fingerprintOf(path: String): String? = try {
     val stat = Os.stat(path)
-    if (OsConstants.S_ISREG(stat.st_mode)) "${stat.st_size} ${File(path).lastModified()} ${stat.st_ino}" else null
+    // Older versions tell only the second.
+    val changed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) stat.st_mtim.run { "$tv_sec.$tv_nsec" } else "${File(path).lastModified()}"
+    if (OsConstants.S_ISREG(stat.st_mode)) "${stat.st_size} $changed ${stat.st_ino}" else null
 } catch (_: ErrnoException) {
     null
 }

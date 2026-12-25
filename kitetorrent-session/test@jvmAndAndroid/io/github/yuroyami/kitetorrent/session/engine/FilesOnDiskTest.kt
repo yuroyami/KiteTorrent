@@ -7,6 +7,7 @@ import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.replaceFile
 import io.github.yuroyami.kitetorrent.session.temporaryFolder
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
@@ -28,7 +29,6 @@ import kotlinx.io.IOException
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -322,11 +322,21 @@ class FilesOnDiskTest {
         return hashed to had
     }
 
+    /** Android 5 knows only the second in which a file was changed, so two changes in the same one look like one. */
+    private fun awaitNextTime() {
+        val clock = File.createTempFile("clock", null)
+        fun now() = clock.writeText("x").let { clock.lastModified() }
+        val before = now()
+        while (now() == before) Thread.sleep(5)
+        clock.delete()
+    }
+
     @Test
     fun onlyPiecesOfChangedFilesAreHashedAgain() {
         val all = (0 until torrent.numPieces).toSet()
         val ofTheFirst = setOf(0, 1) // the second one is shared
         val saved = savedComplete()
+        awaitNextTime()
         assertEquals(emptySet<Int>() to all, restore(saved))
         assertEquals(all to all, restore(saved, ResumeCheck.EVERYTHING))
         assertEquals(all to all, restore(saved.copy(fileFingerprints = emptyList())))
@@ -344,7 +354,7 @@ class FilesOnDiskTest {
         changed("replaced, with the same size and time", all - 0) {
             File(dir, "other").writeBytes(bytesOf(0).also { it[100]++ })
             File(dir, "other").setLastModified(time)
-            Files.move(File(dir, "other").toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            replaceFile(File(dir, "other").path, file.path)
         }
         changed("cut in half", all - ofTheFirst) { put(0, bytesOf(0).copyOf(50_000)) }
         changed("a link to something else in there", all - ofTheFirst) {
@@ -362,6 +372,7 @@ class FilesOnDiskTest {
         session { session ->
             session.start()
             saved = session.saveResumeData()
+            awaitNextTime()
             session.download { session.isSeeding() } // and then the process dies
         }
         val (hashed, had) = restore(saved)
@@ -379,6 +390,7 @@ class FilesOnDiskTest {
             saved = session.saveResumeData()
         }
         assertEquals(emptySet<Int>() to setOf(0, 1), restore(saved))
+        awaitNextTime()
         val part = dir.listFiles()!!.single { it.name.endsWith(".parts") }
         RandomAccessFile(part, "rw").use {
             it.seek(part.length() - 10)
@@ -390,6 +402,7 @@ class FilesOnDiskTest {
     @Test
     fun aDoubtfulPieceIsNotSavedAsCertain() {
         val saved = savedComplete()
+        awaitNextTime()
         put(0, bytesOf(0).also { it[5]++ })
         var again = ResumeSnapshot()
         val disk = FileDiskIo(torrent.storage, dir.path)
