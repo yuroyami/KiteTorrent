@@ -33,6 +33,21 @@ class TcpServerTest {
     }
 
     @Test
+    fun norIfTheWholeNetworkCloses() = engineTest { scope ->
+        val before = descriptors()
+        repeat(300) {
+            val network = NetworkRuntime(scope.coroutineContext)
+            val server = network.bindTcp(0, "127.0.0.1")
+            val accepting = scope.async { runCatching { while (true) server.accept().close() } }
+            Socket(loopback, server.localPort).close()
+            network.close()
+            assertTrue(accepting.await().exceptionOrNull() is IOException)
+            until("its sockets to close") { network.openSockets == 0 }
+        }
+        until("all of them to close") { descriptors() < before + 10 }
+    }
+
+    @Test
     fun whoeverWaitsHearsThatItIsClosed() = engineTest { scope ->
         val network = NetworkRuntime(scope.coroutineContext)
         val server = network.bindTcp(0, "127.0.0.1")

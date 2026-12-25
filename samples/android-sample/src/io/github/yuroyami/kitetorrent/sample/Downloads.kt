@@ -11,12 +11,11 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
 import java.io.File
 
 /** The engine of the app. It lives as long as the process, not as long as a screen. */
@@ -27,30 +26,29 @@ class Downloads private constructor(private val context: Context) {
     private val files = File(context.filesDir, "downloads").path
     private val saved = File(context.filesDir, "resume").apply { mkdirs() }
 
-    private val starting = Mutex()
-    private var engine: KiteTorrentEngine? = null
+    private var starting: Deferred<KiteTorrentEngine>? = null
 
-    /** Start the engine once, with everything that an earlier run has saved. */
-    private suspend fun engine(): KiteTorrentEngine = starting.withLock {
-        engine ?: KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true).also {
-            try {
-                it.start()
-            } catch (e: Exception) { // another app may have the port
-                it.close()
-                throw e
-            }
-            for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) try {
-                val resume = ResumeData.read(file.readBytes())
-                val torrent = resume.torrent ?: continue
-                val folder = File(saved, "${file.name}.folder").takeIf(File::exists)?.let { f -> Uri.parse(f.readText()) }
-                it.addTorrent(torrent, diskFor(torrent, folder), resume)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("Downloads", "cannot go on with ${file.name}", e)
-            }
-            engine = it
+    /** The engine with everything that an earlier run has saved. A screen that goes does not stop it from starting. */
+    private suspend fun engine(): KiteTorrentEngine =
+        synchronized(this) { starting?.takeUnless { it.isCancelled } ?: scope.async { start() }.also { starting = it } }.await()
+
+    private suspend fun start(): KiteTorrentEngine {
+        val engine = KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true)
+        try {
+            engine.start()
+        } catch (e: Exception) { // another app may have the port
+            engine.close()
+            throw e
         }
+        for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) try {
+            val resume = ResumeData.read(file.readBytes())
+            val torrent = resume.torrent ?: continue
+            val folder = File(saved, "${file.name}.folder").takeIf(File::exists)?.let { f -> Uri.parse(f.readText()) }
+            engine.addTorrent(torrent, diskFor(torrent, folder), resume)
+        } catch (e: Exception) {
+            Log.w("Downloads", "cannot go on with ${file.name}", e)
+        }
+        return engine
     }
 
     suspend fun torrents(): List<TorrentSession> = engine().torrents()
@@ -67,7 +65,10 @@ class Downloads private constructor(private val context: Context) {
     }
 
     /** Android ends the process without a word, so this is for every time that the app goes out of sight. */
-    suspend fun saveAll() = starting.withLock { engine }?.torrents()?.forEach { save(it) }
+    suspend fun saveAll() {
+        val started = synchronized(this) { starting }?.takeIf { it.isCompleted && !it.isCancelled } ?: return
+        started.await().torrents().forEach { save(it) }
+    }
 
     private suspend fun save(session: TorrentSession) {
         val new = File(saved, name(session) + ".new")

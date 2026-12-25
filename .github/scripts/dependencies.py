@@ -2,11 +2,12 @@
 """Check that what the build has downloaded is what somebody has looked at.
 
     dependencies.py            each file in the caches is in dependencies.sha256, with these bytes
-    dependencies.py --write    add what is in the caches, and take out other versions of the same thing
+    dependencies.py --write    record what is in the caches in place of other versions of the same thing
 
 The toolchain has no lock file and no verification of its own. It compares a download with the checksum that
 the same server names, so a server that lies is believed. Run this after a build and before anything of it is
 published. It finds a file that was swapped, and one that came in without a change to a version in the project.
+If you have changed a version, delete the caches and build before you write, or the old one is recorded with it.
 What a machine has not needed is not missed: a Mac downloads other compilers than Linux. The Gradle that
 the toolchain starts for Android has a cache that all projects share, so its three jars are not looked at.
 """

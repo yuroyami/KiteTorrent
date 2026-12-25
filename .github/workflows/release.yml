@@ -47,6 +47,8 @@ jobs:
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest "$RUNNER_TEMP/manifest.json"
       - name: Check what the build has downloaded
         run: python3 .github/scripts/dependencies.py
+      - name: Ask whether anything in it has a known vulnerability
+        run: python3 .github/scripts/vulnerabilities.py
       - name: Upload to Maven Central
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

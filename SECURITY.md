@@ -42,4 +42,4 @@ BitTorrent itself shows your address to a swarm, uses SHA-1 in v1 torrents, and 
 
 ## What we check
 
-`security.yml` asks [OSV](https://osv.dev) each week, and for each change, for known vulnerabilities in all that the build downloads. `dependencies.sha256` has the hashes of that. Nothing is released while the scan finds something, or while a report that is serious and confirmed is open.
+`security.yml` asks [OSV](https://osv.dev) each week, and for each change, for known vulnerabilities in the libraries that the build downloads, and `release.yml` asks again before it uploads anything. `dependencies.sha256` has the hashes of all downloads. It does not ask about the JDK and the compilers, which come with the toolchain. Nothing is released while the scan finds something, or while a report that is serious and confirmed is open.

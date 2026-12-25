@@ -49,7 +49,8 @@ import kotlin.coroutines.CoroutineContext
 public class NetworkRuntime(context: CoroutineContext) {
     public val selector: SelectorManager = SelectorManager(context + blockingCalls)
 
-    private val open = MutableStateFlow(emptySet<ASocket>())
+    /** Each open socket, with how to close it. */
+    private val open = MutableStateFlow(emptyMap<ASocket, () -> Unit>())
 
     @Volatile
     private var isClosed = false
@@ -57,11 +58,13 @@ public class NetworkRuntime(context: CoroutineContext) {
     /** How many sockets there are that this has opened and nobody has closed yet. */
     public val openSockets: Int get() = open.value.size
 
-    internal fun <S : ASocket> counted(socket: S): S {
-        open.update { it + socket }
+    internal fun <S : ASocket> counted(socket: S): S = socket.also { closing(it, it::close) }
+
+    /** From now on [close] is how [socket] has to be closed. */
+    internal fun closing(socket: ASocket, close: () -> Unit) {
+        open.update { it + (socket to close) }
         val _ = socket.socketContext.invokeOnCompletion { open.update { it - socket } }
-        if (isClosed) socket.close() // [close] may have missed it
-        return socket
+        if (isClosed) close() // [NetworkRuntime.close] may have missed it
     }
 
     /** When set, outbound connections are tunnelled through this proxy, as [proxyFor] decides. */
@@ -110,7 +113,7 @@ public class NetworkRuntime(context: CoroutineContext) {
     /** Close every socket that this has opened, and the selector. */
     public fun close() {
         isClosed = true
-        open.value.forEach { it.close() }
+        open.value.values.forEach { it() }
         selector.close()
     }
 }
@@ -245,6 +248,10 @@ public class TcpServer internal constructor(private val serverSocket: ServerSock
     private val users = MutableStateFlow(1)
     private val stop = Job()
 
+    init {
+        network.closing(serverSocket, ::close)
+    }
+
     /** Suspend until a peer connects, then return the connection. */
     public suspend fun accept(): TcpConnection {
         do {
@@ -317,7 +324,7 @@ private const val MAX_CLOSE_PAUSE_MS = 128L
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
-    TcpServer(counted(aSocket(selector).tcp().bind(InetSocketAddress(host, port))), this)
+    TcpServer(aSocket(selector).tcp().bind(InetSocketAddress(host, port)), this)
 
 /**
  * A datagram (host, port) source and sink. This is the seam consumers (DHT, UDP

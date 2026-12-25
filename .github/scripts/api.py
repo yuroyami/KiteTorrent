@@ -154,7 +154,7 @@ def changes(before, after):
     return went, came
 
 
-TYPE = re.compile(r"\b(?:class|interface|object) (?:<.*?> )?([\w.$]+/[\w.$]+)(?:<.*?>)?(?: : (.*?))?(?= \{| @|$)")
+TYPE = re.compile(r"\b(?:class|interface|object) (?:<.*?> )?([\w.$]+(?:/[\w.$]+)*)(?:<.*?>)?(?: : (.*?))?(?= \{| @|$)")
 MODIFIERS = re.compile(r"^((?:(?:public|protected|final|open|abstract|sealed|static|synthetic|bridge) )*)")
 # docs/compatibility.md: these get parameters with defaults in minor versions
 GROWING = ("TorrentAddSpec", "TorrentRuntimeOptions", "ResumeSnapshot")
@@ -162,6 +162,16 @@ GROWING = ("TorrentAddSpec", "TorrentRuntimeOptions", "ResumeSnapshot")
 
 def is_type(last):
     return bool(OPENS.search(last) and TYPE.search(last))
+
+
+def full_name(chain):
+    """The name of the innermost of the types in [chain]. A klib dump gives a nested one only its own name."""
+    name = ""
+    for each in chain:
+        found = TYPE.search(each)
+        if found:
+            name = found[1] if "/" in found[1] else f"{name}.{found[1]}"
+    return name
 
 
 def plain(one):
@@ -293,8 +303,8 @@ def breaking(before, after, free=frozenset(), grown=None):
         out = {}
         for one, _ in all_:
             if is_type(one.split(" > ")[-1]):
-                key, can = plain(one)
-                out[(key[0], TYPE.search(one.split(" > ")[-1])[1])] = (one, {each[2:] for each in can if each.startswith(": ")}, "extend" in can)
+                _, can = plain(one)
+                out[full_name(one.split(" > "))] = (one, {each[2:] for each in can if each.startswith(": ")}, "extend" in can)
         return out
 
     def members(all_):
@@ -303,10 +313,9 @@ def breaking(before, after, free=frozenset(), grown=None):
             *outer, last = one.split(" > ")
             if outer and not is_type(last):
                 (_, line), _ = plain(one)
-                out.setdefault(TYPE.search(outer[-1])[1] if TYPE.search(outer[-1]) else "", {})[re.sub(r" // .*", "", line)] = "abstract" in MODIFIERS.match(last)[1]
+                out.setdefault(full_name(outer), {})[re.sub(r" // .*", "", line)] = "abstract" in MODIFIERS.match(last)[1]
         return out
     old_types, new_types, old_members, new_members = types(old), types(new), members(old), members(new)
-    by_name = {name: one for (_, name), one in new_types.items()}
 
     def missing(name, seen):
         """What is abstract in [name] and above it, or None for a type that is not in the dump."""
@@ -314,21 +323,20 @@ def breaking(before, after, free=frozenset(), grown=None):
             return {}
         seen.add(name)
         bare = name.split("<")[0]
-        if bare not in by_name:
+        if bare not in new_types:
             return {} if bare in ("kotlin/Any", "java/lang/Object", "kotlin/Enum", "java/lang/Enum") else {f"whatever {bare} wants": True}
         out = {}
-        for above in by_name[bare][1]:
+        for above in new_types[bare][1]:
             out |= missing(above, seen)
         return out | new_members.get(bare, {})
 
-    old_names = {name: one for (_, name), one in old_types.items()}
-    for (outer, name), (one, supertypes, can_extend) in old_types.items():
-        if not can_extend or name not in by_name or is_free(one):
+    for name, (one, supertypes, can_extend) in old_types.items():
+        if not can_extend or name not in new_types or is_free(one):
             continue
         had = old_members.get(name, {})
         wanted = {}
-        for above in by_name[name][1] - supertypes:
-            wanted |= missing(above, {each for each in old_names if each in supertypes})
+        for above in new_types[name][1] - supertypes:
+            wanted |= missing(above, {each for each in old_types if each in supertypes})
         wanted |= new_members.get(name, {})
         for line, is_abstract in wanted.items():
             if is_abstract and line not in had and not any(is_free(each) and each.endswith(line) for each, _ in new):
@@ -463,6 +471,11 @@ final class a/ResumeSnapshot { // a/ResumeSnapshot|null[0]
     constructor <init>(kotlin/Int, kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...) // a/ResumeSnapshot.<init>|<init>(kotlin.Int){}[0]
     final val x // a/ResumeSnapshot.x|{}x[0]
 }
+final class a/Outer { // a/Outer|null[0]
+    abstract interface Inner { // a/Outer.Inner|null[0]
+        abstract fun one() // a/Outer.Inner.one|one(){}[0]
+    }
+}
 """
     init = "\tpublic fun <init> (ILjava/lang/String;)V // x, y?\n"
     cases += [
@@ -491,13 +504,35 @@ final class a/ResumeSnapshot { // a/ResumeSnapshot|null[0]
         (klib2, "kotlin/Int> = ...)", "kotlin/Int> = ..., kotlin/Boolean = ...)", False),
         (klib2, "kotlin/Int> = ...)", "kotlin/Int> = ..., kotlin/Boolean)", True),
         (klib2, "final val x", "final var x", False),
+        (klib2, "        abstract fun one()", "        abstract fun two() // a/Outer.Inner.two|two(){}[0]\n        abstract fun one()", True),
+        (klib2, "        abstract fun one()", "        open fun two() // a/Outer.Inner.two|two(){}[0]\n        abstract fun one()", False),
     ]
     wrong = []
     for dump, old, new, expected in cases:
         assert not old or dump.count(old) == 1, old
-        found = breaking(dump, dump.replace(old, new) if old else dump, experimental(jvm) | experimental(jvm2))
-        if bool(found) != expected:
-            wrong.append(f"{old!r} -> {new!r}: {'breaks' if expected else 'does not break'}, but it found {found}")
+        after = dump.replace(old, new) if old else dump
+        for package in ("", "io/github/"):  # real names have more than one slash on the JVM, and dots in a klib
+            def real(text):
+                return re.sub(r"(?<![\w/])(L?)a/", rf"\1{package if dump in (jvm, jvm2) else package.replace('/', '.')}a/", text)
+            found = breaking(real(dump), real(after), experimental(re.sub(r"\ba/", f"{package}a/", jvm + "\n" + jvm2)))
+            if bool(found) != expected:
+                wrong.append(f"{old!r} -> {new!r}: {'breaks' if expected else 'does not break'}, but it found {found}")
+    # What is recorded has more forms than the cases above.
+    for module in MODULES:
+        for record in sorted((ROOT / module / "api").glob("*.api")):
+            text = record.read_text()
+            unknown = [one for one, _ in declarations(text) if one.endswith(("{", "|null[0]")) and "{" in one and not is_type(one.split(" > ")[-1])]
+            if unknown or not declarations(text) or "class" not in text:
+                wrong.append(f"{record.name}: not known as types: {unknown[:3]}")
+    # And what is added there has to be found there.
+    grown = []
+    disk = "public abstract interface class io/github/yuroyami/kitetorrent/session/disk/DiskIo {\n"
+    real = (ROOT / "kitetorrent-session/api/kitetorrent-session.api").read_text()
+    assert real.count(disk) == 1
+    if not breaking(real, real.replace(disk, disk + "\tpublic abstract fun more ()V\n")):
+        wrong.append("a new abstract member of DiskIo is not found")
+    if breaking(real, real, grown=grown) or grown:
+        wrong.append("the recorded API breaks itself")
     sys.exit("\n".join(wrong) or 0)
 
 

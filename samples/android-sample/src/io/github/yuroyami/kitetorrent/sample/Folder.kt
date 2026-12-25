@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.sample
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
@@ -20,11 +21,18 @@ class Folder(private val resolver: ContentResolver, private val tree: Uri) {
             fun document() = synchronized(known) {
                 known[file] ?: find(torrent.files[file].path.split('/'), forWriting)?.also { known[file] = it }
             }
-            try {
-                document()?.let { resolver.openFileDescriptor(it, "rw") }
-            } catch (e: FileNotFoundException) { // the user has deleted it since
+            fun open() = document()?.let { resolver.openFileDescriptor(it, "rw") }
+            fun openAnew(): ParcelFileDescriptor? {
                 synchronized(known) { known.remove(file) }
-                document()?.let { resolver.openFileDescriptor(it, "rw") }
+                return open()
+            }
+            // The user may have deleted it since. Some providers say so, and others fail to see that it is in the folder.
+            try {
+                open()
+            } catch (_: FileNotFoundException) {
+                openAnew()
+            } catch (_: IllegalArgumentException) {
+                openAnew()
             }
         }
     }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TurnsTest {
@@ -45,14 +46,17 @@ class TurnsTest {
         val done = CompletableDeferred<Unit>()
         val first = launch { turns.take { done.await() } }
         yield()
-        val waits = launch { turns.take { } }
+        var used = false
+        val waits = launch { turns.take { used = true } }
+        // At that moment it has got the turn of the first one, and has not run yet.
+        val _ = first.invokeOnCompletion { waits.cancel() }
         val canceled = launch { turns.take { } }
         yield()
         canceled.cancelAndJoin()
-        // It gets its turn and is canceled before it can use it.
         done.complete(Unit)
         first.join()
-        waits.cancelAndJoin()
+        waits.join()
+        assertFalse(used)
         var ran = false
         turns.take { ran = true }
         assertTrue(ran)

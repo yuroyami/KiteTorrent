@@ -45,5 +45,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A finished download, a complete torrent and a torrent that shares are told apart.
 - On iOS an error of a file reaches you. A full disk looked like a good write before, and later like a bad peer.
 - Resume data is checked against the torrent and against the files on disk before anybody relies on it.
-- A connection that arrives just as the engine closes is closed as well. It stayed open for as long as the process ran.
+- A connection that arrives just as the engine closes is closed as well, also after `cancel()`. It stayed open for as long as the process ran.
 - Web seeds of one torrent take turns. The first ones could keep the others from ever being asked.
