@@ -10,6 +10,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import io.github.yuroyami.kitetorrent.session.engine.Proves
 
 /** Which places untrusted URLs, names and addresses may lead to. */
 class OutboundTest {
@@ -49,6 +50,7 @@ class OutboundTest {
     }
 
     @Test
+    @Proves(BoolSetting.ALLOW_IDNA)
     fun theSettingsDecide() {
         assertEquals(UrlRules(publicOnly = true, allowIdna = false), SettingsPack().urlRules())
         val open = SettingsPack().apply { setBool(BoolSetting.SSRF_MITIGATION, false); setBool(BoolSetting.ALLOW_IDNA, true) }

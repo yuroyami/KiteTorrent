@@ -1724,11 +1724,11 @@ class TorrentSession internal constructor(
 
     /**
      * Tell every tracker that knows us that we leave, all at the same time, so that a silent one
-     * does not use up the others' share. They get `stop_tracker_timeout` and no more.
+     * does not use up the others' share. They get `stop_tracker_timeout` and no more. With 0 none is told.
      */
     private suspend fun announceStopped() {
-        val timeout = settings.getInt(IntSetting.STOP_TRACKER_TIMEOUT).coerceAtLeast(1) * 1000L
-        withTimeoutOrNull(timeout) {
+        val timeout = settings.getInt(IntSetting.STOP_TRACKER_TIMEOUT) * 1000L
+        if (timeout > 0) withTimeoutOrNull(timeout) {
             announcing.withLock {
                 coroutineScope {
                     for (entry in tiers.flatten()) if (entry.startSent) launch {
@@ -1798,7 +1798,7 @@ class TorrentSession internal constructor(
             downloaded = downloadedBytes,
             left = bytesLeft(),
             event = event,
-            numWant = if (event == TrackerEvent.STOPPED) 0 else maxPeers,
+            numWant = if (event == TrackerEvent.STOPPED) 0 else minOf(maxPeers, settings.getInt(IntSetting.NUM_WANT)),
             key = announceKey(),
             trackerId = entry.trackerId,
         )
@@ -1919,10 +1919,7 @@ class TorrentSession internal constructor(
                     links.failures.record(Area.WEB_SEED, e, seed.url)
                     val message = redactUrls(e.message ?: e::class.simpleName ?: "request failed", seed.url)
                     alert(UrlSeedAlert(torrent.name, id, seed.url, message))
-                    val wait = TrackerBackoff.nextDelaySecs(
-                        fails, retryIntervalSecs = settings.getInt(IntSetting.URLSEED_WAIT_RETRY),
-                    )
-                    delay(wait * 1000)
+                    delay(webSeedRetrySecs(fails) * 1000)
                     continue
                 }
                 fails = 0
@@ -1950,6 +1947,10 @@ class TorrentSession internal constructor(
             }
         }
     }
+
+    /** How long to leave a web seed alone after it has failed [fails] times in a row. */
+    internal fun webSeedRetrySecs(fails: Int): Long =
+        TrackerBackoff.nextDelaySecs(fails, retryIntervalSecs = settings.getInt(IntSetting.URLSEED_WAIT_RETRY))
 
     /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold [lock]. */
     private fun pickRunLocked(source: Any): List<PieceBlock> {
@@ -2267,7 +2268,7 @@ class TorrentSession internal constructor(
 
     /** µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp). Null if neither works. */
     private suspend fun dial(peer: HostPort): Transport? {
-        if (utp != null) {
+        if (utp != null && settings.getBool(BoolSetting.ENABLE_OUTGOING_UTP)) {
             var stream: UtpStream? = null
             try {
                 withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) { stream = utp.connect(peer.host, peer.port) }
@@ -2278,6 +2279,10 @@ class TorrentSession internal constructor(
                 // It may still answer over TCP. If not, that is what is counted.
             }
             stream?.let { return Transport(it, UTP) { utp.disconnect(it) } }
+        }
+        if (!settings.getBool(BoolSetting.ENABLE_OUTGOING_TCP)) {
+            links.failures.record(Area.PEER_CONNECT, FailureKind.BLOCKED, "enable_outgoing_tcp is off")
+            return null
         }
         val conn = try {
             network.connectTcp(peer.host, peer.port, connectTimeoutMs)

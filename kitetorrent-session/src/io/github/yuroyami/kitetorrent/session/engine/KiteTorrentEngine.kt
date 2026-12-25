@@ -35,6 +35,8 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextBytes
+import io.github.yuroyami.kitetorrent.dht.RoutingTable
+import io.github.yuroyami.kitetorrent.dht.RoutingTableSettings
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
@@ -270,7 +272,8 @@ class KiteTorrentEngine(
     private val queueSignal = Channel<Unit>(Channel.CONFLATED)
 
     @Volatile
-    private var dht: DhtNode? = null
+    internal var dht: DhtNode? = null
+        private set
 
     @Volatile
     private var utpManager: UtpSocketManager? = null
@@ -463,6 +466,7 @@ class KiteTorrentEngine(
     private suspend fun bringUp() {
         // map settings_pack PROXY_* onto the runtime proxy before any dial happens.
         applyNetworkSettings(SettingsPack())
+        warnOfIgnored(ignoredSettings)
         val services = CoroutineScope(work.coroutineContext + SupervisorJob(job)).also { services = it }
         services.launch { for (signal in queueSignal) reconcileQueue() }
         bindListenSockets(services)
@@ -473,18 +477,31 @@ class KiteTorrentEngine(
         sharedUdp?.let { alertListening(it.localPort, "UDP") }
         val shared = sharedUdp ?: return
         rerouteUdp()
-        if (enableUtp) {
+        if (wantsUtp()) {
             utpManager = UtpSocketManager(shared, services).also { mgr ->
                 mgr.onIncomingConnection = { stream -> acceptUtpPeer(mgr, stream) }
+                mgr.acceptsIncoming = { settings.getBool(BoolSetting.ENABLE_INCOMING_UTP) }
                 mgr.onOverflow = { log.record(Area.DHT, FailureKind.OTHER, "more messages came in than can be answered") }
                 mgr.start()
             }
         }
-        if (enableDht) {
+        if (wantsDht()) {
             // share the µTP socket when there is one (session_impl routes both over the listen
             // socket); otherwise the shared socket goes straight to the DHT.
             val transport = utpManager?.dhtTransport() ?: shared
-            val node = DhtNode(transport, generateRandomId(), services, timeSource = timeSource)
+            val id = generateRandomId()
+            val enforcesIds = settings.getBool(BoolSetting.DHT_ENFORCE_NODE_ID)
+            val rules = RoutingTableSettings(
+                maxFailCount = settings.getInt(IntSetting.DHT_MAX_FAIL_COUNT).coerceAtLeast(1),
+                restrictRoutingIps = settings.getBool(BoolSetting.DHT_RESTRICT_ROUTING_IPS),
+                extendedRoutingTable = settings.getBool(BoolSetting.DHT_EXTENDED_ROUTING_TABLE),
+                preferVerifiedNodeIds = settings.getBool(BoolSetting.DHT_PREFER_VERIFIED_NODE_IDS),
+                enforceNodeId = enforcesIds,
+            )
+            val node = DhtNode(
+                transport, id, services, RoutingTable(id, DhtNode.K_BUCKET, rules),
+                timeSource = timeSource, enforceNodeId = enforcesIds, readOnly = settings.getBool(BoolSetting.DHT_READ_ONLY),
+            )
             node.onGetPeers = { infoHash -> postAlert(DhtGetPeersAlert(infoHash)) }
             node.onAnnounce = { infoHash, peer -> postAlert(DhtAnnounceAlert(peer.address.toString(), peer.port, infoHash)) }
             node.start()
@@ -493,9 +510,13 @@ class KiteTorrentEngine(
         }
     }
 
+    private fun wantsUtp() = enableUtp && (settings.getBool(BoolSetting.ENABLE_INCOMING_UTP) || settings.getBool(BoolSetting.ENABLE_OUTGOING_UTP))
+
+    private fun wantsDht() = enableDht && settings.getBool(BoolSetting.ENABLE_DHT)
+
     /** Bind TCP, unless we are anonymous, and UDP if anything needs it, both to one port. */
     private suspend fun bindListenSockets(services: CoroutineScope) {
-        val needsUdp = enableUtp || enableDht
+        val needsUdp = wantsUtp() || wantsDht()
         var triesLeft = if (listenPort == 0 && needsUdp) MAX_PORT_TRIES else 1
         while (true) {
             // anonymous_mode: refuse to even open a listen socket (no inbound, no identifying port).
@@ -839,25 +860,33 @@ class KiteTorrentEngine(
     /**
      * Re-apply a (possibly partial) [pack] of settings to the running engine and its
      * sessions. This is the port of `session::apply_settings`. It copies every override in [pack] into this engine's
-     * live [settings], then re-drives the knobs that are wired here: rate limits, connections_limit,
-     * proxy_*, anonymous_mode and per-torrent unchoke slots. Knobs read once at construction time
-     * (request/choke timeouts) take effect for torrents added afterwards.
+     * live [settings]. [EngineSettings.supportOf] says when each of them has an effect.
      *
      * When only the proxy changes, open TCP connections stay as they are, as in libtorrent. Those
      * over µTP end, because their packets would come from another address, and the peers are called
      * again. When anonymous mode is switched on or off, all of them end, and the torrents start over.
      *
+     * @return the settings in [pack] that ask for something that this engine does not do, see
+     *   [EngineSettings.ignoredIn]. It would be wrong to promise a user what they say.
      * @throws IllegalArgumentException if a proxy type is set that has no host or is not supported.
      *   Nothing has changed then, so a mistake here does not expose anything.
      * @throws Exception if anonymous mode was switched off and the listen port is taken by now. All
      *   the settings are in force then, and the next call tries to listen again.
      */
-    suspend fun applySettings(pack: SettingsPack) = lifecycle.withLock {
+    suspend fun applySettings(pack: SettingsPack): List<Int> = lifecycle.withLock {
         applyNetworkSettings(pack)
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         connections.limit = settings.getInt(IntSetting.CONNECTIONS_LIMIT)
         listenAgain()
+        EngineSettings.ignoredIn(pack).also(::warnOfIgnored)
+    }
+
+    /** The settings in force that ask for something that this engine does not do, see [EngineSettings.ignoredIn]. */
+    val ignoredSettings: List<Int> get() = EngineSettings.ignoredIn(settings)
+
+    private fun warnOfIgnored(names: List<Int>) {
+        for (name in names) log.record(Area.SETTINGS, FailureKind.UNSUPPORTED, "${SettingsPack.nameForSetting(name).ifEmpty { name.toString() }} has no effect")
     }
 
     // --- alert delivery -------------------------------------------------------------
@@ -993,6 +1022,10 @@ class KiteTorrentEngine(
      */
     private suspend fun routeInbound(stream: ByteStream, transport: String, close: suspend () -> Unit, onSettled: () -> Unit) {
         try {
+            if (transport == TorrentSession.TCP && !settings.getBool(BoolSetting.ENABLE_INCOMING_TCP)) {
+                log.record(Area.INBOUND, FailureKind.BLOCKED, "enable_incoming_tcp is off")
+                return
+            }
             if (hostOf(stream.remoteAddress)?.let(::isFiltered) == true) {
                 postAlert(PeerBlockedAlert(null, null, stream.remoteAddress, PeerBlockReason.IP_FILTER))
                 return
@@ -1547,6 +1580,7 @@ class KiteTorrentEngine(
         downloaded = 0L,
         left = left,
         event = event,
+        numWant = settings.getInt(IntSetting.NUM_WANT),
         key = if (anonymousMode()) TrackerKey.generate() else TrackerKey.derive(keySecret, infoHash),
     )
 
@@ -1680,6 +1714,7 @@ class KiteTorrentEngine(
         }
 
     private suspend fun dialForMetadata(peer: HostPort): TcpConnection = try {
+        if (!settings.getBool(BoolSetting.ENABLE_OUTGOING_TCP)) throw OutboundBlockedException("enable_outgoing_tcp is off")
         network.connectTcp(peer.host, peer.port, settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L)
     } catch (_: TimeoutCancellationException) {
         currentCoroutineContext().ensureActive()
@@ -1853,7 +1888,8 @@ class KiteTorrentEngine(
 
     private fun wantsUpnp(): Boolean = settings.getBool(BoolSetting.ENABLE_UPNP)
 
-    private fun natPmpGateway(): String? = gateway?.takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
+    private fun natPmpGateway(): String? =
+        (settings.getString(StringSetting.NATPMP_GATEWAY).ifEmpty { null } ?: gateway).takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
 
     /**
      * Run [block], and report it if the router does not do all that it asks for. The result is why.

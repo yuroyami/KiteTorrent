@@ -4,3 +4,6 @@ build/
 local.properties
 .DS_Store
 libtorrent-ref/
+
+# Python
+__pycache__/

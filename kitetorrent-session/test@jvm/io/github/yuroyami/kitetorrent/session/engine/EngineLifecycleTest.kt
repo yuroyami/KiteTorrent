@@ -371,6 +371,7 @@ class EngineLifecycleTest {
     }
 
     @Test
+    @Proves(IntSetting.CONNECTIONS_LIMIT)
     fun theConnectionsLimitCountsAllTorrentsAndFollowsTheSetting() = engineTest { scope ->
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.CONNECTIONS_LIMIT, 3) })
         engine.start()

@@ -171,6 +171,7 @@ class FailureKindsTest {
     }
 
     @Test
+    @Proves(IntSetting.PEER_TIMEOUT)
     fun aPeerThatSaysNothingAnyMore() = engineTest { scope ->
         val torrent = testTorrent(data)
         val engine = engine(scope) { setInt(IntSetting.PEER_TIMEOUT, 1) }
@@ -201,6 +202,7 @@ class FailureKindsTest {
     }
 
     @Test
+    @Proves(IntSetting.UPNP_LEASE_DURATION, BoolSetting.ENABLE_UPNP)
     fun aRouterThatIsSilentIsAskedAgainWithinTheLease() = engineTest { scope ->
         val settings = localSettings { setInt(IntSetting.UPNP_LEASE_DURATION, 2); setBool(BoolSetting.ENABLE_UPNP, true) }
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = settings)

@@ -19,25 +19,28 @@ import io.github.yuroyami.kitetorrent.Version
 object StringSetting {
     private const val B = SettingType.STRING_TYPE_BASE
 
-    /** Client identification sent to trackers and peers, e.g. `"libtorrent/2.0.12.0"`. */
+    /** What trackers and web seeds are told about the client. Nothing in anonymous mode. */
     const val USER_AGENT = B + 0
 
-    /** IP address passed to trackers as `&ip=`. Empty/unset omits the parameter. */
+    /** Not used by the engine. IP address passed to trackers as `&ip=`. Empty/unset omits the parameter. */
     const val ANNOUNCE_IP = B + 1
 
-    /** Deprecated `mmap_cache` slot (kept to preserve indices). */
+    /** Not used by the engine. Deprecated `mmap_cache` slot (kept to preserve indices). */
     const val DEPRECATED_MMAP_CACHE = B + 2
 
-    /** Client name/version sent to peers in the BT handshake; falls back to [USER_AGENT] if empty. */
+    /** Not used by the engine. Client name/version sent to peers in the BT handshake; falls back to [USER_AGENT] if empty. */
     const val HANDSHAKE_CLIENT_VERSION = B + 3
 
-    /** Comma-separated IPs/interface names to bind outgoing TCP peer connections to. */
+    /** Not used by the engine. Comma-separated IPs/interface names to bind outgoing TCP peer connections to. */
     const val OUTGOING_INTERFACES = B + 4
 
-    /** Comma-separated (IP/device, port) listen endpoints for incoming uTP/TCP peers. */
+    /**
+     * Where to listen for peers, as `address:port`. The engine takes the address of the first one only.
+     * The port is the `listenPort` of the engine and not the one in here.
+     */
     const val LISTEN_INTERFACES = B + 5
 
-    /** Proxy hostname (see [Settings.PROXY_TYPE]). */
+    /** Name or address of the proxy, see [IntSetting.PROXY_TYPE]. */
     const val PROXY_HOSTNAME = B + 6
 
     /** Proxy username. */
@@ -46,16 +49,16 @@ object StringSetting {
     /** Proxy password. */
     const val PROXY_PASSWORD = B + 8
 
-    /** i2p SAM bridge hostname (see [Settings.I2P_PORT]). */
+    /** Not used by the engine. i2p SAM bridge hostname (see [IntSetting.I2P_PORT]). */
     const val I2P_HOSTNAME = B + 9
 
-    /** Peer-id fingerprint prefix; if >= 20 bytes it is truncated and used as the whole peer-id. */
+    /** Not used by the engine. Peer-id fingerprint prefix; if >= 20 bytes it is truncated and used as the whole peer-id. */
     const val PEER_FINGERPRINT = B + 10
 
-    /** Comma-separated host:port DHT bootstrap nodes. */
+    /** Not used by the engine. Comma-separated host:port DHT bootstrap nodes. */
     const val DHT_BOOTSTRAP_NODES = B + 11
 
-    /** Overrides the NAT-PMP gateway address. */
+    /** Address of the router for NAT-PMP. Takes the place of the `gateway` parameter of the engine. */
     const val NATPMP_GATEWAY = B + 12
 }
 

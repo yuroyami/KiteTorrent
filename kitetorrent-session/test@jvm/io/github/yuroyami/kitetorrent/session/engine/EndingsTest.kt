@@ -204,6 +204,7 @@ class EndingsTest {
     }
 
     @Test
+    @Proves(IntSetting.MAX_FAILCOUNT, IntSetting.MIN_RECONNECT_TIME)
     fun aPeerThatHangsUpIsCalledAgainButNotForever() = engineTest { scope ->
         silentPeer { peer, calls ->
             val hangUp = scope.launch { while (true) { calls.forEach { it.close() }; delay(5) } }

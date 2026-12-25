@@ -118,6 +118,9 @@ class UtpSocketManager(
      */
     var onIncomingConnection: (suspend (UtpStream) -> Unit)? = null
 
+    /** Says whether new peers may call us now. If not, they hear nothing, as if there were no µTP here. */
+    internal var acceptsIncoming: () -> Boolean = { true }
+
     /** The local UDP port. */
     val localPort: Int get() = socket.localPort
 
@@ -313,7 +316,7 @@ class UtpSocketManager(
     /** The stream for a peer that answers a cookie with this [packet], or null if it does not. */
     private suspend fun acceptLate(packet: UdpPacket, header: UtpHeader, route: Route): UtpStream? {
         val now = clock()
-        if (header.type == UtpType.ST_RESET || onIncomingConnection == null) return null
+        if (header.type == UtpType.ST_RESET || onIncomingConnection == null || !acceptsIncoming()) return null
         if (now - (lastCookieMicros ?: return null) > 2 * COOKIE_PERIOD_MICROS) return null
         val first = (header.ackNr + 1) and 0xFFFF
         val synId = (header.connectionId - 1) and 0xFFFF
@@ -341,7 +344,7 @@ class UtpSocketManager(
         accepted.size < limits.accepted && accepted.values.count { it.group == group } < limits.acceptedPerHost
 
     private suspend fun accept(packet: UdpPacket, header: UtpHeader) {
-        if (onIncomingConnection == null) return
+        if (onIncomingConnection == null || !acceptsIncoming()) return
         val route = Route(packet.host, packet.port, (header.connectionId + 1) and 0xFFFF)
         val stream = lock.withLock {
             streams[route]?.let { return@withLock it } // the same SYN once more: our answer got lost

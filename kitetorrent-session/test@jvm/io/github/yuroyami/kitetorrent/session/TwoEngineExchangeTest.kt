@@ -9,6 +9,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
+import io.github.yuroyami.kitetorrent.session.engine.Proves
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncLevel
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
@@ -171,6 +172,7 @@ class TwoEngineExchangeTest {
     }
 
     @Test
+    @Proves(IntSetting.OUT_ENC_POLICY, IntSetting.IN_ENC_POLICY, IntSetting.ALLOWED_ENC_LEVEL)
     fun theEncryptionPoliciesDecideWhoCanConnect() = runBlocking {
         fun pack(policy: Int, level: Int) = SettingsPack().apply {
             setInt(IntSetting.OUT_ENC_POLICY, policy)

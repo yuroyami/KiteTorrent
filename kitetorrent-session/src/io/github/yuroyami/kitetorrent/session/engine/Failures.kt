@@ -70,6 +70,9 @@ enum class Area {
     /** The files of a torrent. */
     STORAGE,
 
+    /** A setting that was set and has no effect. */
+    SETTINGS,
+
     /** Something that should not happen. Please report it. */
     INTERNAL,
 }
@@ -99,6 +102,9 @@ enum class FailureKind {
 
     /** What we were asked to do makes no sense, such as a URL that is none. */
     INVALID,
+
+    /** The engine does not do that. */
+    UNSUPPORTED,
 
     /** The files. */
     STORAGE,

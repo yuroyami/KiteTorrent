@@ -128,6 +128,7 @@ class SwarmRecoveryTest {
 
     /** A piece that failed is fetched from one peer alone. That one may not keep it for good. */
     @Test
+    @Proves(IntSetting.REQUEST_TIMEOUT)
     fun aQuietPeerDoesNotKeepAFailedPieceFromTheOthers() {
         val settings = SettingsPack().also {
             it.setInt(IntSetting.PIECE_TIMEOUT, 1)

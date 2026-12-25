@@ -112,6 +112,7 @@ class BusyDiskTest {
     }
 
     @Test
+    @Proves(IntSetting.MAX_ALLOWED_IN_REQUEST_QUEUE)
     fun aFloodOfRequestsIsSeenWhileTheDiskIsBusy() = runBlocking {
         val settings = SettingsPack().also { it.setInt(IntSetting.MAX_ALLOWED_IN_REQUEST_QUEUE, 10) }
         connected(have = 1, settings) { session, disk, peer, alerts ->

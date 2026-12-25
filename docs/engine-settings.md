@@ -11,7 +11,7 @@ KiteTorrent has two kinds of configuration, and the split matters:
 | **Engine-level** | `KiteTorrentEngine(...)` constructor or direct setters | `listenPort`, `enableDht`, `enableUtp`, `https`, rate limits, connection cap |
 | **`SettingsPack`** | a `SettingsPack` passed at construction or applied later | `piece_timeout`, `request_queue_time`, `strict_end_game_mode`, `connections_limit` |
 
-`SettingsPack` holds the protocol and scheduler knobs. The engine reads its values, and falls back to libtorrent's defaults when a key is unset. Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `https`, `enableDht`, `enableUtp`, `timeSource` and `gateway`. Those are engine wiring, not settings.
+`SettingsPack` holds the protocol and scheduler knobs. A key that is not set has the default of libtorrent. Not every one has an effect, see [Which settings work](#which-settings-work). Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `https`, `enableDht`, `enableUtp`, `timeSource` and `gateway`. Those are engine wiring, not settings.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
@@ -37,11 +37,11 @@ engine.start()
 | `peerId` | random | The 20-byte peer ID advertised in handshakes. |
 | `listenPort` | `6881` | Requested TCP/UDP listen port. The actual port lands in `boundListenPort`. |
 | `https` | `null` | An `HttpsClient` for `https://` trackers and web seeds (see [Trackers](#trackers)). Everything else works without. |
-| `enableDht` | `false` | Brings up the live DHT node. |
-| `enableUtp` | `false` | Enables the uTP transport (BEP-29). |
+| `enableDht` | `false` | Brings up the live DHT node, unless `enable_dht` is off in the settings. |
+| `enableUtp` | `false` | Enables the uTP transport (BEP-29). `enable_outgoing_utp` and `enable_incoming_utp` in the settings can switch off one direction. |
 | `timeSource` | `TimeSource.Monotonic` | Measures elapsed time for DHT and tracker expiry. Only tests need to pass one. |
-| `settings` | `SettingsPack()` | The settings pack the engine reads live. |
-| `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. Null disables NAT-PMP. |
+| `settings` | `SettingsPack()` | The settings to begin with. |
+| `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. `natpmp_gateway` in the settings takes its place. Without either there is no NAT-PMP. |
 
 !!! note
     The session engine lives in `:kitetorrent-session`. It targets Android, iOS, and the JVM. There is no JS target: browsers have no raw TCP/UDP sockets, so a live engine cannot run there. The pure `:kitetorrent` core (which is where `SettingsPack` is defined) does compile for JS, so you can build and inspect a settings pack anywhere.
@@ -85,22 +85,18 @@ pack.clear()                            // unset everything
 !!! tip
     A `SettingsPack` only holds the keys you set. Anything you leave untouched falls through to libtorrent's compiled-in default, so you only have to override what you actually want to change.
 
-### The knobs the engine reads
+### Which settings work
 
-The scheduler and session loop consume these settings live. The defaults are libtorrent's own.
+`SettingsPack` has all the settings of libtorrent, and the engine does not do everything that libtorrent does. [Every setting](settings.md) lists those that work, from when on, and those that have no effect. These are the ones you are most likely to need:
 
 | Setting | What it controls |
 |---|---|
-| `piece_timeout` | Seconds a peer may hold an outstanding request before it counts as stalled (drives snubbing). |
-| `request_timeout` | When a block stuck on a slow peer is recycled to another. |
-| `request_queue_time` | Target seconds of work in a peer's pipeline; the dynamic queue depth is derived from this times the measured rate. |
-| `max_out_request_queue` | Hard cap on per-peer pipeline depth. |
-| `initial_picker_threshold` | Below this many owned pieces, the picker uses random-walk selection instead of strict rarest-first. |
-| `strict_end_game_mode` | Gates end-game double-requests while untouched pieces remain. |
-| `unchoke_interval` | Seconds between choke rounds. |
-| `unchoke_slots_limit` | The most peers of a torrent that are unchoked at the same time. -1 means no limit. |
-| `connections_limit` | Session-wide cap on simultaneous peer connections (default 200). |
-| `download_rate_limit` / `upload_rate_limit` | Session-wide byte-per-second caps (see [Rate limiting](#rate-limiting)). |
+| `connections_limit` | The most peers that all torrents together are connected to (default 200). |
+| `download_rate_limit` / `upload_rate_limit` | Limits in bytes per second for all torrents together (see [Rate limiting](#rate-limiting)). |
+| `unchoke_slots_limit` | The most peers of a torrent that may download from us at the same time. -1 means no limit. |
+| `alert_mask` | Which [alerts](alerts.md) you get. |
+| `piece_timeout`, `request_timeout` | When a slow peer is asked for less, and when somebody else is asked. |
+| `request_queue_time`, `max_out_request_queue` | How far ahead a peer is asked for blocks. |
 
 ### Applying settings after start
 
@@ -111,10 +107,13 @@ val newPack = SettingsPack().apply {
     setInt(IntSetting.CONNECTIONS_LIMIT, 400)
     setBool(BoolSetting.STRICT_END_GAME_MODE, false)
 }
-engine.applySettings(newPack)
+val ignored = engine.applySettings(newPack)
+for (key in ignored) println("${SettingsPack.nameForSetting(key)} does nothing here")
 ```
 
-`applySettings` is a `suspend` function: call it from a coroutine.
+`applySettings` is a `suspend` function: call it from a coroutine. It returns the settings that ask for something the engine does not do. `engine.ignoredSettings` has them for all settings in force, and each is counted in `engine.failures` under `Area.SETTINGS`.
+
+Some settings only matter to torrents that are added later, and some only before the start. [Every setting](settings.md) says which.
 
 ## Rate limiting
 
@@ -139,7 +138,7 @@ Pass `0` to mean unlimited. The same limits are also reachable as `download_rate
 
 ## Transports
 
-KiteTorrent speaks two peer transports, and they coexist on the same engine.
+KiteTorrent speaks two peer transports, and they coexist on the same engine. `enable_outgoing_tcp`, `enable_incoming_tcp`, `enable_outgoing_utp` and `enable_incoming_utp` can each be switched off, while the engine runs too. Connections that are open stay.
 
 ### TCP
 
@@ -298,6 +297,7 @@ for ((area, record) in engine.failures.value) println("$area: ${record.count} ti
 | Metadata of a magnet link | `METADATA` | `MetadataFailedAlert`, and in the `EngineException` if no peer has it |
 | The router does not map a port | `PORT_MAPPING` | `PortmapErrorAlert`, `status().upnp` and `natPmp` |
 | UDP through the proxy | `PROXY` | `UdpErrorAlert`, `engine.proxyError`, `status().udp` |
+| A setting asks for what the engine does not do | `SETTINGS` | `applySettings()` returns it, and `engine.ignoredSettings` has it |
 | Files | `STORAGE` | `FileErrorAlert`, and if the torrent has to stop `TorrentErrorAlert` and `session.storageError` |
 
 `FailureKind` says why: a name that does not resolve, TLS, a time limit, a refusal, and so on. `BLOCKED` means that your settings forbid it, and nothing was sent. A coroutine that you cancel has not failed, and is not counted.
@@ -308,7 +308,7 @@ A `Failure` can go into a log as it is. It names trackers and proxies by host on
 
 Peers, trackers, web seeds and the DHT can go through a proxy. Three kinds are implemented in `session.net`: SOCKS5 (RFC 1928, with RFC 1929 username/password auth), SOCKS4/4a, and HTTP CONNECT.
 
-The declarative path is the settings pack, which the engine maps onto its runtime proxy in `applyProxyFromSettings()`:
+You can set it in the settings pack:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.settings.ProxyType
@@ -380,7 +380,7 @@ To accept inbound connections behind a home router, the listen port needs to be 
 - **UPnP**: `io.github.yuroyami.kitetorrent.session.net.Upnp`
 - **NAT-PMP**: `io.github.yuroyami.kitetorrent.session.net.NatPmp`
 
-Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. UPnP looks for the router with multicast. On iOS that takes a usage text for the local network (`NSLocalNetworkUsageDescription`) and Apple's multicast entitlement. Without them the search finds nothing, so switch UPnP off there if you do not have them. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
+Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. UPnP looks for the router with multicast. On iOS that takes a usage text for the local network (`NSLocalNetworkUsageDescription`) and Apple's multicast entitlement. Without them the search finds nothing, so switch UPnP off there if you do not have them. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway` or set `natpmp_gateway`. Without either there is no NAT-PMP.
 
 ```kotlin
 val engine = KiteTorrentEngine(

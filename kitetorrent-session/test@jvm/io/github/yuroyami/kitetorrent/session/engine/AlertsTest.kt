@@ -728,6 +728,7 @@ class AlertsTest {
     // --- the mask ---------------------------------------------------------------------
 
     @Test
+    @Proves(IntSetting.ALERT_MASK)
     fun onlyWhatTheMaskSaysGoesToTheQueue() = alerts {
         for ((mask, isError, isStatus) in listOf(
             Triple(AlertCategory.error, true, false),

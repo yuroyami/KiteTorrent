@@ -69,6 +69,7 @@ class PrivacyTest {
     }
 
     @Test
+    @Proves(BoolSetting.ANONYMOUS_MODE, IntSetting.PROXY_TYPE, StringSetting.PROXY_HOSTNAME, IntSetting.PROXY_PORT)
     fun anonymousModeSendsEverythingThroughTheProxyAndSaysNothingAboutUs() = engineTest { scope ->
         val peer = byteArrayOf(5, 6, 7, 8, 0, 99)
         // it answers every datagram with an error, so nobody waits for it
@@ -331,6 +332,7 @@ class PrivacyTest {
     }
 
     @Test
+    @Proves(BoolSetting.PROXY_PEER_CONNECTIONS)
     fun becomingAnonymousDropsPeersAndTheListenerAndGoingBackBringsItBack() = engineTest { scope ->
         val other = engine(scope)
         other.start()
@@ -393,6 +395,7 @@ class PrivacyTest {
     }
 
     @Test
+    @Proves(BoolSetting.SSRF_MITIGATION)
     fun peersFromStrangersAreNotOnThisMachine() = engineTest { scope ->
         val bad = byteArrayOf(127, 0, 0, 1, 0, 99)
         val badToo = byteArrayOf(169.toByte(), 254.toByte(), 1, 1, 0, 99)

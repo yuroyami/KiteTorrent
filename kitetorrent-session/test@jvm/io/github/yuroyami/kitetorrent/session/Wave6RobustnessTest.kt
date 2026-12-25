@@ -11,6 +11,7 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.ConnectionBudget
+import io.github.yuroyami.kitetorrent.session.engine.Proves
 import io.github.yuroyami.kitetorrent.session.engine.RateLimiter
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
@@ -180,6 +181,7 @@ class Wave6RobustnessTest {
     // -------------------------------------------------------------------------
 
     @Test
+    @Proves(IntSetting.PIECE_TIMEOUT)
     fun stalledPeerGetsSnubbedAndItsBlockingRequestCancelled() = runBlocking {
         val data = ByteArray(32 * 1024) { ((it * 13 + 5) and 0xff).toByte() } // 1 piece, 2 blocks
         val torrent = buildTorrent("snub.bin", data)

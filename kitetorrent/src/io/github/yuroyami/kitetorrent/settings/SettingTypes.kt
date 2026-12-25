@@ -55,7 +55,7 @@ object SuggestMode {
     const val SUGGEST_READ_CACHE = 1
 }
 
-/** Port of `settings_pack::choking_algorithm_t` (for [Settings.CHOKING_ALGORITHM]). */
+/** Port of `settings_pack::choking_algorithm_t` (for [IntSetting.CHOKING_ALGORITHM]). */
 object ChokingAlgorithm {
     /** Fixed number of unchoke slots, as set by `unchoke_slots_limit`. */
     const val FIXED_SLOTS_CHOKER = 0
@@ -67,7 +67,7 @@ object ChokingAlgorithm {
     const val BITTYRANT_CHOKER = 3
 }
 
-/** Port of `settings_pack::seed_choking_algorithm_t` (for [Settings.SEED_CHOKING_ALGORITHM]). */
+/** Port of `settings_pack::seed_choking_algorithm_t` (for [IntSetting.SEED_CHOKING_ALGORITHM]). */
 object SeedChokingAlgorithm {
     /** Round-robin the unchoked peers, distributing upload uniformly. */
     const val ROUND_ROBIN = 0
@@ -80,8 +80,8 @@ object SeedChokingAlgorithm {
 }
 
 /**
- * Port of `settings_pack::io_buffer_mode_t` (for [Settings.DISK_IO_WRITE_MODE] /
- * [Settings.DISK_IO_READ_MODE]).
+ * Port of `settings_pack::io_buffer_mode_t` (for [IntSetting.DISK_IO_WRITE_MODE] /
+ * [IntSetting.DISK_IO_READ_MODE]).
  */
 object IoBufferMode {
     /** OS caches reads and writes normally. */
@@ -94,7 +94,7 @@ object IoBufferMode {
     const val WRITE_THROUGH = 3
 }
 
-/** Port of `settings_pack::mmap_write_mode_t` (for [Settings.DISK_WRITE_MODE]). */
+/** Port of `settings_pack::mmap_write_mode_t` (for [IntSetting.DISK_WRITE_MODE]). */
 object MmapWriteMode {
     /** Always use normal `pwrite`, never mmap. */
     const val ALWAYS_PWRITE = 0
@@ -106,7 +106,7 @@ object MmapWriteMode {
     const val AUTO_MMAP_WRITE = 2
 }
 
-/** Port of `settings_pack::bandwidth_mixed_algo_t` (for [Settings.MIXED_MODE_ALGORITHM]). */
+/** Port of `settings_pack::bandwidth_mixed_algo_t` (for [IntSetting.MIXED_MODE_ALGORITHM]). */
 object MixedModeAlgorithm {
     /** Disable the mixed-mode bandwidth balancing (favour TCP). */
     const val PREFER_TCP = 0
@@ -117,7 +117,7 @@ object MixedModeAlgorithm {
 
 /**
  * Port of `settings_pack::enc_policy`: the encryption policy for incoming /
- * outgoing connections ([Settings.OUT_ENC_POLICY] / [Settings.IN_ENC_POLICY]).
+ * outgoing connections ([IntSetting.OUT_ENC_POLICY] / [IntSetting.IN_ENC_POLICY]).
  */
 object EncPolicy {
     /** Only encrypted connections are allowed. */
@@ -130,7 +130,7 @@ object EncPolicy {
     const val PE_DISABLED = 2
 }
 
-/** Port of `settings_pack::enc_level` (for [Settings.ALLOWED_ENC_LEVEL]). Note: values start at 1. */
+/** Port of `settings_pack::enc_level` (for [IntSetting.ALLOWED_ENC_LEVEL]). Note: values start at 1. */
 object EncLevel {
     /** Plain-text encryption only. */
     const val PE_PLAINTEXT = 1
@@ -142,7 +142,7 @@ object EncLevel {
     const val PE_BOTH = 3
 }
 
-/** Port of `settings_pack::proxy_type_t` (for [Settings.PROXY_TYPE]). */
+/** Port of `settings_pack::proxy_type_t` (for [IntSetting.PROXY_TYPE]). */
 object ProxyType {
     /** No proxy; all other proxy fields ignored. */
     const val NONE = 0

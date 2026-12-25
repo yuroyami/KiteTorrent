@@ -94,6 +94,14 @@ Every alert is really sent, `AlertsTest` forces it, and [docs/alerts.md](docs/al
 python3 .github/scripts/alerts.py
 ```
 
+Every setting is either said to work in `EngineSettings.kt`, is read by the engine, and has a test with
+`@Proves` that shows what it changes, or its KDoc says that it is not used.
+[docs/settings.md](docs/settings.md) lists both kinds. With `--write` this writes that list anew:
+
+```bash
+python3 .github/scripts/settings.py
+```
+
 ## Speed
 
 A change that is about speed needs numbers from before and after it. The benchmarks, how to compare

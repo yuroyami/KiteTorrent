@@ -30,6 +30,7 @@ class InboundFloodTest {
     }
 
     @Test
+    @Proves(IntSetting.HANDSHAKE_TIMEOUT)
     fun silentConnectionsAreFewAndShort() = engineTest { scope ->
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.HANDSHAKE_TIMEOUT, 2) })
         engine.start()
