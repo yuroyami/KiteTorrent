@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent
 import io.github.yuroyami.kitetorrent.alert.AddTorrentAlert
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
+import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.alert.DhtAnnounceAlert
 import io.github.yuroyami.kitetorrent.alert.DhtBootstrapAlert
 import io.github.yuroyami.kitetorrent.alert.DhtErrorAlert
@@ -17,7 +18,6 @@ import io.github.yuroyami.kitetorrent.alert.ProtocolVersion
 import io.github.yuroyami.kitetorrent.alert.StateChangedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
-import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.alert.TrackerAnnounceAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent

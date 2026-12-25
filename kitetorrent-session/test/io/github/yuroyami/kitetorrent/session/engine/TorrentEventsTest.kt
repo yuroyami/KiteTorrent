@@ -3,10 +3,6 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.PieceFinishedAlert
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +20,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** Whoever observes a torrent gets all of it, and can disturb neither the torrent nor the others. */
 class TorrentEventsTest {

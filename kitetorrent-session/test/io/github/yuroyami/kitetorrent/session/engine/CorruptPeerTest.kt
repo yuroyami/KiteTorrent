@@ -7,12 +7,12 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Corrupt data is held against the host that sent it, connected or not. */
 class CorruptPeerTest {

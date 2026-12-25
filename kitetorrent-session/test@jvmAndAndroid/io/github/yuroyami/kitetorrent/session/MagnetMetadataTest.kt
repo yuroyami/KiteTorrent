@@ -13,12 +13,12 @@ import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.MetadataExchange
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 
 /**
  * Proves magnet-style start: a peer that has the `info` dict serves it over BEP-9

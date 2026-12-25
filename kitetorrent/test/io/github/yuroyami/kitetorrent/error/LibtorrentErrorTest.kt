@@ -2,10 +2,10 @@ package io.github.yuroyami.kitetorrent.error
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.test.assertFailsWith
 
 /**
  * Golden tests for [LibtorrentError]. The expected (code, message) pairs are taken

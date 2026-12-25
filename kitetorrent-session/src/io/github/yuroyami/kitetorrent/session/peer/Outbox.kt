@@ -4,7 +4,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
 import io.github.yuroyami.kitetorrent.session.signal
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -14,6 +13,7 @@ import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 
 /**
  * Everything that goes out to one peer, one whole frame after the other.

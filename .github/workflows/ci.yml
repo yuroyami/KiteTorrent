@@ -29,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - run: python3 .github/scripts/check_text.py
@@ -60,6 +60,32 @@ jobs:
           name: jvm-reports
           path: build/reports
           retention-days: 30
+
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: python3 .github/scripts/lint.py style
+
+  lint:
+    name: Mistakes that detekt and Android lint know
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: ./kotlin build -p jvm
+      - run: python3 .github/scripts/lint.py code
+      - run: ./kotlin build -m android-sample
+      - run: python3 .github/scripts/lint.py android
+      - run: python3 .github/scripts/lint.py self-test
 
   js:
     name: JS in Node and Chrome

@@ -3,8 +3,8 @@ package io.github.yuroyami.kitetorrent
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeError
 import io.github.yuroyami.kitetorrent.bencode.BdecodeException
-import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
+import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import kotlin.test.Test

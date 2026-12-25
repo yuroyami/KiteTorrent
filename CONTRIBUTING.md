@@ -136,6 +136,37 @@ The Kotlin samples in the documentation compile. Run `./kotlin build -p jvm` bef
 python3 .github/scripts/samples.py
 ```
 
+A warning of the compiler fails the build. `val _ = ` in front of a call says that its result is not needed.
+Some mistakes compile without one. detekt finds those that `.github/scripts/lint/detekt.yml` names, once
+`./kotlin build -p jvm` has run:
+
+```bash
+python3 .github/scripts/lint.py code
+```
+
+`lint/baseline.txt` next to that has what is all right, and why. It fails if there is less than that too, and
+`--write` records it, so the list only grows if somebody agrees to it in a review.
+
+Android lint looks at the libraries and the sample as an app for Android 5 would have them. It needs
+`ANDROID_HOME` with the command line tools, and `./kotlin build -m android-sample` before it:
+
+```bash
+python3 .github/scripts/lint.py android
+```
+
+The format is that of `.editorconfig`, and `--fix` corrects most of it:
+
+```bash
+python3 .github/scripts/lint.py style
+```
+
+A test that uses sockets or time has to pass always, not mostly. This runs it 200 times in one process while
+every core is busy, and says how often it failed, how long it took, and which files, sockets and threads it left:
+
+```bash
+python3 .github/scripts/repeat.py --load 4 TcpServerTest
+```
+
 The scripts that judge versions test their own rules:
 
 ```bash
@@ -226,6 +257,8 @@ python3 .github/scripts/site.py site
 
 - A test that needs sockets goes to `test@jvmAndAndroid` of the engine module. If it needs nothing from Java, put
   it into `test`, and then it runs for iOS too.
+- Such a test runs in `liveTest { network, scope -> }`, which closes both whatever happens. It ends the test
+  after a minute. Do not raise a limit to make a test pass. Find out what it waits for.
 - A test function returns nothing. JUnit leaves out one that does, so the suite fails if there is one, see
   `testResources`. Write `fun name(): Unit = runBlocking {` if the last line has a value.
 

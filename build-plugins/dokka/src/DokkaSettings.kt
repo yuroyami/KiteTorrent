@@ -1,4 +1,4 @@
-/* Copyright 2026 yuroyami. BSD 3-Clause License (see LICENSE). */
+// Copyright 2026 yuroyami. BSD 3-Clause License (see LICENSE).
 
 package io.github.yuroyami.buildplugins.dokka
 

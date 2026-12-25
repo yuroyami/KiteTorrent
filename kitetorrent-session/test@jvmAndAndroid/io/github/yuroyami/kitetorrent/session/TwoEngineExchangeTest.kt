@@ -8,22 +8,22 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
 import io.github.yuroyami.kitetorrent.session.engine.Proves
+import io.github.yuroyami.kitetorrent.session.engine.ScriptedPeer
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncLevel
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The strongest end-to-end test: **two real [KiteTorrentEngine] instances** exchange a

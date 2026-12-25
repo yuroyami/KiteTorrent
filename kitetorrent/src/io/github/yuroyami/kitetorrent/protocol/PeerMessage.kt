@@ -297,7 +297,7 @@ public sealed class PeerMessage {
      * `hashes` (id 22, BEP-52): the response to a [HashRequest], carrying the requested
      * range of 32-byte SHA-256 Merkle hashes. The payload is the same 48-byte header as
      * [HashRequest] followed by N concatenated 32-byte [hashes]. On the wire:
-     * `[len=49+32*N][22][header][hash...]`. Mirrors `write_hashes` / `on_hashes`.
+     * `len=49+32*N`, `22`, the header, the hashes. Mirrors `write_hashes` / `on_hashes`.
      */
     public data class Hashes(
         val piecesRoot: ByteArray,
@@ -479,7 +479,7 @@ public sealed class PeerMessage {
 
         /**
          * Parse ONE already-deframed message body: the 4-byte length prefix has been
-         * stripped, so [frame] is `[id][payload...]` (length >= 1 for a real message).
+         * stripped, so [frame] is the id and then the payload (length >= 1 for a real message).
          * An empty [frame] is a keep-alive (the caller saw `length == 0`).
          *
          * Mirrors the per-type `on_*` parsers and the `dispatch_message` switch. An id this

@@ -147,7 +147,6 @@ internal object Mse {
     }
 
     private suspend fun initiate(raw: ByteStream, infoHash: Sha1Hash, secret: ByteArray, allowedEncLevel: Int): ByteStream {
-
         // outgoing peer encrypts with keyA, decrypts with keyB
         val enc = MseCrypto.rc4(secret, infoHash, outgoing = true)
 

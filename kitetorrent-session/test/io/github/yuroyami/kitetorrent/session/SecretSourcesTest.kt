@@ -13,13 +13,13 @@ import io.github.yuroyami.kitetorrent.session.peer.Mse
 import io.github.yuroyami.kitetorrent.session.peer.runSuspendTest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.UdpTracker
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /** The ids and tokens that guard against spoofing come from the injected [SecureRandom] and nowhere else. */
 class SecretSourcesTest {

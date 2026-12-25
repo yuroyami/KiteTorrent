@@ -6,11 +6,11 @@ import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 
 /**
  * Live UDP tracker scrape (BEP-15): the engine performs the connect → scrape exchange against

@@ -13,16 +13,20 @@ import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
+import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
-import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
 import java.net.Socket
 import kotlin.test.Test
@@ -33,10 +37,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** What leaves the machine, and which way, under a proxy, in anonymous mode and for private torrents. */
 class PrivacyTest {

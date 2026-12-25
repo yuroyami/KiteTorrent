@@ -10,9 +10,9 @@ import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
-import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob

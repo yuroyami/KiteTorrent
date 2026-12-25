@@ -11,8 +11,8 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

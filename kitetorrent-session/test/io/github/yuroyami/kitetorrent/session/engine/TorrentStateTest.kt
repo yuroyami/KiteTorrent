@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.KiteTorrentException
+import io.github.yuroyami.kitetorrent.alert.AlertTorrentState
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerFailure
 import kotlin.test.Test

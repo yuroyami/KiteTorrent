@@ -12,11 +12,11 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
-import kotlin.test.Test
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.toList
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 /**
  * Resume autosave trigger: the engine asks the app to persist fast-resume data exactly when

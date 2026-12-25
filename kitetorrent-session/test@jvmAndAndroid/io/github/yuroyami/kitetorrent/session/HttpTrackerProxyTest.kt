@@ -10,12 +10,12 @@ import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * HTTP tracker through a SOCKS5 proxy (gap C): with [NetworkRuntime.proxy] set, [HttpTracker]

@@ -479,7 +479,7 @@ public object IntSettingDefaults {
         "tracker_completion_timeout",     // 0
         "tracker_receive_timeout",        // 1
         "stop_tracker_timeout",           // 2
-        "tracker_maximum_response_length",// 3
+        "tracker_maximum_response_length", // 3
         "piece_timeout",                  // 4
         "request_timeout",                // 5
         "request_queue_time",             // 6
@@ -543,7 +543,7 @@ public object IntSettingDefaults {
         "",                               // 64 deprecated write_cache_line_size
         "optimistic_disk_retry",          // 65
         "max_suggest_pieces",             // 66
-        "local_service_announce_interval",// 67
+        "local_service_announce_interval", // 67
         "dht_announce_interval",          // 68
         "udp_tracker_token_expiry",       // 69
         "",                               // 70 deprecated default_cache_min_age
@@ -624,7 +624,7 @@ public object IntSettingDefaults {
         "dht_block_ratelimit",            // 145
         "dht_item_lifetime",              // 146
         "dht_sample_infohashes_interval", // 147
-        "dht_max_infohashes_sample_count",// 148
+        "dht_max_infohashes_sample_count", // 148
         "max_piece_count",                // 149
         "metadata_token_limit",           // 150
         "disk_write_mode",                // 151
@@ -705,7 +705,7 @@ public object IntSettingDefaults {
         50,             // 58  max_rejects
         0,              // 59  recv_socket_buffer_size
         0,              // 60  send_socket_buffer_size
-        2 * 1024 * 1024,// 61  max_peer_recv_buffer_size
+        2 * 1024 * 1024, // 61  max_peer_recv_buffer_size
         0,              // 62  file_checks_delay_per_block (deprecated)
         32,             // 63  read_cache_line_size (deprecated)
         16,             // 64  write_cache_line_size (deprecated)

@@ -4,6 +4,8 @@ import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -12,8 +14,6 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 
 /** Where the peers of a magnet link come from must not decide whether the right one is found. */
 class MagnetSourcesTest {

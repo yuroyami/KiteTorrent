@@ -18,11 +18,11 @@ import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * A BEP-15 UDP tracker client: the live half of libtorrent's

@@ -79,6 +79,11 @@ import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetLink
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.io.IOException
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.net.Socket
@@ -95,11 +100,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.io.IOException
 
 /**
  * Forces every alert that there is, and looks for it wherever the docs say that it can be taken. The
@@ -489,7 +489,8 @@ class AlertsTest {
         try {
             block(dir)
         } finally {
-            @OptIn(kotlin.io.path.ExperimentalPathApi::class) dir.deleteRecursively()
+            @OptIn(kotlin.io.path.ExperimentalPathApi::class)
+            dir.deleteRecursively()
         }
     }
 

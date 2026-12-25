@@ -330,7 +330,7 @@ public object BoolSettingDefaults {
         "socks5_udp_send_local_ep",          // 83
         "proxy_send_host_in_connect",        // 84
         "disk_disable_copy_on_write",        // 85
-        "allow_multiple_connections_per_pid",// 86
+        "allow_multiple_connections_per_pid", // 86
     ).frozen()
 
     /**

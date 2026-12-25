@@ -30,6 +30,10 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.reflect.Modifier
 import java.nio.file.Files
@@ -43,10 +47,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** Everything that can be said about a torrent when it is added has an effect, or is refused. */
 class AddSpecTest {

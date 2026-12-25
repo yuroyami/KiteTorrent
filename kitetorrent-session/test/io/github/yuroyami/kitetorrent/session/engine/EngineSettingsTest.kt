@@ -9,12 +9,12 @@ import io.github.yuroyami.kitetorrent.settings.SettingType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.settings.StringSettingDefaults
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 class EngineSettingsTest {
     /** A warning for whatever a setting without an effect could ask for, except for what happens anyway. */

@@ -15,6 +15,13 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.Cookie
 import io.ktor.http.Url
 import io.ktor.utils.io.InternalAPI
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -23,13 +30,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
 
 /** What the engine owns is closed once, and what it has borrowed never. */
 class OwnershipTest {

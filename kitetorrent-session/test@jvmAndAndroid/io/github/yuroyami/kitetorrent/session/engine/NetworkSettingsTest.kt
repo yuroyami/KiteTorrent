@@ -9,13 +9,15 @@ import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.Mse
-import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.session.peer.MseByteStream
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -26,8 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 
 /** Each of these runs an engine with one value of a setting and with another, and it does not do the same. */
 class NetworkSettingsTest {

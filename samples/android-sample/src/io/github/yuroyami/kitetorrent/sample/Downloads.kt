@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.sample
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -10,13 +11,13 @@ import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 
 /** The engine of the app. It lives as long as the process, not as long as a screen. */
 class Downloads private constructor(private val context: Context) {
@@ -77,7 +78,9 @@ class Downloads private constructor(private val context: Context) {
     private fun name(session: TorrentSession) = session.torrent.infoHashHex()
 
     companion object {
-        @Volatile private var one: Downloads? = null
+        @SuppressLint("StaticFieldLeak") // it has the context of the app, which lives as long as this
+        @Volatile
+        private var one: Downloads? = null
         fun of(context: Context): Downloads = one ?: synchronized(this) { one ?: Downloads(context.applicationContext).also { one = it } }
     }
 }

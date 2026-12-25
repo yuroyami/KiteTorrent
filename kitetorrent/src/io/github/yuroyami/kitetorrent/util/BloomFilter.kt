@@ -6,7 +6,6 @@
 
 package io.github.yuroyami.kitetorrent.util
 
-import io.github.yuroyami.kitetorrent.Digest
 import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import kotlin.math.ln

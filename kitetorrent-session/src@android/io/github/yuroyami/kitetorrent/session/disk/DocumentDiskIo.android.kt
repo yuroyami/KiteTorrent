@@ -8,9 +8,9 @@ import android.system.ErrnoException
 import android.system.Os
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlinx.coroutines.CoroutineDispatcher
 import java.io.EOFException
 import java.io.IOException
-import kotlinx.coroutines.CoroutineDispatcher
 
 /**
  * A torrent in files that have no path, such as the documents in a folder that the user has picked. The

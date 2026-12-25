@@ -3,9 +3,9 @@
 
 package io.github.yuroyami.kitetorrent.session.engine
 
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 /**
  * The session-wide connection cap, the enforcement half of libtorrent's

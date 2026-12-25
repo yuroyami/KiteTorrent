@@ -10,12 +10,12 @@ import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTrackerCodec
 import io.github.yuroyami.kitetorrent.session.tracker.ScrapeResponse
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerFailure
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 
 /** Many torrents in one scrape over HTTP (BEP 48). */
 class HttpScrapeTest {

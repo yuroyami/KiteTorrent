@@ -18,10 +18,10 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * IP-filter enforcement: a blocklisted peer is never dialed. A real seeder is listening on

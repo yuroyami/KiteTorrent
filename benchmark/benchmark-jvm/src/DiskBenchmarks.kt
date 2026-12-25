@@ -2,9 +2,9 @@ package io.github.yuroyami.kitetorrent.benchmark
 
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
-import kotlinx.coroutines.runBlocking
 
 private const val BLOCK = 16 * 1024
 

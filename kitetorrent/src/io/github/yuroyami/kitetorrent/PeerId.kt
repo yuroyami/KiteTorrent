@@ -107,7 +107,7 @@ public fun generatePeerId(fingerprint: String, randomTail: ByteArray): PeerId {
     val printLen = if (printBytes.size > PEER_ID_SIZE) PEER_ID_SIZE else printBytes.size
     val expectedTail = PEER_ID_SIZE - printLen
     require(randomTail.size == expectedTail) {
-        "randomTail must be $expectedTail bytes for a ${printLen}-byte fingerprint, was ${randomTail.size}"
+        "randomTail must be $expectedTail bytes for a $printLen-byte fingerprint, was ${randomTail.size}"
     }
 
     printBytes.copyInto(out, destinationOffset = 0, startIndex = 0, endIndex = printLen)

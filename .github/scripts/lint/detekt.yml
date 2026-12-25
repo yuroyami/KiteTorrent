@@ -1,0 +1,116 @@
+# Rules that find mistakes. How the code looks is the business of .editorconfig, and how long or how
+# complex a function may be is left to whoever reviews it.
+
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  RedundantSuspendModifier:
+    active: true
+  SleepInsteadOfDelay:
+    active: true
+  SuspendFunSwallowedCancellation:
+    active: true
+
+exceptions:
+  ErrorUsageWithThrowable:
+    active: true
+  ExceptionRaisedInUnexpectedLocation:
+    active: true
+  PrintStackTrace:
+    active: true
+  RethrowCaughtException:
+    active: true
+  ReturnFromFinally:
+    active: true
+  SwallowedException:
+    active: true
+  ThrowingExceptionFromFinally:
+    active: true
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: true
+  ThrowingNewInstanceOfSameException:
+    active: true
+  TooGenericExceptionThrown:
+    active: true
+
+potential-bugs:
+  AvoidReferentialEquality:
+    active: true
+  EqualsAlwaysReturnsTrueOrFalse:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
+  ExplicitGarbageCollectionCall:
+    active: true
+  HasPlatformType:
+    active: true
+  ImplicitDefaultLocale:
+    active: true
+  InvalidRange:
+    active: true
+  UnconditionalJumpStatementInLoop:
+    active: true
+  UnnecessaryNotNullOperator:
+    active: true
+  UnnecessarySafeCall:
+    active: true
+  UnreachableCatchBlock:
+    active: true
+  UnsafeCallOnNullableType:
+    active: true
+  UnusedUnaryOperator:
+    active: true
+  UselessPostfixExpression:
+    active: true
+  WrongEqualsTypeParameter:
+    active: true
+
+empty-blocks:
+  EmptyCatchBlock:
+    active: true
+  EmptyClassBlock:
+    active: true
+  EmptyElseBlock:
+    active: true
+  EmptyFinallyBlock:
+    active: true
+  EmptyIfBlock:
+    active: true
+  EmptyInitBlock:
+    active: true
+  EmptyTryBlock:
+    active: true
+  EmptyWhenBlock:
+    active: true
+
+style:
+  ForbiddenImport:
+    active: true
+    forbiddenImports:
+      - reason: 'It can be guessed. Keys, ids and tokens come from SystemRandom. What only shuffles is in baseline.txt.'
+        value: 'kotlin.random.Random'
+      - reason: 'It can be guessed. Use SystemRandom.'
+        value: 'java.util.Random'
+      - reason: 'It outlives the engine.'
+        value: 'kotlinx.coroutines.GlobalScope'
+      - reason: 'It blocks a thread of whoever calls.'
+        value: 'kotlinx.coroutines.runBlocking'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - reason: 'A library does not write to the console. Post an alert or record the failure.'
+        value: 'kotlin.io.print'
+      - reason: 'A library does not write to the console. Post an alert or record the failure.'
+        value: 'kotlin.io.println'
+  UnusedImport:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateClass:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+  UnusedVariable:
+    active: true
+  VarCouldBeVal:
+    active: true

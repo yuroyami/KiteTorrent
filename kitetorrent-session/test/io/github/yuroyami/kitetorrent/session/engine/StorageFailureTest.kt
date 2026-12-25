@@ -7,13 +7,13 @@ import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.MissingDataException
 import io.github.yuroyami.kitetorrent.session.disk.PieceHashes
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 
 /** A disk that fails stops the torrent. It must not turn into an endless download. */
 class StorageFailureTest {

@@ -4,6 +4,8 @@ import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.settings.IntSetting
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import java.net.Socket
 import java.net.SocketException
 import kotlin.test.Test
@@ -11,8 +13,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.job
 
 /** Connections that cost their sender nothing must not cost us much. */
 class InboundFloodTest {

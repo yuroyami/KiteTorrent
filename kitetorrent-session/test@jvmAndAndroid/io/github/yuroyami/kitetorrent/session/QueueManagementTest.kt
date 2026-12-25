@@ -10,10 +10,10 @@ import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * Auto-managed torrent queue (`active_limit`): with the active limit at 2, the third torrent

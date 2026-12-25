@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
-import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake

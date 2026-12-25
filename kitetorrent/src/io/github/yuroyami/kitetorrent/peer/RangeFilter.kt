@@ -145,7 +145,7 @@ internal class RangeFilter(private val keyWidth: Int) {
             // remove entries (i+1 .. j-1); count = (j-1) - (i+1) + 1 = j - i - 1
             val removeCount = j - i - 1
             if (removeCount > 0) {
-                for (k in 0 until removeCount) list.removeAt(i + 1)
+                list.subList(i + 1, i + 1 + removeCount).clear()
                 j -= removeCount
             }
         }

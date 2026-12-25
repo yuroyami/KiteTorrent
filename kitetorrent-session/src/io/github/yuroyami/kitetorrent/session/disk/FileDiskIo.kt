@@ -460,7 +460,6 @@ public class FileDiskIo internal constructor(
         }
     }
 
-
     public companion object {
         /** The `file_pool_size` of libtorrent. */
         internal const val DEFAULT_MAX_OPEN_FILES = 40

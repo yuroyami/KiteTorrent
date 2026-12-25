@@ -2,9 +2,6 @@
 
 package io.github.yuroyami.kitetorrent.session.disk
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -18,6 +15,9 @@ import platform.posix.getrlimit
 import platform.posix.rlimit
 import platform.posix.setrlimit
 import platform.posix.signal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /** A limit for the size of files stops a write in the middle, as a full disk does. */
 class FullDiskTest {

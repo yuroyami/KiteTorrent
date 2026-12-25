@@ -2,11 +2,11 @@ package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.session.engine.engineTest
 import io.github.yuroyami.kitetorrent.session.engine.until
+import kotlinx.coroutines.async
+import kotlinx.io.IOException
 import java.io.File
 import java.net.InetAddress
 import java.net.Socket
-import kotlinx.coroutines.async
-import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue

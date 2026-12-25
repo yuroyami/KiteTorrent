@@ -1,0 +1,46 @@
+# What detekt finds and somebody has looked at: how often, which rule and which file. See lint.py.
+#
+# ForbiddenImport: these only choose among pieces and peers. Nothing secret comes of it.
+# SuspendFunSwallowedCancellation: each of them throws the cancellation again, checks for it, or cannot be cancelled there.
+# SwallowedException: what happened is counted, or it means that the socket was closed.
+# UnconditionalJumpStatementInLoop: the loop goes on with `continue`, which the rule does not see behind `?:`.
+# UnsafeCallOnNullableType: a line before it has made sure that there is something.
+# UnusedImport: detekt does not know the extension property that it is for.
+# UnusedParameter: the picker of libtorrent has it, and there it is for debugging only.
+1 ForbiddenImport kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt
+1 ForbiddenImport kitetorrent/src/io/github/yuroyami/kitetorrent/peer/PeerList.kt
+1 ForbiddenImport kitetorrent/src/io/github/yuroyami/kitetorrent/picker/PieceBuckets.kt
+1 ForbiddenImport kitetorrent/src/io/github/yuroyami/kitetorrent/picker/PiecePicker.kt
+5 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/dht/DhtNode.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/disk/FileDiskIo.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/disk/FilePool.kt
+4 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/RateLimiter.kt
+10 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/HttpFetcher.kt
+4 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/Sockets.kt
+2 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/UtpSocketManager.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/UtpStream.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/peer/MetadataExchange.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/peer/Outbox.kt
+1 SuspendFunSwallowedCancellation kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/peer/PeerConnection.kt
+1 SwallowedException kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine.kt
+1 SwallowedException kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/NatPmp.kt
+1 SwallowedException kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/UtpSocketManager.kt
+1 UnconditionalJumpStatementInLoop kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt
+2 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine.kt
+1 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/PieceRoots.kt
+1 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/engine/TorrentSession.kt
+2 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/Outbound.kt
+1 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/Sockets.kt
+1 UnsafeCallOnNullableType kitetorrent-session/src/io/github/yuroyami/kitetorrent/session/net/UtpStream.kt
+1 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/TorrentId.kt
+1 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/dht/KeyDesc.kt
+3 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/picker/PieceBuckets.kt
+2 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/torrent/CreateTorrent.kt
+2 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/torrent/HashPicker.kt
+1 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/torrent/MagnetUri.kt
+3 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/torrent/TorrentInfo.kt
+2 UnsafeCallOnNullableType kitetorrent/src/io/github/yuroyami/kitetorrent/torrent/resume/ResumeData.kt
+1 UnusedImport kitetorrent-session/src@ios/io/github/yuroyami/kitetorrent/session/BlockingCalls.ios.kt
+4 UnusedParameter kitetorrent/src/io/github/yuroyami/kitetorrent/picker/PiecePicker.kt

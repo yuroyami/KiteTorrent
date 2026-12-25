@@ -23,7 +23,7 @@ public enum class ProtocolVersion(public val label: String) {
     V1("v1"),
 
     /** BitTorrent v2 (SHA-256 info-hash). */
-    V2("v2");
+    V2("v2")
 }
 
 /**
@@ -60,7 +60,7 @@ public enum class PeerConnectDirection(public val label: String) {
     IN("incoming"),
 
     /** A successful outgoing connection attempt. */
-    OUT("outgoing");
+    OUT("outgoing")
 }
 
 /**
@@ -100,7 +100,7 @@ public enum class AlertTorrentState(public val label: String) {
     ALLOCATING("allocating"),
 
     /** Resuming a partially-checked torrent. */
-    CHECKING_RESUME_DATA("checking (r)");
+    CHECKING_RESUME_DATA("checking (r)")
 }
 
 /**
@@ -112,5 +112,5 @@ public enum class PeerBlockReason(public val label: String) {
     IP_FILTER("ip_filter"),
 
     /** Somebody else has named an address that is no peer's, such as one in our own network. */
-    SSRF_MITIGATION("ssrf_mitigation");
+    SSRF_MITIGATION("ssrf_mitigation")
 }

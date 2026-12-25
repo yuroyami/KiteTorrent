@@ -11,11 +11,11 @@ import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * Per-torrent upload-slot cap (`max_uploads`): a seeder with one upload slot, offered two

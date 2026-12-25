@@ -1,5 +1,9 @@
 package io.github.yuroyami.kitetorrent.session.disk
 
+import kotlinx.io.IOException
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.files.SystemTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -9,10 +13,6 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
-import kotlinx.io.IOException
-import kotlinx.io.files.Path
-import kotlinx.io.files.SystemFileSystem
-import kotlinx.io.files.SystemTemporaryDirectory
 
 /** A directory of its own for one test, on any platform. */
 internal class TempDirectory : AutoCloseable {

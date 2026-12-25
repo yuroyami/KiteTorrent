@@ -41,8 +41,8 @@ import io.github.yuroyami.kitetorrent.alert.MetadataFailedAlert
 import io.github.yuroyami.kitetorrent.alert.MetadataReceivedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerBlockReason
 import io.github.yuroyami.kitetorrent.alert.PeerBlockedAlert
-import io.github.yuroyami.kitetorrent.alert.PeerDisconnectedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
+import io.github.yuroyami.kitetorrent.alert.PeerDisconnectedAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PortmapTransport
@@ -52,8 +52,6 @@ import io.github.yuroyami.kitetorrent.alert.ScrapeReplyAlert
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent
 import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.alert.redactUrls
-import io.github.yuroyami.kitetorrent.bencode.Bencode
-import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextBytes
@@ -125,11 +123,6 @@ import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetLink
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
-import kotlin.concurrent.Volatile
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -142,7 +135,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -167,6 +159,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * The top-level engine, the KiteTorrent equivalent of libtorrent's `session`. It owns
@@ -377,6 +374,7 @@ public class KiteTorrentEngine(
     // --- DHT maintenance, the shared UDP socket and its way out ---------------------
     @Volatile
     private var sharedUdp: UdpSocket? = null
+
     @Volatile
     private var routeJob: Job? = null
 
@@ -496,7 +494,12 @@ public class KiteTorrentEngine(
         applyNetworkSettings(SettingsPack())
         warnOfIgnored(ignoredSettings)
         val services = CoroutineScope(work.coroutineContext + SupervisorJob(job)).also { services = it }
-        services.launch { for (signal in queueSignal) reconcileQueue() }
+        services.launch {
+            while (true) {
+                queueSignal.receive()
+                reconcileQueue()
+            }
+        }
         bindListenSockets(services)
         // UDP (µTP + DHT) uses the same port number TCP resolved to, so peers reach
         // both transports on the one advertised port. This is libtorrent's listen model.

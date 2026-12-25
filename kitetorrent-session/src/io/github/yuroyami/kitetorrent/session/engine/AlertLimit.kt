@@ -4,11 +4,11 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Lets [most] alerts through at once, and after that as many as come to [most] in a [window], one after the

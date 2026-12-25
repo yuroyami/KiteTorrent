@@ -18,20 +18,29 @@ def catalog(name):
     return re.search(rf'(?m)^{name} = "(.*)"', (ROOT / "libs.versions.toml").read_text())[1]
 
 
+def kotlin_version():
+    return re.search(r"kotlin:\n\s+version: (\S+)", (ROOT / "kitetorrent/module.yaml").read_text())[1]
+
+
+def classpath():
+    """The libraries, the standard library, coroutines, and then the rest of what the libraries need."""
+    version, ktor, coroutines = kotlin_version(), catalog("ktor"), catalog("coroutines")
+    jars = [task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES]
+    jars.append(repository(f"org/jetbrains/kotlin/kotlin-stdlib/{version}/kotlin-stdlib-{version}.jar"))
+    jars.append(repository(f"org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/{coroutines}/kotlinx-coroutines-core-jvm-{coroutines}.jar"))
+    for name in ("client-core", "client-cio", "http", "utils", "io", "network-tls", "network"):
+        jars.append(repository(f"io/ktor/ktor-{name}-jvm/{ktor}/ktor-{name}-jvm-{ktor}.jar"))
+    for name in ("core", "bytestring"):
+        jars.append(repository(f"org/jetbrains/kotlinx/kotlinx-io-{name}-jvm/{catalog('kotlinxIo')}/*[0-9].jar"))
+    return jars
+
+
 def compile_kotlin(files, *options):
     """What the compiler says about [files]. It sees what an app sees: the libraries and what they export."""
-    version = re.search(r"kotlin:\n\s+version: (\S+)", (ROOT / "kitetorrent/module.yaml").read_text())[1]
-    kotlin, ktor = "org/jetbrains/kotlin", catalog("ktor")
-    stdlib = repository(f"{kotlin}/kotlin-stdlib/{version}/kotlin-stdlib-{version}.jar")
-    coroutines = catalog("coroutines")
-    coroutines = repository(f"org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/{coroutines}/kotlinx-coroutines-core-jvm-{coroutines}.jar")
+    version, library = kotlin_version(), classpath()
+    kotlin, stdlib, coroutines = "org/jetbrains/kotlin", library[2], library[3]
     compiler = [repository(f"{kotlin}/kotlin-compiler-embeddable/{version}/kotlin-compiler-embeddable-{version}.jar"), stdlib,
                 repository(f"{kotlin}/kotlin-reflect/*/kotlin-reflect-*[0-9].jar"), coroutines]
-    library = [task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES] + [stdlib, coroutines]
-    for name in ("client-core", "client-cio", "http", "utils", "io", "network-tls", "network"):
-        library.append(repository(f"io/ktor/ktor-{name}-jvm/{ktor}/ktor-{name}-jvm-{ktor}.jar"))
-    for name in ("core", "bytestring"):
-        library.append(repository(f"org/jetbrains/kotlinx/kotlinx-io-{name}-jvm/{catalog('kotlinxIo')}/*[0-9].jar"))
     with tempfile.TemporaryDirectory() as out:
         return subprocess.run(
             [str(java()), "-cp", os.pathsep.join(map(str, compiler)), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",

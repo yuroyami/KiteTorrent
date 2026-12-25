@@ -18,7 +18,6 @@ import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
-import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.ktor.client.HttpClient

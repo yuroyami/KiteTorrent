@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import io.github.yuroyami.kitetorrent.session.engine.Proves
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import kotlinx.io.IOException
@@ -10,7 +11,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import io.github.yuroyami.kitetorrent.session.engine.Proves
 
 /** Which places untrusted URLs, names and addresses may lead to. */
 class OutboundTest {

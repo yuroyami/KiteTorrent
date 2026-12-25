@@ -8,12 +8,12 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.SeededRandom
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /** What one lookup lets the nodes it asks do to it. */
 class DhtTraversalTest {

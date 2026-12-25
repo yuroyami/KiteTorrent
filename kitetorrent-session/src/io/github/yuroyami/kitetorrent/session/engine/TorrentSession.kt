@@ -125,9 +125,6 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
-import kotlin.concurrent.Volatile
-import kotlin.random.Random
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -157,8 +154,10 @@ import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
+import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /** What a [TorrentSession] gets from the engine that runs it. */
 internal data class EngineLinks(
@@ -426,6 +425,7 @@ public class TorrentSession internal constructor(
 
     @Volatile
     private var uploadedBytes = 0L
+
     @Volatile
     private var downloadedBytes = 0L
 
@@ -1662,7 +1662,7 @@ public class TorrentSession internal constructor(
     }
 
     private fun applyFilePrioritiesLocked() {
-        val pieces = IntArray(numPieces) { 0 } // 0 = don't download until a file claims it
+        val pieces = IntArray(numPieces) // 0 = don't download until a file claims it
         for ((idx, f) in torrent.files.withIndex()) {
             val pr = filePriorities[idx]
             if (pr <= 0 || f.size <= 0) continue
@@ -3181,8 +3181,7 @@ public class TorrentSession internal constructor(
             if (e is MissingDataException && !lostBefore) {
                 links.failures.record(Area.STORAGE, e)
                 alert(FileErrorAlert(torrent.name, id, "file_read", fileAt(piece, 0, torrent.storage.pieceSize(piece)), message))
-            }
-            else storageFailed("file_read", message, e, fileAt(piece, 0, torrent.storage.pieceSize(piece)))
+            } else storageFailed("file_read", message, e, fileAt(piece, 0, torrent.storage.pieceSize(piece)))
             return
         }
         if (matches) {
@@ -3444,6 +3443,7 @@ public class TorrentSession internal constructor(
 
         /** Blocks requested from this peer → age in ticks (for request timeouts). */
         val inflight = LinkedHashMap<PieceBlock, Int>()
+
         @Volatile
         var metadataId: Int? = null
 
@@ -3453,6 +3453,7 @@ public class TorrentSession internal constructor(
 
         /** Reachable endpoints we've already advertised to this peer (PEX delta tracking). */
         val pexAdvertised = HashSet<HostPort>()
+
         @Volatile
         var amChoking: Boolean = true // BEP-3: connections start choked
         var roundDownloaded: Long = 0L

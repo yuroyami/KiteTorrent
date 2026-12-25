@@ -35,11 +35,15 @@ class ImmutableValuesTest {
     private fun ByteArray.ruin() = indices.forEach { this[it] = (this[it] + 1).toByte() }
 
     /** Change [list], which its type does not allow, but which a cast or Java can try. */
+    @Suppress("UNCHECKED_CAST")
     private fun ruin(list: Any?) {
-        runCatching { @Suppress("UNCHECKED_CAST") (list as MutableList<Any?>).clear() }
-        runCatching { @Suppress("UNCHECKED_CAST") val open = list as MutableList<Any?>; open[0] = null }
-        runCatching { @Suppress("UNCHECKED_CAST") (list as MutableMap<Any?, Any?>).clear() }
-        runCatching { @Suppress("UNCHECKED_CAST") (list as MutableSet<Any?>).clear() }
+        runCatching { (list as MutableList<Any?>).clear() }
+        runCatching {
+            val open = list as MutableList<Any?>
+            open[0] = null
+        }
+        runCatching { (list as MutableMap<Any?, Any?>).clear() }
+        runCatching { (list as MutableSet<Any?>).clear() }
     }
 
     private fun ruin(item: DhtItem) {

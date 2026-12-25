@@ -127,7 +127,7 @@ internal object Inflate {
      */
     private class State(
         private val inBuf: ByteArray,
-        private var incnt: Int,         // next byte to read
+        private var incnt: Int, // next byte to read
         private val inEnd: Int,
         private val maximumSize: Int,
     ) {

@@ -3,8 +3,8 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Counts what is done to it, and complains about anything that comes after its end. */
 class SpyDisk(private val inner: DiskIo) : DiskIo by inner {

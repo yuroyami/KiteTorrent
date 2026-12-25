@@ -6,8 +6,6 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.bandwidth.BandwidthChannel
 import io.github.yuroyami.kitetorrent.bandwidth.BandwidthManager
 import io.github.yuroyami.kitetorrent.bandwidth.BandwidthSocket
-import kotlin.concurrent.Volatile
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
 
 /**
  * Session-wide upload/download rate limiting: the live driver for the pure
