@@ -2112,7 +2112,7 @@ final class io.github.yuroyami.kitetorrent.bencode/BdecodeNode { // io.github.yu
     final val isValid // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.isValid|{}isValid[0]
         final fun <get-isValid>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.isValid.<get-isValid>|<get-isValid>(){}[0]
     final val type // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.type|{}type[0]
-        final fun <get-type>(): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.type.<get-type>|<get-type>(){}[0]
+        final fun <get-type>(): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.type.<get-type>|<get-type>(){}[0]
 
     final fun dataOffset(): kotlin/Int // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.dataOffset|dataOffset(){}[0]
     final fun dataSection(): kotlin/ByteArray // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.dataSection|dataSection(){}[0]
@@ -2140,18 +2140,18 @@ final class io.github.yuroyami.kitetorrent.bencode/BdecodeNode { // io.github.yu
     final fun stringValue(): kotlin/String // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.stringValue|stringValue(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.toString|toString(){}[0]
 
-    final enum class Type : kotlin/Enum<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type> { // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type|null[0]
-        enum entry DICT // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.DICT|null[0]
-        enum entry INT // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.INT|null[0]
-        enum entry LIST // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.LIST|null[0]
-        enum entry NONE // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.NONE|null[0]
-        enum entry STRING // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.STRING|null[0]
+    final enum class Kind : kotlin/Enum<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind> { // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind|null[0]
+        enum entry DICT // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.DICT|null[0]
+        enum entry INT // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.INT|null[0]
+        enum entry LIST // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.LIST|null[0]
+        enum entry NONE // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.NONE|null[0]
+        enum entry STRING // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.STRING|null[0]
 
-        final val entries // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.entries|#static{}entries[0]
-            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type> // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.entries.<get-entries>|<get-entries>#static(){}[0]
+        final val entries // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind> // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
 
-        final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.valueOf|valueOf#static(kotlin.String){}[0]
-        final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type> // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type.values|values#static(){}[0]
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind> // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind.values|values#static(){}[0]
     }
 
     final object Companion { // io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Companion|null[0]
@@ -2407,7 +2407,7 @@ final class io.github.yuroyami.kitetorrent.dht/ImmutableItem : io.github.yuroyam
 }
 
 final class io.github.yuroyami.kitetorrent.dht/KeyDesc { // io.github.yuroyami.kitetorrent.dht/KeyDesc|null[0]
-    constructor <init>(kotlin/String, io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type, kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitetorrent.dht/KeyDesc.<init>|<init>(kotlin.String;io.github.yuroyami.kitetorrent.bencode.BdecodeNode.Type;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/String, io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind, kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitetorrent.dht/KeyDesc.<init>|<init>(kotlin.String;io.github.yuroyami.kitetorrent.bencode.BdecodeNode.Kind;kotlin.Int;kotlin.Int){}[0]
 
     final val flags // io.github.yuroyami.kitetorrent.dht/KeyDesc.flags|{}flags[0]
         final fun <get-flags>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/KeyDesc.flags.<get-flags>|<get-flags>(){}[0]
@@ -2416,7 +2416,7 @@ final class io.github.yuroyami.kitetorrent.dht/KeyDesc { // io.github.yuroyami.k
     final val size // io.github.yuroyami.kitetorrent.dht/KeyDesc.size|{}size[0]
         final fun <get-size>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/KeyDesc.size.<get-size>|<get-size>(){}[0]
     final val type // io.github.yuroyami.kitetorrent.dht/KeyDesc.type|{}type[0]
-        final fun <get-type>(): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Type // io.github.yuroyami.kitetorrent.dht/KeyDesc.type.<get-type>|<get-type>(){}[0]
+        final fun <get-type>(): io.github.yuroyami.kitetorrent.bencode/BdecodeNode.Kind // io.github.yuroyami.kitetorrent.dht/KeyDesc.type.<get-type>|<get-type>(){}[0]
 
     final object Companion { // io.github.yuroyami.kitetorrent.dht/KeyDesc.Companion|null[0]
         final const val LAST_CHILD // io.github.yuroyami.kitetorrent.dht/KeyDesc.Companion.LAST_CHILD|{}LAST_CHILD[0]
@@ -4689,7 +4689,7 @@ final object io.github.yuroyami.kitetorrent.extensions/UtMetadata { // io.github
     final const val PIECE_SIZE // io.github.yuroyami.kitetorrent.extensions/UtMetadata.PIECE_SIZE|{}PIECE_SIZE[0]
         final fun <get-PIECE_SIZE>(): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.PIECE_SIZE.<get-PIECE_SIZE>|<get-PIECE_SIZE>(){}[0]
 
-    final fun encode(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type, kotlin/Int, kotlin/Long = ..., kotlin/ByteArray = ..., kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.encode|encode(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Type;kotlin.Int;kotlin.Long;kotlin.ByteArray;kotlin.Boolean){}[0]
+    final fun encode(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind, kotlin/Int, kotlin/Long = ..., kotlin/ByteArray = ..., kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.encode|encode(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Kind;kotlin.Int;kotlin.Long;kotlin.ByteArray;kotlin.Boolean){}[0]
     final fun encodeData(kotlin/Int, kotlin/Long, kotlin/ByteArray): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.encodeData|encodeData(kotlin.Int;kotlin.Long;kotlin.ByteArray){}[0]
     final fun encodeReject(kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.encodeReject|encodeReject(kotlin.Int){}[0]
     final fun encodeRequest(kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.encodeRequest|encodeRequest(kotlin.Int){}[0]
@@ -4697,26 +4697,26 @@ final object io.github.yuroyami.kitetorrent.extensions/UtMetadata { // io.github
     final fun pieceCount(kotlin/Int): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.pieceCount|pieceCount(kotlin.Int){}[0]
     final fun pieceLength(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.pieceLength|pieceLength(kotlin.Int;kotlin.Int){}[0]
 
-    final enum class Type : kotlin/Enum<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type> { // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type|null[0]
-        enum entry DATA // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.DATA|null[0]
-        enum entry REJECT // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.REJECT|null[0]
-        enum entry REQUEST // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.REQUEST|null[0]
+    final enum class Kind : kotlin/Enum<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind> { // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind|null[0]
+        enum entry DATA // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.DATA|null[0]
+        enum entry REJECT // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.REJECT|null[0]
+        enum entry REQUEST // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.REQUEST|null[0]
 
-        final val entries // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.entries|#static{}entries[0]
-            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type> // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.entries.<get-entries>|<get-entries>#static(){}[0]
-        final val value // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.value|{}value[0]
-            final fun <get-value>(): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.value.<get-value>|<get-value>(){}[0]
+        final val entries // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind> // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+        final val value // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.value|{}value[0]
+            final fun <get-value>(): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.value.<get-value>|<get-value>(){}[0]
 
-        final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.valueOf|valueOf#static(kotlin.String){}[0]
-        final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type> // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.values|values#static(){}[0]
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind> // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.values|values#static(){}[0]
 
-        final object Companion { // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.Companion|null[0]
-            final fun fromValue(kotlin/Int): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type? // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type.Companion.fromValue|fromValue(kotlin.Int){}[0]
+        final object Companion { // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.Companion|null[0]
+            final fun fromValue(kotlin/Int): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind? // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind.Companion.fromValue|fromValue(kotlin.Int){}[0]
         }
     }
 
     final class Message { // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message|null[0]
-        constructor <init>(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type, kotlin/Int, kotlin/Long = ..., kotlin/ByteArray = ...) // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.<init>|<init>(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Type;kotlin.Int;kotlin.Long;kotlin.ByteArray){}[0]
+        constructor <init>(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind, kotlin/Int, kotlin/Long = ..., kotlin/ByteArray = ...) // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.<init>|<init>(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Kind;kotlin.Int;kotlin.Long;kotlin.ByteArray){}[0]
 
         final val data // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.data|{}data[0]
             final fun <get-data>(): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.data.<get-data>|<get-data>(){}[0]
@@ -4725,13 +4725,13 @@ final object io.github.yuroyami.kitetorrent.extensions/UtMetadata { // io.github
         final val totalSize // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.totalSize|{}totalSize[0]
             final fun <get-totalSize>(): kotlin/Long // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.totalSize.<get-totalSize>|<get-totalSize>(){}[0]
         final val type // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.type|{}type[0]
-            final fun <get-type>(): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.type.<get-type>|<get-type>(){}[0]
+            final fun <get-type>(): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.type.<get-type>|<get-type>(){}[0]
 
-        final fun component1(): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.component1|component1(){}[0]
+        final fun component1(): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.component1|component1(){}[0]
         final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.component2|component2(){}[0]
         final fun component3(): kotlin/Long // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.component3|component3(){}[0]
         final fun component4(): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.component4|component4(){}[0]
-        final fun copy(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Type = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/ByteArray = ...): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.copy|copy(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Type;kotlin.Int;kotlin.Long;kotlin.ByteArray){}[0]
+        final fun copy(io.github.yuroyami.kitetorrent.extensions/UtMetadata.Kind = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/ByteArray = ...): io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.copy|copy(io.github.yuroyami.kitetorrent.extensions.UtMetadata.Kind;kotlin.Int;kotlin.Long;kotlin.ByteArray){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.extensions/UtMetadata.Message.toString|toString(){}[0]

@@ -271,7 +271,7 @@ public object UtPex {
      */
     public fun parse(payload: ByteArray): Message? {
         val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
-        if (root.type != BdecodeNode.Type.DICT) return null
+        if (root.type != BdecodeNode.Kind.DICT) return null
 
         val added = ArrayList<PexPeer>()
         val dropped = ArrayList<PexPeer>()

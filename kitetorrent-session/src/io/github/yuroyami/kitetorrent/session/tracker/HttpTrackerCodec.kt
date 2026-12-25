@@ -262,7 +262,7 @@ internal object HttpTrackerCodec {
             if (out.size == wanted.size) break
             // the key is the raw 20-byte info-hash, NOT its hex form (BEP-48).
             val (key, entry) = files.dictAt(i)
-            if (key.size != 20 || entry.type != BdecodeNode.Type.DICT) continue
+            if (key.size != 20 || entry.type != BdecodeNode.Kind.DICT) continue
             val hash = Sha1Hash.of(key)
             if (hash !in wanted || hash in out) continue
             out[hash] = ScrapeResponse(
@@ -288,7 +288,7 @@ internal object HttpTrackerCodec {
         } catch (_: BdecodeException) {
             throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE)
         }
-        if (root.type != BdecodeNode.Type.DICT) {
+        if (root.type != BdecodeNode.Kind.DICT) {
             throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE)
         }
         return root
@@ -301,8 +301,8 @@ internal object HttpTrackerCodec {
      */
     private fun decodePeers(node: BdecodeNode, out: MutableList<HostPort>) {
         when (node.type) {
-            BdecodeNode.Type.STRING -> decodeCompactPeers4(node, out)
-            BdecodeNode.Type.LIST -> {
+            BdecodeNode.Kind.STRING -> decodeCompactPeers4(node, out)
+            BdecodeNode.Kind.LIST -> {
                 for (i in 0 until minOf(node.listSize(), MAX_PEERS)) {
                     decodeDictPeer(node.listAt(i))?.let(out::add)
                 }
@@ -326,7 +326,7 @@ internal object HttpTrackerCodec {
 
     /** Compact IPv6 peers (`peers6`): consecutive 16-byte IP + 2-byte big-endian port. */
     private fun decodeCompactPeers6(node: BdecodeNode, out: MutableList<HostPort>) {
-        if (node.type != BdecodeNode.Type.STRING) return
+        if (node.type != BdecodeNode.Kind.STRING) return
         val b = node.stringBytes()
         var i = 0
         while (i + 18 <= b.size && i / 18 < MAX_PEERS) {
@@ -349,7 +349,7 @@ internal object HttpTrackerCodec {
      * not carry it. Returns `null` for a malformed entry (libtorrent skips it).
      */
     private fun decodeDictPeer(node: BdecodeNode): HostPort? {
-        if (node.type != BdecodeNode.Type.DICT) return null
+        if (node.type != BdecodeNode.Kind.DICT) return null
         val ip = node.dictFindString("ip")
         val port = node.dictFindInt("port")
         if (!ip.isValid || ip.stringLength() == 0 || !port.isValid) return null

@@ -166,7 +166,7 @@ internal class PartFile(
         if (size <= 0) return null
         if (!Hasher.hash(bytes, 0, size).toByteArray().contentEquals(bytes.copyOfRange(size, bytes.size))) return null
         val root = Bdecode.decodePrefixOrNull(bytes.copyOf(size), BdecodeLimits.METAINFO)?.node ?: return null
-        if (root.type != BdecodeNode.Type.DICT || root.dictFindIntValue("version", 0) != VERSION) return null
+        if (root.type != BdecodeNode.Kind.DICT || root.dictFindIntValue("version", 0) != VERSION) return null
         val torrent = root.dictFindString("torrent")
         if (!torrent.isValid || !torrent.stringBytes().contentEquals(identity.toByteArray())) return null
         val list = root.dictFindList("slots")
@@ -175,10 +175,10 @@ internal class PartFile(
         val numbers = HashSet<Int>()
         for (i in 0 until list.listSize()) {
             val item = list.listAt(i)
-            if (item.type != BdecodeNode.Type.LIST || item.listSize() < 4 || item.listSize() % 2 != 0) return null
+            if (item.type != BdecodeNode.Kind.LIST || item.listSize() < 4 || item.listSize() % 2 != 0) return null
             val n = (0 until item.listSize()).map { at ->
                 val value = item.listAt(at)
-                if (value.type != BdecodeNode.Type.INT || value.intValue() !in 0..Int.MAX_VALUE) return null
+                if (value.type != BdecodeNode.Kind.INT || value.intValue() !in 0..Int.MAX_VALUE) return null
                 value.intValue().toInt()
             }
             val piece = n[0]

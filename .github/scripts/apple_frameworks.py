@@ -106,7 +106,7 @@ def link(name, spec, platform, build_type, compiler):
     run(*args)
     renamed = compiler_names((out_dir / f"{name}.framework/Headers/{name}.h").read_text())
     if renamed:
-        raise RuntimeError(f"{name}.h has types that share a name, and the compiler has renamed them: {renamed}")
+        raise RuntimeError(f"{name}.h has types that share a name or have one that Swift does not allow, and the compiler has renamed them: {renamed}")
     return out_dir / f"{name}.framework"
 
 

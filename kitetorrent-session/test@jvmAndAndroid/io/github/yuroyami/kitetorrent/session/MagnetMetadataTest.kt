@@ -61,7 +61,7 @@ class MagnetMetadataTest {
             pc.receiveLoop { msg ->
                 if (msg is PeerMessage.Extended && msg.extId == ExtensionHandshake.UT_METADATA_ID) {
                     val m = UtMetadata.parse(msg.payload)
-                    if (m != null && m.type == UtMetadata.Type.REQUEST) {
+                    if (m != null && m.type == UtMetadata.Kind.REQUEST) {
                         val off = m.piece * 16384
                         val len = UtMetadata.pieceLength(m.piece, infoBytes.size)
                         val data = infoBytes.copyOfRange(off, off + len)

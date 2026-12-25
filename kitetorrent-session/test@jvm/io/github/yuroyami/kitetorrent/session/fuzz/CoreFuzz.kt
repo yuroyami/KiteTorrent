@@ -165,7 +165,7 @@ object CoreFuzz {
         if (node.dictFindIntValue("snapshot_version", 0) > 0) {
             assertEquals(node.dictFindIntValue("paused", 0) != 0L, snapshot.isPaused)
             val tiers = node.dictFindList("trackers")
-            val urls = if (!tiers.isValid) null else (0 until tiers.listSize()).map(tiers::listAt).filter { it.type == BdecodeNode.Type.LIST }
+            val urls = if (!tiers.isValid) null else (0 until tiers.listSize()).map(tiers::listAt).filter { it.type == BdecodeNode.Kind.LIST }
                 .flatMap { tier -> (0 until tier.listSize()).map { tier.listStringValueAt(it) } }.filter { it.isNotEmpty() }
             assertEquals(urls, snapshot.trackers?.flatten())
         }
@@ -240,7 +240,7 @@ object CoreFuzz {
                     is DhtMessage.Reply.Peers -> {
                         assertContentEquals(bytes("token"), reply.token)
                         val values = parts.dictFindList("values")
-                        val texts = (0 until values.listSize()).map(values::listAt).filter { it.type == BdecodeNode.Type.STRING }.map { it.stringBytes() }
+                        val texts = (0 until values.listSize()).map(values::listAt).filter { it.type == BdecodeNode.Kind.STRING }.map { it.stringBytes() }
                         val whole = when {
                             texts.size == 1 && values.listSize() == 1 && texts[0].size != 18 -> texts[0].copyOf(texts[0].size / 6 * 6)
                             else -> texts.filter { it.size == 6 || it.size == 18 }.fold(ByteArray(0), ByteArray::plus)

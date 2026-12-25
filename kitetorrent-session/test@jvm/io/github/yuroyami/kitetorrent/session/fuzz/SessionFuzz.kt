@@ -91,7 +91,7 @@ object SessionFuzz {
             assertTrue(answer.peers.all { it.port in 1..0xFFFF })
             val peers = compactPeers(node.dictFindStringBytes("peers"), 4) + compactPeers(node.dictFindStringBytes("peers6"), 16)
             assertEquals(peers, answer.peers.takeLast(peers.size).map(::plain), "the peers")
-            if (node.dictFind("peers").type != BdecodeNode.Type.LIST) assertEquals(peers.size, answer.peers.size)
+            if (node.dictFind("peers").type != BdecodeNode.Kind.LIST) assertEquals(peers.size, answer.peers.size)
         }
         for ((of, counts) in scrape.orEmpty()) {
             assertEquals(hash, of)

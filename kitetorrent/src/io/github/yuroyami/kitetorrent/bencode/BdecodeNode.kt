@@ -29,9 +29,9 @@ public class BdecodeNode internal constructor(
     private val tokens: TokenTable,
     private val token: Int,
 ) {
-    public enum class Type { NONE, DICT, LIST, STRING, INT }
+    public enum class Kind { NONE, DICT, LIST, STRING, INT }
 
-    public val type: Type = tokens.type(token)
+    public val type: Kind = tokens.type(token)
 
     // The tokens of the direct children, keys and values alternating in a dictionary.
     // Built on first use, so walking a list by index does not rescan it every time.
@@ -39,7 +39,7 @@ public class BdecodeNode internal constructor(
     private var childTokens: IntArray? = null
 
     /** True if this is a real node (not the [none] sentinel / a failed lookup). */
-    public val isValid: Boolean get() = type != Type.NONE
+    public val isValid: Boolean get() = type != Kind.NONE
 
     /** Byte offset of this node in the originally parsed buffer. */
     public fun dataOffset(): Int = tokens.start(token)
@@ -65,7 +65,7 @@ public class BdecodeNode internal constructor(
     // --- integers --------------------------------------------------------------
 
     public fun intValue(): Long {
-        check(type == Type.INT) { "node is not an int: $type" }
+        check(type == Kind.INT) { "node is not an int: $type" }
         // The decoder has already checked the digits and the range.
         var i = tokens.start(token) + 1
         val negative = buffer[i] == '-'.code.toByte()
@@ -87,39 +87,39 @@ public class BdecodeNode internal constructor(
 
     /** Byte offset of the string *content* (after the `<len>:`) in the buffer. */
     public fun stringOffset(): Int {
-        check(type == Type.STRING) { "node is not a string: $type" }
+        check(type == Kind.STRING) { "node is not a string: $type" }
         return tokens.start(token) + tokens.extra(token)
     }
 
     // --- lists -----------------------------------------------------------------
 
     public fun listSize(): Int {
-        check(type == Type.LIST) { "node is not a list: $type" }
+        check(type == Kind.LIST) { "node is not a list: $type" }
         return children().size
     }
 
     public fun listAt(i: Int): BdecodeNode {
-        check(type == Type.LIST) { "node is not a list: $type" }
+        check(type == Kind.LIST) { "node is not a list: $type" }
         return nodeAt(children()[checkIndex(i, children().size)])
     }
 
     public fun listStringValueAt(i: Int, default: String = ""): String {
         val n = listAtOrNone(i)
-        return if (n.type == Type.STRING) n.stringValue() else default
+        return if (n.type == Kind.STRING) n.stringValue() else default
     }
 
     public fun listIntValueAt(i: Int, default: Long = 0L): Long {
         val n = listAtOrNone(i)
-        return if (n.type == Type.INT) n.intValue() else default
+        return if (n.type == Kind.INT) n.intValue() else default
     }
 
     private fun listAtOrNone(i: Int): BdecodeNode =
-        if (type != Type.LIST || i !in children().indices) none else listAt(i)
+        if (type != Kind.LIST || i !in children().indices) none else listAt(i)
 
     // --- dictionaries ----------------------------------------------------------
 
     public fun dictSize(): Int {
-        check(type == Type.DICT) { "node is not a dict: $type" }
+        check(type == Kind.DICT) { "node is not a dict: $type" }
         return children().size / 2
     }
 
@@ -133,7 +133,7 @@ public class BdecodeNode internal constructor(
     public fun dictFind(key: String): BdecodeNode = dictFind(key.encodeToByteArray())
 
     public fun dictFind(key: ByteArray): BdecodeNode {
-        if (type != Type.DICT) return none
+        if (type != Kind.DICT) return none
         // Walk the tokens directly: most dictionaries are only ever searched, so there is
         // no reason to build the child index for them.
         var at = token + 1
@@ -144,32 +144,32 @@ public class BdecodeNode internal constructor(
         return none
     }
 
-    public fun dictFindDict(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Type.DICT } ?: none
-    public fun dictFindList(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Type.LIST } ?: none
-    public fun dictFindString(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Type.STRING } ?: none
-    public fun dictFindInt(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Type.INT } ?: none
+    public fun dictFindDict(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Kind.DICT } ?: none
+    public fun dictFindList(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Kind.LIST } ?: none
+    public fun dictFindString(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Kind.STRING } ?: none
+    public fun dictFindInt(key: String): BdecodeNode = dictFind(key).takeIf { it.type == Kind.INT } ?: none
 
     public fun dictFindStringValue(key: String, default: String = ""): String {
         val n = dictFind(key)
-        return if (n.type == Type.STRING) n.stringValue() else default
+        return if (n.type == Kind.STRING) n.stringValue() else default
     }
 
     public fun dictFindStringBytes(key: String): ByteArray? {
         val n = dictFind(key)
-        return if (n.type == Type.STRING) n.stringBytes() else null
+        return if (n.type == Kind.STRING) n.stringBytes() else null
     }
 
     public fun dictFindIntValue(key: String, default: Long = 0L): Long {
         val n = dictFind(key)
-        return if (n.type == Type.INT) n.intValue() else default
+        return if (n.type == Kind.INT) n.intValue() else default
     }
 
     override fun toString(): String = when (type) {
-        Type.NONE -> "none"
-        Type.INT -> "int(${intValue()})"
-        Type.STRING -> "string(${stringValue()})"
-        Type.LIST -> "list[${listSize()}]"
-        Type.DICT -> "dict{${dictSize()}}"
+        Kind.NONE -> "none"
+        Kind.INT -> "int(${intValue()})"
+        Kind.STRING -> "string(${stringValue()})"
+        Kind.LIST -> "list[${listSize()}]"
+        Kind.DICT -> "dict{${dictSize()}}"
     }
 
     // --- internals ---------------------------------------------------------------
@@ -204,6 +204,6 @@ public class BdecodeNode internal constructor(
 
     public companion object {
         /** The sentinel returned for "not found" / default-constructed, type == NONE. */
-        public val none: BdecodeNode = BdecodeNode(ByteArray(0), TokenTable().apply { add(Type.NONE, 0, 0, 0) }, 0)
+        public val none: BdecodeNode = BdecodeNode(ByteArray(0), TokenTable().apply { add(Kind.NONE, 0, 0, 0) }, 0)
     }
 }

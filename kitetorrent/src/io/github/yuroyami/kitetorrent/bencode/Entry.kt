@@ -111,10 +111,10 @@ public sealed class Entry {
 
         /** Convert a parsed [BdecodeNode] tree into an owning, editable [Entry]. */
         public fun from(node: BdecodeNode): Entry = when (node.type) {
-            BdecodeNode.Type.INT -> Int(node.intValue())
-            BdecodeNode.Type.STRING -> Str(node.stringBytes())
-            BdecodeNode.Type.LIST -> ListEntry(MutableList(node.listSize()) { from(node.listAt(it)) })
-            BdecodeNode.Type.DICT -> Dict(BencodeMap().apply {
+            BdecodeNode.Kind.INT -> Int(node.intValue())
+            BdecodeNode.Kind.STRING -> Str(node.stringBytes())
+            BdecodeNode.Kind.LIST -> ListEntry(MutableList(node.listSize()) { from(node.listAt(it)) })
+            BdecodeNode.Kind.DICT -> Dict(BencodeMap().apply {
                 for (i in 0 until node.dictSize()) {
                     val (k, v) = node.dictAt(i)
                     // The first of two equal keys wins, as it does in BdecodeNode.dictFind.
@@ -122,7 +122,7 @@ public sealed class Entry {
                     if (key !in this) this[key] = from(v)
                 }
             })
-            BdecodeNode.Type.NONE -> Undefined
+            BdecodeNode.Kind.NONE -> Undefined
         }
     }
 }

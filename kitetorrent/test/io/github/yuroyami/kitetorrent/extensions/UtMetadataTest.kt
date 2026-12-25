@@ -52,7 +52,7 @@ class UtMetadataTest {
     fun requestRoundTrip() {
         val msg = UtMetadata.parse(UtMetadata.encodeRequest(piece = 42))
         assertNotNull(msg)
-        assertEquals(UtMetadata.Type.REQUEST, msg.type)
+        assertEquals(UtMetadata.Kind.REQUEST, msg.type)
         assertEquals(42, msg.piece)
         assertEquals(0, msg.data.size)
     }
@@ -61,7 +61,7 @@ class UtMetadataTest {
     fun rejectRoundTrip() {
         val msg = UtMetadata.parse(UtMetadata.encodeReject(piece = 9))
         assertNotNull(msg)
-        assertEquals(UtMetadata.Type.REJECT, msg.type)
+        assertEquals(UtMetadata.Kind.REJECT, msg.type)
         assertEquals(9, msg.piece)
         assertEquals(0, msg.data.size)
     }
@@ -74,7 +74,7 @@ class UtMetadataTest {
 
         val msg = UtMetadata.parse(wire)
         assertNotNull(msg)
-        assertEquals(UtMetadata.Type.DATA, msg.type)
+        assertEquals(UtMetadata.Kind.DATA, msg.type)
         assertEquals(2, msg.piece)
         assertEquals(total, msg.totalSize)
         assertContentEquals(payload, msg.data)

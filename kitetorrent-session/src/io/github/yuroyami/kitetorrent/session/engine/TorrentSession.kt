@@ -3306,7 +3306,7 @@ public class TorrentSession internal constructor(
             ExtensionHandshake.UT_PEX_ID -> ingestPex(msg.payload)
             ExtensionHandshake.UT_METADATA_ID -> {
                 val m = UtMetadata.parse(msg.payload) ?: return
-                if (m.type != UtMetadata.Type.REQUEST) return
+                if (m.type != UtMetadata.Kind.REQUEST) return
                 val size = torrent.infoSize
                 if (m.piece >= UtMetadata.pieceCount(size)) {
                     sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece)); return

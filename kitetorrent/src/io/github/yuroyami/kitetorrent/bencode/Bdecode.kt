@@ -168,7 +168,7 @@ public object Bdecode {
         private fun step() {
             if (pos >= buf.size) fail(BdecodeError.UNEXPECTED_EOF, pos)
             if (depth > 0) {
-                val inDict = tokens.type(stack[depth - 1]) == BdecodeNode.Type.DICT
+                val inDict = tokens.type(stack[depth - 1]) == BdecodeNode.Kind.DICT
                 if (buf[pos] == END) {
                     pos++
                     tokens.close(stack[--depth], pos)
@@ -197,19 +197,19 @@ public object Bdecode {
             if (depth >= limits.maxDepth) fail(BdecodeError.DEPTH_EXCEEDED, pos)
             when (buf[pos]) {
                 'i'.code.toByte() -> readInt()
-                'l'.code.toByte() -> open(BdecodeNode.Type.LIST)
-                'd'.code.toByte() -> open(BdecodeNode.Type.DICT)
+                'l'.code.toByte() -> open(BdecodeNode.Kind.LIST)
+                'd'.code.toByte() -> open(BdecodeNode.Kind.DICT)
                 in ZERO..NINE -> readString()
                 else -> fail(BdecodeError.EXPECTED_VALUE, pos)
             }
         }
 
-        private fun addToken(type: BdecodeNode.Type, start: Int, end: Int, extra: Int): Int {
+        private fun addToken(type: BdecodeNode.Kind, start: Int, end: Int, extra: Int): Int {
             if (tokens.size >= maxTokens) fail(BdecodeError.LIMIT_EXCEEDED, start)
             return tokens.add(type, start, end, extra)
         }
 
-        private fun open(type: BdecodeNode.Type) {
+        private fun open(type: BdecodeNode.Kind) {
             if (depth == stack.size) {
                 stack = stack.copyOf(depth * 2)
                 lastKeys = lastKeys.copyOf(depth * 2)
@@ -230,7 +230,7 @@ public object Bdecode {
             if (pos == digits) fail(BdecodeError.EXPECTED_DIGIT, pos) // "ie" or "i-e"
             if (negative && value == 0L) softErrors.add(BdecodeSoftError.NEGATIVE_ZERO)
             pos++                    // the 'e'
-            addToken(BdecodeNode.Type.INT, start, pos, 0)
+            addToken(BdecodeNode.Kind.INT, start, pos, 0)
         }
 
         private fun readString(): Int {
@@ -241,7 +241,7 @@ public object Bdecode {
             val content = pos
             if (content - start > TokenTable.MAX_EXTRA) fail(BdecodeError.OVERFLOW, start)
             pos += length.toInt()
-            return addToken(BdecodeNode.Type.STRING, start, pos, content - start)
+            return addToken(BdecodeNode.Kind.STRING, start, pos, content - start)
         }
 
         /** Read digits up to [terminator], leaving [pos] on it. Accumulation is overflow-checked. */
@@ -289,7 +289,7 @@ internal class TokenTable(private var words: IntArray = IntArray(3 * 16), size: 
     var size: Int = size
         private set
 
-    fun add(type: BdecodeNode.Type, start: Int, end: Int, extra: Int): Int {
+    fun add(type: BdecodeNode.Kind, start: Int, end: Int, extra: Int): Int {
         val at = size * 3
         if (at == words.size) words = words.copyOf(words.size * 2)
         words[at] = start
@@ -307,11 +307,11 @@ internal class TokenTable(private var words: IntArray = IntArray(3 * 16), size: 
     fun start(token: Int): Int = words[token * 3]
     fun end(token: Int): Int = words[token * 3 + 1]
     fun extra(token: Int): Int = words[token * 3 + 2] ushr TYPE_BITS
-    fun type(token: Int): BdecodeNode.Type = TYPES[words[token * 3 + 2] and ((1 shl TYPE_BITS) - 1)]
+    fun type(token: Int): BdecodeNode.Kind = TYPES[words[token * 3 + 2] and ((1 shl TYPE_BITS) - 1)]
 
     /** The index of the token after [token] and everything inside it. */
     fun next(token: Int): Int = when (type(token)) {
-        BdecodeNode.Type.LIST, BdecodeNode.Type.DICT -> extra(token)
+        BdecodeNode.Kind.LIST, BdecodeNode.Kind.DICT -> extra(token)
         else -> token + 1
     }
 
@@ -325,6 +325,6 @@ internal class TokenTable(private var words: IntArray = IntArray(3 * 16), size: 
         /** The largest value that fits above the type bits. */
         const val MAX_EXTRA = (1 shl (31 - TYPE_BITS)) - 1
 
-        private val TYPES = BdecodeNode.Type.entries.toTypedArray()
+        private val TYPES = BdecodeNode.Kind.entries.toTypedArray()
     }
 }

@@ -22,10 +22,10 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 public class KeyDesc(
     /** The dictionary key to look up. */
     public val name: String,
-    /** Required bencode type, or [BdecodeNode.Type.NONE] to accept any type. */
-    public val type: BdecodeNode.Type,
+    /** Required bencode type, or [BdecodeNode.Kind.NONE] to accept any type. */
+    public val type: BdecodeNode.Kind,
     /**
-     * Required string length (only checked for [BdecodeNode.Type.STRING]); 0 means
+     * Required string length (only checked for [BdecodeNode.Kind.STRING]); 0 means
      * "no length constraint". With [SIZE_DIVISIBLE] the length must instead be a
      * multiple of this.
      */
@@ -71,7 +71,7 @@ public class VerifyResult internal constructor(
  *
  * Walks [desc] in order against [message] (which must be a dict). For each
  * descriptor it does a `dict_find`, drops the result on a type mismatch (unless the
- * descriptor type is [BdecodeNode.Type.NONE], the wildcard), fails on a missing
+ * descriptor type is [BdecodeNode.Kind.NONE], the wildcard), fails on a missing
  * non-optional key, enforces the string-length / divisibility constraint, and
  * descends into / pops out of child dictionaries via the
  * [KeyDesc.PARSE_CHILDREN]/[KeyDesc.LAST_CHILD] flags (libtorrent keeps an explicit
@@ -85,7 +85,7 @@ public fun verifyMessage(message: BdecodeNode, desc: List<KeyDesc>): VerifyResul
     val size = desc.size
     val ret = arrayOfNulls<BdecodeNode>(size)
 
-    if (message.type != BdecodeNode.Type.DICT) {
+    if (message.type != BdecodeNode.Kind.DICT) {
         return VerifyResult(false, fill(ret, size), "not a dictionary")
     }
 
@@ -102,7 +102,7 @@ public fun verifyMessage(message: BdecodeNode, desc: List<KeyDesc>): VerifyResul
 
         var found = msg.dictFind(k.name)
         // none_t (our NONE) means "any type"; otherwise a type mismatch clears it.
-        if (found.isValid && found.type != k.type && k.type != BdecodeNode.Type.NONE) {
+        if (found.isValid && found.type != k.type && k.type != BdecodeNode.Kind.NONE) {
             found = BdecodeNode.none
         }
         if (!found.isValid && (k.flags and KeyDesc.OPTIONAL) == 0) {
@@ -110,7 +110,7 @@ public fun verifyMessage(message: BdecodeNode, desc: List<KeyDesc>): VerifyResul
             return VerifyResult(false, fill(ret, size), "missing '${k.name}' key")
         }
 
-        if (k.size > 0 && found.isValid && k.type == BdecodeNode.Type.STRING) {
+        if (k.size > 0 && found.isValid && k.type == BdecodeNode.Kind.STRING) {
             val len = found.stringLength()
             val invalid = if ((k.flags and KeyDesc.SIZE_DIVISIBLE) != 0) {
                 (len % k.size) != 0

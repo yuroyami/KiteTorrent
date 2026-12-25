@@ -86,7 +86,7 @@ class UtPexTest {
 
         // dropped key must carry no flags string of its own
         val root = Bdecode.decode(wire)
-        assertEquals(BdecodeNode.Type.NONE, root.dictFind("dropped.f").type)
+        assertEquals(BdecodeNode.Kind.NONE, root.dictFind("dropped.f").type)
     }
 
     @Test

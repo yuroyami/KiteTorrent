@@ -98,7 +98,7 @@ public object ExtensionHandshake {
      */
     public fun parse(payload: ByteArray, maxMetadataSize: Int = UtMetadata.MAX_METADATA_SIZE): Parsed? {
         val node = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
-        if (node.type != BdecodeNode.Type.DICT) return null
+        if (node.type != BdecodeNode.Kind.DICT) return null
         val m = node.dictFindDict("m")
         val ids = if (m.isValid) usableIds(m) else emptyMap()
         val named = if (m.isValid) (0 until m.dictSize()).mapTo(HashSet()) { m.dictAt(it).first.decodeToString() } else emptySet()
@@ -112,7 +112,7 @@ public object ExtensionHandshake {
         val byId = HashMap<Int, MutableSet<String>>()
         for (i in 0 until m.dictSize()) {
             val (name, value) = m.dictAt(i)
-            if (value.type != BdecodeNode.Type.INT) continue
+            if (value.type != BdecodeNode.Kind.INT) continue
             val id = value.intValue()
             if (id in MESSAGE_IDS.first..MESSAGE_IDS.last) {
                 byId.getOrPut(id.toInt()) { HashSet() }.add(name.decodeToString())

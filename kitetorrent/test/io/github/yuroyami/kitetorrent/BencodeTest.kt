@@ -23,7 +23,7 @@ class BencodeTest {
         // The exact example from libtorrent's bdecode.hpp header diagram.
         val buf = ascii("d1:ad1:bi1e1:c4:abcde1:di3ee")
         val root = Bdecode.decode(buf)
-        assertEquals(BdecodeNode.Type.DICT, root.type)
+        assertEquals(BdecodeNode.Kind.DICT, root.type)
         assertEquals(2, root.dictSize())
         assertEquals(3L, root.dictFindIntValue("d"))
         val a = root.dictFindDict("a")

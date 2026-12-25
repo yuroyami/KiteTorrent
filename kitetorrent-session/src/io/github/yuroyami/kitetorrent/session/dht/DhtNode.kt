@@ -904,12 +904,12 @@ internal class DhtNode(
      */
     suspend fun restore(data: ByteArray): Sha1Hash? = onNode {
         val root = Bdecode.decodePrefixOrNull(data, BdecodeLimits.METAINFO)?.node
-        if (root?.type != BdecodeNode.Type.DICT) return@onNode null
+        if (root?.type != BdecodeNode.Kind.DICT) return@onNode null
         val list = root.dictFindList("nodes")
         if (list.isValid) {
             for (i in 0 until list.listSize()) {
                 val n = list.listAt(i)
-                if (n.type != BdecodeNode.Type.DICT) continue
+                if (n.type != BdecodeNode.Kind.DICT) continue
                 val idNode = n.dictFindString("id")
                 val epNode = n.dictFindString("ep")
                 if (!idNode.isValid || idNode.stringLength() != NODE_ID_SIZE || !epNode.isValid) continue

@@ -36,7 +36,7 @@ internal object TorrentFiles {
         val room = Room(name)
         return List(list.listSize()) { i ->
             val file = list.listAt(i)
-            if (file.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "file $i is no dictionary")
+            if (file.type != BdecodeNode.Kind.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "file $i is no dictionary")
             val names = file.dictFindList("path.utf-8").takeIf { it.isValid } ?: file.dictFindList("path")
             val parts = partsOf(names)
             val problem = if (parts.isEmpty()) "file $i has no path" else problemOf(parts)
@@ -59,7 +59,7 @@ internal object TorrentFiles {
         return if (length > RelativePath.MAX_LENGTH) "a path has $length characters" else null
     }
 
-    private fun nameOf(node: BdecodeNode): String = if (node.type == BdecodeNode.Type.STRING) nameOf(node.stringBytes()) else ""
+    private fun nameOf(node: BdecodeNode): String = if (node.type == BdecodeNode.Kind.STRING) nameOf(node.stringBytes()) else ""
 
     /**
      * A name as text. Old torrents have names in some other encoding, and nothing says in which. They
@@ -118,7 +118,7 @@ internal object TorrentFiles {
         if (directory.dictSize() == 0) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "a directory is empty")
         for (i in 0 until directory.dictSize()) {
             val (key, child) = directory.dictAt(i)
-            if (child.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "an entry of the file tree is no dictionary")
+            if (child.type != BdecodeNode.Kind.DICT) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "an entry of the file tree is no dictionary")
             if (key.isEmpty()) {
                 if (path.isEmpty() || directory.dictSize() > 1) fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "'$path' is a file and a directory")
                 out += leaf(path, child)

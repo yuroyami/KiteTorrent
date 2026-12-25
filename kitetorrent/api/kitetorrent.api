@@ -1562,7 +1562,7 @@ public final class io/github/yuroyami/kitetorrent/bencode/BdecodeNode {
 	public final fun dictFindStringValue (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; // key, default?
 	public static synthetic fun dictFindStringValue$default (Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;
 	public final fun dictSize ()I
-	public final fun getType ()Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
+	public final fun getType ()Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
 	public final fun intValue ()J
 	public final fun isValid ()Z
 	public final fun listAt (I)Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode; // i
@@ -1582,15 +1582,15 @@ public final class io/github/yuroyami/kitetorrent/bencode/BdecodeNode$Companion 
 	public final fun getNone ()Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;
 }
 
-public final class io/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type : java/lang/Enum {
-	public static final field DICT Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
-	public static final field INT Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
-	public static final field LIST Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
-	public static final field NONE Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
-	public static final field STRING Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
+public final class io/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind : java/lang/Enum {
+	public static final field DICT Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
+	public static final field INT Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
+	public static final field LIST Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
+	public static final field NONE Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
+	public static final field STRING Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
-	public static fun values ()[Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
 }
 
 public final class io/github/yuroyami/kitetorrent/bencode/BdecodeResult {
@@ -2189,12 +2189,12 @@ public final class io/github/yuroyami/kitetorrent/dht/KeyDesc { @Experimental
 	public static final field OPTIONAL I = 1
 	public static final field PARSE_CHILDREN I = 2
 	public static final field SIZE_DIVISIBLE I = 8
-	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;II)V // name, type, size?, flags?
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;II)V // name, type, size?, flags?
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFlags ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getSize ()I
-	public final fun getType ()Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;
+	public final fun getType ()Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Kind;
 }
 
 public final class io/github/yuroyami/kitetorrent/dht/KeyDesc$Companion {
@@ -2656,8 +2656,8 @@ public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/extensions/UtMetadata;
 	public static final field MAX_METADATA_SIZE I = 8388608
 	public static final field PIECE_SIZE I = 16384
-	public final fun encode (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BZ)[B // type, piece, totalSize?, pieceData?, includeTotalSize?
-	public static synthetic fun encode$default (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata;Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BZILjava/lang/Object;)[B
+	public final fun encode (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[BZ)[B // type, piece, totalSize?, pieceData?, includeTotalSize?
+	public static synthetic fun encode$default (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata;Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[BZILjava/lang/Object;)[B
 	public final fun encodeData (IJ[B)[B // piece, totalSize, pieceData
 	public final fun encodeReject (I)[B // piece
 	public final fun encodeRequest (I)[B // piece
@@ -2667,41 +2667,41 @@ public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata {
 	public final fun pieceLength (II)I // piece, totalSize
 }
 
+public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind : java/lang/Enum {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind$Companion;
+	public static final field DATA Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
+	public static final field REJECT Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
+	public static final field REQUEST Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getValue ()I
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
+}
+
+public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind$Companion {
+	public final fun fromValue (I)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind; // v
+}
+
 public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Message {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message$Companion;
-	public fun <init> (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[B)V // type, piece, totalSize?, data?
-	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type; @Operator
+	public fun <init> (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[B)V // type, piece, totalSize?, data?
+	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[BILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind; @Operator
 	public final fun component2 ()I @Operator
 	public final fun component3 ()J @Operator
 	public final fun component4 ()[B @Operator
-	public final fun copy (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[B)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message; // type?, piece?, totalSize?, data?
-	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message;Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[B)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message; // type?, piece?, totalSize?, data?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message;Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;IJ[BILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Message;
 	public fun equals (Ljava/lang/Object;)Z // other @Operator
 	public final fun getData ()[B
 	public final fun getPiece ()I
 	public final fun getTotalSize ()J
-	public final fun getType ()Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
+	public final fun getType ()Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Kind;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Message$Companion {
-}
-
-public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Type : java/lang/Enum {
-	public static final field Companion Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type$Companion;
-	public static final field DATA Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
-	public static final field REJECT Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
-	public static final field REQUEST Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public final fun getValue ()I
-	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
-	public static fun values ()[Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;
-}
-
-public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Type$Companion {
-	public final fun fromValue (I)Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type; // v
 }
 
 public final class io/github/yuroyami/kitetorrent/extensions/UtPex {

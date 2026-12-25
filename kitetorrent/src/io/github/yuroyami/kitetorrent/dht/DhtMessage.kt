@@ -600,7 +600,7 @@ public sealed class DhtMessage {
          * arguments parses into [Args.Invalid], which carries the error to answer with.
          */
         public fun parse(node: BdecodeNode): DhtMessage? {
-            if (node.type != BdecodeNode.Type.DICT) return null
+            if (node.type != BdecodeNode.Kind.DICT) return null
             val t = node.dictFindString("t")
             if (!t.isValid) return null
             val tid = t.stringBytes()
@@ -694,8 +694,8 @@ public sealed class DhtMessage {
                 return Args.Put(token, ImmutableItem.of(v), cas)
             }
             val salt = when (saltNode.type) {
-                BdecodeNode.Type.NONE -> DhtItems.EMPTY
-                BdecodeNode.Type.STRING -> {
+                BdecodeNode.Kind.NONE -> DhtItems.EMPTY
+                BdecodeNode.Kind.STRING -> {
                     if (saltNode.stringLength() > DhtKeySizes.MAX_SALT_LEN) {
                         return Args.Invalid(ERROR_SALT_TOO_BIG, "salt too big")
                     }
@@ -703,7 +703,7 @@ public sealed class DhtMessage {
                 }
                 else -> return INVALID_ARGUMENTS
             }
-            if (seqNode.type != BdecodeNode.Type.INT) return INVALID_ARGUMENTS
+            if (seqNode.type != BdecodeNode.Kind.INT) return INVALID_ARGUMENTS
             if (seqNode.intValue() < 0) {
                 return Args.Invalid(ERROR_PROTOCOL, "invalid (negative) sequence number")
             }
@@ -789,9 +789,9 @@ public sealed class DhtMessage {
         private fun parseError(node: BdecodeNode, tid: ByteArray): DhtMessage? {
             val e = node.dictFindList("e")
             if (!e.isValid || e.listSize() < 2) return null
-            val code = e.listAt(0).takeIf { it.type == BdecodeNode.Type.INT }?.intValue()
+            val code = e.listAt(0).takeIf { it.type == BdecodeNode.Kind.INT }?.intValue()
                 ?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt() ?: return null
-            val msg = e.listAt(1).takeIf { it.type == BdecodeNode.Type.STRING }?.stringValue() ?: ""
+            val msg = e.listAt(1).takeIf { it.type == BdecodeNode.Kind.STRING }?.stringValue() ?: ""
             return ErrorMessage(tid, code, msg)
         }
 
@@ -804,9 +804,9 @@ public sealed class DhtMessage {
          */
         private fun parseValues(values: BdecodeNode): List<Endpoint> {
             val out = ArrayList<Endpoint>()
-            if (values.type != BdecodeNode.Type.LIST) return out
+            if (values.type != BdecodeNode.Kind.LIST) return out
             val n = values.listSize()
-            if (n == 1 && values.listAt(0).type == BdecodeNode.Type.STRING) {
+            if (n == 1 && values.listAt(0).type == BdecodeNode.Kind.STRING) {
                 val s = values.listAt(0).stringBytes()
                 if (s.size == Endpoint.V6_SIZE) {
                     out.add(Endpoint.decodeV6(s, 0))
@@ -822,7 +822,7 @@ public sealed class DhtMessage {
             }
             for (i in 0 until n) {
                 val item = values.listAt(i)
-                if (item.type != BdecodeNode.Type.STRING) continue
+                if (item.type != BdecodeNode.Kind.STRING) continue
                 val s = item.stringBytes()
                 when (s.size) {
                     Endpoint.V4_SIZE -> out.add(Endpoint.decodeV4(s, 0))

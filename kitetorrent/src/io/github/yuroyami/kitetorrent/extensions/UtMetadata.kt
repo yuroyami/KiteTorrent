@@ -76,7 +76,7 @@ public object UtMetadata {
      * The `msg_type` field, the port of the anonymous `enum class msg_t : uint8_t`
      * in `ut_metadata.cpp`. The integer values are part of the wire format.
      */
-    public enum class Type(public val value: Int) {
+    public enum class Kind(public val value: Int) {
         /** `msg_type` 0: ask a peer for a metadata piece. */
         REQUEST(0),
 
@@ -90,8 +90,8 @@ public object UtMetadata {
         REJECT(2);
 
         public companion object {
-            /** The [Type] for wire value [v], or `null` if it is not one of 0/1/2. */
-            public fun fromValue(v: Int): Type? = when (v) {
+            /** The [Kind] for wire value [v], or `null` if it is not one of 0/1/2. */
+            public fun fromValue(v: Int): Kind? = when (v) {
                 0 -> REQUEST
                 1 -> DATA
                 2 -> REJECT
@@ -103,16 +103,16 @@ public object UtMetadata {
     /**
      * A decoded `ut_metadata` message. [data] is not copied, so nobody may change it any more.
      *
-     * @property type the [Type] (request / data / reject).
+     * @property type the [Kind] (request / data / reject).
      * @property piece the 0-based 16 KiB piece index.
-     * @property totalSize for a [Type.DATA] message, the total metadata length the
+     * @property totalSize for a [Kind.DATA] message, the total metadata length the
      *   sender advertises; `0` / meaningless for request and reject. libtorrent
      *   reads it with `dict_find_int_value("total_size", 0)`.
-     * @property data for a [Type.DATA] message, the raw piece bytes that followed
+     * @property data for a [Kind.DATA] message, the raw piece bytes that followed
      *   the bencode dict; an empty array otherwise.
      */
     public data class Message(
-        val type: Type,
+        val type: Kind,
         val piece: Int,
         val totalSize: Long = 0L,
         val data: ByteArray = EMPTY,
@@ -157,7 +157,7 @@ public object UtMetadata {
      * BEP-9 request format, so it is omitted here. Use [encode] if you need to
      * reproduce that exactly.
      */
-    public fun encodeRequest(piece: Int): ByteArray = encode(Type.REQUEST, piece)
+    public fun encodeRequest(piece: Int): ByteArray = encode(Kind.REQUEST, piece)
 
     /**
      * Encode a `data` message: the bencode dict
@@ -172,28 +172,28 @@ public object UtMetadata {
      * @param pieceData the raw bytes of this piece (≤ [PIECE_SIZE]).
      */
     public fun encodeData(piece: Int, totalSize: Long, pieceData: ByteArray): ByteArray =
-        encode(Type.DATA, piece, totalSize, pieceData)
+        encode(Kind.DATA, piece, totalSize, pieceData)
 
     /**
      * Encode a `reject` (`dont_have`) message:
      * `d8:msg_typei2e5:piecei<n>ee`.
      */
-    public fun encodeReject(piece: Int): ByteArray = encode(Type.REJECT, piece)
+    public fun encodeReject(piece: Int): ByteArray = encode(Kind.REJECT, piece)
 
     /**
      * General encoder. Builds the `{msg_type, piece [, total_size]}` dict and, for
-     * [Type.DATA], appends [pieceData] after it.
+     * [Kind.DATA], appends [pieceData] after it.
      *
      * `total_size` is emitted when [includeTotalSize] is true (always forced on for
-     * [Type.DATA], to match libtorrent and BEP-9). [pieceData] is appended only for
-     * [Type.DATA]; it is ignored for request/reject.
+     * [Kind.DATA], to match libtorrent and BEP-9). [pieceData] is appended only for
+     * [Kind.DATA]; it is ignored for request/reject.
      */
     public fun encode(
-        type: Type,
+        type: Kind,
         piece: Int,
         totalSize: Long = 0L,
         pieceData: ByteArray = ByteArray(0),
-        includeTotalSize: Boolean = (type == Type.DATA),
+        includeTotalSize: Boolean = (type == Kind.DATA),
     ): ByteArray {
         require(piece >= 0) { "metadata piece must not be negative, was $piece" }
         require(totalSize >= 0) { "metadata total size must not be negative, was $totalSize" }
@@ -202,13 +202,13 @@ public object UtMetadata {
         // Insert in canonical key order anyway; Bencode.encode re-sorts regardless.
         dict["msg_type"] = Entry.of(type.value.toLong())
         dict["piece"] = Entry.of(piece.toLong())
-        if (includeTotalSize || type == Type.DATA) {
+        if (includeTotalSize || type == Kind.DATA) {
             dict["total_size"] = Entry.of(totalSize)
         }
 
-        val out = ByteArrayBuilder(64 + if (type == Type.DATA) pieceData.size else 0)
+        val out = ByteArrayBuilder(64 + if (type == Kind.DATA) pieceData.size else 0)
         Bencode.encodeInto(out, dict)
-        if (type == Type.DATA && pieceData.isNotEmpty()) {
+        if (type == Kind.DATA && pieceData.isNotEmpty()) {
             out.append(pieceData)
         }
         return out.toByteArray()
@@ -234,22 +234,22 @@ public object UtMetadata {
      */
     public fun parse(payload: ByteArray, maxMetadataSize: Int = MAX_METADATA_SIZE): Message? {
         val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
-        if (root.type != BdecodeNode.Type.DICT) return null
+        if (root.type != BdecodeNode.Kind.DICT) return null
 
         val typeNode = root.dictFindInt("msg_type")
         val pieceNode = root.dictFindInt("piece")
         if (!typeNode.isValid || !pieceNode.isValid) return null
 
         // compared as Long: narrowing first would turn 2^32 into a valid 0
-        val type = Type.entries.firstOrNull { it.value.toLong() == typeNode.intValue() } ?: return null
+        val type = Kind.entries.firstOrNull { it.value.toLong() == typeNode.intValue() } ?: return null
         val piece = pieceNode.intValue().takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: return null
         var totalSize = root.dictFindIntValue("total_size", 0L)
         if (totalSize !in 0..maxMetadataSize) {
-            if (type == Type.DATA) return null
+            if (type == Kind.DATA) return null
             totalSize = 0 // means nothing on a request or a reject
         }
 
-        val data: ByteArray = if (type == Type.DATA) {
+        val data: ByteArray = if (type == Kind.DATA) {
             // The raw piece bytes follow the bencoded dict.
             val dictLen = root.dataSize()
             if (dictLen < payload.size) payload.copyOfRange(dictLen, payload.size) else ByteArray(0)
@@ -358,11 +358,11 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
     }
 
     /**
-     * Convenience: accept a parsed [UtMetadata.Message]. Only [UtMetadata.Type.DATA]
+     * Convenience: accept a parsed [UtMetadata.Message]. Only [UtMetadata.Kind.DATA]
      * messages contribute; anything else returns `false`.
      */
     public fun addMessage(msg: UtMetadata.Message): Boolean =
-        if (msg.type == UtMetadata.Type.DATA) addPiece(msg.piece, msg.data) else false
+        if (msg.type == UtMetadata.Kind.DATA) addPiece(msg.piece, msg.data) else false
 
     /**
      * The assembled metadata bytes. Only meaningful once [isComplete]; before then

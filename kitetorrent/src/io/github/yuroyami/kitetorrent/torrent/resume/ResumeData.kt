@@ -261,7 +261,7 @@ public object ResumeData {
      * `read_resume_data(bdecode_node const&, ...)`.
      */
     public fun readNode(rd: BdecodeNode): ResumeSnapshot {
-        if (rd.type != BdecodeNode.Type.DICT) throw TorrentException(LibtorrentError.NOT_A_DICTIONARY)
+        if (rd.type != BdecodeNode.Kind.DICT) throw TorrentException(LibtorrentError.NOT_A_DICTIONARY)
 
         if (rd.dictFindStringValue("file-format") != FILE_FORMAT) {
             throw TorrentException(LibtorrentError.INVALID_FILE_TAG)
@@ -315,7 +315,7 @@ public object ResumeData {
         if (nodesNode.isValid) {
             for (i in 0 until nodesNode.listSize()) {
                 val node = nodesNode.listAt(i)
-                if (node.type != BdecodeNode.Type.LIST || node.listSize() < 2) continue
+                if (node.type != BdecodeNode.Kind.LIST || node.listSize() < 2) continue
                 val host = node.listStringValueAt(0)
                 val port = node.listIntValueAt(1)
                 if (host.isNotEmpty() && port in 1..65535) dhtNodes.add(HostPort(host, port.toInt()))
@@ -436,7 +436,7 @@ public object ResumeData {
         if (unfinishedNode.isValid) {
             for (i in 0 until unfinishedNode.listSize()) {
                 val e = unfinishedNode.listAt(i)
-                if (e.type != BdecodeNode.Type.DICT) continue
+                if (e.type != BdecodeNode.Kind.DICT) continue
                 val number = e.dictFindIntValue("piece", -1)
                 if (number !in 0 until (ti?.numPieces ?: FileStorage.MAX_PIECES)) invalid("there is no piece $number")
                 val piece = number.toInt()
@@ -485,7 +485,7 @@ public object ResumeData {
 
     /** The texts in a list, without what is empty or something else. */
     private fun textsOf(list: BdecodeNode): List<String> =
-        if (list.type != BdecodeNode.Type.LIST) emptyList() else List(list.listSize(), list::listStringValueAt).filter { it.isNotEmpty() }
+        if (list.type != BdecodeNode.Kind.LIST) emptyList() else List(list.listSize(), list::listStringValueAt).filter { it.isNotEmpty() }
 
     private fun boolEntry(b: Boolean): Entry = Entry.of(if (b) 1L else 0L)
 

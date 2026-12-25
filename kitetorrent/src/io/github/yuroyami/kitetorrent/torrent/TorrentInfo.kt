@@ -214,15 +214,15 @@ public class TorrentInfo private constructor(
         }
 
         internal fun build(root: BdecodeNode, needsPieceLayers: Boolean): TorrentInfo {
-            if (root.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_IS_NO_DICT)
+            if (root.type != BdecodeNode.Kind.DICT) fail(LibtorrentError.TORRENT_IS_NO_DICT)
             val info = root.dictFindDict("info")
             if (!info.isValid) fail(if (root.dictFind("info").isValid) LibtorrentError.TORRENT_INFO_NO_DICT else LibtorrentError.TORRENT_MISSING_INFO)
 
-            val version = info.dictFind("meta version").let { if (!it.isValid) 1L else if (it.type == BdecodeNode.Type.INT) it.intValue() else -1L }
+            val version = info.dictFind("meta version").let { if (!it.isValid) 1L else if (it.type == BdecodeNode.Kind.INT) it.intValue() else -1L }
             if (version != 1L && version != 2L) fail(LibtorrentError.TORRENT_UNKNOWN_VERSION, "$version")
             val fileTree = info.dictFind("file tree")
             if (version == 1L && fileTree.isValid) fail(LibtorrentError.TORRENT_MISSING_META_VERSION)
-            if (version == 2L && fileTree.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_MISSING_FILE_TREE)
+            if (version == 2L && fileTree.type != BdecodeNode.Kind.DICT) fail(LibtorrentError.TORRENT_MISSING_FILE_TREE)
             val hasV2 = version == 2L
             val hasV1 = !hasV2 || listOf("pieces", "files", "length").any { info.dictFind(it).isValid }
 
@@ -295,11 +295,11 @@ public class TorrentInfo private constructor(
         private fun parsePieceLayers(root: BdecodeNode, storage: FileStorage, needed: Boolean): Map<Sha256Hash, ByteArray> {
             val files = storage.files.indices.filter { needsLayer(storage, it) }.groupBy { storage.files[it].piecesRoot!! }
             val node = root.dictFind("piece layers")
-            if (node.isValid && node.type != BdecodeNode.Type.DICT) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER)
+            if (node.isValid && node.type != BdecodeNode.Kind.DICT) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER)
             val out = HashMap<Sha256Hash, ByteArray>()
             for (i in 0 until if (node.isValid) node.dictSize() else 0) {
                 val (key, value) = node.dictAt(i)
-                val layer = if (value.type == BdecodeNode.Type.STRING) value.stringBytes() else null
+                val layer = if (value.type == BdecodeNode.Kind.STRING) value.stringBytes() else null
                 val file = if (key.size == Sha256Hash.SIZE) Sha256Hash.of(key) else null
                 val owners = files[file]
                 if (file == null || layer == null || owners == null) fail(LibtorrentError.TORRENT_INVALID_PIECE_LAYER, "it belongs to no file")
@@ -322,7 +322,7 @@ public class TorrentInfo private constructor(
             if (announceList.isValid) {
                 for (i in 0 until announceList.listSize()) {
                     val tierNode = announceList.listAt(i)
-                    if (tierNode.type != BdecodeNode.Type.LIST) continue
+                    if (tierNode.type != BdecodeNode.Kind.LIST) continue
                     val tier = ArrayList<String>()
                     for (j in 0 until tierNode.listSize()) {
                         tierNode.listStringValueAt(j).takeIf { it.isNotEmpty() }?.let { tier.add(it) }
@@ -338,8 +338,8 @@ public class TorrentInfo private constructor(
 
         // url-list / web seeds may be a single string or a list of strings
         private fun parseStringOrList(node: BdecodeNode): List<String> = when (node.type) {
-            BdecodeNode.Type.STRING -> listOf(node.stringValue()).frozen()
-            BdecodeNode.Type.LIST -> (0 until node.listSize()).map { node.listStringValueAt(it) }
+            BdecodeNode.Kind.STRING -> listOf(node.stringValue()).frozen()
+            BdecodeNode.Kind.LIST -> (0 until node.listSize()).map { node.listStringValueAt(it) }
                 .filter { it.isNotEmpty() }.frozen()
             else -> emptyList()
         }
@@ -349,7 +349,7 @@ public class TorrentInfo private constructor(
             val out = ArrayList<HostPort>()
             for (i in 0 until node.listSize()) {
                 val pair = node.listAt(i)
-                if (pair.type == BdecodeNode.Type.LIST && pair.listSize() >= 2) {
+                if (pair.type == BdecodeNode.Kind.LIST && pair.listSize() >= 2) {
                     val host = pair.listStringValueAt(0)
                     val port = pair.listIntValueAt(1)
                     if (host.isNotEmpty() && port in 1..65535) out.add(HostPort(host, port.toInt()))
