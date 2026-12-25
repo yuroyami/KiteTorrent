@@ -48,7 +48,7 @@ import kotlin.coroutines.CoroutineContext
  */
 @InternalKiteTorrentApi
 public class NetworkRuntime(context: CoroutineContext) {
-    public val selector: SelectorManager = SelectorManager(context + blockingCalls)
+    public val selector: SelectorManager = newSelector(context + blockingCalls)
 
     /** Each open socket, with how to close it. */
     private val open = MutableStateFlow(emptyMap<ASocket, () -> Unit>())
