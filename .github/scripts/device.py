@@ -13,6 +13,7 @@ First the sample begins a download, then its process ends, and the next one has 
 """
 import argparse
 import contextlib
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 import zipfile
 
 from api import ROOT, java
@@ -33,6 +35,13 @@ DEVICE = "io.github.yuroyami.kitetorrent.device"
 MIN_SDK = "21"
 TOOLCHAIN_MIN_SDK = 24
 MODULES = ("kitetorrent", "kitetorrent-session")
+# Classes of newer Java that ktor's CIO client needs and Android has from API level 24. The Android Gradle plugin adds them
+# to an app with isCoreLibraryDesugaringEnabled, and docs/mobile.md asks for that.
+DESUGARING = "https://dl.google.com/android/maven2/com/android/tools/{0}/2.1.5/{0}-2.1.5.jar"
+DESUGARED = {
+    "desugar_jdk_libs": "d8044befae095781b9a80bf1faa92edc30382d75d437476784c1bf991598a976",
+    "desugar_jdk_libs_configuration": "7bc9051b3a1ec19806311dcb6aa9b9ba7ef9c22caa6f4810da55bde285fb7770",
+}
 # What the tests need and the sample does not have. Nothing of it asks which Android this is.
 FOR_TESTS = re.compile(r"kotlin-test-\d|junit-jupiter-api|junit-platform-commons|opentest4j|apiguardian")
 # What runs the tests there, and stands in for Android
@@ -65,13 +74,36 @@ def compile_kotlin(source, classpath, out):
         "-cp", os.pathsep.join(map(str, classpath)), "-d", out, source)
 
 
-def dex(out, android, environment, inputs, classpath=()):
-    out.mkdir()
+def r8(what, android, out, environment, oldest, inputs, *options):
     listed = out.with_suffix(".txt")
     listed.write_text("\n".join(map(str, inputs)))
-    run(java(), "-cp", newest("build-tools", "[0-9]*") / "lib/d8.jar", "com.android.tools.r8.D8", "--debug", "--min-api", MIN_SDK, "--lib", android,
-        *(arg for one in classpath for arg in ("--classpath", one)), "--output", out, f"@{listed}", env=environment)
+    run(java(), "-cp", newest("build-tools", "[0-9]*") / "lib/d8.jar", f"com.android.tools.r8.{what}", "--debug", "--min-api", oldest, "--lib", android,
+        *options, "--output", out, f"@{listed}", env=environment)
+
+
+def dex(out, android, environment, oldest, inputs, *options, classpath=()):
+    out.mkdir()
+    r8("D8", android, out, environment, oldest, inputs, *options, *(arg for one in classpath for arg in ("--classpath", one)))
     return sorted(out.glob("*.dex"))
+
+
+def desugared(android, environment, oldest):
+    """The newer classes as code for the app, and the options that make other code use them."""
+    jars = []
+    for name, expected in DESUGARED.items():
+        jars.append(OUT / f"{name}.jar")
+        with urllib.request.urlopen(DESUGARING.format(name), timeout=60) as answer:
+            jars[-1].write_bytes(answer.read())
+        if hashlib.sha256(jars[-1].read_bytes()).hexdigest() != expected:
+            sys.exit(f"{DESUGARING.format(name)} is not the file that it was")
+    configuration = OUT / "desugar.json"
+    with zipfile.ZipFile(jars[1]) as jar:
+        configuration.write_bytes(jar.read("META-INF/desugar/d8/desugar.json"))
+    options = ("--desugared-lib", configuration)
+    folder = OUT / "desugared"
+    folder.mkdir()
+    r8("L8", android, folder, environment, oldest, jars, *options)
+    return sorted(folder.glob("*.dex")), options
 
 
 def services(jars, out):
@@ -88,10 +120,10 @@ def services(jars, out):
     return [out / name for name in sorted(found)]
 
 
-def app(package, manifest, android, files, *options):
+def app(package, manifest, android, oldest, files, *options):
     """An app out of a manifest and dex files, not signed yet."""
     tools = newest("build-tools", "[0-9]*")
-    run(tools / "aapt2", "link", "-I", android, "--manifest", manifest, "--min-sdk-version", MIN_SDK, "--target-sdk-version", "37", "-o", package, *options)
+    run(tools / "aapt2", "link", "-I", android, "--manifest", manifest, "--min-sdk-version", oldest, "--target-sdk-version", "37", "-o", package, *options)
     folder = files[0].parent
     run(tools / "aapt", "add", package, *(one.relative_to(folder) for one in files), cwd=folder)
     return package
@@ -127,13 +159,18 @@ def pack(old):
     environment = os.environ | {"JAVA_HOME": str(java().parents[1]), "PATH": f"{java().parent}{os.pathsep}{os.environ['PATH']}"}
     in_app = [one for one in libraries if not FOR_TESTS.search(one.name)]
     only_tests = [one for one in libraries if FOR_TESTS.search(one.name)]
+    # What was made for another version than what it calls does not fit to it.
+    oldest, options = MIN_SDK if old else str(TOOLCHAIN_MIN_SDK), ()
     if old:
+        added, options = desugared(android, environment, oldest)
         manifest = OUT / "AndroidManifest.xml"
         manifest.write_text((ROOT / "samples/android-sample/src/AndroidManifest.xml").read_text().replace("<manifest ", f'<manifest package="{SAMPLE}" ', 1))
         everything = [*sorted(code.rglob("*.class")), *in_app]
-        sample = app(OUT / "sample.apk", manifest, android, dex(OUT / "sample-dex", android, environment, everything) + services(in_app, OUT / "sample-dex"),
-                     "--debug-mode")
-    package = app(OUT / "tests.apk", HERE / "AndroidManifest.xml", android, dex(OUT / "dex", android, environment, [*classes, *only_tests], [code, *in_app]),
+        files = dex(OUT / "sample-dex", android, environment, oldest, everything, *options)
+        files += [one.rename(files[0].with_name(f"classes{n}.dex")) for n, one in enumerate(added, len(files) + 1)]
+        sample = app(OUT / "sample.apk", manifest, android, oldest, files + services(in_app, OUT / "sample-dex"), "--debug-mode")
+    package = app(OUT / "tests.apk", HERE / "AndroidManifest.xml", android, oldest,
+                  dex(OUT / "dex", android, environment, oldest, [*classes, *only_tests], *options, classpath=[code, *in_app]),
                   "-A", OUT / "assets")
 
     # One runs in the process of the other only if both have the same signature.
@@ -143,7 +180,7 @@ def pack(old):
     for apk in (sample, package):
         aligned = OUT / f"signed-{apk.name}"
         run(tools / "zipalign", "-f", "4", apk, aligned)
-        run(tools / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", "--min-sdk-version", MIN_SDK, aligned, env=environment)
+        run(tools / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", "--min-sdk-version", oldest, aligned, env=environment)
         signed.append(aligned)
     return signed
 
@@ -163,10 +200,11 @@ def emulator(level):
     folder = ROOT / "build/avd"
     folder.mkdir(parents=True, exist_ok=True)
     os.environ["ANDROID_AVD_HOME"] = str(folder)
+    os.environ["ANDROID_SERIAL"] = "emulator-5584"  # adb takes this one, even if a phone is connected too
     run(tools / "avdmanager", "create", "avd", "--force", "--name", name, "--package", image, input="no\n")
     with (ROOT / "build/emulator.txt").open("w") as log:
         running = subprocess.Popen([home / "emulator/emulator", "-avd", name, "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-wipe-data", "-memory", "3072",
-                                    "-gpu", "swiftshader_indirect"], stdout=log, stderr=subprocess.STDOUT)
+                                    "-gpu", "swiftshader_indirect", "-port", "5584"], stdout=log, stderr=subprocess.STDOUT)
         try:
             end = time.time() + 600
             while "1" not in subprocess.run([home / "platform-tools/adb", "shell", "getprop", "sys.boot_completed"], text=True, capture_output=True).stdout:

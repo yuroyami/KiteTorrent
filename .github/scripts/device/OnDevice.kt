@@ -152,6 +152,7 @@ class OnDevice : Instrumentation() {
         val only = arguments.getString("only")?.split(',')
         var failed = 0
         val names = context.assets.open("tests.txt").bufferedReader().readLines()
+        for (name in only.orEmpty()) if (names.none { it.endsWith(".$name") }) error("there is no test class $name")
         for (name in names.filter { only == null || it.substringAfterLast('.') in only }) {
             val type = Class.forName(name, false, javaClass.classLoader)
             val methods = generateSequence<Class<*>>(type) { it.superclass }.takeWhile { it != Any::class.java }.flatMap { it.declaredMethods.asSequence() }.toList()
@@ -184,7 +185,7 @@ class OnDevice : Instrumentation() {
         } catch (e: Throwable) {
             e
         }
-        val missing = generateSequence(error) { it.cause }.filterIsInstance<LinkageError>().firstOrNull()
+        val missing = generateSequence(error) { it.cause }.firstOrNull { (it is NoClassDefFoundError || it is NoSuchMethodError) && MISSING_IN_JAVA.containsMatchIn(it.message.orEmpty()) }
         return when {
             error == null -> 0.also { say("Passed $name") }
             // Tests may use what an old Android does not have. The library may not.
@@ -205,6 +206,8 @@ class OnDevice : Instrumentation() {
     private val testClasses by lazy { context.assets.open("test-classes.txt").bufferedReader().readLines().toSet() }
 
     private companion object {
+        /** Android names the class that it has not found, or the one that has no such method, in this way. */
+        val MISSING_IN_JAVA = Regex("(resolution of: |in class )Ljava/")
         const val SAMPLE = "io.github.yuroyami.kitetorrent.device.SampleOnDevice"
     }
 }

@@ -20,7 +20,7 @@ The split follows one hard line: anything that is pure computation lives in the 
 | | At least |
 |---|---|
 | Java, to run it on Kotlin/JVM | 11 |
-| Android, on the device | 5.0 (API level 21), or 7.0 (24) if the Kotlin Toolchain builds the app, see [Android](mobile.md#android) |
+| Android, on the device | 5.0 (API level 21). Below 7.0 (24) your build has to do more, and the Kotlin Toolchain cannot, see [Android](mobile.md#android). |
 | Android, `compileSdk` | nothing, the artifacts do not set one. Tested with 35. |
 | Gradle and the Android Gradle plugin | nothing by themselves. Tested with Gradle 9.8 and the plugin 9.0. |
 | Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5 |

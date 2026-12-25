@@ -6,8 +6,21 @@ The engine opens sockets and files. On a phone the app that contains it needs pe
 
 [samples/android-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/android-sample) is a small app that downloads into its own storage or into a folder that the user has picked, and goes on after a restart. It stops when Android ends its process, because it has no service. Build it with `./kotlin build -m android-sample`.
 
-!!! warning "Android 5 and 6 with the Kotlin Toolchain"
-    The library runs on Android 5.0 (API level 21). But the Kotlin Toolchain 0.15.0 translates each library of an app without looking at the others. On devices below API level 24 the app then fails with a `NoSuchMethodError` for a method such as `Job.cancel$default`. Set `minSdk: 24` there, as the sample does. The Android Gradle plugin does not have this problem.
+!!! warning "Android 5 and 6"
+    Some of what your app needs for these is not on the device, and your build has to add it:
+
+    - ktor's `ktor-client-cio` uses classes of Java 8 that came with Android 7. Without them **the whole app crashes** at the first `https://` tracker or web seed, and nothing can catch that. If the `minSdk` of your app is below 24, switch on [core library desugaring](https://developer.android.com/studio/write/java8-support#library-desugaring):
+
+        ```kotlin
+        android {
+            compileOptions { isCoreLibraryDesugaringEnabled = true }
+        }
+        dependencies {
+            coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+        }
+        ```
+
+    - The Kotlin Toolchain 0.15.0 translates each library of an app without looking at the others. The app then fails with a `NoSuchMethodError` for a method such as `Job.cancel$default`. Set `minSdk: 24` there, as the sample does. The Android Gradle plugin does not have this problem.
 
 ### Permissions
 

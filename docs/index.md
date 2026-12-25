@@ -86,7 +86,7 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
 
 Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.12.0-rc01, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.3.
 
-For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on Kotlin/JVM and Android, `ktor-client-darwin` on iOS.
+For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on Kotlin/JVM and Android, `ktor-client-darwin` on iOS. On Android 5 and 6 it needs [one thing more](mobile.md#android).
 
 !!! warning "No browser engine"
     `:kitetorrent` targets Kotlin/JS, but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser from Kotlin/JS, with the core module alone.

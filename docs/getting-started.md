@@ -47,7 +47,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     }
     ```
 
-The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for Kotlin/JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself.
+The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for Kotlin/JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself. An app for Android 5 or 6 also needs [core library desugaring](mobile.md#android), or it crashes at the first `https://` address.
 
 !!! note "Published to mavenLocal, not Maven Central"
 

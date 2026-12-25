@@ -229,7 +229,7 @@ val engine = KiteTorrentEngine(
 
 | | |
 |---|---|
-| `HttpsClient.default()` | A new client with the ktor engine in your build: `ktor-client-cio` for Kotlin/JVM and Android, or `ktor-client-darwin` for iOS. Add one of them. The engine closes it. |
+| `HttpsClient.default()` | A new client with the ktor engine in your build: `ktor-client-cio` for Kotlin/JVM and Android, or `ktor-client-darwin` for iOS. Add one of them, and for Android 5 and 6 also [core library desugaring](mobile.md#android). The engine closes it. |
 | `HttpsClient.owned(client)` | A client that you have configured. It is for one engine, which closes it. |
 | `HttpsClient.borrowed(client)` | A client that something else uses too, or several engines. It is never closed for you. |
 

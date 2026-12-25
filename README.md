@@ -213,6 +213,8 @@ val torrentBytes = creator.generateBuffer()
 | Kotlin/JVM (Java 11 or later) | yes | yes |
 | Kotlin/JS (IR, browser and Node) | yes | no |
 
+For Android 5 and 6 your app needs core library desugaring, see [docs/mobile.md](docs/mobile.md#android).
+
 The session module has no Kotlin/JS target. Browsers expose no raw TCP or UDP socket, so
 a BitTorrent session cannot run there. The core still compiles for it, so parsing,
 hashing and torrent creation work in the browser.
