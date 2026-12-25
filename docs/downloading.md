@@ -9,16 +9,14 @@ This page covers adding a torrent from a parsed `TorrentInfo`. For magnet links 
 You need three things: a running [`KiteTorrentEngine`](engine-settings.md), a parsed `TorrentInfo`, and a `DiskIo` to store the data.
 
 ```kotlin
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -28,7 +26,7 @@ val disk = FileDiskIo(torrent.storage, "/downloads")
 val session = engine.addTorrent(torrent, disk, resume = null)
 ```
 
-The `httpTracker` argument is there for `https://` trackers. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the ktor dependencies it needs.
+The `https` argument is there for `https://` trackers and web seeds. See [Getting started, Step 2](getting-started.md#step-2-create-the-engine) for the ktor engine it needs.
 
 `addTorrent` returns a `TorrentSession`: the live handle for one torrent. Pass `resume = null` for a fresh download, or a `ResumeSnapshot` to resume an existing one (see [Resuming a download](#resuming-a-download) below).
 

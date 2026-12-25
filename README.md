@@ -36,12 +36,10 @@ Read [Limits](#limits) before you build against it.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +51,7 @@ val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 val engine = KiteTorrentEngine(
     scope,
     // For https:// trackers. The engine speaks http:// and udp:// by itself.
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
     enableUtp = true,
 )
@@ -99,9 +97,6 @@ kotlin {
             // Live engine: sessions, peers, trackers, transports, disk.
             implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
 
-            // Only needed to construct an HttpTracker: the session module depends on
-            // ktor-client-core with `implementation`, so it is not on your classpath.
-            implementation("io.ktor:ktor-client-core:3.6.3")
         }
         jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
         iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.6.3") }
@@ -180,7 +175,7 @@ val engine = KiteTorrentEngine(scope, settings = settings, enableDht = true, ena
 ```
 
 `https://` trackers and web seeds use your ktor client. With a proxy set they are refused,
-unless the client has the same proxy and you pass `httpClientUsesProxy = true`.
+unless the client has the same proxy and you pass `HttpsClient.owned(client, goesThroughProxy = true)`.
 
 ### Read and build torrents without an engine
 

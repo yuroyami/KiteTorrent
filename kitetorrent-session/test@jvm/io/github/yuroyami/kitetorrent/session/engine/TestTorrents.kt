@@ -53,6 +53,7 @@ fun testTorrent(
 fun localSettings(change: SettingsPack.() -> Unit = {}): SettingsPack = SettingsPack().apply {
     setBool(BoolSetting.SSRF_MITIGATION, false)
     setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_DISABLED)
+    setBool(BoolSetting.ENABLE_UPNP, false) // it would ask the network that this runs in
     change()
 }
 

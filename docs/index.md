@@ -4,17 +4,15 @@ A BitTorrent engine written entirely in Kotlin. It is a Kotlin reimplementation 
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val engine = KiteTorrentEngine(
     scope,
     // For https:// trackers. The engine speaks http:// and udp:// by itself.
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -88,7 +86,7 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
 
 Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.12.0-rc01, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.3.
 
-`ktor-client-core` is an `implementation` dependency, so it is not on your compile classpath. To construct an `HttpTracker` you also need `io.ktor:ktor-client-core:3.6.3` plus a client engine of your own: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
+For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS.
 
 !!! warning "No browser engine"
     `:kitetorrent` targets the browser (JS), but `:kitetorrent-session` does not. Browsers have no raw TCP/UDP sockets, so the live engine cannot run there. You can still parse torrents, decode magnets and hash data in the browser with the core module alone.

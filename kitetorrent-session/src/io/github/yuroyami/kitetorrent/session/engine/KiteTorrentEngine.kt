@@ -83,7 +83,6 @@ import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetLink
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
-import io.ktor.client.HttpClient
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -152,6 +151,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * are closed then too. But only [close] also says goodbye to trackers, peers and the router. It
  * returns when nothing of the engine is running any more.
  *
+ * ## Who closes what
+ *
+ *  - The scope is yours. The engine only ever ends its own part of it.
+ *  - The storage of a torrent belongs to the torrent from the moment that it is added, see
+ *    [TorrentAddSpec.storage]. It is closed when the torrent is removed, and with the engine.
+ *  - The client for `https` is closed or not as [HttpsClient] says.
+ *  - Sockets, the bandwidth limits and everything else are the engine's own.
+ *
  * ## Shared state
  *
  * [lifecycle] is held for the length of a start, a close and a change of the network settings.
@@ -171,26 +178,17 @@ class KiteTorrentEngine(
     scope: CoroutineScope,
     val peerId: PeerId = generatePeerId(),
     val listenPort: Int = 6881,
-    httpTracker: HttpTracker? = null,
+    /** For `https` trackers and web seeds, and who closes it. Everything else works without. */
+    https: HttpsClient? = null,
     private val enableDht: Boolean = false,
     private val enableUtp: Boolean = false,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     val settings: SettingsPack = SettingsPack(),
     /**
-     * The ktor client for `https` trackers and web seeds. The one inside [httpTracker] is used when
-     * this is null. Plain `http` needs neither. Port mapping over UPnP runs only when it is set.
-     */
-    private val httpClient: HttpClient? = null,
-    /**
      * The LAN default-gateway IPv4 literal (e.g. `"192.168.1.1"`) for NAT-PMP. KMP common code has
      * no portable route-table query, so the platform supplies it; null disables NAT-PMP.
      */
     private val gateway: String? = null,
-    /**
-     * Your promise that [httpClient] goes through a proxy of its own. An engine with a proxy, or in
-     * anonymous mode, refuses `https` without it, because it cannot see where the client connects.
-     */
-    httpClientUsesProxy: Boolean = false,
 ) {
     @Volatile
     private var phase = EnginePhase.NEW
@@ -203,10 +201,10 @@ class KiteTorrentEngine(
     /** What [bringUp] began, apart from the torrents. */
     private var services: CoroutineScope? = null
 
-    val network = NetworkRuntime(work.coroutineContext)
+    internal val network = NetworkRuntime(work.coroutineContext)
 
     /** The session-wide bandwidth scheduler (the live `bandwidth_manager` wiring). */
-    val rateLimiter = RateLimiter(work)
+    internal val rateLimiter = RateLimiter(work)
 
     private val connections = ConnectionBudget(settings.getInt(IntSetting.CONNECTIONS_LIMIT))
     private val halfOpen = Semaphore(EngineLinks.MAX_HALF_OPEN)
@@ -362,15 +360,14 @@ class KiteTorrentEngine(
     private val keySecret = ByteArray(20).also(SystemRandom::nextBytes)
 
     private val fetcher = HttpFetcher(
-        client = httpClient ?: httpTracker?.client,
+        client = https?.client,
         network = network,
-        clientUsesProxy = if (httpClient != null) httpClientUsesProxy else httpTracker?.clientUsesProxy == true,
+        clientUsesProxy = https?.goesThroughProxy == true,
         userAgent = ::userAgent,
         rules = settings::urlRules,
     )
     private val httpTracker: HttpTracker =
-        (httpTracker ?: HttpTracker(httpClient, clientUsesProxy = httpClientUsesProxy))
-            .through(network, ::userAgent, settings::urlRules)
+        HttpTracker(https?.client, clientUsesProxy = https?.goesThroughProxy == true).through(network, ::userAgent, settings::urlRules)
 
     /** Requests to the router. It is on this network by nature, and [Upnp] checks where it is. */
     private val gatewayFetcher = HttpFetcher(client = null, network = network) { UrlRules(publicOnly = false) }
@@ -385,6 +382,8 @@ class KiteTorrentEngine(
         private set
 
     init {
+        // When the last coroutine is over, which is the end of a close and also of the scope.
+        https?.take()?.let { if (it.isOwned) job.invokeOnCompletion { _ -> it.client.close() } }
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         // The proxy is set up in [start]. Whatever is asked for before that may not go around it.
@@ -1688,7 +1687,7 @@ class KiteTorrentEngine(
     // --- NAT traversal: UPnP + NAT-PMP (session_impl start_natpmp/start_upnp) -------
 
     /**
-     * Map the listen port on the gateway via UPnP (when an [httpClient] is available) and NAT-PMP
+     * Map the listen port on the gateway via UPnP and NAT-PMP
      * (when a [gateway] literal was supplied), and do it again at half the lease, so that the
      * mappings never lapse. Best-effort: a gateway that does not play along changes nothing.
      */
@@ -1710,7 +1709,7 @@ class KiteTorrentEngine(
         }
     }
 
-    private fun wantsUpnp(): Boolean = settings.getBool(BoolSetting.ENABLE_UPNP) && httpClient != null
+    private fun wantsUpnp(): Boolean = settings.getBool(BoolSetting.ENABLE_UPNP)
 
     private fun natPmpGateway(): String? = gateway?.takeIf { settings.getBool(BoolSetting.ENABLE_NATPMP) }
 

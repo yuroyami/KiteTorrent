@@ -49,8 +49,8 @@ class FailureReportsTest {
 
     private fun engine(scope: CoroutineScope, dht: Boolean = false, client: HttpClient? = null, change: SettingsPack.() -> Unit = {}) =
         KiteTorrentEngine(
-            scope, listenPort = 0, enableDht = dht, httpClient = client,
-            settings = localSettings { setBool(BoolSetting.ENABLE_UPNP, false); change() },
+            scope, listenPort = 0, enableDht = dht, https = client?.let { HttpsClient.borrowed(it) },
+            settings = localSettings(change),
         )
 
     /** Fails unless exactly one thing went wrong. */

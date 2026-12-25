@@ -51,12 +51,14 @@ import kotlinx.coroutines.withTimeout
 private const val BLOCK = 16 * 1024
 private const val MIB = 1024 * 1024
 
+private suspend fun idleEngine(scope: CoroutineScope) = KiteTorrentEngine(scope, listenPort = 0, settings = local()).also { it.start() }
+
 /** What a torrent does all by itself, without any peers. */
 internal fun sessionBenchmarks(): List<Benchmark> = listOf(100, 10_000, 100_000).flatMap { files ->
     fun session(): TorrentSession {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         val torrent = zeros(files, pieces = maxOf(10_000, files))
-        return TorrentSession(torrent, NoDisk(torrent), NetworkRuntime(scope.coroutineContext), scope, listenPort = 0)
+        return runBlocking { idleEngine(scope).addTorrent(torrent, NoDisk(torrent)) }
     }
     listOf(
         Benchmark("session/one-file-priority/files=$files") {
@@ -170,13 +172,13 @@ private fun memory(files: Int) = Scenario("memory/session/files=$files") {
         return ManagementFactory.getMemoryMXBean().heapMemoryUsage.used
     }
     val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    val network = NetworkRuntime(scope.coroutineContext)
+    val engine = runBlocking { idleEngine(scope) }
     val before = used()
     val torrent = zeros(files, pieces = 100_000)
-    val session = TorrentSession(torrent, NoDisk(torrent), network, scope, listenPort = 0)
+    val session = runBlocking { engine.addTorrent(torrent, NoDisk(torrent)) }
     val kept = used() - before
     check(!session.have.allSet()) // so that it is still there
-    session.cancel()
+    scope.cancel()
     listOf(Measurement.of("memory/session/files=$files", listOf(0.0), kept.toDouble()))
 }
 

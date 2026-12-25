@@ -13,8 +13,6 @@ import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -39,7 +37,7 @@ class FailureKindsTest {
     private fun engine(scope: CoroutineScope, dht: Boolean = false, change: SettingsPack.() -> Unit = {}) =
         KiteTorrentEngine(
             scope, listenPort = 0, enableDht = dht,
-            settings = localSettings { setBool(BoolSetting.ENABLE_UPNP, false); change() },
+            settings = localSettings { change() },
         )
 
     /** A port on which nobody answers a SYN, because its queue is full. */
@@ -204,13 +202,11 @@ class FailureKindsTest {
 
     @Test
     fun aRouterThatIsSilentIsAskedAgainWithinTheLease() = engineTest { scope ->
-        val settings = localSettings { setInt(IntSetting.UPNP_LEASE_DURATION, 2) }
-        HttpClient(CIO).use { client ->
-            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = settings, httpClient = client)
-            engine.minLeaseRefreshMs = 100
-            engine.start()
-            until("two failures", 20_000) { (engine.failures.value[Area.PORT_MAPPING]?.count ?: 0) >= 2 }
-            engine.close()
-        }
+        val settings = localSettings { setInt(IntSetting.UPNP_LEASE_DURATION, 2); setBool(BoolSetting.ENABLE_UPNP, true) }
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = settings)
+        engine.minLeaseRefreshMs = 100
+        engine.start()
+        until("two failures", 20_000) { (engine.failures.value[Area.PORT_MAPPING]?.count ?: 0) >= 2 }
+        engine.close()
     }
 }

@@ -157,17 +157,15 @@ After parsing, `TorrentInfo` tells you what you got: `isV1`, `isV2`, `isHybrid`,
 Once a torrent's data is on disk, the engine seeds it like any other torrent. There is no separate "seed" call: you add the torrent, get the session to verify what is already there, and it moves to the `SEEDING` state once it holds every piece.
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -217,16 +215,13 @@ All of this is driven by `SettingsPack`. To change the cadence or slot count glo
 ```kotlin
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.IntSetting
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val settings = SettingsPack()
 settings.setInt(IntSetting.UNCHOKE_SLOTS_LIMIT, 8)
 settings.setInt(IntSetting.UNCHOKE_INTERVAL, 10)   // seconds between rounds
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     settings = settings,
 )
 ```
@@ -266,7 +261,7 @@ val creator = CreateTorrent.Builder("dataset.bin", pieceLength = 1 shl 20)
     .addTracker("udp://tracker.example.org:1337/announce")
 ```
 
-The URLs survive parsing: `TorrentInfo.parse(...).webSeeds` returns the list back. On the download side, the session treats each web seed as a "GetRight" style HTTP source. It fetches the byte ranges that cover the pieces it needs, next to what the peers send, and checks every piece against its hash. The engine does this by itself for `http://` URLs. For `https://` ones, pass it an `httpClient`. For a torrent with several files, the URL is the folder that holds the torrent's own folder, as in BEP 19: with `https://cdn.example.org/files/` and a torrent named `album`, a file is fetched from `https://cdn.example.org/files/album/track.flac`.
+The URLs survive parsing: `TorrentInfo.parse(...).webSeeds` returns the list back. On the download side, the session treats each web seed as a "GetRight" style HTTP source. It fetches the byte ranges that cover the pieces it needs, next to what the peers send, and checks every piece against its hash. The engine does this by itself for `http://` URLs. For `https://` ones, pass it an `HttpsClient`. For a torrent with several files, the URL is the folder that holds the torrent's own folder, as in BEP 19: with `https://cdn.example.org/files/` and a torrent named `album`, a file is fetched from `https://cdn.example.org/files/album/track.flac`.
 
 A server has to support range requests. If it sends anything but the bytes that were asked for, the answer is thrown away and a `UrlSeedAlert` says so. BEP 17 seeds (`httpseeds`) are kept in the metadata and not used.
 
@@ -281,11 +276,9 @@ Build a torrent from a file, write the `.torrent` out, then seed the same data:
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.crypto.Hasher
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) {
     val pieceLength = 256 * 1024
@@ -308,7 +301,7 @@ suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) 
     // 2. seed the data the torrent describes
     val engine = KiteTorrentEngine(
         scope,
-        httpTracker = HttpTracker(HttpClient(CIO)),
+        https = HttpsClient.default(),
         enableDht = true,
     )
     engine.start()

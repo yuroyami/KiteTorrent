@@ -56,17 +56,15 @@ Bencoding, SHA-1/256/512, ed25519, the piece picker, DHT routing tables, the wir
 Add this when you actually want to download or seed. It depends on the core (transitively, via `api`) plus coroutines, `ktor-network`, and `kotlinx-io`. You drive it from a `CoroutineScope`:
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -88,7 +86,7 @@ scope.launch {
 
 The session module covers the engine, the per-torrent session, peer connections, HTTP and UDP trackers, a live DHT node, µTP (BEP-29), UPnP, and NAT-PMP. It targets Android, iOS, and the JVM.
 
-`https://` trackers and web seeds need a ktor client, which you supply inside an `HttpTracker` or as `httpClient`. `ktor-client-core` is an `implementation` dependency of the session module rather than an `api` one, so add it yourself. See [Getting started](getting-started.md) for the dependency set.
+`https://` trackers and web seeds need a ktor client engine in your build. See [Getting started](getting-started.md) for the dependency set.
 
 ## Disk I/O
 

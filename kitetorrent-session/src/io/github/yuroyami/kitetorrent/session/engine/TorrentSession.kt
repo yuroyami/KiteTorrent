@@ -237,7 +237,7 @@ enum class TorrentState {
  */
 class TorrentSession internal constructor(
     val torrent: TorrentInfo,
-    val disk: DiskIo,
+    internal val disk: DiskIo,
     private val network: NetworkRuntime,
     scope: CoroutineScope,
     peerId: PeerId = generatePeerId(),
@@ -1374,6 +1374,39 @@ class TorrentSession internal constructor(
     internal suspend fun whileActive(block: suspend () -> Unit) {
         val scope = activity ?: return
         joinOrCancel(scope.launch { block() })
+    }
+
+    // --- files --------------------------------------------------------------------
+
+    /**
+     * Move all files of the torrent to the directory [newSavePath], while it goes on. Either all are moved
+     * or, if this throws, none. It replaces nothing that is there already. See [DiskIo.move].
+     *
+     * @throws TorrentRemovedException if the torrent is closed.
+     */
+    suspend fun moveStorage(newSavePath: String) = withStorage {
+        disk.move(newSavePath)
+        lock.withLock { labels = labels.first to newSavePath }
+    }
+
+    /**
+     * Give the file at [fileIndex] the path [newName], below the directory of the storage. It replaces
+     * nothing that is there already. Resume data has the new name. See [DiskIo.rename].
+     *
+     * @throws TorrentRemovedException if the torrent is closed.
+     */
+    suspend fun renameFile(fileIndex: Int, newName: String) {
+        require(fileIndex in 0 until torrent.numFiles) { "file index $fileIndex out of range" }
+        withStorage { disk.rename(fileIndex, newName) }
+    }
+
+    /** The files that have another path than in the torrent. */
+    suspend fun renamedFiles(): Map<Int, String> = withStorage { disk.renamedFiles() }
+
+    /** Run [block] to its end, and before the storage is closed. */
+    private suspend fun <T> withStorage(block: suspend () -> T): T = priorityChanges.withLock {
+        requireOpen()
+        withContext(NonCancellable) { block() }
     }
 
     // --- priorities ---------------------------------------------------------------

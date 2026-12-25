@@ -56,18 +56,12 @@ internal class HttpAnswer(
  *   Without it, `https` is refused whenever the engine has to use one.
  */
 internal class HttpFetcher(
-    client: HttpClient?,
+    private val client: HttpClient?,
     private val network: NetworkRuntime?,
     private val clientUsesProxy: Boolean = false,
     private val userAgent: () -> String = { "" },
     private val rules: () -> UrlRules,
 ) {
-    // Redirects are followed here, so that each one is checked, and a bad status is an answer.
-    private val client = client?.config {
-        followRedirects = false
-        expectSuccess = false
-    }
-
     /**
      * Ask for [url] and return the answer, whatever its status is.
      *
@@ -130,7 +124,13 @@ internal class HttpFetcher(
         // Behind a proxy the name must not be looked up here. That would tell the resolver.
         val allow = rules.allow
         if (allow != null && !clientUsesProxy && !allow(lookUp(url.host))) throw Destinations.blocked(url.host)
-        return overClient(client, url, maxBytes, headers, body, idleTimeoutMs)
+        // Redirects are followed here, so that each one is checked, and a bad status is an answer.
+        val own = client.config {
+            followRedirects = false
+            expectSuccess = false
+        }
+        // It shares the connections, and as long as it is open those of [client] cannot be closed.
+        return own.use { overClient(it, url, maxBytes, headers, body, idleTimeoutMs) }
     }
 
     private suspend fun overClient(

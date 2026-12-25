@@ -60,19 +60,17 @@ The convenience overload discovers peers itself:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.EngineException
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -109,7 +107,7 @@ scope.launch {
 `addMagnet` throws an `EngineException` when it does not work out. Its `reason` is `NO_PEERS` when neither the trackers nor the DHT know anyone, and `NO_METADATA` when no peer would serve the metadata. Its `failures` say what went wrong on the way, such as an `https://` tracker without a client. Up to eight peers are asked at the same time, and it gives up after five minutes. The session behaves exactly like one created from a `.torrent`: see [Downloading](downloading.md) for progress, piece verification, and resume data.
 
 !!! note "HTTPS trackers need a client"
-    `udp://` and `http://` trackers and the DHT work without one. For `https://` trackers, pass `httpTracker = HttpTracker(HttpClient(CIO))` as shown above, or just `httpClient = HttpClient(CIO)`. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. Ktor version 3.6.3.
+    `udp://` and `http://` trackers and the DHT work without one. For `https://` trackers, pass `https = HttpsClient.default()` as shown above, and add a ktor client engine to your build. See [Getting started](getting-started.md).
 
 !!! tip "Inside the factory"
     The `torrent` passed to your factory is the fully parsed `TorrentInfo` reconstructed from the fetched metadata. You can read `torrent.name`, `torrent.files`, and `torrent.totalSize` to decide the save path or set per-file priorities before returning the `DiskIo`.
@@ -167,7 +165,7 @@ Enable the DHT on the engine, then bootstrap it into the network before adding t
 ```kotlin
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -213,20 +211,18 @@ A complete magnet download, from URI to verified pieces, using the DHT for disco
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.EngineException
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 suspend fun fetch(scope: CoroutineScope, uri: String, saveDir: String) {
     val engine = KiteTorrentEngine(
         scope,
-        httpTracker = HttpTracker(HttpClient(CIO)),
+        https = HttpsClient.default(),
         enableDht = true,
     )
     engine.start()

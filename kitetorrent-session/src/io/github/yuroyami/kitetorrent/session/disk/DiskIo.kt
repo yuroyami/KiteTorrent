@@ -24,6 +24,9 @@ data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
  * Implementations live per-platform (a kotlinx-io-backed one for JVM/Android/native);
  * this interface keeps the engine itself storage-agnostic, exactly as libtorrent's
  * does, which is what makes an in-memory test double trivial.
+ *
+ * A torrent owns its storage from the moment that it is added, and closes it once when it is removed.
+ * To move or rename files, ask the torrent and not the storage.
  */
 interface DiskIo {
 

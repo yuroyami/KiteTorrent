@@ -9,18 +9,16 @@ Short, working solutions to common KiteTorrent tasks. Each snippet is copy-paste
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -47,7 +45,7 @@ scope.launch {
 
 `PieceVerified` comes after a piece passes its hash check and lands on disk. `events` ends when the torrent is closed. `progress()` returns a `Float` from `0f` to `1f`, counting verified pieces over the torrent's total piece count.
 
-The `httpTracker` argument is there for `https://` trackers. [Getting started, Step 2](getting-started.md#step-2-create-the-engine) lists the ktor dependencies `HttpTracker` needs.
+The `https` argument is there for `https://` trackers and web seeds. [Getting started, Step 2](getting-started.md#step-2-create-the-engine) lists the ktor engine it needs.
 
 ## Magnet to a folder
 

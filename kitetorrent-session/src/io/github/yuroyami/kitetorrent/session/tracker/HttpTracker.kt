@@ -22,6 +22,8 @@ import io.ktor.client.HttpClient
  * client and the settings it is given, so an application needs this class only to talk to a
  * tracker without an engine.
  *
+ * It closes nothing: [client] and [network] stay yours.
+ *
  * @param client does the `https` requests, and the `http` ones when there is no [network]. The
  *   application picks its engine, such as CIO on the JVM and Darwin on iOS.
  * @param network when set, `http` requests use it and so go through its proxy.

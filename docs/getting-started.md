@@ -47,7 +47,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     }
     ```
 
-The ktor lines are there because HTTP and HTTPS tracker announces need an `HttpTracker`. Its constructor takes a ktor `HttpClient`. The session artifact declares ktor as `implementation`, not `api`, so `HttpClient` is not on your compile classpath unless you add it. `ktor-client-cio` is the engine for JVM and Android. Use `ktor-client-darwin` on iOS. Step 2 shows what happens if you skip this.
+The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for the JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself.
 
 !!! note "Published to mavenLocal, not Maven Central"
 
@@ -74,17 +74,15 @@ To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 
 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 engine.start()
@@ -94,11 +92,11 @@ engine.start()
 
 !!! note "What the ktor client is for"
 
-    The engine speaks `udp://` and `http://` by itself. `https://` trackers and web seeds need the ktor client inside the `HttpTracker`, because the library has no TLS of its own. Without one, each `https://` announce raises a `TrackerErrorAlert` that says so.
+    The engine speaks `udp://` and `http://` by itself. `https://` trackers and web seeds need `https`, because the library has no TLS of its own. Without one, each `https://` announce raises a `TrackerErrorAlert` that says so.
 
 !!! note "The scope is the engine's lifetime"
 
-    Everything the engine does runs in the scope you pass. `engine.close()` ends it: it says goodbye to the trackers and the router, closes the torrents and their storage, and returns when nothing is running any more. Cancelling the scope closes the sockets and the storage too, but without the goodbyes. There is no hidden global state.
+    Everything the engine does runs in the scope you pass. `engine.close()` ends it: it says goodbye to the trackers and the router, closes the torrents and their storage, and returns when nothing is running any more. Cancelling the scope closes the sockets and the storage too, but without the goodbyes. Both close a client from `HttpsClient.default()` or `HttpsClient.owned(...)`, and neither closes a borrowed one or the scope itself. There is no hidden global state.
 
 The constructor has more knobs (`listenPort`, `enableUtp`, a `SettingsPack`, proxies). The arguments above are all you need to start. See [Engine settings](engine-settings.md) for the rest.
 

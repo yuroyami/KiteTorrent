@@ -8,22 +8,20 @@ KiteTorrent has two kinds of configuration, and the split matters:
 
 | Kind | Set where | Examples |
 |---|---|---|
-| **Engine-level** | `KiteTorrentEngine(...)` constructor or direct setters | `listenPort`, `enableDht`, `enableUtp`, `httpTracker`, rate limits, connection cap |
+| **Engine-level** | `KiteTorrentEngine(...)` constructor or direct setters | `listenPort`, `enableDht`, `enableUtp`, `https`, rate limits, connection cap |
 | **`SettingsPack`** | a `SettingsPack` passed at construction or applied later | `piece_timeout`, `request_queue_time`, `strict_end_game_mode`, `connections_limit` |
 
-`SettingsPack` holds the protocol and scheduler knobs. The engine reads its values, and falls back to libtorrent's defaults when a key is unset. Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `httpTracker`, `enableDht`, `enableUtp`, `timeSource`, `httpClient` and `gateway`. Those are engine wiring, not settings.
+`SettingsPack` holds the protocol and scheduler knobs. The engine reads its values, and falls back to libtorrent's defaults when a key is unset. Some constructor parameters are not in `SettingsPack` at all: `peerId`, `listenPort`, `https`, `enableDht`, `enableUtp`, `timeSource` and `gateway`. Those are engine wiring, not settings.
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val engine = KiteTorrentEngine(
     scope        = scope,
     listenPort   = 6881,
-    httpTracker  = HttpTracker(HttpClient(CIO)),
+    https  = HttpsClient.default(),
     enableDht    = true,
     enableUtp    = true,
     settings     = SettingsPack(),   // libtorrent defaults
@@ -38,14 +36,12 @@ engine.start()
 | `scope` | required | The `CoroutineScope` every engine coroutine runs in. |
 | `peerId` | random | The 20-byte peer ID advertised in handshakes. |
 | `listenPort` | `6881` | Requested TCP/UDP listen port. The actual port lands in `boundListenPort`. |
-| `httpTracker` | `null` | An `HttpTracker` to use instead of the built-in one. Left null, `http://` trackers work and `https://` ones need `httpClient` (see [Trackers](#trackers)). |
+| `https` | `null` | An `HttpsClient` for `https://` trackers and web seeds (see [Trackers](#trackers)). Everything else works without. |
 | `enableDht` | `false` | Brings up the live DHT node. |
 | `enableUtp` | `false` | Enables the uTP transport (BEP-29). |
 | `timeSource` | `TimeSource.Monotonic` | Measures elapsed time for DHT and tracker expiry. Only tests need to pass one. |
 | `settings` | `SettingsPack()` | The settings pack the engine reads live. |
-| `httpClient` | `null` | ktor client for `https://` trackers and web seeds. The one in `httpTracker` is used when this is null. UPnP runs only when this is set. |
 | `gateway` | `null` | LAN default-gateway IPv4 literal for NAT-PMP. Null disables NAT-PMP. |
-| `httpClientUsesProxy` | `false` | Your promise that `httpClient` has a proxy of its own (see [Proxies](#proxies)). |
 
 !!! note
     The session engine lives in `:kitetorrent-session`. It targets Android, iOS, and the JVM. There is no JS target: browsers have no raw TCP/UDP sockets, so a live engine cannot run there. The pure `:kitetorrent` core (which is where `SettingsPack` is defined) does compile for JS, so you can build and inspect a settings pack anywhere.
@@ -216,24 +212,44 @@ The restored nodes are not trusted until they answer. The next lookup asks them 
 
 The engine announces over both tracker transports:
 
-- **HTTP/HTTPS** trackers via `HttpTracker`, which you pass to the constructor.
+- **HTTP/HTTPS** trackers. `https://` needs the `https` parameter of the constructor.
 - **UDP** trackers via `UdpTracker` (BEP-15), which the engine builds itself.
 
 The engine speaks `udp://` and plain `http://` by itself. An `https://` tracker needs a ktor client, because the library has no TLS of its own. Without one, each `https://` announce fails with a `TrackerErrorAlert` that says so.
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val engine = KiteTorrentEngine(
     scope,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht = true,
 )
 ```
 
-`HttpTracker(client)` takes the ktor `HttpClient` from you, so the platform engine is your choice: `ktor-client-cio` on JVM and Android, `ktor-client-darwin` on iOS. The session module depends on `ktor-client-core` as `implementation` rather than `api`, so add `io.ktor:ktor-client-core` and a client engine to your own build (Ktor 3.6.3). `maxResponseBytes` bounds a tracker reply body at 2 MiB by default. A larger one is given up on, not read to the end.
+`HttpsClient` says which client that is, and who closes it:
+
+| | |
+|---|---|
+| `HttpsClient.default()` | A new client with the ktor engine in your build: `ktor-client-cio` for the JVM and Android, or `ktor-client-darwin` for iOS. Add one of them. The engine closes it. |
+| `HttpsClient.owned(client)` | A client that you have configured. It is for one engine, which closes it. |
+| `HttpsClient.borrowed(client)` | A client that something else uses too, or several engines. It is never closed for you. |
+
+To make a client yourself, also add `io.ktor:ktor-client-core`, because the session module does not pass it on. With a borrowed client, close it after the engine:
+
+```kotlin
+val client = HttpClient(CIO)
+try {
+    val engine = KiteTorrentEngine(scope, https = HttpsClient.borrowed(client))
+    engine.start()
+    try {
+        // ...
+    } finally {
+        engine.close()
+    }
+} finally {
+    client.close()
+}
+```
 
 Trackers are tried as BEP 12 describes. The trackers of a tier are asked in order until one answers, and that one is asked first from then on. Every tier is announced to. A tracker that fails is left alone for a while that grows with each failure, and each failure raises a `TrackerErrorAlert` with the cause.
 
@@ -321,7 +337,7 @@ A configured proxy is never gone around:
 
 - With SOCKS5, UDP goes through the proxy's relay: uTP, the DHT and UDP trackers. If the relay cannot be opened or breaks, UDP stops until it is back. The engine keeps trying.
 - SOCKS4 and HTTP CONNECT cannot carry UDP, so uTP, the DHT and UDP trackers do not work with them.
-- `https://` goes through your ktor client, and the engine cannot see where that connects. So with a proxy set, `https://` trackers and web seeds are refused unless you give the client the same proxy and say so with `httpClientUsesProxy = true` on the engine, or `clientUsesProxy = true` on an `HttpTracker` of your own.
+- `https://` goes through your ktor client, and the engine cannot see where that connects. So with a proxy set, `https://` trackers and web seeds are refused unless you give the client the same proxy and say so with `HttpsClient.owned(client, goesThroughProxy = true)`.
 
 `engine.proxyError` says why UDP does not work, and is null when it does. A `UdpErrorAlert` reports it too.
 
@@ -364,14 +380,13 @@ To accept inbound connections behind a home router, the listen port needs to be 
 - **UPnP**: `io.github.yuroyami.kitetorrent.session.net.Upnp`
 - **NAT-PMP**: `io.github.yuroyami.kitetorrent.session.net.NatPmp`
 
-Both are gated on settings (`enable_upnp`, `enable_natpmp`) and on constructor wiring. UPnP runs only when you pass an `httpClient`. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
+Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway`; null disables NAT-PMP.
 
 ```kotlin
 val engine = KiteTorrentEngine(
     scope       = scope,
     listenPort  = 6881,
-    httpTracker = HttpTracker(HttpClient(CIO)),
-    httpClient  = HttpClient(CIO),   // UPnP is skipped without this
+    https = HttpsClient.default(),
     gateway     = "192.168.1.1",     // NAT-PMP is skipped without this
 )
 ```
@@ -418,13 +433,11 @@ It applies to new connections. Do not add rules to a filter that is in use; make
 A fully configured engine, start to finish:
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 
 val settings = SettingsPack().apply {
     setInt(IntSetting.CONNECTIONS_LIMIT, 200)
@@ -436,7 +449,7 @@ val settings = SettingsPack().apply {
 val engine = KiteTorrentEngine(
     scope       = scope,
     listenPort  = 6881,
-    httpTracker = HttpTracker(HttpClient(CIO)),
+    https = HttpsClient.default(),
     enableDht   = true,
     enableUtp   = true,
     gateway     = "192.168.1.1",
