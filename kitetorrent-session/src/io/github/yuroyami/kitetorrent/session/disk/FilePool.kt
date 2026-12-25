@@ -3,10 +3,9 @@
 
 package io.github.yuroyami.kitetorrent.session.disk
 
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * The open files of one torrent, at most [maxOpen] of them. When another one is needed, the one
@@ -51,7 +50,7 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
     private suspend fun <T> with(entry: Entry, block: Entry.() -> T): T = try {
         entry.lock.withLock { entry.block() }
     } finally {
-        withContext(NonCancellable) { lock.withLock { entry.users-- } }
+        nonCancellable { lock.withLock { entry.users-- } }
     }
 
     private fun makeRoomLocked() {

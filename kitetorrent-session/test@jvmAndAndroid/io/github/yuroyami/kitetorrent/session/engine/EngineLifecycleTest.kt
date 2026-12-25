@@ -338,7 +338,7 @@ class EngineLifecycleTest {
                 assertEquals(0, session.numPeers(), stage)
                 for (socket in sockets) {
                     socket.soTimeout = 5_000
-                    runCatching { while (socket.getInputStream().read() >= 0) Unit }
+                    runCatching { while (socket.getInputStream().read() >= 0) continue }
                         .onFailure { assertTrue(it !is java.net.SocketTimeoutException, "still connected at $stage") }
                 }
                 delay(100)

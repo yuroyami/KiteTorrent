@@ -9,6 +9,8 @@ import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.peer.WebSeed
+import io.github.yuroyami.kitetorrent.settings.IntSetting
+import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
@@ -36,6 +38,26 @@ class WebSeedDownloadTest {
             until("the download") { session.isSeeding() }
             assertContentEquals(data, disk.snapshot().copyOf(data.size))
             assertTrue(origin.requests.all { it.path == "/dir/t.bin" })
+            engine.close()
+        }
+    }
+
+    @Test
+    fun moreSeedsThanConnectionsShareThemAndKeepTheOrder() = engineTest { scope ->
+        val large = ScriptedPeer.data(4 * 1024 * 1024)
+        HttpOrigin { request -> Thread.sleep(20); HttpOrigin.range(request, large) }.use { origin ->
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 2) })
+            engine.start()
+            val torrent = testTorrent(large, webSeeds = List(6) { "http://127.0.0.1:${origin.port}/$it.bin" }, pieceLength = 64 * 1024)
+            val session = engine.addTorrent(TorrentAddSpec(torrent, { InMemoryDiskIo(it.storage) }, options = TorrentRuntimeOptions(sequentialDownload = true)))
+            until("the download") { session.isSeeding() }
+            val requests = origin.requests.toList()
+            val each = requests.groupingBy { it.path }.eachCount()
+            assertTrue(each.size == 6 && each.values.max() - each.values.min() <= 3, "$each")
+            // Whoever waits holds no block back, so at most the two that ask at the same time are out of order.
+            val starts = requests.map { it.headers.getValue("range").substringAfter('=').substringBefore('-').toLong() }
+            val run = 4L * 64 * 1024
+            for (i in 1 until starts.size) assertTrue(starts[i] > starts[i - 1] - run, "$starts")
             engine.close()
         }
     }

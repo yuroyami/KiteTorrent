@@ -12,6 +12,8 @@ repositories:
     resolve: false
 
 settings:
+  kotlin:
+    allWarningsAsErrors: true
   publishing:
     enabled: true
     group: io.github.yuroyami

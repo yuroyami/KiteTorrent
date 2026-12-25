@@ -17,7 +17,6 @@ import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
@@ -27,9 +26,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * How much strangers can make a [UtpSocketManager] keep. A SYN costs its sender nothing, and the
@@ -161,7 +160,11 @@ public class UtpSocketManager(
             try {
                 while (true) {
                     val packet = socket.receive()
-                    if (isUtp(packet.data)) dispatch(packet) else if (hasOtherReader) otherInbox.trySend(packet)
+                    if (isUtp(packet.data)) {
+                        dispatch(packet)
+                    } else if (hasOtherReader) {
+                        val _ = otherInbox.trySend(packet)
+                    }
                 }
             } catch (e: Exception) {
                 ensureActive() // otherwise the socket was closed
@@ -178,21 +181,25 @@ public class UtpSocketManager(
         var stream: UtpStream? = null
         var route: Route? = null
         try {
-            lock.withLock {
+            val new = lock.withLock {
                 var id: Int
+                var free: Route
                 do {
                     id = SystemRandom.nextInt(0x10000)
-                    route = Route(address, port, (id - 1) and 0xFFFF)
-                } while (route in streams)
-                stream = UtpStream(socket, address, port, work, nowMicros = clock, connectionId = id)
-                streams[route!!] = stream!!
+                    free = Route(address, port, (id - 1) and 0xFFFF)
+                } while (free in streams)
+                UtpStream(socket, address, port, work, nowMicros = clock, connectionId = id).also {
+                    stream = it
+                    route = free
+                    streams[free] = it
+                }
             }
-            stream!!.connect()
-            return stream!!
+            new.connect()
+            return new
         } catch (e: Throwable) {
             // also when the caller has given up waiting
             stream?.abort(e)
-            withContext(NonCancellable) { route?.let { forget(it, stream) } }
+            nonCancellable { route?.let { forget(it, stream) } }
             throw e
         }
     }
@@ -221,7 +228,7 @@ public class UtpSocketManager(
         halfOpen.clear()
     }
 
-    private suspend fun closeAndForget(stream: UtpStream, lingerMs: Long) = withContext(NonCancellable) {
+    private suspend fun closeAndForget(stream: UtpStream, lingerMs: Long) = nonCancellable {
         stream.close(lingerMs)
         lock.withLock {
             val routes = streams.filterValues { it === stream }.keys.toList()
@@ -245,7 +252,7 @@ public class UtpSocketManager(
     }
 
     /** Close all streams, wait up to [lingerMs] for their peers, end everything here and close the socket. */
-    public suspend fun close(lingerMs: Long = UtpStream.CLOSE_LINGER_MS): Unit = withContext(NonCancellable) {
+    public suspend fun close(lingerMs: Long = UtpStream.CLOSE_LINGER_MS): Unit = nonCancellable {
         val open = lock.withLock { streams.values.toList() }
         coroutineScope { for (stream in open) launch { stream.close(lingerMs) } }
         jobs.cancelAndJoin()

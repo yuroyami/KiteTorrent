@@ -16,6 +16,7 @@ dependencies@withEngine:
 settings:
   kotlin:
     version: 2.5.0
+    allWarningsAsErrors: true
   jvm:
     jdk:
       version: 25

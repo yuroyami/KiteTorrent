@@ -34,7 +34,7 @@ settings:
   kotlin:
     version: 2.5.0
     # Everything public says so, and says its type. api/ records it, see CONTRIBUTING.md.
-    freeCompilerArgs: [ -Xexplicit-api=strict ]
+    explicitApi: strict
     optIns: [ io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi, io.github.yuroyami.kitetorrent.InternalKiteTorrentApi, kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi, kotlinx.coroutines.ExperimentalCoroutinesApi ]
   jvm:
     jdk:
@@ -78,7 +78,9 @@ settings@iosX64:
 
 test-settings:
   kotlin:
-    freeCompilerArgs: [ -Xexplicit-api=disable ]
+    # Tests throw away what they have no use for.
+    freeCompilerArgs: [ -Xreturn-value-checker=disable ]
+    explicitApi: disable
 
 # Tests compile into their own klib, which needs a different name. The test blocks name the
 # same platforms as the blocks above, so the toolchain applies them last.

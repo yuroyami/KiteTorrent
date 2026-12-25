@@ -77,7 +77,7 @@ internal object Upnp {
         val request = mSearchRequest()
         repeat(attempts) { udp.send(request, SSDP_HOST, SSDP_PORT) }
         val locations = LinkedHashSet<String>()
-        withTimeoutOrNull(timeoutMs) {
+        val _ = withTimeoutOrNull(timeoutMs) {
             while (locations.size < MAX_GATEWAYS) {
                 val packet = udp.receive()
                 val location = parseLocation(packet.data.decodeToString()) ?: continue

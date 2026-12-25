@@ -23,7 +23,7 @@ class InboundFloodTest {
         val start = System.nanoTime()
         soTimeout = timeoutMs
         try {
-            while (getInputStream().read() >= 0) Unit
+            while (getInputStream().read() >= 0) continue
         } catch (_: SocketException) {
         }
         return (System.nanoTime() - start) / 1_000_000

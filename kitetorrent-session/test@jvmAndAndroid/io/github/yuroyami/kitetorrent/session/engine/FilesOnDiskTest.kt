@@ -62,7 +62,7 @@ class FilesOnDiskTest {
         return data.copyOfRange(start, start + sizes[file])
     }
 
-    private fun put(file: Int, bytes: ByteArray = bytesOf(file)) = File(dir, "t/$file").also { it.parentFile.mkdirs() }.writeBytes(bytes)
+    private fun put(file: Int, bytes: ByteArray = bytesOf(file)) = File(dir, "t/$file").also { it.parentFile!!.mkdirs() }.writeBytes(bytes)
     private fun got(file: Int) = File(dir, "t/$file").takeIf { it.exists() }?.readBytes()
 
     private fun session(disk: DiskIo = FileDiskIo(torrent.storage, dir.path), body: suspend CoroutineScope.(TorrentSession) -> Unit) = runBlocking {

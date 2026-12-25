@@ -107,6 +107,7 @@ import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.ProtocolException
 import io.github.yuroyami.kitetorrent.session.peer.WebSeed
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.session.signal
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceEntry
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
@@ -132,7 +133,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -153,11 +153,11 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What a [TorrentSession] gets from the engine that runs it. */
@@ -653,7 +653,7 @@ public class TorrentSession internal constructor(
             try {
                 awaitCancellation()
             } finally {
-                withContext(NonCancellable) { transitions.withLock { endLocked(RemoveTorrentOptions(tellTrackers = false)) } }
+                nonCancellable { transitions.withLock { endLocked(RemoveTorrentOptions(tellTrackers = false)) } }
             }
         }
     }
@@ -752,7 +752,7 @@ public class TorrentSession internal constructor(
     private fun optionsChanged(before: TorrentRuntimeOptions) {
         applyRateLimits()
         if (!before.useDht && usesDht) activity?.launch { searchDht() }
-        roomSignal.trySend(Unit)
+        roomSignal.signal()
         links.queueChanged()
     }
 
@@ -784,7 +784,7 @@ public class TorrentSession internal constructor(
             requireOpen()
             if (started) return
             // Half a start would be the end of it, because it is not begun a second time.
-            withContext(NonCancellable) {
+            nonCancellable {
                 deactivateLocked() // somebody may have asked for a check before
                 started = true
                 adoptOwnResumeDataLocked()
@@ -941,7 +941,7 @@ public class TorrentSession internal constructor(
             disk.restoreNames(atp.renamedFiles) // before the storage is used in any other way
             adoptNamedResumeDataLocked(atp, check, andPolicy)
         } catch (e: Exception) {
-            withContext(NonCancellable) { links.failures.quietly(Area.STORAGE) { disk.restoreNames(before) } }
+            nonCancellable { links.failures.quietly(Area.STORAGE) { disk.restoreNames(before) } }
             throw e
         }
     }
@@ -1109,7 +1109,7 @@ public class TorrentSession internal constructor(
         val check = transitions.withLock {
             requireOpen()
             // Half of it would leave a torrent that neither runs nor is paused.
-            withContext(NonCancellable) {
+            nonCancellable {
                 deactivateLocked()
                 try {
                     prepare()
@@ -1153,7 +1153,7 @@ public class TorrentSession internal constructor(
                 checkPieces(claimed)
             } else {
                 val candidates = if (checkAll) null else disk.checkExistingFiles()
-                treeLock.withLock { roots?.forgetComputed() }
+                val _ = treeLock.withLock { roots?.forgetComputed() }
                 checkPieces(0 until numPieces) { candidates == null || it < candidates.size && candidates[it] }
             }
         } catch (e: CancellationException) {
@@ -1169,7 +1169,7 @@ public class TorrentSession internal constructor(
             return false
         }
         // Not half of this: whoever goes on after a pause sees that it is checked, and does not do the rest.
-        withContext(NonCancellable) {
+        nonCancellable {
             checked = true
             unchecked = null
             claimed = emptyList()
@@ -1277,13 +1277,15 @@ public class TorrentSession internal constructor(
     /** Take peers from [waiting] whenever there is room for one more. */
     private suspend fun dispatchDials(scope: CoroutineScope) {
         while (true) {
-            waiting.first { it.isNotEmpty() }
-            while (!hasRoom()) withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
+            val _ = waiting.first { it.isNotEmpty() }
+            while (!hasRoom()) {
+                val _ = withTimeoutOrNull(tickIntervalMs) { roomSignal.receive() }
+            }
             // It can be cancelled before this or after it, and not in between.
             val dial = lock.withLock {
                 val dial = waiting.getAndUpdate { it.drop(1) }.firstOrNull() ?: return@withLock null
                 val known = called[dial.peer]
-                if (known != null && !dial.discovered) known.now.trySend(Unit)
+                if (known != null && !dial.discovered) known.now.signal()
                 val fresh = known == null && peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer)
                 if (fresh) called[dial.peer] = dial
                 dial.takeIf { fresh }
@@ -1293,13 +1295,13 @@ public class TorrentSession internal constructor(
                     callPeer(dial)
                 } finally {
                     val ended = coroutineContext.job.isActive // and not because the torrent is paused
-                    withContext(NonCancellable) {
+                    nonCancellable {
                         lock.withLock {
                             dialing.remove(dial.peer)
                             if (ended) called.remove(dial.peer)
                         }
                     }
-                    roomSignal.trySend(Unit)
+                    roomSignal.signal()
                 }
             }
         }
@@ -1317,13 +1319,13 @@ public class TorrentSession internal constructor(
             dial.settledAt = null
             runPeer(dial)
             if (dial.isBlocked) return
-            lock.withLock { dialing.remove(dial.peer) }
-            roomSignal.trySend(Unit)
+            val _ = lock.withLock { dialing.remove(dial.peer) }
+            roomSignal.signal()
             val connected = dial.settledAt?.let { nowSecs() - it } ?: 0
             if (connected >= minReconnectSecs) fails = 0 // that was a real connection
             if (++fails > maxFailCount) return
             val wait = if (fails == 1) minOf(FIRST_RECONNECT_MS, minReconnectSecs * 1000L) else minReconnectSecs * 1000L * (fails - 1)
-            withTimeoutOrNull(wait) { dial.now.receive() }
+            val _ = withTimeoutOrNull(wait) { dial.now.receive() }
             while (!hasRoom()) delay(tickIntervalMs)
             lock.withLock {
                 // It may have called us meanwhile.
@@ -1386,7 +1388,7 @@ public class TorrentSession internal constructor(
     /** Once begun this goes on to the end, so that the torrent is never half paused. Hold `transitions`. */
     private suspend fun pauseLocked() {
         if (paused || closed) return
-        withContext(NonCancellable) {
+        nonCancellable {
             lock.withLock { paused = true }
             checking = false // it is cut short
             publishState()
@@ -1423,7 +1425,7 @@ public class TorrentSession internal constructor(
             lostPieces.clear()
         }
         if (!paused && checked) return null // still running, and the next tick asks for blocks again
-        return withContext(NonCancellable) {
+        return nonCancellable {
             deactivateLocked()
             isQueued = false
             if (paused) {
@@ -1450,10 +1452,10 @@ public class TorrentSession internal constructor(
      * [change] is called in between, when nothing of this torrent is connected any more.
      */
     internal suspend fun startOver(newPeerId: PeerId, change: suspend () -> Unit) = transitions.withLock {
-        withContext(NonCancellable) {
+        nonCancellable {
             deactivateLocked()
             change()
-            if (closed) return@withContext
+            if (closed) return@nonCancellable
             peerId = newPeerId
             trackerKey = 0
             forgetAnnounces()
@@ -1473,7 +1475,7 @@ public class TorrentSession internal constructor(
 
     /** [close], or null if somebody else has done that. Either way it is over when this returns. */
     internal suspend fun end(options: RemoveTorrentOptions): RemoveTorrentResult.Removed? {
-        val result = withContext(NonCancellable) { transitions.withLock { endLocked(options) } }
+        val result = nonCancellable { transitions.withLock { endLocked(options) } }
         job.cancelAndJoin()
         return result
     }
@@ -1573,7 +1575,7 @@ public class TorrentSession internal constructor(
     /** Run [block] to its end, and before the storage is closed. */
     private suspend fun <T> withStorage(block: suspend () -> T): T = priorityChanges.withLock {
         requireOpen()
-        withContext(NonCancellable) { block() }
+        nonCancellable { block() }
     }
 
     // --- priorities ---------------------------------------------------------------
@@ -1582,7 +1584,7 @@ public class TorrentSession internal constructor(
     public suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
         return priorityChanges.withLock {
             requireOpen()
-            withContext(NonCancellable) {
+            nonCancellable {
                 lock.withLock { picker.setPiecePriority(piece, priority) }.also { wantedChanged() }
             }
         }
@@ -1611,7 +1613,7 @@ public class TorrentSession internal constructor(
         requireOpen()
         val priorities = filePriorities.copyOf().also(change)
         for (priority in priorities) require(priority in PRIORITIES) { "priority $priority is outside $PRIORITIES" }
-        withContext(NonCancellable) {
+        nonCancellable {
             disk.setFilePriorities(priorities)
             lock.withLock {
                 priorities.copyInto(filePriorities)
@@ -1752,7 +1754,8 @@ public class TorrentSession internal constructor(
      */
     private suspend fun announceStopped() {
         val timeout = settings.getInt(IntSetting.STOP_TRACKER_TIMEOUT) * 1000L
-        if (timeout > 0) withTimeoutOrNull(timeout) {
+        if (timeout <= 0) return
+        val _ = withTimeoutOrNull(timeout) {
             announcing.withLock {
                 coroutineScope {
                     for (entry in tiers.flatten()) if (entry.startSent) launch {
@@ -1921,18 +1924,15 @@ public class TorrentSession internal constructor(
         lock.withLock { picker.incRefcountAll(source) }
         try {
             while (!paused) {
-                val blocks = lock.withLock {
-                    if (source in bannedHosts) return
-                    pickRunLocked(source).also { asked = it }
-                }
-                if (blocks.isEmpty()) {
-                    delay(tickIntervalMs)
-                    continue
-                }
-                val first = blocks.first()
+                if (lock.withLock { source in bannedHosts }) return
+                var blocks = emptyList<PieceBlock>()
                 val data = try {
-                    val length = blocks.sumOf(::blockLength)
-                    turns.take { seed.fetchBlock(first.pieceIndex, first.blockIndex * blockSize, length) }
+                    // It picks when it has its turn: whoever waits must not keep blocks from the others.
+                    turns.take {
+                        blocks = lock.withLock { if (source in bannedHosts) emptyList() else pickRunLocked(source).also { asked = it } }
+                        val first = blocks.firstOrNull() ?: return@take null
+                        seed.fetchBlock(first.pieceIndex, first.blockIndex * blockSize, blocks.sumOf(::blockLength))
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1945,6 +1945,10 @@ public class TorrentSession internal constructor(
                     val message = redactUrls(e.message ?: e::class.simpleName ?: "request failed", seed.url)
                     alert(UrlSeedAlert(torrent.name, id, seed.url, message))
                     delay(webSeedRetrySecs(fails) * 1000)
+                    continue
+                }
+                if (data == null) {
+                    delay(tickIntervalMs)
                     continue
                 }
                 fails = 0
@@ -1961,7 +1965,7 @@ public class TorrentSession internal constructor(
                 }
             }
         } finally {
-            withContext(NonCancellable) {
+            nonCancellable {
                 lock.withLock {
                     // no effect on the ones that did arrive
                     for (block in asked) picker.abortDownload(block, source)
@@ -2255,7 +2259,7 @@ public class TorrentSession internal constructor(
             return false
         } finally {
             permit.release()
-            withContext(NonCancellable) { transport?.let { links.failures.quietly(Area.PEER) { it.close() } } }
+            nonCancellable { transport?.let { links.failures.quietly(Area.PEER) { it.close() } } }
         }
     }
 
@@ -2298,9 +2302,9 @@ public class TorrentSession internal constructor(
         if (utp != null && settings.getBool(BoolSetting.ENABLE_OUTGOING_UTP)) {
             var stream: UtpStream? = null
             try {
-                withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) { stream = utp.connect(peer.host, peer.port) }
+                val _ = withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) { stream = utp.connect(peer.host, peer.port) }
             } catch (e: CancellationException) {
-                stream?.let { withContext(NonCancellable) { utp.disconnect(it) } }
+                stream?.let { nonCancellable { utp.disconnect(it) } }
                 throw e
             } catch (_: Exception) {
                 // It may still answer over TCP. If not, that is what is counted.
@@ -2352,7 +2356,7 @@ public class TorrentSession internal constructor(
             )
         } finally {
             onSettled()
-            withContext(NonCancellable) { links.failures.quietly(Area.PEER) { close() } }
+            nonCancellable { links.failures.quietly(Area.PEER) { close() } }
         }
     }
 
@@ -2380,7 +2384,7 @@ public class TorrentSession internal constructor(
         } finally {
             // per-peer cleanup runs even on cancellation/exception: drop the peer from every
             // index and release the picker refcounts it held.
-            val wasMember = withContext(NonCancellable) { lock.withLock {
+            val wasMember = nonCancellable { lock.withLock {
                 val present = peers.remove(pc) != null
                 if (currentOptimistic === ctx) currentOptimistic = null
                 if (ctx.superSeedPiece >= 0) superSeedAssigned.remove(ctx.superSeedPiece)
@@ -2391,13 +2395,13 @@ public class TorrentSession internal constructor(
                 picker.clearPeer(pc)
                 picker.decRefcount(ctx.countedPieces, pc)
                 releaseSoloLocked(pc)
-                treeLock.withLock { roots?.picker?.onPeerGone(pc) }
+                val _ = treeLock.withLock { roots?.picker?.onPeerGone(pc) }
                 if (ctx.countsAsConnection) connections?.release()
                 present
             } }
             pc.disconnect()
             if (wasMember) {
-                roomSignal.trySend(Unit)
+                roomSignal.signal()
                 alert(PeerDisconnectedAlert(torrent.name, id, endpointLabel(ctx), socketType = ctx.transport, errorMessage = reason))
             }
         }
@@ -2443,7 +2447,7 @@ public class TorrentSession internal constructor(
         } finally {
             onSettled()
             // Also when the new one has broken in the middle of this. The old one has given up its place already.
-            withContext(NonCancellable) { replaced?.let { drop(it) } }
+            nonCancellable { replaced?.let { drop(it) } }
         }
         if (!added) return
         alert(
@@ -2491,7 +2495,7 @@ public class TorrentSession internal constructor(
                 ctx.arrived.close()
                 ctx.requestSignal.close()
                 if (!ctx.dropped) {
-                    withTimeoutOrNull(FAREWELL_MS) {
+                    val _ = withTimeoutOrNull(FAREWELL_MS) {
                         serving.join()
                         pc.flush()
                     }
@@ -2589,7 +2593,7 @@ public class TorrentSession internal constructor(
             is PeerMessage.RejectRequest -> onRejectRequest(ctx, msg)
             is PeerMessage.AllowedFast -> {
                 if (msg.piece in 0 until numPieces) {
-                    lock.withLock { ctx.allowedFast.add(msg.piece) }
+                    val _ = lock.withLock { ctx.allowedFast.add(msg.piece) }
                     maybeRequest(ctx) // we may now request this piece even while choked
                 }
             }
@@ -2797,7 +2801,7 @@ public class TorrentSession internal constructor(
             }
         }
         when (outcome) {
-            RequestOutcome.QUEUED -> ctx.requestSignal.trySend(Unit)
+            RequestOutcome.QUEUED -> ctx.requestSignal.signal()
             // refuse, out loud if the peer negotiated BEP 6
             RequestOutcome.REFUSED -> rejectRequest(ctx, request)
             RequestOutcome.FLOOD -> {
@@ -2895,7 +2899,7 @@ public class TorrentSession internal constructor(
         }
         if (alsoAsked != null) {
             sendCancels(block, alsoAsked)
-            ctx.arrived.trySend(ArrivedBlock(block, msg.block))
+            val _ = ctx.arrived.trySend(ArrivedBlock(block, msg.block))
         }
         maybeRequest(ctx)
     }
@@ -2939,8 +2943,8 @@ public class TorrentSession internal constructor(
     }
 
     /** A block from a source that is no peer. It is dropped if someone else delivered it first. */
-    private suspend fun storeBlock(source: Any, host: String, block: PieceBlock, data: ByteArray) = withContext(NonCancellable) {
-        val alsoAsked = lock.withLock { claimLocked(block, source) } ?: return@withContext
+    private suspend fun storeBlock(source: Any, host: String, block: PieceBlock, data: ByteArray) = nonCancellable {
+        val alsoAsked = lock.withLock { claimLocked(block, source) } ?: return@nonCancellable
         sendCancels(block, alsoAsked)
         writeBlock(source, host, block, data)
     }
@@ -2959,7 +2963,7 @@ public class TorrentSession internal constructor(
         block: PieceBlock,
         data: ByteArray,
         unstored: MutableSet<PieceBlock>? = null,
-    ) = withContext(NonCancellable) {
+    ) = nonCancellable {
         val piece = block.pieceIndex
         // disk-write safety: only mark the block FINISHED *after* the write succeeds. On a
         // write failure free it (markAsCanceled), so the picker can hand it out again after a
@@ -2972,7 +2976,7 @@ public class TorrentSession internal constructor(
                 picker.markAsCanceled(block)
             }
             storageFailed("file_write", "disk write failed: ${e.message}", e, fileAt(piece, block.blockIndex * blockSize, data.size))
-            return@withContext
+            return@nonCancellable
         }
         val complete = lock.withLock {
             unstored?.remove(block)

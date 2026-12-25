@@ -92,7 +92,7 @@ class TorrentEventsTest {
     }
 
     @Test
-    fun aSlowObserverLosesTheOldestAndIsTold() = limited {
+    fun aSlowObserverLosesTheOldestAndIsTold(): Unit = limited {
         val hub = TorrentEvents()
         val slow = hub.observe(3)
         val fast = hub.observe(10)
@@ -101,7 +101,6 @@ class TorrentEventsTest {
         hub.end()
         assertEquals((0..7).map(::state), fast.events.toList())
         assertFailsWith<IllegalArgumentException> { hub.observe(0) }
-        Unit
     }
 
     @Test

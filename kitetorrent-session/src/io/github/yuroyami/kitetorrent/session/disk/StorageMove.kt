@@ -36,11 +36,15 @@ internal class StorageMove(
             }
         } catch (e: Exception) {
             // Whatever cannot be put back now is put back by [recover].
-            if (done.all { (from, to) -> runCatching { putBack(from, to) }.isSuccess }) runCatching { deleteFile(journal) }
+            if (done.all { (from, to) -> runCatching { putBack(from, to) }.isSuccess }) {
+                val _ = runCatching { deleteFile(journal) }
+            }
             throw e
         }
         deleteFile(journal) // from here on the new place is the right one
-        for (path in copied) runCatching { deleteFile(path) }
+        for (path in copied) {
+            val _ = runCatching { deleteFile(path) }
+        }
     }
 
     /** Undo a move that a crash cut short. */
@@ -118,7 +122,7 @@ internal class StorageMove(
             file.writeAt(0, bytes, 0, bytes.size)
             file.flush()
         } catch (e: IOException) {
-            runCatching { deleteFile(journal) }
+            val _ = runCatching { deleteFile(journal) }
             throw e
         } finally {
             file.close()

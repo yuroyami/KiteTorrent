@@ -48,7 +48,7 @@ class HashPickerTest {
         fun ask(peer: Any = "a", now: Long = 0, isWanted: (Int) -> Boolean = { true }): HashRequest? = picker.pick(peer, now, isWanted)
 
         fun answer(request: HashRequest): PeerMessage.Hashes {
-            val file = full.files.indexOfFirst { it.piecesRoot != null && it.piecesRoot!!.toByteArray().contentEquals(request.piecesRoot) }
+            val file = full.files.indexOfFirst { it.piecesRoot != null && it.piecesRoot.toByteArray().contentEquals(request.piecesRoot) }
             val hashes = assertNotNull(seed.getValue(file).getHashes(request.baseLayer, request.index, request.length, request.proofLayers), "$request")
             return PeerMessage.Hashes(request.piecesRoot, request.baseLayer, request.index, request.length, request.proofLayers, hashes.map { it.toByteArray() })
         }

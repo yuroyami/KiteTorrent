@@ -436,7 +436,7 @@ class DhtNodeTest {
         val client = network.host(FakeNetwork.address(100))
         repeat(DhtNode.DEFAULT_MAX_QUERIES_PER_SOURCE + 5) { client.send(Bencode.encode(ping()), host.host, FakeNetwork.PORT) }
         delay(DhtNode.DOS_WINDOW_SECONDS * 1000 + 1_100)
-        while (client.inbox.tryReceive().isSuccess) Unit
+        while (client.inbox.tryReceive().isSuccess) continue
         assertNotNull(client.ask(1, ping()))
     }
 

@@ -109,6 +109,7 @@ import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.PrefixedByteStream
 import io.github.yuroyami.kitetorrent.session.peer.ProtocolException
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.session.signal
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
@@ -134,7 +135,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -160,12 +160,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -288,7 +288,7 @@ public class KiteTorrentEngine(
     public var activeLimit: Int = -1
         set(value) {
             field = value
-            queueSignal.trySend(Unit)
+            queueSignal.signal()
         }
 
     /** Tells the one coroutine that looks after the queue to do so. */
@@ -316,7 +316,8 @@ public class KiteTorrentEngine(
 
     /**
      * The alerts that anybody can cause, if only by calling and hanging up again, each kind with a limit
-     * of its own. All of them together leave room in the queue for the rest.
+     * of its own. So they need more than a minute to fill the queue, and an app that empties it more often
+     * than that misses nothing else.
      */
     private val limits = listOf(
         PeerBlockedAlert.ALERT_TYPE, IncomingConnectionAlert.ALERT_TYPE, PeerConnectAlert.ALERT_TYPE, PeerDisconnectedAlert.ALERT_TYPE,
@@ -438,7 +439,7 @@ public class KiteTorrentEngine(
 
     init {
         // When the last coroutine is over, which is the end of a close and also of the scope.
-        ownHttps?.let { job.invokeOnCompletion { _ -> it.client.close() } }
+        val _ = ownHttps?.let { job.invokeOnCompletion { _ -> it.client.close() } }
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         // The proxy is set up in [start]. Whatever is asked for before that may not go around it.
@@ -448,7 +449,7 @@ public class KiteTorrentEngine(
             try {
                 awaitCancellation()
             } finally {
-                withContext(NonCancellable) { lifecycle.withLock { if (phase != EnginePhase.CLOSED) endLocked(goodbye = false) } }
+                nonCancellable { lifecycle.withLock { if (phase != EnginePhase.CLOSED) endLocked(goodbye = false) } }
             }
         }
     }
@@ -481,11 +482,11 @@ public class KiteTorrentEngine(
             check(job.isActive) { "the scope of the engine has ended" }
             rateLimiter.start()
         } catch (e: Throwable) {
-            withContext(NonCancellable) { takeDown() }
+            nonCancellable { takeDown() }
             throw e
         }
         phase = EnginePhase.RUNNING
-        queueSignal.trySend(Unit)
+        queueSignal.signal()
         // NAT traversal (UPnP + NAT-PMP). Never in anonymous mode: it would reveal our presence.
         if (!isAnonymous) startNatTraversal()
     }
@@ -634,9 +635,9 @@ public class KiteTorrentEngine(
         isRouted = false
         proxyFailure = null
         val settled = CompletableDeferred<Unit>()
-        routeJob = work.launch {
-            routeUdp(socket) { settled.complete(Unit) }
-        }.also { job -> job.invokeOnCompletion { settled.complete(Unit) } }
+        val routing = work.launch { routeUdp(socket) { settled.complete(Unit) } }
+        val _ = routing.invokeOnCompletion { settled.complete(Unit) }
+        routeJob = routing
         if (closing) routeJob?.cancel()
         settled.await()
     }
@@ -804,7 +805,7 @@ public class KiteTorrentEngine(
             isAnonymous = anonymous
             if (reroutes) rerouteUdp(asSomebodyElse = switches)
         }
-        withContext(NonCancellable) {
+        nonCancellable {
             if (switches && running) startOverWith(anonymous, ::switch) else switch()
         }
     }
@@ -837,15 +838,16 @@ public class KiteTorrentEngine(
             coroutineScope {
                 val ended = (registry.sessions.values + leaving.values).map { session ->
                     val end = CompletableDeferred<Unit>()
-                    launch {
+                    val restart = launch {
                         session.startOver(if (anonymous) randomPeerId() else peerId) {
                             end.complete(Unit)
                             switched.await()
                         }
-                    }.invokeOnCompletion { end.complete(Unit) }
+                    }
+                    val _ = restart.invokeOnCompletion { end.complete(Unit) }
                     end
                 }
-                ended.awaitAll()
+                val _ = ended.awaitAll()
                 // The router can only be told while we may still talk to it directly.
                 try {
                     if (anonymous) stopNatTraversal()
@@ -1001,7 +1003,8 @@ public class KiteTorrentEngine(
                     conn.close()
                     continue
                 }
-                strangers.launch { routeInbound(conn.asByteStream(), TorrentSession.TCP, { conn.close() }) { ticket.leave() } }.invokeOnCompletion {
+                val routing = strangers.launch { routeInbound(conn.asByteStream(), TorrentSession.TCP, { conn.close() }) { ticket.leave() } }
+                val _ = routing.invokeOnCompletion {
                     ticket.leave() // it may not even have begun
                     conn.close()
                 }
@@ -1033,14 +1036,14 @@ public class KiteTorrentEngine(
             if (anonymousMode()) return // it does not accept anyone over TCP either
             val ticket = admit(stream.remoteAddress) ?: return
             val routing = strangers.launch { routeInbound(stream, TorrentSession.UTP, { mgr.disconnect(stream) }, ticket::leave) }
-            routing.invokeOnCompletion { ticket.leave() }
+            val _ = routing.invokeOnCompletion { ticket.leave() }
             try {
                 routing.join()
             } finally {
                 routing.cancel()
             }
         } finally {
-            withContext(NonCancellable) { mgr.disconnect(stream) }
+            nonCancellable { mgr.disconnect(stream) }
         }
     }
 
@@ -1235,11 +1238,11 @@ public class KiteTorrentEngine(
             advertisedPort = ::advertisedPort,
             dhtPort = { if (dht == null || anonymousMode()) 0 else natpmpUdp?.grant?.externalPort ?: sharedUdp?.localPort ?: 0 },
             searchDht = { nodes -> findOnDht(session, nodes) },
-            queueChanged = { queueSignal.trySend(Unit) },
+            queueChanged = { queueSignal.signal() },
             onAlert = ::postAlert,
             onDhtPort = { host, port -> work.launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } },
             onState = { state ->
-                queueSignal.trySend(Unit)
+                queueSignal.signal()
                 // the application may have closed it by itself
                 if (state == TorrentState.CLOSED) work.launch { unregister(session) }
             },
@@ -1265,7 +1268,7 @@ public class KiteTorrentEngine(
     public suspend fun removeTorrent(session: TorrentSession, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult {
         val infoHash = session.id.wire
         val notFound = RemoveTorrentResult.NotFound(session.id)
-        return withContext(NonCancellable) {
+        return nonCancellable {
             val isOurs = registryLock.withLock {
                 val isOurs = registry.sessions[infoHash] === session
                 if (isOurs) {
@@ -1276,9 +1279,9 @@ public class KiteTorrentEngine(
             }
             if (!isOurs) {
                 if (session.isClosed) session.awaitEnd()
-                return@withContext notFound
+                return@nonCancellable notFound
             }
-            queueSignal.trySend(Unit)
+            queueSignal.signal()
             try {
                 session.end(options) ?: notFound
             } finally {
@@ -1299,7 +1302,7 @@ public class KiteTorrentEngine(
             val rest = registry.sessions.filterValues { it !== session }
             if (rest.size < registry.sessions.size) registry = Registry(rest)
         }
-        queueSignal.trySend(Unit)
+        queueSignal.signal()
     }
 
     /** The TCP port peers can reach us on. A NAT-PMP gateway may have given us another than ours. */
@@ -1600,7 +1603,7 @@ public class KiteTorrentEngine(
         val known = literal.mapNotNull { checkedPeer(it) }
         val lookups = Semaphore(MAX_LOOKUPS)
         val lookedUp = MutableStateFlow(emptyList<HostPort>())
-        withTimeoutOrNull(LOOKUP_TIMEOUT_MS) {
+        val _ = withTimeoutOrNull(LOOKUP_TIMEOUT_MS) {
             for (peer in named) launch {
                 val checked = lookups.withPermit { checkedPeer(peer) } ?: return@launch
                 lookedUp.update { it + checked }
@@ -2069,7 +2072,7 @@ public class KiteTorrentEngine(
         val granted = listOfNotNull(natpmpTcp?.grant, natpmpUdp?.grant)
         // Those that were not answered may be granted all the same. Nobody waits to hear about them.
         val open = natpmpAsked - granted.map { it.tcp }.toSet()
-        withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
+        val _ = withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
             if (mapping != null) log.quietly(Area.PORT_MAPPING) { Upnp.removeMapping(gatewayFetcher, mapping) }
             if (socket != null && gateway != null) {
                 for (tcp in open) log.quietly(Area.PORT_MAPPING) { NatPmp(socket, gateway).unmap(boundListenPort, tcp) }
@@ -2130,7 +2133,7 @@ public class KiteTorrentEngine(
         // Whoever holds the lock may be waiting for a proxy that does not answer.
         closing = true
         routeJob?.cancel()
-        withContext(NonCancellable) {
+        nonCancellable {
             lifecycle.withLock { if (phase != EnginePhase.CLOSED) endLocked(goodbye = true) }
         }
         job.cancelAndJoin()

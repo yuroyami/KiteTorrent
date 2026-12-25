@@ -16,7 +16,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -126,7 +126,7 @@ public class FileDiskIo internal constructor(
                     leases.acquire()
                     held++
                 }
-                withContext(NonCancellable) { block() }
+                nonCancellable { block() }
             } finally {
                 repeat(held) { leases.release() }
             }
@@ -174,7 +174,7 @@ public class FileDiskIo internal constructor(
                 try {
                     it.reserve(storage.files[file].size)
                 } catch (e: Exception) {
-                    runCatching { it.truncate(before) } // or the device would stay full
+                    val _ = runCatching { it.truncate(before) } // or the device would stay full
                     throw e
                 }
                 reserved[file] = true
@@ -452,9 +452,11 @@ public class FileDiskIo internal constructor(
             var above = name.substringBeforeLast('/', "")
             while (above.isNotEmpty() && directories.add(above)) above = above.substringBeforeLast('/', "")
         }
-        for (directory in directories.sortedByDescending { it.length }) runCatching {
-            val path = Path(from.locate(directory))
-            if (SystemFileSystem.list(path).isEmpty()) SystemFileSystem.delete(path)
+        for (directory in directories.sortedByDescending { it.length }) {
+            val _ = runCatching {
+                val path = Path(from.locate(directory))
+                if (SystemFileSystem.list(path).isEmpty()) SystemFileSystem.delete(path)
+            }
         }
     }
 

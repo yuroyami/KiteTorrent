@@ -50,7 +50,7 @@ internal actual fun isLink(path: String): Boolean = memScoped {
 
 internal actual fun fingerprintOf(path: String): String? = memScoped {
     val stat = alloc<stat>()
-    if (stat(path, stat.ptr) != 0 || stat.st_mode.toInt() and S_IFMT.toInt() != S_IFREG.toInt()) return null
+    if (stat(path, stat.ptr) != 0 || stat.st_mode.toInt() and S_IFMT != S_IFREG) return null
     "${stat.st_size} ${stat.st_mtimespec.tv_sec}.${stat.st_mtimespec.tv_nsec} ${stat.st_ino}"
 }
 
@@ -80,7 +80,7 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
         if (length == 0) return 0
         return into.usePinned {
             var n: Long
-            do n = pread(fd, it.addressOf(intoOffset), length.convert(), offset).toLong() while (n < 0 && errno == EINTR)
+            do n = pread(fd, it.addressOf(intoOffset), length.convert(), offset) while (n < 0 && errno == EINTR)
             if (n < 0) fail("read")
             n.toInt()
         }

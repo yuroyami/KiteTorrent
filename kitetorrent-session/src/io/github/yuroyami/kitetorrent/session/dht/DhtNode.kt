@@ -461,7 +461,7 @@ internal class DhtNode(
     /** Drive [RoutingTable.nodeFailed] for a node whose RPC timed out, so it can evict/replace. */
     private fun nodeFailed(node: CompactNode) {
         if (node.id == nodeId) return
-        runCatching { routingTable.nodeFailed(node.id, node.endpoint.address.toString(), node.endpoint.port) }
+        val _ = runCatching { routingTable.nodeFailed(node.id, node.endpoint.address.toString(), node.endpoint.port) }
     }
 
     // --- server side: answer inbound queries -------------------------------------

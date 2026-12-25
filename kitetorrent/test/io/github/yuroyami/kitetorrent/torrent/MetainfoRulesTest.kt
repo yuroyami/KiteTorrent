@@ -144,7 +144,7 @@ class MetainfoRulesTest {
         refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("t"), listOf(List(3_000) { Entry.of("d") })) }
         refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) {
             changed(v2()) { root ->
-                var tree = root.info().dict("file tree")["a"]!!
+                var tree = root.info().dict("file tree")["a"]
                 repeat(50) { tree = Entry.dict().also { it["d".repeat(100)] = tree } }
                 root.info().dict("file tree")["a"] = tree
             }
@@ -157,7 +157,7 @@ class MetainfoRulesTest {
         // One long directory for many files, which v2 has only once.
         refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) {
             changed(v2()) { root ->
-                val file = root.info().dict("file tree")["a"]!!
+                val file = root.info().dict("file tree")["a"]
                 root.info().dict("file tree")["d".repeat(4_000)] = Entry.dict().also { for (i in 0 until 13_000) it["$i"] = file }
             }
         }
@@ -176,7 +176,7 @@ class MetainfoRulesTest {
         refused(LibtorrentError.TORRENT_INCONSISTENT_FILES) {
             changed(v2()) { root ->
                 val tree = root.info().dict("file tree")
-                tree.dict("b").dict("")["pieces root"] = tree.dict("a").dict("")["pieces root"]!!
+                tree.dict("b").dict("")["pieces root"] = tree.dict("a").dict("")["pieces root"]
             }
         }
     }

@@ -16,20 +16,20 @@ import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
+import io.github.yuroyami.kitetorrent.session.signal
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -265,7 +265,7 @@ public class UtpStream(
      * Then the stream is gone. It is safe to call this more than once. When the scope of the
      * stream has ended, one FIN is sent and nothing is waited for.
      */
-    public suspend fun close(lingerMs: Long = CLOSE_LINGER_MS): Unit = withContext(NonCancellable) {
+    public suspend fun close(lingerMs: Long = CLOSE_LINGER_MS): Unit = nonCancellable<Unit> {
         val open = lock.withLock {
             closing = true
             !isClosed && connected.isCompleted && state != State.SYN_SENT
@@ -273,14 +273,15 @@ public class UtpStream(
         fail(UtpEofException("uTP stream is closed"))
         if (open) {
             pump()
-            if (scope.isActive) withTimeoutOrNull(lingerMs) { finished.await() }
+            if (scope.isActive) {
+                val _ = withTimeoutOrNull(lingerMs) { finished.await() }
+            }
             // Without this it would not know that the rest is not coming.
             val reset = lock.withLock { if (isClosed || state == State.FIN_SENT) null else buildUtpPacket(stateHeaderLocked(UtpType.ST_RESET)) }
             reset?.let { send(it) }
         }
         abort(UtpEofException("uTP stream is closed"))
         ticker?.cancelAndJoin()
-        Unit
     }
 
     /** End the stream now, without telling the peer. */
@@ -295,8 +296,8 @@ public class UtpStream(
     private fun fail(cause: Throwable) {
         if (errored == null) errored = cause
         connected.completeExceptionally(cause)
-        readSignal.trySend(Unit)
-        writeSignal.trySend(Unit)
+        readSignal.signal()
+        writeSignal.signal()
     }
 
     // =========================================================================
@@ -390,7 +391,7 @@ public class UtpStream(
             if (isNew || isFin || h.type == UtpType.ST_DATA) ackLocked() else null
         }
         answer?.let { send(it) }
-        readSignal.trySend(Unit)
+        readSignal.signal()
         startTicker()
         pump()
     }
@@ -547,7 +548,7 @@ public class UtpStream(
                 for (packet in batch) send(packet)
             }
         } catch (e: Throwable) {
-            withContext(NonCancellable) { lock.withLock { pumping = false } }
+            nonCancellable { lock.withLock { pumping = false } }
             throw e
         }
     }
@@ -577,7 +578,7 @@ public class UtpStream(
             mtuProbeInFlight = mtuProbeInFlight || probe
             batch.add(sendLocked(UtpType.ST_DATA, sendQueue.take(size), if (probe) minOf(mss + MSS_SHRINK_STEP, DEFAULT_MAX_PAYLOAD) else 0))
         }
-        if (batch.isNotEmpty()) writeSignal.trySend(Unit)
+        if (batch.isNotEmpty()) writeSignal.signal()
         if (closing && sendQueue.size == 0) {
             state = State.FIN_SENT
             batch.add(sendLocked(UtpType.ST_FIN, EMPTY_BYTES))

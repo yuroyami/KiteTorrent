@@ -5,7 +5,7 @@ package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -113,13 +113,15 @@ internal class OpenedFilesDiskIo(
 
     override suspend fun flush(): Unit = shared { pool.flush() }
 
-    override suspend fun close(): Unit = withContext(dispatcher + NonCancellable) {
-        closing.withLock {
-            if (closed) return@withLock
-            repeat(maxOpenFiles) { leases.acquire() }
-            closed = true
-            repeat(maxOpenFiles) { leases.release() }
-            pool.closeAll()
+    override suspend fun close(): Unit = nonCancellable {
+        withContext(dispatcher) {
+            closing.withLock {
+                if (closed) return@withLock
+                repeat(maxOpenFiles) { leases.acquire() }
+                closed = true
+                repeat(maxOpenFiles) { leases.release() }
+                pool.closeAll()
+            }
         }
     }
 

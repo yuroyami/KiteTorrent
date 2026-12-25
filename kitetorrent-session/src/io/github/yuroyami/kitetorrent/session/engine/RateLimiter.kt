@@ -12,12 +12,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * Session-wide upload/download rate limiting: the live driver for the pure
@@ -94,7 +93,7 @@ internal class RateLimiter(
                         credited = now
                     }
                 } finally {
-                    withContext(NonCancellable) { close() }
+                    nonCancellable { close() }
                 }
             }
         }
@@ -158,7 +157,7 @@ internal class RateLimiter(
             val assigned = try {
                 waiter.done.await()
             } catch (e: CancellationException) {
-                withContext(NonCancellable) { lock.withLock { giveBack(manager, waiter, global, torrent) } }
+                nonCancellable { lock.withLock { giveBack(manager, waiter, global, torrent) } }
                 throw e
             }
             if (assigned <= 0) return // manager shut down

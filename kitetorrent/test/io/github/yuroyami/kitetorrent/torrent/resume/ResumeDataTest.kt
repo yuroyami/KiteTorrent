@@ -234,10 +234,10 @@ class ResumeDataTest {
 
         val back = ResumeData.read(ResumeData.write(atp))
         assertNotNull(back.torrent, "info dict should have been parsed back into a TorrentInfo")
-        assertEquals(ti.infoHashV1, back.torrent!!.infoHashV1)
-        assertEquals("a", back.torrent!!.name)
-        assertEquals(51200L, back.torrent!!.totalSize)
-        assertContentEquals(info, back.torrent!!.infoBytes)
+        assertEquals(ti.infoHashV1, back.torrent.infoHashV1)
+        assertEquals("a", back.torrent.name)
+        assertEquals(51200L, back.torrent.totalSize)
+        assertContentEquals(info, back.torrent.infoBytes)
         assertEquals("/data", back.savePath)
     }
 

@@ -3,16 +3,16 @@
 
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.session.signal
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -57,7 +57,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
             controlBytes += frame.size
             true
         }
-        if (queued) work.trySend(Unit) else write(frame)
+        if (queued) work.signal() else write(frame)
     }
 
     /**
@@ -76,7 +76,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
             write(frame)
             return true
         }
-        work.trySend(Unit)
+        work.signal()
         try {
             return entry.done.await()
         } finally {
@@ -109,9 +109,9 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
             if (failure != null || !queueing) return
             bulk.addLast(Bulk(ByteArray(0), { true }, mark))
         }
-        work.trySend(Unit)
+        work.signal()
         try {
-            mark.await()
+            val _ = mark.await()
         } catch (_: ProtocolException) {
             // there is nobody to send it to
         }
@@ -160,7 +160,7 @@ internal class Outbox(private val stream: ByteStream, private val writeTimeoutMs
         } catch (e: Exception) {
             fail(e)
         } finally {
-            withContext(NonCancellable) {
+            nonCancellable {
                 lock.withLock {
                     val gone = cannotSend(failure)
                     for (entry in bulk) entry.done.completeExceptionally(gone)

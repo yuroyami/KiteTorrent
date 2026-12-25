@@ -299,7 +299,7 @@ public class RoutingTable(
         if (routerNodes.contains(endpointKey(e.host, e.port))) return AddNodeStatus.FAILED_TO_ADD
 
         // do we already have this IP in the table?
-        if (e.addr != null && ips.exists(e.addr!!)) {
+        if (e.addr != null && ips.exists(e.addr)) {
             val found = findNodeByEndpoint(e.host, e.port)
             if (found == null) {
                 // same IP, but a different port (or unparsed): only an issue when
@@ -374,23 +374,23 @@ public class RoutingTable(
                 j.timeoutCount = 0
                 j.updateRtt(e.rtt)
                 e = j
-                if (j.addr != null) ips.erase(j.addr!!)
+                if (j.addr != null) ips.erase(j.addr)
                 rb.remove(j)
             }
         }
 
         if (settings.restrictRoutingIps && e.addr != null) {
             // don't allow multiple entries from IPs very close to each other
-            val cmp = e.addr!!
-            val close = b.firstOrNull { it.addr != null && compareIpCidr(it.addr!!, cmp) }
-                ?: rb.firstOrNull { it.addr != null && compareIpCidr(it.addr!!, cmp) }
+            val cmp = e.addr
+            val close = b.firstOrNull { it.addr != null && compareIpCidr(it.addr, cmp) }
+                ?: rb.firstOrNull { it.addr != null && compareIpCidr(it.addr, cmp) }
             if (close != null) return AddNodeStatus.FAILED_TO_ADD
         }
 
         // if there's room in the main bucket, just insert it
         if (e.pinged() && b.size < bucketSizeLimit) {
             b.add(e)
-            if (e.addr != null) ips.insert(e.addr!!)
+            if (e.addr != null) ips.insert(e.addr)
             return AddNodeStatus.NODE_ADDED
         }
 
@@ -429,12 +429,12 @@ public class RoutingTable(
                 return if (ret == AddNodeStatus.NODE_ADDED) AddNodeStatus.NODE_ADDED
                 else AddNodeStatus.FAILED_TO_ADD
             }
-            if (j.addr != null) ips.erase(j.addr!!)
+            if (j.addr != null) ips.erase(j.addr)
             rb.remove(j)
         }
 
         rb.add(e)
-        if (e.addr != null) ips.insert(e.addr!!)
+        if (e.addr != null) ips.insert(e.addr)
         return AddNodeStatus.NODE_ADDED
     }
 
@@ -567,13 +567,13 @@ public class RoutingTable(
         if (rb.isEmpty()) {
             j.timedOut()
             if (j.failCount() >= settings.maxFailCount || !j.pinged()) {
-                if (j.addr != null) ips.erase(j.addr!!)
+                if (j.addr != null) ips.erase(j.addr)
                 b.remove(j)
             }
             return
         }
 
-        if (j.addr != null) ips.erase(j.addr!!)
+        if (j.addr != null) ips.erase(j.addr)
         b.remove(j)
         fillFromReplacements(bucketIndex)
         pruneEmptyBucket()
@@ -594,7 +594,7 @@ public class RoutingTable(
 
     /** Remove [n] from [b] and drop its IP from [ips] (`remove_node`). */
     private fun removeNode(n: NodeEntry, b: MutableList<NodeEntry>) {
-        if (n.addr != null) ips.erase(n.addr!!)
+        if (n.addr != null) ips.erase(n.addr)
         b.remove(n)
     }
 
@@ -926,7 +926,7 @@ internal fun replaceNodeImpl(
 /** Swap [old] for [new] at [old]'s position in [b], keeping [ips] consistent. */
 private fun replaceInPlace(b: MutableList<NodeEntry>, old: NodeEntry, new: NodeEntry, ips: IpSet) {
     val idx = b.indexOf(old)
-    if (old.addr != null) ips.erase(old.addr!!)
+    if (old.addr != null) ips.erase(old.addr)
     b[idx] = new
-    if (new.addr != null) ips.insert(new.addr!!)
+    if (new.addr != null) ips.insert(new.addr)
 }
