@@ -57,6 +57,8 @@ jobs:
         run: mkdocs build --strict --site-dir site
 
       - uses: ./.github/actions/toolchain
+        with:
+          for: docs
 
       - name: Generate the Dokka API reference
         run: |

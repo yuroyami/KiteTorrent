@@ -1,5 +1,9 @@
 name: Kotlin Toolchain
 description: Keep what the toolchain downloads between runs. dependencies.sha256 says whether it is what was reviewed.
+inputs:
+  for:
+    description: The platform that most of the work is for. All jobs with the same one share what they keep.
+    default: jvm
 runs:
   using: composite
   steps:
@@ -8,7 +12,8 @@ runs:
         path: |
           ~/.cache/JetBrains/Kotlin
           ~/Library/Caches/JetBrains/Kotlin
-        # Each job needs other parts of it. What another job has kept for the same versions is a beginning.
-        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-${{ github.workflow }}-${{ github.job }}
+        # Each platform needs other parts of it. What was kept for another one is a beginning. A cache for each job would
+        # be more than GitHub keeps.
+        key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-${{ inputs.for }}
         # Not from other versions: what is left of an older one would be a file that dependencies.py does not know.
         restore-keys: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', 'libs.versions.toml', 'library.module-template.yaml', '**/module.yaml', 'build-plugins/**/plugin.yaml') }}-

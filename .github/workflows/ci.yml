@@ -142,6 +142,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: android
       - run: ./kotlin build -p jvm
       - run: python3 .github/scripts/lint.py code
       - run: ./kotlin build -m android-sample
@@ -159,6 +161,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: js
       - run: python3 .github/scripts/evidence.py js -- python3 .github/scripts/web-tests/run.py --target node --target browser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -176,6 +180,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: android
       - run: python3 .github/scripts/evidence.py android -- ./kotlin test -p android
       - run: ./kotlin build -p android
       - run: python3 .github/scripts/api.py self-test
@@ -196,6 +202,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: ios
       - run: python3 .github/scripts/evidence.py ios -- ./kotlin test -p iosSimulatorArm64
       - run: ./kotlin build -p iosArm64 -p iosSimulatorArm64 -p iosX64
       - run: python3 .github/scripts/apple_frameworks.py --build-type release
@@ -221,18 +229,25 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: android
       - name: Let everybody use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: python3 .github/scripts/evidence.py device-android -- python3 .github/scripts/device.py --emulator ${{ matrix.level }}
+      - run: python3 .github/scripts/evidence.py device-android-${{ matrix.level }} -- python3 .github/scripts/device.py --emulator ${{ matrix.level }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: device-android-${{ matrix.level }}
+          name: evidence-device-android-${{ matrix.level }}
+          path: build/evidence
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: logs-of-android-${{ matrix.level }}
           path: |
-            build/evidence
             build/device/logcat.txt
             build/emulator.txt
           retention-days: 90
@@ -246,6 +261,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          for: all
       # A key that lives as long as this job. The one for releases is in the environment of release.yml.
       - name: Publish into a folder and use it from there
         run: |
