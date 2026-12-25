@@ -6,7 +6,7 @@ Nothing has been released yet. The version is a snapshot, and a snapshot may cha
 
 ## What is part of the API
 
-The public declarations, as the files in [`kitetorrent/api`](https://github.com/yuroyami/KiteTorrent/tree/main/kitetorrent/api) and [`kitetorrent-session/api`](https://github.com/yuroyami/KiteTorrent/tree/main/kitetorrent-session/api) record them. They have the names of parameters as well. A check compares them with every build, so that nothing changes by accident.
+The public declarations, as the files in [`kitetorrent/api`](https://github.com/yuroyami/KiteTorrent/tree/main/kitetorrent/api) and [`kitetorrent-session/api`](https://github.com/yuroyami/KiteTorrent/tree/main/kitetorrent-session/api) record them. They have the names of parameters as well. A script compares them with a build, and it is part of what runs before each commit, so that nothing changes by accident. They also record the value of each constant, because the compiler copies it into your code, and what is experimental or deprecated.
 
 Three things are not part of it:
 
@@ -27,7 +27,7 @@ Three things are not part of it:
 
 Some additions can still reach you:
 
-- `TorrentAddSpec`, `TorrentRuntimeOptions` and `ResumeSnapshot` get new parameters with defaults in minor versions. Name the arguments when you make one, and compile again when you update.
+- `TorrentAddSpec`, `TorrentRuntimeOptions` and `ResumeSnapshot` get new parameters with defaults in minor versions. These three are the exception to the table: code that names the arguments still compiles, but a program that was compiled against the older version has to be compiled again. So do not make one of them in a library that others use with a version of their own choice.
 - Alerts, `TorrentEvent`, `Area`, `FailureKind` and the other enums get new members in minor versions. Have an `else` in a `when` over them.
 - A setting that had no effect may get one. The changelog says so.
 
@@ -45,4 +45,4 @@ There is no fixed schedule for releases. Fixes go into the newest version only.
 
 ## Saved data
 
-Resume data and the state of the DHT that an earlier version saved are either read, or refused as a whole. If they are refused, the files are checked again, or the DHT is joined anew. Nothing on disk is lost by that.
+Resume data that an earlier version saved is either read, or refused as a whole. If it is refused, add the torrent without it, and the files are checked again. Nothing on disk is lost by that. From the saved state of the DHT the engine takes the nodes that it can read, and ignores the rest.

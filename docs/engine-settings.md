@@ -196,11 +196,11 @@ engine.bootstrapDht(
 A warm routing table makes the next launch faster. Serialize it before you close the engine and restore it on the next start:
 
 ```kotlin
-val state: ByteArray? = engine.saveDhtState()
+val state: ByteArray? = engine.saveDhtState()   // null without a DHT
 // ...persist `state` to disk...
 
 // next launch:
-engine.restoreDhtState(state)
+if (state != null) engine.restoreDhtState(state)
 ```
 
 The restored nodes are not trusted until they answer. The next lookup asks them first, so `bootstrapDht` is only needed when none of them is left.
@@ -212,7 +212,7 @@ The restored nodes are not trusted until they answer. The next lookup asks them 
 The engine announces over both tracker transports:
 
 - **HTTP/HTTPS** trackers. `https://` needs the `https` parameter of the constructor.
-- **UDP** trackers via `UdpTracker` (BEP-15), which the engine builds itself.
+- **UDP** trackers (BEP-15).
 
 The engine speaks `udp://` and plain `http://` by itself. An `https://` tracker needs a ktor client, because the library has no TLS of its own. Without one, each `https://` announce fails with a `TrackerErrorAlert` that says so.
 
@@ -233,9 +233,12 @@ val engine = KiteTorrentEngine(
 | `HttpsClient.owned(client)` | A client that you have configured. It is for one engine, which closes it. |
 | `HttpsClient.borrowed(client)` | A client that something else uses too, or several engines. It is never closed for you. |
 
-To make a client yourself, also add `io.ktor:ktor-client-core`, because the session module does not pass it on. With a borrowed client, close it after the engine:
+The session module exports `ktor-client-core`, so you can configure a client without adding that. With a borrowed client, close it after the engine:
 
 ```kotlin
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+
 val client = HttpClient(CIO)
 try {
     val engine = KiteTorrentEngine(scope, https = HttpsClient.borrowed(client))
@@ -362,7 +365,7 @@ A torrent with the private flag (BEP 27) finds peers through its trackers alone.
 
 ## Encryption (MSE)
 
-Message Stream Encryption runs on live connections in both directions. Outgoing dials go through `Mse.initiate`. Inbound connections are checked with `Mse.looksLikePlaintextHandshake` and, when they are not plaintext, handed to `Mse.accept`. Four settings decide what happens. The first two take the values `EncPolicy.PE_FORCED`, `PE_ENABLED` and `PE_DISABLED`:
+Message Stream Encryption runs on live connections in both directions. The first bytes of an inbound connection show whether it is encrypted. Four settings decide what happens. The first two take the values `EncPolicy.PE_FORCED`, `PE_ENABLED` and `PE_DISABLED`:
 
 | Setting | Effect |
 |---|---|
@@ -377,8 +380,8 @@ An inbound encrypted connection is dropped when the handshake inside it names an
 
 To accept inbound connections behind a home router, the listen port needs to be forwarded. KiteTorrent implements both mapping protocols:
 
-- **UPnP**: `io.github.yuroyami.kitetorrent.session.net.Upnp`
-- **NAT-PMP**: `io.github.yuroyami.kitetorrent.session.net.NatPmp`
+- **UPnP**
+- **NAT-PMP**
 
 Both are on by default, and the settings `enable_upnp` and `enable_natpmp` switch them off. UPnP looks for the router with multicast. On iOS that takes a usage text for the local network (`NSLocalNetworkUsageDescription`) and Apple's multicast entitlement. Without them the search finds nothing, so switch UPnP off there if you do not have them. NAT-PMP needs the LAN gateway address, which common Kotlin cannot look up, so you pass it as `gateway` or set `natpmp_gateway`. Without either there is no NAT-PMP.
 

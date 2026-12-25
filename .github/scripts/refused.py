@@ -6,38 +6,20 @@ This fails if such a line is accepted, or if the compiler finds an error anywher
 Run `./kotlin build -p jvm` first.
 """
 from pathlib import Path
-import os
 import re
-import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from api import CACHE, MODULES, ROOT, java, task  # noqa: E402
+from api import ROOT  # noqa: E402
+from compiler import compile_kotlin  # noqa: E402
 
 MARK = re.compile(r"// error: (.+)$")
 
 
-def repository(pattern):
-    """The newest jar in the cache of the toolchain that matches."""
-    found = sorted((CACHE / ".m2.cache").glob(pattern), key=lambda p: p.stat().st_mtime)
-    return found[-1] if found else sys.exit(f"no {pattern} in {CACHE}, run ./kotlin build first")
-
-
 def main():
-    version = re.search(r"kotlin:\n\s+version: (\S+)", (ROOT / "kitetorrent/module.yaml").read_text())[1]
-    kotlin = "org/jetbrains/kotlin"
-    compiler = [repository(f"{kotlin}/{name}/{version}/{name}-{version}.jar") for name in ("kotlin-compiler-embeddable", "kotlin-stdlib")]
-    compiler += [repository(f"{kotlin}/kotlin-reflect/*/kotlin-reflect-*[0-9].jar"),
-                 repository("org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/*/kotlinx-coroutines-core-jvm-*.jar")]
-    library = [task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES] + [compiler[1], compiler[3]]
     problems = []
     for file in sorted((ROOT / "consumer/refused").glob("*.kt")):
-        with tempfile.TemporaryDirectory() as out:
-            said = subprocess.run(
-                [str(java()), "-cp", os.pathsep.join(map(str, compiler)), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-                 "-no-stdlib", "-no-reflect", "-cp", os.pathsep.join(map(str, library)), "-d", out, str(file)],
-                text=True, capture_output=True).stderr
+        said = compile_kotlin([file])
         errors = {}
         for line, text in re.findall(re.escape(file.name) + r":(\d+):\d+: error: (.*)", said):
             errors.setdefault(int(line), []).append(text)

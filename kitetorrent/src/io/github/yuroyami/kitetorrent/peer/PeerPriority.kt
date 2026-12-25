@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
-import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 
 /**
  * Our externally-visible IP address: the slimmed port of libtorrent's
@@ -17,7 +17,7 @@ import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
  * @property externalV4 our external IPv4 literal, or `null` if unknown.
  * @property externalV6 our external IPv6 literal, or `null` if unknown.
  */
-@InternalKiteTorrentApi
+@ExperimentalKiteTorrentApi
 public class ExternalIp(
     private val externalV4: PeerAddress? = null,
     private val externalV6: PeerAddress? = null,

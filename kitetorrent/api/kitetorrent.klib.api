@@ -2638,7 +2638,6 @@ final class io.github.yuroyami.kitetorrent.peer/Endpoint { // io.github.yuroyami
     final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/Endpoint.component2|component2(){}[0]
     final fun copy(io.github.yuroyami.kitetorrent.peer/PeerAddress = ..., kotlin/Int = ...): io.github.yuroyami.kitetorrent.peer/Endpoint // io.github.yuroyami.kitetorrent.peer/Endpoint.copy|copy(io.github.yuroyami.kitetorrent.peer.PeerAddress;kotlin.Int){}[0]
     final fun encode(): kotlin/ByteArray // io.github.yuroyami.kitetorrent.peer/Endpoint.encode|encode(){}[0]
-    final fun encodeInto(io.github.yuroyami.kitetorrent.io/ByteArrayBuilder) // io.github.yuroyami.kitetorrent.peer/Endpoint.encodeInto|encodeInto(io.github.yuroyami.kitetorrent.io.ByteArrayBuilder){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.peer/Endpoint.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/Endpoint.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.peer/Endpoint.toString|toString(){}[0]
@@ -2652,6 +2651,17 @@ final class io.github.yuroyami.kitetorrent.peer/Endpoint { // io.github.yuroyami
         final fun decodeV4(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitetorrent.peer/Endpoint // io.github.yuroyami.kitetorrent.peer/Endpoint.Companion.decodeV4|decodeV4(kotlin.ByteArray;kotlin.Int){}[0]
         final fun decodeV6(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitetorrent.peer/Endpoint // io.github.yuroyami.kitetorrent.peer/Endpoint.Companion.decodeV6|decodeV6(kotlin.ByteArray;kotlin.Int){}[0]
         final fun of(kotlin/String, kotlin/Int): io.github.yuroyami.kitetorrent.peer/Endpoint? // io.github.yuroyami.kitetorrent.peer/Endpoint.Companion.of|of(kotlin.String;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitetorrent.peer/ExternalIp { // io.github.yuroyami.kitetorrent.peer/ExternalIp|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.peer/PeerAddress? = ..., io.github.yuroyami.kitetorrent.peer/PeerAddress? = ...) // io.github.yuroyami.kitetorrent.peer/ExternalIp.<init>|<init>(io.github.yuroyami.kitetorrent.peer.PeerAddress?;io.github.yuroyami.kitetorrent.peer.PeerAddress?){}[0]
+
+    final fun externalAddressFor(io.github.yuroyami.kitetorrent.peer/PeerAddress): io.github.yuroyami.kitetorrent.peer/PeerAddress? // io.github.yuroyami.kitetorrent.peer/ExternalIp.externalAddressFor|externalAddressFor(io.github.yuroyami.kitetorrent.peer.PeerAddress){}[0]
+
+    final object Companion { // io.github.yuroyami.kitetorrent.peer/ExternalIp.Companion|null[0]
+        final val UNKNOWN // io.github.yuroyami.kitetorrent.peer/ExternalIp.Companion.UNKNOWN|{}UNKNOWN[0]
+            final fun <get-UNKNOWN>(): io.github.yuroyami.kitetorrent.peer/ExternalIp // io.github.yuroyami.kitetorrent.peer/ExternalIp.Companion.UNKNOWN.<get-UNKNOWN>|<get-UNKNOWN>(){}[0]
     }
 }
 
@@ -2733,6 +2743,43 @@ final class io.github.yuroyami.kitetorrent.peer/PeerList { // io.github.yuroyami
     final fun setMaxFailcount(io.github.yuroyami.kitetorrent.peer/PeerListContext) // io.github.yuroyami.kitetorrent.peer/PeerList.setMaxFailcount|setMaxFailcount(io.github.yuroyami.kitetorrent.peer.PeerListContext){}[0]
     final fun setSeed(io.github.yuroyami.kitetorrent.peer/TorrentPeer, kotlin/Boolean) // io.github.yuroyami.kitetorrent.peer/PeerList.setSeed|setSeed(io.github.yuroyami.kitetorrent.peer.TorrentPeer;kotlin.Boolean){}[0]
     final fun updatePeerPort(io.github.yuroyami.kitetorrent.peer/TorrentPeer, kotlin/Int, kotlin/Int, io.github.yuroyami.kitetorrent.peer/PeerListContext): kotlin/Boolean // io.github.yuroyami.kitetorrent.peer/PeerList.updatePeerPort|updatePeerPort(io.github.yuroyami.kitetorrent.peer.TorrentPeer;kotlin.Int;kotlin.Int;io.github.yuroyami.kitetorrent.peer.PeerListContext){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.peer/PeerListContext { // io.github.yuroyami.kitetorrent.peer/PeerListContext|null[0]
+    constructor <init>() // io.github.yuroyami.kitetorrent.peer/PeerListContext.<init>|<init>(){}[0]
+
+    final val erased // io.github.yuroyami.kitetorrent.peer/PeerListContext.erased|{}erased[0]
+        final fun <get-erased>(): kotlin.collections/MutableList<io.github.yuroyami.kitetorrent.peer/TorrentPeer> // io.github.yuroyami.kitetorrent.peer/PeerListContext.erased.<get-erased>|<get-erased>(){}[0]
+
+    final var allowMultipleConnectionsPerIp // io.github.yuroyami.kitetorrent.peer/PeerListContext.allowMultipleConnectionsPerIp|{}allowMultipleConnectionsPerIp[0]
+        final fun <get-allowMultipleConnectionsPerIp>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.peer/PeerListContext.allowMultipleConnectionsPerIp.<get-allowMultipleConnectionsPerIp>|<get-allowMultipleConnectionsPerIp>(){}[0]
+        final fun <set-allowMultipleConnectionsPerIp>(kotlin/Boolean) // io.github.yuroyami.kitetorrent.peer/PeerListContext.allowMultipleConnectionsPerIp.<set-allowMultipleConnectionsPerIp>|<set-allowMultipleConnectionsPerIp>(kotlin.Boolean){}[0]
+    final var firstTimeSeen // io.github.yuroyami.kitetorrent.peer/PeerListContext.firstTimeSeen|{}firstTimeSeen[0]
+        final fun <get-firstTimeSeen>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.peer/PeerListContext.firstTimeSeen.<get-firstTimeSeen>|<get-firstTimeSeen>(){}[0]
+        final fun <set-firstTimeSeen>(kotlin/Boolean) // io.github.yuroyami.kitetorrent.peer/PeerListContext.firstTimeSeen.<set-firstTimeSeen>|<set-firstTimeSeen>(kotlin.Boolean){}[0]
+    final var ip // io.github.yuroyami.kitetorrent.peer/PeerListContext.ip|{}ip[0]
+        final fun <get-ip>(): io.github.yuroyami.kitetorrent.peer/ExternalIp // io.github.yuroyami.kitetorrent.peer/PeerListContext.ip.<get-ip>|<get-ip>(){}[0]
+        final fun <set-ip>(io.github.yuroyami.kitetorrent.peer/ExternalIp) // io.github.yuroyami.kitetorrent.peer/PeerListContext.ip.<set-ip>|<set-ip>(io.github.yuroyami.kitetorrent.peer.ExternalIp){}[0]
+    final var isFinished // io.github.yuroyami.kitetorrent.peer/PeerListContext.isFinished|{}isFinished[0]
+        final fun <get-isFinished>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.peer/PeerListContext.isFinished.<get-isFinished>|<get-isFinished>(){}[0]
+        final fun <set-isFinished>(kotlin/Boolean) // io.github.yuroyami.kitetorrent.peer/PeerListContext.isFinished.<set-isFinished>|<set-isFinished>(kotlin.Boolean){}[0]
+    final var loopCounter // io.github.yuroyami.kitetorrent.peer/PeerListContext.loopCounter|{}loopCounter[0]
+        final fun <get-loopCounter>(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/PeerListContext.loopCounter.<get-loopCounter>|<get-loopCounter>(){}[0]
+        final fun <set-loopCounter>(kotlin/Int) // io.github.yuroyami.kitetorrent.peer/PeerListContext.loopCounter.<set-loopCounter>|<set-loopCounter>(kotlin.Int){}[0]
+    final var maxFailcount // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxFailcount|{}maxFailcount[0]
+        final fun <get-maxFailcount>(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxFailcount.<get-maxFailcount>|<get-maxFailcount>(){}[0]
+        final fun <set-maxFailcount>(kotlin/Int) // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxFailcount.<set-maxFailcount>|<set-maxFailcount>(kotlin.Int){}[0]
+    final var maxPeerlistSize // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxPeerlistSize|{}maxPeerlistSize[0]
+        final fun <get-maxPeerlistSize>(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxPeerlistSize.<get-maxPeerlistSize>|<get-maxPeerlistSize>(){}[0]
+        final fun <set-maxPeerlistSize>(kotlin/Int) // io.github.yuroyami.kitetorrent.peer/PeerListContext.maxPeerlistSize.<set-maxPeerlistSize>|<set-maxPeerlistSize>(kotlin.Int){}[0]
+    final var minReconnectTime // io.github.yuroyami.kitetorrent.peer/PeerListContext.minReconnectTime|{}minReconnectTime[0]
+        final fun <get-minReconnectTime>(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/PeerListContext.minReconnectTime.<get-minReconnectTime>|<get-minReconnectTime>(){}[0]
+        final fun <set-minReconnectTime>(kotlin/Int) // io.github.yuroyami.kitetorrent.peer/PeerListContext.minReconnectTime.<set-minReconnectTime>|<set-minReconnectTime>(kotlin.Int){}[0]
+    final var port // io.github.yuroyami.kitetorrent.peer/PeerListContext.port|{}port[0]
+        final fun <get-port>(): kotlin/Int // io.github.yuroyami.kitetorrent.peer/PeerListContext.port.<get-port>|<get-port>(){}[0]
+        final fun <set-port>(kotlin/Int) // io.github.yuroyami.kitetorrent.peer/PeerListContext.port.<set-port>|<set-port>(kotlin.Int){}[0]
+
+    final fun clearErased() // io.github.yuroyami.kitetorrent.peer/PeerListContext.clearErased|clearErased(){}[0]
 }
 
 final class io.github.yuroyami.kitetorrent.peer/PortFilter { // io.github.yuroyami.kitetorrent.peer/PortFilter|null[0]
@@ -4522,7 +4569,6 @@ final object io.github.yuroyami.kitetorrent.bencode/Bdecode { // io.github.yuroy
 
 final object io.github.yuroyami.kitetorrent.bencode/Bencode { // io.github.yuroyami.kitetorrent.bencode/Bencode|null[0]
     final fun encode(io.github.yuroyami.kitetorrent.bencode/Entry): kotlin/ByteArray // io.github.yuroyami.kitetorrent.bencode/Bencode.encode|encode(io.github.yuroyami.kitetorrent.bencode.Entry){}[0]
-    final fun encodeInto(io.github.yuroyami.kitetorrent.io/ByteArrayBuilder, io.github.yuroyami.kitetorrent.bencode/Entry) // io.github.yuroyami.kitetorrent.bencode/Bencode.encodeInto|encodeInto(io.github.yuroyami.kitetorrent.io.ByteArrayBuilder;io.github.yuroyami.kitetorrent.bencode.Entry){}[0]
 }
 
 final object io.github.yuroyami.kitetorrent.compression/Gzip { // io.github.yuroyami.kitetorrent.compression/Gzip|null[0]
@@ -4558,7 +4604,6 @@ final object io.github.yuroyami.kitetorrent.crypto/MseCrypto { // io.github.yuro
     final fun keyA(kotlin/ByteArray, io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.keyA|keyA(kotlin.ByteArray;io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
     final fun keyB(kotlin/ByteArray, io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.keyB|keyB(kotlin.ByteArray;io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
     final fun obfuscatedStreamKeyHash(kotlin/ByteArray, io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.obfuscatedStreamKeyHash|obfuscatedStreamKeyHash(kotlin.ByteArray;io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
-    final fun rc4(kotlin/ByteArray, io.github.yuroyami.kitetorrent/Sha1Hash, kotlin/Boolean): io.github.yuroyami.kitetorrent.crypto/MseEncryption // io.github.yuroyami.kitetorrent.crypto/MseCrypto.rc4|rc4(kotlin.ByteArray;io.github.yuroyami.kitetorrent.Sha1Hash;kotlin.Boolean){}[0]
     final fun req2StreamKeyHash(io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.req2StreamKeyHash|req2StreamKeyHash(io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
     final fun req3XorMask(kotlin/ByteArray): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.req3XorMask|req3XorMask(kotlin.ByteArray){}[0]
     final fun reqSyncHash(kotlin/ByteArray): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.crypto/MseCrypto.reqSyncHash|reqSyncHash(kotlin.ByteArray){}[0]

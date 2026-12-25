@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.bencode
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 
 /**
@@ -22,6 +23,7 @@ public object Bencode {
     }
 
     /** Encode [e], appending to an existing [out] buffer. */
+    @InternalKiteTorrentApi
     public fun encodeInto(out: ByteArrayBuilder, e: Entry) {
         when (e) {
             is Entry.Int -> {

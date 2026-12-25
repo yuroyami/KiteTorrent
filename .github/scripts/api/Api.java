@@ -1,4 +1,11 @@
 import java.io.File;
+import java.io.InputStream;
+import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationValue;
+import java.lang.classfile.AttributedElement;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -8,8 +15,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarFile;
 import kotlin.Metadata;
-import kotlin.metadata.Attributes;
 import kotlin.metadata.KmClass;
 import kotlin.metadata.KmConstructor;
 import kotlin.metadata.KmDeclarationContainer;
@@ -28,57 +35,123 @@ import org.jetbrains.kotlin.abi.tools.KlibTarget;
  *
  * jvm OUT MARKER JAR LIBRARY...
  * klib OUT MARKER TARGET=KLIB...
- * retain OUT DUMP TARGET...
  *
- * What is annotated with MARKER is left out. The JVM dump gets the names of the parameters at the end of
- * each line, with a ? after those that have a default: a call with named arguments depends on them, but
- * no compiled code does, so the tools leave them out. `retain` keeps only the named targets of a dump.
+ * What is annotated with MARKER is left out. The tools leave out some more that somebody depends on, so the
+ * JVM dump gets it at the end of the lines: the names of the parameters, with a ? after those that have a
+ * default, the value of a constant, which the compiler copies into the code that uses it, and what is
+ * experimental or deprecated.
  */
 public class Api {
     public static void main(String[] args) throws Exception {
         AbiTools tools = AbiTools.Companion.getInstance(Api.class.getClassLoader());
         StringBuilder text = new StringBuilder();
         List<String> rest = List.of(args).subList(3, args.length);
-        if (args[0].equals("retain")) {
-            KlibDump dump = tools.loadKlibDump(new File(args[2]));
-            dump.retain(rest.stream().map(KlibTarget.Companion::parse).toList());
-            dump.print(text);
+        AbiFilters filters = new AbiFilters(Set.of(), Set.of(), Set.of(), Set.of(args[2]));
+        if (args[0].equals("jvm")) {
+            tools.printJvmDump(text, List.of(new File(rest.get(0))), filters);
+            text = withMore(text.toString(), rest, args[2]);
         } else {
-            AbiFilters filters = new AbiFilters(Set.of(), Set.of(), Set.of(), Set.of(args[2]));
-            if (args[0].equals("jvm")) {
-                tools.printJvmDump(text, List.of(new File(rest.get(0))), filters);
-                text = withNames(text.toString(), rest);
-            } else {
-                KlibDump dump = tools.createKlibDump();
-                for (String one : rest) {
-                    String[] parts = one.split("=", 2);
-                    dump.merge(tools.extractKlibAbi(new File(parts[1]), KlibTarget.Companion.parse(parts[0]), filters));
-                }
-                dump.print(text);
+            KlibDump dump = tools.createKlibDump();
+            for (String one : rest) {
+                String[] parts = one.split("=", 2);
+                dump.merge(tools.extractKlibAbi(new File(parts[1]), KlibTarget.Companion.parse(parts[0]), filters));
             }
+            dump.print(text);
         }
         Files.writeString(Path.of(args[1]), text.toString());
     }
 
-    private static StringBuilder withNames(String dump, List<String> jars) throws Exception {
+    private static StringBuilder withMore(String dump, List<String> jars, String marker) throws Exception {
         List<URL> urls = new ArrayList<>();
         for (String jar : jars) urls.add(new File(jar).toURI().toURL());
         StringBuilder out = new StringBuilder();
-        try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), Api.class.getClassLoader())) {
-            Map<String, String> names = Map.of();
-            for (String line : dump.lines().toList()) {
-                out.append(line);
-                if (!line.startsWith("\t") && line.endsWith("{")) {
-                    String type = line.replaceFirst(".*?(?:class|interface|annotation) (\\S+/\\S+).*", "$1");
-                    names = namesOf(Class.forName(type.replace('/', '.'), false, loader));
-                } else if (line.contains(" fun ")) {
-                    String found = names.get(line.replaceFirst(".* fun (\\S+) (\\S+)$", "$1$2"));
-                    if (found != null) out.append(" // ").append(found);
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), Api.class.getClassLoader());
+             JarFile jar = new JarFile(jars.get(0))) {
+            for (String block : dump.split("\n\n")) {
+                String type = block.lines().findFirst().orElse("").replaceFirst(".*?(?:class|interface|annotation) (\\S+/\\S+).*", "$1");
+                if (type.isEmpty() || isInHidden(jar, type, "L" + marker.replace('.', '/') + ";")) continue;
+                Map<String, String> names = namesOf(Class.forName(type.replace('/', '.'), false, loader));
+                ClassModel model = read(jar, type);
+                ClassModel companion = jar.getEntry(type + "$Companion.class") == null ? null : read(jar, type + "$Companion");
+                for (String line : block.lines().toList()) {
+                    out.append(line);
+                    if (line.startsWith("\t")) {
+                        String[] words = line.strip().split(" ");
+                        String name = words[words.length - 2];
+                        String descriptor = words[words.length - 1];
+                        if (line.contains(" fun ")) {
+                            String found = names.get(name + descriptor);
+                            if (found != null) out.append(" // ").append(found);
+                        }
+                        out.append(more(model, companion, name, descriptor));
+                    } else if (line.endsWith("{")) {
+                        out.append(marks(model));
+                    }
+                    out.append('\n');
                 }
                 out.append('\n');
             }
         }
         return out;
+    }
+
+    private static ClassModel read(JarFile jar, String type) throws Exception {
+        try (InputStream in = jar.getInputStream(jar.getEntry(type + ".class"))) {
+            return ClassFile.of().parse(in.readAllBytes());
+        }
+    }
+
+    /** The tools look at the class itself only, but a companion of a hidden class is hidden too. */
+    private static boolean isInHidden(JarFile jar, String type, String marker) throws Exception {
+        for (int end = type.indexOf('$'); end > 0; end = type.indexOf('$', end + 1)) {
+            String outer = type.substring(0, end);
+            if (jar.getEntry(outer + ".class") != null && annotations(read(jar, outer)).stream().anyMatch(a -> a.className().equalsString(marker))) return true;
+        }
+        return false;
+    }
+
+    private static List<Annotation> annotations(AttributedElement element) {
+        List<Annotation> all = new ArrayList<>();
+        element.findAttribute(Attributes.runtimeVisibleAnnotations()).ifPresent(a -> all.addAll(a.annotations()));
+        element.findAttribute(Attributes.runtimeInvisibleAnnotations()).ifPresent(a -> all.addAll(a.annotations()));
+        return all;
+    }
+
+    /** What stands at a declaration and changes what its users may count on. */
+    private static String marks(AttributedElement element) {
+        StringBuilder out = new StringBuilder();
+        for (Annotation each : annotations(element)) {
+            String name = each.className().stringValue();
+            if (name.endsWith("/ExperimentalKiteTorrentApi;")) out.append(" @Experimental");
+            if (name.equals("Lkotlin/Deprecated;")) {
+                String level = "WARNING";
+                for (var one : each.elements()) {
+                    if (one.name().equalsString("level") && one.value() instanceof AnnotationValue.OfEnum e) level = e.constantName().stringValue();
+                }
+                out.append(" @Deprecated(").append(level).append(")");
+            }
+        }
+        return out.toString();
+    }
+
+    private static String more(ClassModel in, ClassModel companion, String name, String type) {
+        StringBuilder out = new StringBuilder();
+        for (var field : in.fields()) {
+            if (!field.fieldName().equalsString(name) || !field.fieldType().equalsString(type)) continue;
+            field.findAttribute(Attributes.constantValue()).ifPresent(v -> out.append(" = ").append(v.constant().constantValue()));
+            out.append(marks(field));
+        }
+        for (var method : in.methods()) {
+            if (method.methodName().equalsString(name) && method.methodType().equalsString(type)) out.append(marks(method));
+        }
+        // Kotlin keeps the annotations of a property at a method that only exists for that
+        String getter = name.startsWith("get") || name.startsWith("set") ? "get" + name.substring(3) : "get" + name.substring(0, 1).toUpperCase() + name.substring(1);
+        for (ClassModel each : companion == null ? List.of(in) : List.of(in, companion)) {
+            for (var method : each.methods()) {
+                if (method.methodName().equalsString(getter + "$annotations") && out.indexOf(" @") < 0) out.append(marks(method));
+            }
+        }
+        return out.toString();
     }
 
     /** The parameter names of each function and constructor of a class, under its name and descriptor. */
@@ -104,7 +177,7 @@ public class Api {
     private static void add(Map<String, String> names, JvmMethodSignature signature, List<KmValueParameter> parameters) {
         if (signature == null || parameters.isEmpty()) return;
         List<String> all = new ArrayList<>();
-        for (KmValueParameter each : parameters) all.add(each.getName() + (Attributes.getDeclaresDefaultValue(each) ? "?" : ""));
+        for (KmValueParameter each : parameters) all.add(each.getName() + (kotlin.metadata.Attributes.getDeclaresDefaultValue(each) ? "?" : ""));
         names.put(signature.toString(), String.join(", ", all));
     }
 }

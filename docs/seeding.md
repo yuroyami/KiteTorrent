@@ -68,9 +68,9 @@ Add more than one file. Paths are relative to the torrent root. The builder stor
 
 ```kotlin
 val creator = CreateTorrent.Builder(name = "my-release", pieceLength = 512 * 1024)
-    .addFile("README.md", readme.size.toLong())
-    .addFile("bin/app", appBinary.size.toLong())
-    .addFile("docs/guide.pdf", guide.size.toLong())
+    .addFile("README.md", size = 1_200)
+    .addFile("bin/app", size = 4_812_000)
+    .addFile("docs/guide.pdf", size = 390_000)
     .build(TorrentFormat.V1)
 ```
 

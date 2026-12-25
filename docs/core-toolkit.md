@@ -178,7 +178,7 @@ val ok = Ed25519.verify(signature, message, publicKey)
 ```
 
 !!! note "These primitives drive the live wire"
-    The session module runs the MSE handshake in both directions on top of these types: `Mse.initiate` for outgoing connections, `Mse.accept` for incoming ones, with `Mse.looksLikePlaintextHandshake` deciding which path an inbound connection takes. Whether encryption is forced, preferred, or refused comes from the `OUT_ENC_POLICY` and `IN_ENC_POLICY` settings. See [Engine settings](engine-settings.md).
+    The session module runs the MSE handshake in both directions on top of these types. The first bytes of an inbound connection decide whether it is encrypted. Whether encryption is forced, preferred, or refused comes from the `OUT_ENC_POLICY` and `IN_ENC_POLICY` settings. See [Engine settings](engine-settings.md).
 
 ## Torrent metadata
 
@@ -261,7 +261,6 @@ In v2 and hybrid torrents every file starts with a piece, so `files` has pad fil
 
 ```kotlin
 val storage: FileStorage = torrent.storage
-storage.isValid()                 // structural sanity check
 storage.fileForPiece(piece = 5)   // which file index a piece lands in
 storage.firstPieceOf(fileIndex = 0)
 storage.fileNumPieces(fileIndex = 0)
@@ -334,13 +333,16 @@ The piece picker decides which block to ask which peer for. It is the part of Bi
 ```kotlin
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
 import io.github.yuroyami.kitetorrent.picker.DownloadPriority
-import io.github.yuroyami.kitetorrent.picker.PieceState
+import io.github.yuroyami.kitetorrent.picker.PiecePicker
 
-// PieceBlock: which piece, which 16 KiB block within it
-val block = PieceBlock(piece = 12, offset = 0, length = 16384)
+// the third 16 KiB block of piece 12
+val block = PieceBlock(pieceIndex = 12, blockIndex = 2)
+
+val picker = PiecePicker(torrent.numPieces, storage.blocksPerPiece)
+picker.setPiecePriority(12, DownloadPriority.TOP_PRIORITY)
 ```
 
-`DownloadPriority` is the per-piece (or per-file) priority knob: `IGNORE`, `LOW`, `NORMAL`, `HIGH`. `IGNORE` means "do not download this", which is how file selection works. `PieceState` tracks a piece through `NONE`, `REQUESTED`, `PARTIAL`, `FINISHED`.
+`DownloadPriority` is the per-piece (or per-file) priority knob: a number from `DONT_DOWNLOAD` (0) to `TOP_PRIORITY` (7), with `DEFAULT_PRIORITY` (4) in the middle. `DONT_DOWNLOAD` means "do not download this", which is how file selection works. `BlockState` says how far a block is: `NONE`, `REQUESTED`, `WRITING` or `FINISHED`.
 
 !!! tip
     You rarely instantiate `PiecePicker` directly: the [`TorrentSession`](getting-started.md) owns one and feeds it peer bitfields, request timeouts, and choke state. The types here are useful when you want to reason about (or test) picking in isolation.
@@ -367,7 +369,7 @@ Because these are pure encode/decode types, the session module ([`PeerConnection
 The core also holds the bookkeeping side of peers, independent of live sockets:
 
 - `TorrentPeer`: one peer's record (`host`, `port`, `address`), with the trust counters that decide who to dial and who to drop (`connectable`, `failcount` which saturates at 31, `trust_points`, `source`).
-- `PeerList`: a sorted repository of peers for a torrent.
+- `PeerList`: a sorted repository of peers for a torrent. It is experimental, like `ExternalIp`, which it uses to rank peers.
 - `PeerAddress`: an IPv4 or IPv6 address representation.
 - `IpFilter`: range-based access control.
 
@@ -381,7 +383,7 @@ val verdict = filter.access("10.1.2.3")                  // nonzero = blocked
 
 ### Identifying clients
 
-`Fingerprint` parses a peer ID into a client name and version, so you can tell which client a peer runs. `Hex` and `util.Base32` handle the encodings BitTorrent uses (hex info-hashes, base32 magnet hashes), and `util.UrlEscape` handles tracker query encoding.
+`identifyClient(peerId)` turns a peer ID into the name and version of a client. It is experimental, because new clients come and names change. `Hex` and `util.Base32` handle the encodings BitTorrent uses (hex info-hashes, base32 magnet hashes), and `util.UrlEscape` handles tracker query encoding.
 
 ## DHT primitives
 
@@ -390,14 +392,14 @@ The distributed hash table lets clients find peers without a tracker. The core h
 A `NodeId` is a 160-bit identifier (a type alias of `Sha1Hash`, because node IDs and info-hashes lie in one space), and BEP-42 ties a node's ID to its external IP so the table resists poisoning. `RoutingTable` is the k-bucket structure that organizes known nodes by XOR distance from your own ID, the same distance metric `Sha1Hash.xor` and `countLeadingZeroes()` compute.
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.dht.NodeId
-import io.github.yuroyami.kitetorrent.dht.RoutingTable
+val distance = infoHash xor torrent.infoHashV1!!
+val sameBits = distance.countLeadingZeroes()   // the more, the closer
 ```
 
 `DhtMessage` is a sealed class over the KRPC message types (`ping`, `find_node`, `get_peers`, `announce_peer`, and the BEP-44 `get`/`put`). `DhtStorage` holds what a node serves to others: immutable items (keyed by their own hash) and mutable items (signed with ed25519, BEP-44).
 
 !!! note "Primitives, not a running node"
-    Everything here is data and codecs. Bootstrapping, traversal, and token management need UDP and timers, so the live `DhtNode` lives in `:kitetorrent-session`. The core gives you the pieces to build, parse, and reason about DHT traffic offline.
+    Everything here is data and codecs. Bootstrapping, traversal, and token management need UDP and timers, so the live node is part of `:kitetorrent-session`. The core gives you the pieces to build, parse, and reason about DHT traffic offline.
 
 ## Where to go next
 

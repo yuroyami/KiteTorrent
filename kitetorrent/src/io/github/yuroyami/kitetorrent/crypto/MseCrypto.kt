@@ -163,6 +163,7 @@ public object MseCrypto {
      *
      * so that one side's outgoing stream is the other side's incoming stream.
      */
+    @InternalKiteTorrentApi
     public fun rc4(secret: ByteArray, streamKey: Sha1Hash, outgoing: Boolean): MseEncryption {
         val a = keyA(secret, streamKey)
         val b = keyB(secret, streamKey)

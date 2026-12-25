@@ -83,12 +83,6 @@ Every torrent moves through a small state machine. The current state is `session
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
 
-scope.launch {
-    session.events.collect { event ->
-        if (event is TorrentEvent.StateChanged) show(event.state)
-    }
-}
-
 fun show(state: TorrentState) {
     when (state) {
         TorrentState.CHECKING    -> println("hashing on-disk pieces")
@@ -97,6 +91,12 @@ fun show(state: TorrentState) {
         TorrentState.SEEDING     -> println("complete, now seeding")
         TorrentState.PAUSED      -> println("paused")
         TorrentState.CLOSED      -> println("closed")
+    }
+}
+
+scope.launch {
+    session.events.collect { event ->
+        if (event is TorrentEvent.StateChanged) show(event.state)
     }
 }
 ```

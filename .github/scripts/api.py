@@ -4,10 +4,11 @@
   api.py              fail if the API of the current build differs, and say which lines went and which came
   api.py --write      record the API as it is now, to be reviewed as part of the change
   api.py since REV    what the recorded API lost and gained since a revision, a tag for example
+  api.py self-test    whether `since` still tells what breaks somebody from what does not
 
-`<module>.api` is the JVM artifact, and the Android one has to be the same. `<module>.klib.api` is the
-library for the other targets. The Apple targets can only be built on a Mac: elsewhere this compares the
-rest and says so. A line that went, or that changed, breaks somebody: see docs/compatibility.md.
+`<module>.api` is the JVM artifact. The Android one has all of that, and `<module>.android.api` is what else
+it has. `<module>.klib.api` is the library for the other targets. docs/compatibility.md says what a version
+may change.
 """
 import argparse
 import difflib
@@ -25,8 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(__file__).resolve().parent / "api/Api.java"
 CACHE = Path.home() / ("Library/Caches/JetBrains/Kotlin" if sys.platform == "darwin" else ".cache/JetBrains/Kotlin")
 LIBRARIES = ROOT / "build/api-tools"
-MODULES = {"kitetorrent": ["js"], "kitetorrent-session": []}
 APPLE = ["iosArm64", "iosSimulatorArm64", "iosX64"]
+MODULES = {"kitetorrent": ["js", *APPLE], "kitetorrent-session": APPLE}
 MARKER = "io.github.yuroyami.kitetorrent.InternalKiteTorrentApi"
 MAVEN = ("https://repo1.maven.org/maven2", "https://maven-central.storage-download.googleapis.com/maven2")
 KOTLIN = "org/jetbrains/kotlin"
@@ -76,13 +77,9 @@ def tool(*args):
         sys.exit(done.stderr)
 
 
-def build(platforms, modules):
-    command = [str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "build"]
-    for module in modules:
-        command += ["-m", module]
-    for platform in platforms:
-        command += ["-p", platform]
-    print("Building " + ", ".join(modules) + " for " + ", ".join(platforms), flush=True)
+def build(jobs, arguments):
+    command = [str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), *arguments]
+    print("Building for " + jobs, flush=True)
     done = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     if done.returncode:
         sys.exit(done.stdout)
@@ -92,46 +89,150 @@ def task(module, name):
     return ROOT / f"build/tasks/_{module}_{name}"
 
 
-def klib(module, target, given):
-    if target in given:
-        return Path(given[target]) / f"{module}.klib"
-    name = f"compile{target[0].upper()}{target[1:]}"
-    return task(module, name if target == "js" else name + "Debug") / f"{module}.klib"
+def compile_task(target):
+    return f"compile{target[0].upper()}{target[1:]}" + ("" if target == "js" else "Debug")
 
 
-def dumps(module, targets, out, android, given):
-    """Write the dumps of what was built to [out], and return them with the names of the recorded ones."""
+def blocks(dump):
+    """The classes of a JVM dump, each with all its lines."""
+    return [one for one in dump.split("\n\n") if one.strip()]
+
+
+def dumps(module, targets, out, android):
+    """Write the dumps of what was built to [out], and return the names of the recorded ones with their text."""
     jars = {m: task(m, "jarJvm") / f"{m}-jvm.jar" for m in MODULES}
     order = [jars[module]] + [j for m, j in jars.items() if m != module]
-    made = [(f"{module}.api", out / f"{module}.api")]
-    tool("jvm", made[0][1], MARKER, *order)
+    file = out / "dump"
+    tool("jvm", file, MARKER, *order)
+    made = {f"{module}.api": file.read_text()}
     if android:
-        jar = next(task(module, "jarAndroidDebug").glob("*.jar"))
-        made.append((f"{module}.api", out / f"{module}.android.api"))
-        tool("jvm", made[1][1], MARKER, jar, *order)
-    if targets:
-        made.append((f"{module}.klib.api", out / f"{module}.klib.api"))
-        tool("klib", made[-1][1], MARKER, *(f"{t}={klib(module, t, given)}" for t in targets))
+        tool("jvm", file, MARKER, next(task(module, "jarAndroidDebug").glob("*.jar")), *order)
+        own = blocks(file.read_text())
+        missing = set(blocks(made[f"{module}.api"])) - set(own)
+        if missing:
+            sys.exit(f"The Android artifact of {module} differs from the JVM one in\n\n" + "\n\n".join(sorted(missing)))
+        more = [one for one in own if one not in set(blocks(made[f"{module}.api"]))]
+        made[f"{module}.android.api"] = "\n\n".join(more) + "\n" if more else ""
+    tool("klib", file, MARKER, *(f"{t}={task(module, compile_task(t)) / f'{module}.klib'}" for t in targets))
+    made[f"{module}.klib.api"] = file.read_text()
     return made
 
 
+OPENS = re.compile(r"\s*\{(?: //[^@]*?)?((?: @\S+)*)$")
+
+
+def declarations(text):
+    """Each line of a dump with the declarations that it is in, and the targets that have it, if the dump says so."""
+    inside, everywhere, here, out = [], frozenset(), None, []
+    for line in text.splitlines():
+        depth = len(line) - len(line.lstrip("\t "))
+        bare = line.strip()
+        targets = re.match(r"// Targets: \[(.*)\]", bare)
+        if targets:
+            here = frozenset(targets[1].split(", "))
+            everywhere = everywhere or here
+        if not bare or bare.startswith("//") or bare == "}":
+            continue
+        inside = [one for one in inside if one[0] < depth]
+        out.append((" > ".join([one[1] for one in inside] + [bare]), here or (inside[-1][2] if inside else everywhere)))
+        if OPENS.search(bare):
+            inside.append((depth, OPENS.sub(r"\1", bare), here or (inside[-1][2] if inside else everywhere)))
+        here = None
+    return out
+
+
 def changes(before, after):
-    """The lines that went and the ones that came, each with the declaration that it is in."""
-    def named(text):
-        inside, out = [], []
-        for line in text.splitlines():
-            depth = len(line) - len(line.lstrip("\t "))
-            bare = line.strip()
-            if not bare or bare.startswith("//") or bare == "}":
+    """The lines that went, or are on fewer targets, and the ones that came."""
+    old, new = declarations(before), declarations(after)
+    known, now = dict(old), dict(new)
+
+    def less(one, targets, there):
+        rest = sorted(targets - there.get(one, frozenset()))
+        return one not in there or bool(rest), one + (f" [{', '.join(rest)}]" if one in there else "")
+    went = [text for gone, text in (less(one, targets, now) for one, targets in old) if gone]
+    came = [text for new_, text in (less(one, targets, known) for one, targets in new) if new_]
+    return went, came
+
+
+CLASS = re.compile(r"\b(?:class|interface|object) (?!class )(\S+)(?: : (.*?))? \{")
+HEAD = re.compile(r"\b(?:class|interface|object) (?!class )(\S+)")
+
+
+def plain(one):
+    """What stays the same about a line when it changes in a way that breaks nobody, and what it had besides."""
+    path, _, last = one.rpartition(" > ")
+    last = re.sub(r" @(Experimental|Deprecated\(\w+\))", "", last)
+    path = re.sub(r" : [^>]*?(?= > |$)", "", re.sub(r" @\w+(\(\w+\))?", "", path))
+    if OPENS.search(last):
+        types = CLASS.search(last)
+        supertypes = set((types[2] or "").split(", ")) if types else set()
+        return (path, re.sub(r" : .*", "", re.sub(r"\s*\{.*", "", last)).replace(" final ", " ").removeprefix("final ")), supertypes - {""}
+    defaults = set()
+    if " fun " in last and " // " in last and "(" in last:
+        head, names = last.split(" // ", 1)
+        if "|" not in names:  # the names of the parameters in a JVM dump
+            defaults = {i for i, name in enumerate(names.split(", ")) if name.endswith("?")}
+            return (path, head + " // " + names.replace("?", "")), defaults
+    parts = last.split(" = ...")
+    for i in range(len(parts) - 1):
+        defaults.add("".join(parts[:i + 1]).count(","))
+    return (path, "".join(parts)), defaults
+
+
+def experimental(dump):
+    """What a JVM dump calls experimental, by the names that a klib dump uses for it."""
+    names, holder, whole = set(), "", False
+    for line in dump.splitlines():
+        if line.startswith("\t"):
+            if whole or " @Experimental" not in line:
                 continue
-            inside = [one for one in inside if one[0] < depth]
-            out.append(" > ".join([one[1] for one in inside] + [bare]))
-            if bare.endswith("{") or "{ //" in bare:
-                inside.append((depth, re.sub(r"\s*\{.*", "", bare)))
-        return out
-    old, new = named(before), named(after)
-    known, now = set(old), set(new)
-    return [one for one in old if one not in now], [one for one in new if one not in known]
+            word = re.search(r" fun (\S+) |field (\S+) ", line)
+            name = word[1] or word[2]
+            names.add(f"{holder}.{name}")
+            if name.startswith(("get", "set")):
+                names.add(f"{holder}.{name[3].lower()}{name[4:]}")
+        elif line.endswith("{") or "{ @" in line:
+            holder = re.search(r"(?:class|interface) (\S+)", line)[1]
+            holder = holder.replace("$", ".")
+            package, _, name = holder.rpartition("/")
+            holder = f"{package.replace('/', '.')}/{name}"
+            whole = " @Experimental" in line
+            if whole:
+                names.add(holder)
+    # a function outside of a class has the file as its class on the JVM, and none in a klib
+    return names | {re.sub(r"/\w+Kt\.", "/", one) for one in names}
+
+
+def breaking(before, after, free=frozenset()):
+    """What of [changes] can stop somebody's code from working. [free] are the names of experimental parts."""
+    went, came = changes(before, after)
+    now = {}
+    for one, targets in declarations(after):
+        key, extra = plain(one)
+        now.setdefault(key, []).append((extra, targets))
+
+    def is_free(one):
+        name = re.search(r"// ([\w.]+/[^|\s{]+)\|?", one)
+        full = name[1] if name else ""
+        return " @Experimental" in one or any(full == each or full.startswith(each + ".") for each in free)
+
+    broken = []
+    for one, targets in declarations(before):
+        key, extra = plain(one)
+        if not is_free(one) and not any(extra <= more and targets <= there for more, there in now.get(key, [])):
+            broken.append(one if one in went else f"{one} [on fewer targets]")
+    # whoever implements the type has to add it
+    old = {plain(one)[0] for one, _ in declarations(before)}
+    types = {plain(one)[0] for one, _ in declarations(before) if CLASS.search(one.rpartition(" > ")[2])}
+    for one, _ in declarations(after):
+        (path, line), _ = plain(one)
+        outer, _, holder = path.rpartition(" > ")
+        holder = HEAD.search(holder)
+        if "abstract" not in line.split(" fun ")[0].split(" val ")[0] or CLASS.search(one.rpartition(" > ")[2]) or (path, line) in old or is_free(one):
+            continue
+        if holder and any(o == outer and HEAD.search(l)[1] == holder[1] for o, l in types) and "sealed" not in path.rpartition(" > ")[2]:
+            broken.append(f"{one} [new, and abstract]")
+    return broken
 
 
 def report(title, went, came):
@@ -142,74 +243,122 @@ def report(title, went, came):
 
 
 def since(revision):
-    broken = False
+    """Say what changed, and return whether some of it breaks somebody."""
+    broken = []
+
+    def then(module, name):
+        done = subprocess.run(["git", "show", f"{revision}:{module}/api/{name}"], cwd=ROOT, text=True, capture_output=True)
+        return done.stdout if done.returncode == 0 else ""
+    free = frozenset().union(*(experimental(then(m, f"{m}.api")) for m in MODULES))
     for module in MODULES:
-        for name in (f"{module}.api", f"{module}.klib.api"):
-            path = f"{module}/api/{name}"
-            old = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=ROOT, text=True, capture_output=True)
-            if old.returncode:
-                sys.exit(f"{revision} has no {path}")
-            went, came = changes(old.stdout, (ROOT / path).read_text())
+        for name in (f"{module}.api", f"{module}.android.api", f"{module}.klib.api"):
+            old, record = then(module, name), ROOT / module / "api" / name
+            if not old and "android" not in name:
+                sys.exit(f"{revision} has no {module}/api/{name}")
+            new = record.read_text() if record.exists() else ""
+            went, came = changes(old, new)
             if went or came:
-                report(path, went, came)
-            broken = broken or bool(went)
-    print("This breaks compatibility." if broken else "Nothing went, so what used it still works.")
-    return broken
+                report(f"{module}/api/{name}", went, came)
+            broken += breaking(old, new, free)
+    if broken:
+        report("This breaks compatibility:", broken, [])
+    else:
+        print("What used it still works.")
+    return bool(broken)
+
+
+def self_test():
+    jvm = """public abstract interface class a/I {
+	public abstract fun f (I)V // x
+}
+
+public final class a/C : a/I { @Experimental
+	public fun f (I)V // x
+}
+
+public final class a/D : a/I {
+	public static final field N I = 5
+	public final fun g (II)V // x, y
+	public final fun h ()V @Experimental
+}
+"""
+    klib = """// Klib ABI Dump
+// Targets: [iosArm64, js]
+final class a/D : a/I { // a/D|null[0]
+    final fun g(kotlin/Int, kotlin/Int) // a/D.g|g(kotlin.Int;kotlin.Int){}[0]
+    // Targets: [js]
+    final fun h() // a/D.h|h(){}[0]
+}
+"""
+    cases = [  # dump, what is replaced, by what, whether it breaks somebody
+        (jvm, "", "", False),
+        (jvm, "= 5", "= 6", True),
+        (jvm, "// x, y", "// x, y?", False),
+        (jvm, "// x, y", "// x, z", True),
+        (jvm, "// x, y", "// x, y @Experimental", False),
+        (jvm, "a/D : a/I {", "a/D : a/I, a/J {", False),
+        (jvm, "a/D : a/I {", "a/D {", True),
+        (jvm, "\tpublic final fun g (II)V // x, y\n", "", True),
+        (jvm, "\tpublic final fun h ()V @Experimental\n", "", False),
+        (jvm, "public final class a/C : a/I { @Experimental\n\tpublic fun f (I)V // x\n}\n", "", False),
+        (jvm, "public abstract fun f (I)V // x\n", "public abstract fun f (I)V // x\n\tpublic abstract fun k ()V\n", True),
+        (jvm, "public abstract fun f (I)V // x\n", "public abstract fun f (I)V // x\n\tpublic fun k ()V\n", False),
+        (jvm, "public final class a/D", "public abstract interface class a/N {\n\tpublic abstract fun k ()V\n}\n\npublic final class a/D", False),
+        (klib, "", "", False),
+        (klib, "// Targets: [iosArm64, js]", "// Targets: [js]", True),
+        (klib, "    // Targets: [js]\n", "", False),
+        (klib, "    final fun g", "    // Targets: [js]\n    final fun g", True),
+        (klib, "kotlin/Int)", "kotlin/Int = ...)", False),
+        (klib, "    // Targets: [js]\n    final fun h() // a/D.h|h(){}[0]\n", "", False),
+        (klib, "    final fun g(kotlin/Int, kotlin/Int) // a/D.g|g(kotlin.Int;kotlin.Int){}[0]\n", "", True),
+    ]
+    wrong = []
+    for dump, old, new, expected in cases:
+        assert not old or dump.count(old) == 1, old
+        found = breaking(dump, dump.replace(old, new) if old else dump, experimental(jvm))
+        if bool(found) != expected:
+            wrong.append(f"{old!r} -> {new!r}: {'breaks' if expected else 'does not break'}, but it found {found}")
+    sys.exit("\n".join(wrong) or 0)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="?", choices=["check", "since"], default="check")
+    parser.add_argument("what", nargs="?", choices=["check", "since", "self-test"], default="check")
     parser.add_argument("revision", nargs="?")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--no-build", action="store_true", help="use what is in build/ already")
-    parser.add_argument("--klib", action="append", default=[], metavar="TARGET=FOLDER",
-                        help="take the libraries for an Apple target from a folder, where they were made by other means")
     args = parser.parse_args()
     if args.what == "since":
         if not args.revision:
             parser.error("since needs a revision")
         since(args.revision)
         return
-    given = dict(one.split("=", 1) for one in args.klib)
-    apple = APPLE if sys.platform == "darwin" else [t for t in APPLE if t in given]
+    if args.what == "self-test":
+        self_test()
     android = bool(os.environ.get("ANDROID_HOME"))
     if not args.no_build:
-        build(["jvm"] + (["android"] if android else []) + [t for t in apple if t not in given], list(MODULES))
-        build(["js"], [m for m, t in MODULES.items() if "js" in t])
+        build("the JVM" + (" and Android" if android else ""), [
+            "build", *(one for m in MODULES for one in ("-m", m)), "-p", "jvm", *(["-p", "android"] if android else [])])
+        # `build` would ask for Xcode, but only linking needs that
+        for module, targets in MODULES.items():
+            for target in targets:
+                build(f"{target}, {module}", ["task", f":{module}:{compile_task(target)}"])
     failed = False
     with tempfile.TemporaryDirectory() as folder:
-        for module, others in MODULES.items():
-            recorded = ROOT / module / "api"
-            targets = others + apple
-            for name, file in dumps(module, targets, Path(folder), android, given):
-                record = recorded / name
-                complete = not name.endswith(".klib.api") or len(targets) == len(others + APPLE)
-                if args.write and "android" not in file.name:
-                    if not complete:
-                        print(f"left {record.relative_to(ROOT)} alone: it needs the Apple targets, so write it on a Mac")
-                        continue
-                    recorded.mkdir(exist_ok=True)
-                    record.write_text(file.read_text())
+        for module, targets in MODULES.items():
+            for name, now in dumps(module, targets, Path(folder), android).items():
+                record = ROOT / module / "api" / name
+                if args.write:
+                    record.parent.mkdir(exist_ok=True)
+                    record.write_text(now) if now else record.unlink(missing_ok=True)
                     continue
-                if not record.exists():
-                    sys.exit(f"{record.relative_to(ROOT)} is missing")
-                before = record.read_text()
-                if not complete:
-                    part = Path(folder) / "part.api"
-                    tool("retain", part, record, *targets)
-                    before = part.read_text()
-                after = file.read_text()
-                went, came = changes(before, after)
-                if before != after:
+                before = record.read_text() if record.exists() else ""
+                if before != now:
                     failed = True
-                    report(f"{record.relative_to(ROOT)} is not what {file.name} says", went, came)
+                    went, came = changes(before, now)
+                    report(f"{record.relative_to(ROOT)} is not what the build says", went, came)
                     if not went and not came:
-                        print("".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), "recorded", "now")))
-                    if went:
-                        print("What went or changed breaks code that uses it.")
-        if not apple:
-            print("The Apple targets were not compared. That needs a Mac.")
+                        print("".join(difflib.unified_diff(before.splitlines(True), now.splitlines(True), "recorded", "now")))
         if not android:
             print("The Android artifact was not compared. That needs ANDROID_HOME.")
     if failed:

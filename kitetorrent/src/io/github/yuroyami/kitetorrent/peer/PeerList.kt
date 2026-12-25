@@ -1,6 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
-import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import kotlin.random.Random
 
 /**
@@ -20,7 +20,7 @@ import kotlin.random.Random
  *  - [erased] collects every [TorrentPeer] removed during the call, so the caller
  *    can drop any dangling references (in libtorrent, e.g. the piece picker).
  */
-@InternalKiteTorrentApi
+@ExperimentalKiteTorrentApi
 public class PeerListContext {
     /** True if the torrent has finished downloading (affects seed handling). */
     public var isFinished: Boolean = false
@@ -96,6 +96,7 @@ public class PeerListContext {
  * libtorrent's `peer_list` is `single_threaded`; so is this. It is not safe for
  * concurrent use and assumes a single owning torrent task.
  */
+@ExperimentalKiteTorrentApi
 public class PeerList {
 
     /**

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 
 /**
@@ -21,6 +22,7 @@ public data class Endpoint(val address: PeerAddress, val port: Int) {
     val compactSize: Int get() = address.raw.size + 2
 
     /** Append the compact form to [out]. */
+    @InternalKiteTorrentApi
     public fun encodeInto(out: ByteArrayBuilder) {
         out.append(address.raw)
         out.append((port ushr 8).toByte())

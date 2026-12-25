@@ -4,11 +4,13 @@
     release.py                     what repeats the version, and the changelog
     release.py --set VERSION       change it everywhere, and give the changelog its heading
     release.py --tag v0.1.0        the same, for the commit that has that tag
-    release.py --published FOLDER  also what `./kotlin publish mavenLocal` wrote, usually ~/.m2/repository
+    release.py self-test           whether the rules for versions still hold
+    release.py --published FOLDER  also all that `./kotlin publish mavenLocal` wrote, usually ~/.m2/repository
 
 The version stands in library.module-template.yaml. When an earlier release has a tag, its recorded API
 is compared with this one: if something went, the changelog needs a section "Breaking" and the version
-has to allow for it. docs/compatibility.md says when it does.
+has to allow for it. docs/compatibility.md says when it does. That the recorded API is the one of the code
+is what api.py checks.
 """
 import argparse
 import datetime
@@ -16,6 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import zipfile
 
 import api
 
@@ -25,6 +28,9 @@ VERSION_KT = ROOT / "kitetorrent/src/io/github/yuroyami/kitetorrent/Version.kt"
 CHANGELOG = ROOT / "CHANGELOG.md"
 UNRELEASED = "## Unreleased"
 NUMBER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?"
+# What the pages say as long as there is no release. Somebody has to write these places anew.
+UNRELEASED_TEXT = re.compile(r"[Nn]othing has been released|not on Maven Central|Maven Central yet|mavenLocal\(\)")
+JAVA = 11  # docs/platforms.md promises it
 COORDINATE = re.compile(rf"(io\.github\.yuroyami:kitetorrent(?:-session)?:)({NUMBER})")
 
 
@@ -49,6 +55,7 @@ def sections():
 def set_version(new):
     if not re.fullmatch(NUMBER, new):
         sys.exit(f"{new} is not a version")
+    old = version()
     SOURCE.write_text(re.sub(rf"(?m)^    version: {NUMBER}$", f"    version: {new}", SOURCE.read_text()))
     text = VERSION_KT.read_text()
     text = re.sub(r'(VERSION: String = )"[^"]*"(?!\.)(?=\n})', rf'\1"{new}"', text)
@@ -56,7 +63,7 @@ def set_version(new):
         text = re.sub(rf"({name}: Int = )\d+", rf"\g<1>{value}", text)
     VERSION_KT.write_text(text)
     for page in pages():
-        page.write_text(COORDINATE.sub(rf"\g<1>{new}", page.read_text()))
+        page.write_text(COORDINATE.sub(rf"\g<1>{new}", page.read_text()).replace(old, new))
     log = CHANGELOG.read_text()
     if new.endswith("-SNAPSHOT"):
         if UNRELEASED not in log:
@@ -74,6 +81,46 @@ def allows_breaking(before, now):
     """From 1.0 on only a new major version may break something, and before that a new minor one."""
     old, new = numbers(before), numbers(now)
     return new[0] > old[0] if old[0] > 0 else new[:2] > old[:2]
+
+
+def class_versions(archive, inside=""):
+    """The oldest Java that can load each class of a jar, or of the jar in an aar."""
+    with zipfile.ZipFile(archive) as files:
+        for name in files.namelist():
+            if name.endswith(".jar"):
+                with files.open(name) as jar:
+                    yield from class_versions(jar, f"{name}!")
+            elif name.endswith(".class") and not name.startswith("META-INF/versions/"):
+                yield inside + name, int.from_bytes(files.open(name).read(8)[6:8], "big") - 44
+
+
+def check_published(folder, now):
+    problems = []
+    for module, targets in api.MODULES.items():
+        kinds = {"": "jar", "-jvm": "jar", "-android": "aar", **{f"-{t.lower()}": "klib" for t in targets}}
+        for suffix, kind in kinds.items():
+            name = module + suffix
+            base = folder / "io/github/yuroyami" / name / now / f"{name}-{now}"
+            files = {end: base.with_name(base.name + end) for end in (f".{kind}", ".pom", ".module", "-sources.jar")}
+            missing = [str(one) for one in files.values() if not one.exists()]
+            if missing:
+                problems += [f"there is no {one}" for one in missing]
+                continue
+            pom = re.sub(r"(?s)<!--.*?-->", "", files[".pom"].read_text())
+            own = pom.split("<dependencies>")[0]
+            if f"<artifactId>{name}</artifactId>" not in own or f"<version>{now}</version>" not in own:
+                problems.append(f"{files['.pom']} is for something else than {name} {now}")
+            for field in ("name", "description", "url", "license", "developer", "scm"):
+                if f"<{field}>" not in own:
+                    problems.append(f"{files['.pom']} has no {field}")
+            for other, its in re.findall(r"<artifactId>(kitetorrent[^<]*)</artifactId>\s*<version>([^<]*)<", pom):
+                if its != now:
+                    problems.append(f"{files['.pom']} needs {other} {its}")
+            if kind != "klib":
+                newer = [f"{one} (Java {its})" for one, its in class_versions(files[f".{kind}"]) if its > JAVA]
+                if newer:
+                    problems.append(f"{files[f'.{kind}'].name} promises Java {JAVA}, but has {len(newer)} newer classes, such as {newer[0]}")
+    return problems
 
 
 def check(tag, published):
@@ -94,7 +141,7 @@ def check(tag, published):
         problems.append("no page names the coordinates, so this check does not work any more")
     for module in api.MODULES:
         own = (ROOT / module / "module.yaml").read_text()
-        if "library.module-template.yaml" not in own or re.search(rf"(?m)^    version: {NUMBER}-SNAPSHOT", own):
+        if "library.module-template.yaml" not in own or re.search(r"(?m)^  publishing:\n(?:    .*\n)*?    version:", own):
             problems.append(f"{module}/module.yaml has a version of its own")
 
     log = sections()
@@ -104,36 +151,50 @@ def check(tag, published):
             problems.append(f'CHANGELOG.md begins with "{heading}" and not with "{UNRELEASED}"')
     elif not re.fullmatch(rf"## {re.escape(now)} - \d{{4}}-\d\d-\d\d", heading):
         problems.append(f'CHANGELOG.md begins with "{heading}" and not with "## {now} - " and the date')
+    if not now.endswith("-SNAPSHOT"):
+        for page in [*pages(), CHANGELOG]:
+            for number, line in enumerate(page.read_text().splitlines(), 1):
+                if UNRELEASED_TEXT.search(line):
+                    problems.append(f"{page.relative_to(ROOT)}:{number} still says: {line.strip()[:80]}")
     if tag and tag != f"v{now}":
         problems.append(f"the tag {tag} is not v{now}")
+    if tag and git("rev-parse", "--verify", f"{tag}^{{commit}}") != git("rev-parse", "HEAD"):
+        problems.append(f"{tag} is not a tag of the commit that is checked out")
+    if tag and git("status", "--porcelain"):
+        problems.append("there are changes that the tag does not have")
     if tag and now.endswith("-SNAPSHOT"):
         problems.append("a snapshot is not released")
 
     last = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", *(["--exclude", tag] if tag else []))
-    if last and api.since(last):
+    if not last:
+        print("No version has a tag yet, so there is nothing to compare the API with.")
+    elif api.since(last):
         if "### Breaking" not in body:
             problems.append(f'something of the API of {last} went, and CHANGELOG.md has no "### Breaking" for it')
         if not allows_breaking(last[1:], now):
             problems.append(f"something of the API of {last} went, and {now} may not break anything")
 
     if published:
-        for module in api.MODULES:
-            for name in (module, f"{module}-jvm", f"{module}-android"):
-                folder = Path(published).expanduser() / "io/github/yuroyami" / name / now
-                pom = folder / f"{name}-{now}.pom"
-                if not pom.exists():
-                    problems.append(f"there is no {pom}")
-                elif f"<version>{now}</version>" not in pom.read_text():
-                    problems.append(f"{pom} names another version")
+        problems += check_published(Path(published).expanduser(), now)
     return problems
+
+
+def self_test():
+    for before, now, expected in (("0.1.0", "0.1.1", False), ("0.1.0", "0.2.0", True), ("0.9.0", "1.0.0", True), ("1.0.0", "1.1.0", False),
+                                  ("1.2.3", "2.0.0", True), ("0.1.0", "0.1.1-SNAPSHOT", False), ("0.1.0", "0.2.0-SNAPSHOT", True)):
+        if allows_breaking(before, now) != expected:
+            sys.exit(f"{before} -> {now}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("what", nargs="?", choices=["check", "self-test"], default="check")
     parser.add_argument("--set", metavar="VERSION")
     parser.add_argument("--tag")
     parser.add_argument("--published", metavar="FOLDER")
     args = parser.parse_args()
+    if args.what == "self-test":
+        return self_test()
     if args.set:
         set_version(args.set)
     problems = check(args.tag, args.published)

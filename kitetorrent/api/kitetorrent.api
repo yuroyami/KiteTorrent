@@ -53,7 +53,7 @@ public final class io/github/yuroyami/kitetorrent/FingerprintKt {
 	public static final fun defaultFingerprint ()Ljava/lang/String;
 	public static final fun generateFingerprint (Ljava/lang/String;IIII)Ljava/lang/String; // clientTag, major, minor?, tiny?, tag?
 	public static synthetic fun generateFingerprint$default (Ljava/lang/String;IIIIILjava/lang/Object;)Ljava/lang/String;
-	public static final fun versionToChar (I)C // v
+	public static final fun versionToChar (I)C // v @Experimental
 }
 
 public final class io/github/yuroyami/kitetorrent/Hex {
@@ -87,7 +87,7 @@ public abstract class io/github/yuroyami/kitetorrent/KiteTorrentException : java
 
 public final class io/github/yuroyami/kitetorrent/PeerId : io/github/yuroyami/kitetorrent/Digest, java/lang/Comparable {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/PeerId$Companion;
-	public static final field SIZE I
+	public static final field SIZE I = 20
 	public fun compareTo (Lio/github/yuroyami/kitetorrent/PeerId;)I // other
 	public synthetic fun compareTo (Ljava/lang/Object;)I
 }
@@ -98,7 +98,7 @@ public final class io/github/yuroyami/kitetorrent/PeerId$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/PeerIdKt {
-	public static final field PEER_ID_SIZE I
+	public static final field PEER_ID_SIZE I = 20
 	public static final fun generatePeerId (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/crypto/SecureRandom;)Lio/github/yuroyami/kitetorrent/PeerId; // fingerprint?, random?
 	public static final fun generatePeerId (Ljava/lang/String;[B)Lio/github/yuroyami/kitetorrent/PeerId; // fingerprint, randomTail
 	public static synthetic fun generatePeerId$default (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/crypto/SecureRandom;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/PeerId;
@@ -106,7 +106,7 @@ public final class io/github/yuroyami/kitetorrent/PeerIdKt {
 
 public final class io/github/yuroyami/kitetorrent/Sha1Hash : io/github/yuroyami/kitetorrent/Digest, java/lang/Comparable {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/Sha1Hash$Companion;
-	public static final field SIZE I
+	public static final field SIZE I = 20
 	public final fun and (Lio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // other
 	public fun compareTo (Lio/github/yuroyami/kitetorrent/Sha1Hash;)I // other
 	public synthetic fun compareTo (Ljava/lang/Object;)I
@@ -128,7 +128,7 @@ public final class io/github/yuroyami/kitetorrent/Sha1Hash$Companion {
 
 public final class io/github/yuroyami/kitetorrent/Sha256Hash : io/github/yuroyami/kitetorrent/Digest, java/lang/Comparable {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/Sha256Hash$Companion;
-	public static final field SIZE I
+	public static final field SIZE I = 32
 	public fun compareTo (Lio/github/yuroyami/kitetorrent/Sha256Hash;)I // other
 	public synthetic fun compareTo (Ljava/lang/Object;)I
 	public final fun truncated ()Lio/github/yuroyami/kitetorrent/Sha1Hash;
@@ -157,15 +157,15 @@ public final class io/github/yuroyami/kitetorrent/TorrentId {
 
 public final class io/github/yuroyami/kitetorrent/Version {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/Version;
-	public static final field LIBTORRENT_VERSION Ljava/lang/String;
-	public static final field MAJOR I
-	public static final field MINOR I
-	public static final field TINY I
-	public static final field VERSION Ljava/lang/String;
+	public static final field LIBTORRENT_VERSION Ljava/lang/String; = 2.0.12.0
+	public static final field MAJOR I = 0
+	public static final field MINOR I = 0
+	public static final field TINY I = 1
+	public static final field VERSION Ljava/lang/String; = 0.0.1-SNAPSHOT
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/AddTorrentAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 67
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/AddTorrentAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, errorMessage?, errorCategory?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -253,7 +253,7 @@ public final class io/github/yuroyami/kitetorrent/alert/AlertTorrentState : java
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/DhtAnnounceAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 55
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/DhtAnnounceAlert$Companion;
 	public fun <init> (Ljava/lang/String;ILio/github/yuroyami/kitetorrent/Sha1Hash;)V // ip, port, infoHash
 	public final fun component1 ()Ljava/lang/String;
@@ -277,7 +277,7 @@ public final class io/github/yuroyami/kitetorrent/alert/DhtAnnounceAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/DhtBootstrapAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 62
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/DhtBootstrapAlert$Companion;
 	public fun <init> ()V
 	public fun equals (Ljava/lang/Object;)Z // other
@@ -292,7 +292,7 @@ public final class io/github/yuroyami/kitetorrent/alert/DhtBootstrapAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/DhtErrorAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 73
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/DhtErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // operation, errorMessage, torrentId?
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -317,7 +317,7 @@ public final class io/github/yuroyami/kitetorrent/alert/DhtErrorAlert$Companion 
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/DhtGetPeersAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 56
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/DhtGetPeersAlert$Companion;
 	public fun <init> (Lio/github/yuroyami/kitetorrent/Sha1Hash;)V // infoHash
 	public final fun component1 ()Lio/github/yuroyami/kitetorrent/Sha1Hash;
@@ -337,7 +337,7 @@ public final class io/github/yuroyami/kitetorrent/alert/DhtGetPeersAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/DhtReplyAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 16
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/DhtReplyAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;I)V // torrentName, torrentId, numPeers
 	public final fun component1 ()Ljava/lang/String;
@@ -362,7 +362,7 @@ public final class io/github/yuroyami/kitetorrent/alert/DhtReplyAlert$Companion 
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/ExternalIpAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 47
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/ExternalIpAlert$Companion;
 	public fun <init> (Ljava/lang/String;)V // externalAddress
 	public final fun component1 ()Ljava/lang/String;
@@ -382,7 +382,7 @@ public final class io/github/yuroyami/kitetorrent/alert/ExternalIpAlert$Companio
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/FastresumeRejectedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 53
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/FastresumeRejectedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, operation, filePath, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -410,7 +410,7 @@ public final class io/github/yuroyami/kitetorrent/alert/FastresumeRejectedAlert$
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/FileCompletedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 6
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/FileCompletedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;I)V // torrentName, torrentId, index
 	public final fun component1 ()Ljava/lang/String;
@@ -434,7 +434,7 @@ public final class io/github/yuroyami/kitetorrent/alert/FileCompletedAlert$Compa
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/FileErrorAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 43
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/FileErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, operation, filename, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -462,7 +462,7 @@ public final class io/github/yuroyami/kitetorrent/alert/FileErrorAlert$Companion
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/FileRenameFailedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 8
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/FileRenameFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;ILjava/lang/String;)V // torrentName, torrentId, index, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -488,7 +488,7 @@ public final class io/github/yuroyami/kitetorrent/alert/FileRenameFailedAlert$Co
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/FileRenamedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 7
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/FileRenamedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;ILjava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, index, newName, oldName
 	public final fun component1 ()Ljava/lang/String;
@@ -516,7 +516,7 @@ public final class io/github/yuroyami/kitetorrent/alert/FileRenamedAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/HashFailedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 18
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/HashFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;I)V // torrentName, torrentId, pieceIndex
 	public final fun component1 ()Ljava/lang/String;
@@ -540,7 +540,7 @@ public final class io/github/yuroyami/kitetorrent/alert/HashFailedAlert$Companio
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/IncomingConnectionAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 66
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/IncomingConnectionAlert$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V // endpoint, socketType?
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -563,7 +563,7 @@ public final class io/github/yuroyami/kitetorrent/alert/IncomingConnectionAlert$
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/ListenFailedAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 48
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/ListenFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // listenInterface, address, port, operation, socketType, errorMessage, endpoint?
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -596,7 +596,7 @@ public final class io/github/yuroyami/kitetorrent/alert/ListenFailedAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/ListenSucceededAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 49
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/ListenSucceededAlert$Companion;
 	public fun <init> (Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)V // address, port, socketType?, endpoint?
 	public synthetic fun <init> (Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -623,7 +623,7 @@ public final class io/github/yuroyami/kitetorrent/alert/ListenSucceededAlert$Com
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/MetadataFailedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 44
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/MetadataFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;)V // torrentName, torrentId, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -647,7 +647,7 @@ public final class io/github/yuroyami/kitetorrent/alert/MetadataFailedAlert$Comp
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/MetadataReceivedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 45
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/MetadataReceivedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -677,7 +677,7 @@ public abstract class io/github/yuroyami/kitetorrent/alert/PeerAlert : io/github
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerBanAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 19
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerBanAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, endpoint, client?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -713,7 +713,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerBlockReason : java/l
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerBlockedAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 54
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerBlockedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/PeerBlockReason;)V // torrentName, torrentId, endpoint, reason
 	public final fun component1 ()Ljava/lang/String;
@@ -740,7 +740,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerBlockedAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerConnectAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 23
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerConnectAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/PeerConnectDirection;Ljava/lang/String;)V // torrentName, torrentId, endpoint, client?, direction, socketType?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/PeerConnectDirection;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -780,7 +780,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerConnectDirection : j
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerDisconnectedAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 24
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerDisconnectedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V // torrentName, torrentId, endpoint, client?, socketType?, operation?, errorCategory?, errorMessage, reason?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -817,7 +817,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerDisconnectedAlert$Co
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerErrorAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 22
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, endpoint, client?, operation?, errorCategory?, errorMessage
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -850,7 +850,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerErrorAlert$Companion
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerSnubbedAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 21
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerSnubbedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, endpoint, client?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -877,7 +877,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerSnubbedAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PeerUnsnubbedAlert : io/github/yuroyami/kitetorrent/alert/PeerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 20
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PeerUnsnubbedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, endpoint, client?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -904,7 +904,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PeerUnsnubbedAlert$Compa
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PieceFinishedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 27
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PieceFinishedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;I)V // torrentName, torrentId, pieceIndex
 	public final fun component1 ()Ljava/lang/String;
@@ -928,7 +928,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PieceFinishedAlert$Compa
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PortmapAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 51
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PortmapAlert$Companion;
 	public fun <init> (Lio/github/yuroyami/kitetorrent/alert/PortmapTransport;IZ)V // transport, externalPort, isTcp
 	public final fun component1 ()Lio/github/yuroyami/kitetorrent/alert/PortmapTransport;
@@ -952,7 +952,7 @@ public final class io/github/yuroyami/kitetorrent/alert/PortmapAlert$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/PortmapErrorAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 50
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/PortmapErrorAlert$Companion;
 	public fun <init> (Lio/github/yuroyami/kitetorrent/alert/PortmapTransport;Ljava/lang/String;)V // transport, errorMessage
 	public final fun component1 ()Lio/github/yuroyami/kitetorrent/alert/PortmapTransport;
@@ -996,7 +996,7 @@ public final class io/github/yuroyami/kitetorrent/alert/RedactionKt {
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/ScrapeFailedAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 14
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/ScrapeFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, trackerUrl, localEndpoint, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -1023,7 +1023,7 @@ public final class io/github/yuroyami/kitetorrent/alert/ScrapeFailedAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/ScrapeReplyAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 13
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/ScrapeReplyAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;IILio/github/yuroyami/kitetorrent/alert/ProtocolVersion;)V // torrentName, torrentId, trackerUrl, localEndpoint, incomplete, complete, version?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;IILio/github/yuroyami/kitetorrent/alert/ProtocolVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1055,7 +1055,7 @@ public final class io/github/yuroyami/kitetorrent/alert/ScrapeReplyAlert$Compani
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/StateChangedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 10
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/StateChangedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/alert/AlertTorrentState;Lio/github/yuroyami/kitetorrent/alert/AlertTorrentState;)V // torrentName, torrentId, state, prevState
 	public final fun component1 ()Ljava/lang/String;
@@ -1081,7 +1081,7 @@ public final class io/github/yuroyami/kitetorrent/alert/StateChangedAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/StorageMovedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 33
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/StorageMovedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, newPath, oldPath
 	public final fun component1 ()Ljava/lang/String;
@@ -1107,7 +1107,7 @@ public final class io/github/yuroyami/kitetorrent/alert/StorageMovedAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/StorageMovedFailedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 34
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/StorageMovedFailedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, operation, filePath, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -1143,7 +1143,7 @@ public abstract class io/github/yuroyami/kitetorrent/alert/TorrentAlert : io/git
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentCheckedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 41
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentCheckedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -1165,7 +1165,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TorrentCheckedAlert$Comp
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentErrorAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 64
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;ILjava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, errorValue?, errorMessage?, filename?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;ILjava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1194,7 +1194,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TorrentErrorAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentFinishedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 26
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentFinishedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -1216,7 +1216,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TorrentFinishedAlert$Com
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentPausedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 39
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentPausedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -1238,7 +1238,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TorrentPausedAlert$Compa
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentRemovedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 4
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentRemovedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -1260,7 +1260,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TorrentRemovedAlert$Comp
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TorrentResumedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 40
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TorrentResumedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;)V // torrentName, torrentId
 	public final fun component1 ()Ljava/lang/String;
@@ -1291,7 +1291,7 @@ public abstract class io/github/yuroyami/kitetorrent/alert/TrackerAlert : io/git
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TrackerAnnounceAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 17
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TrackerAnnounceAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/TrackerEvent;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;)V // torrentName, torrentId, trackerUrl, localEndpoint, event, version?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/TrackerEvent;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1321,7 +1321,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TrackerAnnounceAlert$Com
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TrackerErrorAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 11
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TrackerErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;)V // torrentName, torrentId, trackerUrl, localEndpoint, timesInRow, errorMessage, failureReason?, version?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1368,7 +1368,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TrackerEvent : java/lang
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TrackerReplyAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 15
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TrackerReplyAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILio/github/yuroyami/kitetorrent/alert/ProtocolVersion;)V // torrentName, torrentId, trackerUrl, localEndpoint, numPeers, version?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;ILio/github/yuroyami/kitetorrent/alert/ProtocolVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1398,7 +1398,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TrackerReplyAlert$Compan
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/TrackerWarningAlert : io/github/yuroyami/kitetorrent/alert/TrackerAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 12
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/TrackerWarningAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;)V // torrentName, torrentId, trackerUrl, localEndpoint, warningMessage, version?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/alert/ProtocolVersion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1428,7 +1428,7 @@ public final class io/github/yuroyami/kitetorrent/alert/TrackerWarningAlert$Comp
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/UdpErrorAlert : io/github/yuroyami/kitetorrent/alert/Alert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 46
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/UdpErrorAlert$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V // address, operation, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -1452,7 +1452,7 @@ public final class io/github/yuroyami/kitetorrent/alert/UdpErrorAlert$Companion 
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/UrlSeedAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {
-	public static final field ALERT_TYPE I
+	public static final field ALERT_TYPE I = 42
 	public static final field Companion Lio/github/yuroyami/kitetorrent/alert/UrlSeedAlert$Companion;
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/TorrentId;Ljava/lang/String;Ljava/lang/String;)V // torrentName, torrentId, serverUrl, errorMessage
 	public final fun component1 ()Ljava/lang/String;
@@ -1477,16 +1477,10 @@ public final class io/github/yuroyami/kitetorrent/alert/UrlSeedAlert : io/github
 public final class io/github/yuroyami/kitetorrent/alert/UrlSeedAlert$Companion {
 }
 
-public final class io/github/yuroyami/kitetorrent/bandwidth/BandwidthChannel$Companion {
-}
-
-public final class io/github/yuroyami/kitetorrent/bandwidth/BwRequest$Companion {
-}
-
 public final class io/github/yuroyami/kitetorrent/bencode/Bdecode {
-	public static final field BYTES_PER_TOKEN I
-	public static final field DEFAULT_DEPTH_LIMIT I
-	public static final field DEFAULT_TOKEN_LIMIT I
+	public static final field BYTES_PER_TOKEN I = 12
+	public static final field DEFAULT_DEPTH_LIMIT I = 100
+	public static final field DEFAULT_TOKEN_LIMIT I = 2000000
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/bencode/Bdecode;
 	public final fun decode ([BII)Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode; // buffer, depthLimit?, tokenLimit?
 	public static synthetic fun decode$default (Lio/github/yuroyami/kitetorrent/bencode/Bdecode;[BIIILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;
@@ -1620,7 +1614,6 @@ public final class io/github/yuroyami/kitetorrent/bencode/BdecodeSoftError : jav
 public final class io/github/yuroyami/kitetorrent/bencode/Bencode {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/bencode/Bencode;
 	public final fun encode (Lio/github/yuroyami/kitetorrent/bencode/Entry;)[B // e
-	public final fun encodeInto (Lio/github/yuroyami/kitetorrent/io/ByteArrayBuilder;Lio/github/yuroyami/kitetorrent/bencode/Entry;)V // out, e
 }
 
 public final class io/github/yuroyami/kitetorrent/bencode/BencodeKey : java/lang/Comparable {
@@ -1746,14 +1739,14 @@ public final class io/github/yuroyami/kitetorrent/bencode/Entry$Undefined : io/g
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/bencode/Entry$Undefined;
 }
 
-public final class io/github/yuroyami/kitetorrent/compression/Gzip {
-	public static final field DEFAULT_MAXIMUM_SIZE I
+public final class io/github/yuroyami/kitetorrent/compression/Gzip { @Experimental
+	public static final field DEFAULT_MAXIMUM_SIZE I = 4194304
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/compression/Gzip;
 	public final fun decompress ([BI)[B // input, maximumSize?
 	public static synthetic fun decompress$default (Lio/github/yuroyami/kitetorrent/compression/Gzip;[BIILjava/lang/Object;)[B
 }
 
-public final class io/github/yuroyami/kitetorrent/compression/InflateError : java/lang/Enum {
+public final class io/github/yuroyami/kitetorrent/compression/InflateError : java/lang/Enum { @Experimental
 	public static final field CODE_LENGTHS_CODES_INCOMPLETE Lio/github/yuroyami/kitetorrent/compression/InflateError;
 	public static final field Companion Lio/github/yuroyami/kitetorrent/compression/InflateError$Companion;
 	public static final field DATA_DID_NOT_TERMINATE Lio/github/yuroyami/kitetorrent/compression/InflateError;
@@ -1782,14 +1775,14 @@ public final class io/github/yuroyami/kitetorrent/compression/InflateError$Compa
 	public final fun fromPuff (I)Lio/github/yuroyami/kitetorrent/compression/InflateError; // code
 }
 
-public final class io/github/yuroyami/kitetorrent/compression/InflateException : io/github/yuroyami/kitetorrent/KiteTorrentException {
+public final class io/github/yuroyami/kitetorrent/compression/InflateException : io/github/yuroyami/kitetorrent/KiteTorrentException { @Experimental
 	public fun <init> (Lio/github/yuroyami/kitetorrent/compression/InflateError;)V // error
 	public final fun getError ()Lio/github/yuroyami/kitetorrent/compression/InflateError;
 }
 
 public final class io/github/yuroyami/kitetorrent/crypto/DhKeyExchange {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/crypto/DhKeyExchange$Companion;
-	public static final field KEY_LEN I
+	public static final field KEY_LEN I = 96
 	public final fun computeSecret ([B)[B // remotePublicKey
 	public final fun destroy ()V
 	public final fun getPublicKey ()[B
@@ -1835,18 +1828,17 @@ public final class io/github/yuroyami/kitetorrent/crypto/Hasher256$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/crypto/MseCrypto {
-	public static final field CRYPTO_BOTH I
-	public static final field CRYPTO_PLAINTEXT I
-	public static final field CRYPTO_RC4 I
+	public static final field CRYPTO_BOTH I = 3
+	public static final field CRYPTO_PLAINTEXT I = 1
+	public static final field CRYPTO_RC4 I = 2
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/crypto/MseCrypto;
-	public static final field RC4_DISCARD I
-	public static final field SECRET_LEN I
-	public static final field VC_LEN I
+	public static final field RC4_DISCARD I = 1024
+	public static final field SECRET_LEN I = 96
+	public static final field VC_LEN I = 8
 	public final fun getVERIFICATION_CONSTANT ()[B
 	public final fun keyA ([BLio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // secret, streamKey
 	public final fun keyB ([BLio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // secret, streamKey
 	public final fun obfuscatedStreamKeyHash ([BLio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // secret, streamKey
-	public final fun rc4 ([BLio/github/yuroyami/kitetorrent/Sha1Hash;Z)Lio/github/yuroyami/kitetorrent/crypto/MseEncryption; // secret, streamKey, outgoing
 	public final fun req2StreamKeyHash (Lio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // streamKey
 	public final fun req3XorMask ([B)Lio/github/yuroyami/kitetorrent/Sha1Hash; // secret
 	public final fun reqSyncHash ([B)Lio/github/yuroyami/kitetorrent/Sha1Hash; // secret
@@ -1925,8 +1917,8 @@ public final class io/github/yuroyami/kitetorrent/dht/CompactNode {
 
 public final class io/github/yuroyami/kitetorrent/dht/CompactNodes {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/dht/CompactNodes;
-	public static final field V4_NODE_SIZE I
-	public static final field V6_NODE_SIZE I
+	public static final field V4_NODE_SIZE I = 26
+	public static final field V6_NODE_SIZE I = 38
 	public final fun decodeV4 ([B)Ljava/util/List; // buf
 	public final fun decodeV6 ([B)Ljava/util/List; // buf
 	public final fun encodeV4 (Ljava/util/List;)[B // nodes
@@ -1951,13 +1943,13 @@ public final class io/github/yuroyami/kitetorrent/dht/DhtItems {
 
 public abstract class io/github/yuroyami/kitetorrent/dht/DhtMessage {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/dht/DhtMessage$Companion;
-	public static final field ERROR_CAS_MISMATCH I
-	public static final field ERROR_INVALID_SIGNATURE I
-	public static final field ERROR_METHOD_UNKNOWN I
-	public static final field ERROR_OLD_SEQUENCE I
-	public static final field ERROR_PROTOCOL I
-	public static final field ERROR_SALT_TOO_BIG I
-	public static final field ERROR_VALUE_TOO_BIG I
+	public static final field ERROR_CAS_MISMATCH I = 301
+	public static final field ERROR_INVALID_SIGNATURE I = 206
+	public static final field ERROR_METHOD_UNKNOWN I = 204
+	public static final field ERROR_OLD_SEQUENCE I = 302
+	public static final field ERROR_PROTOCOL I = 203
+	public static final field ERROR_SALT_TOO_BIG I = 207
+	public static final field ERROR_VALUE_TOO_BIG I = 205
 	public abstract fun getMessageType ()C
 	public abstract fun getTransactionId ()[B
 }
@@ -2130,13 +2122,13 @@ public final class io/github/yuroyami/kitetorrent/dht/DhtMessage$Response : io/g
 
 public final class io/github/yuroyami/kitetorrent/dht/DhtStorage {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/dht/DhtStorage$Companion;
-	public static final field DEFAULT_ITEM_LIFETIME_SECONDS J
-	public static final field DEFAULT_MAX_ITEMS I
-	public static final field DEFAULT_MAX_PEERS I
-	public static final field DEFAULT_MAX_PEERS_REPLY I
-	public static final field DEFAULT_MAX_TORRENTS I
-	public static final field MIN_ITEM_LIFETIME_SECONDS J
-	public static final field PEER_LIFETIME_SECONDS J
+	public static final field DEFAULT_ITEM_LIFETIME_SECONDS J = 7200
+	public static final field DEFAULT_MAX_ITEMS I = 700
+	public static final field DEFAULT_MAX_PEERS I = 2000
+	public static final field DEFAULT_MAX_PEERS_REPLY I = 100
+	public static final field DEFAULT_MAX_TORRENTS I = 2000
+	public static final field MIN_ITEM_LIFETIME_SECONDS J = 7200
+	public static final field PEER_LIFETIME_SECONDS J = 2700
 	public fun <init> ()V
 	public fun <init> (III)V // maxPeersPerTorrent?, maxItems?, maxTorrents?
 	public synthetic fun <init> (IIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -2191,12 +2183,12 @@ public final class io/github/yuroyami/kitetorrent/dht/ImmutableItem$Companion {
 	public final fun of (Lio/github/yuroyami/kitetorrent/bencode/Entry;)Lio/github/yuroyami/kitetorrent/dht/ImmutableItem; // value
 }
 
-public final class io/github/yuroyami/kitetorrent/dht/KeyDesc {
+public final class io/github/yuroyami/kitetorrent/dht/KeyDesc { @Experimental
 	public static final field Companion Lio/github/yuroyami/kitetorrent/dht/KeyDesc$Companion;
-	public static final field LAST_CHILD I
-	public static final field OPTIONAL I
-	public static final field PARSE_CHILDREN I
-	public static final field SIZE_DIVISIBLE I
+	public static final field LAST_CHILD I = 4
+	public static final field OPTIONAL I = 1
+	public static final field PARSE_CHILDREN I = 2
+	public static final field SIZE_DIVISIBLE I = 8
 	public fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;II)V // name, type, size?, flags?
 	public synthetic fun <init> (Ljava/lang/String;Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode$Type;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFlags ()I
@@ -2209,7 +2201,7 @@ public final class io/github/yuroyami/kitetorrent/dht/KeyDesc$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/dht/KeyDescKt {
-	public static final fun verifyMessage (Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;Ljava/util/List;)Lio/github/yuroyami/kitetorrent/dht/VerifyResult; // message, desc
+	public static final fun verifyMessage (Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;Ljava/util/List;)Lio/github/yuroyami/kitetorrent/dht/VerifyResult; // message, desc @Experimental
 }
 
 public final class io/github/yuroyami/kitetorrent/dht/MutableItem : io/github/yuroyami/kitetorrent/dht/DhtItem {
@@ -2238,8 +2230,8 @@ public final class io/github/yuroyami/kitetorrent/dht/MutableItem$Companion {
 
 public final class io/github/yuroyami/kitetorrent/dht/NodeEntry {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/dht/NodeEntry$Companion;
-	public static final field NOT_PINGED I
-	public static final field RTT_UNKNOWN I
+	public static final field NOT_PINGED I = 255
+	public static final field RTT_UNKNOWN I = 65535
 	public fun <init> (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/lang/String;IIZ)V // id, host, port, rtt?, pinged?
 	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/lang/String;IIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/String;I)V // host, port
@@ -2270,7 +2262,7 @@ public final class io/github/yuroyami/kitetorrent/dht/NodeEntry$Companion {
 }
 
 public final class io/github/yuroyami/kitetorrent/dht/NodeIdKt {
-	public static final field NODE_ID_SIZE I
+	public static final field NODE_ID_SIZE I = 20
 	public static final fun compareRef (Lio/github/yuroyami/kitetorrent/Sha1Hash;Lio/github/yuroyami/kitetorrent/Sha1Hash;Lio/github/yuroyami/kitetorrent/Sha1Hash;)Z // n1, n2, ref
 	public static final fun distance (Lio/github/yuroyami/kitetorrent/Sha1Hash;Lio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/Sha1Hash; // n1, n2
 	public static final fun distanceExp (Lio/github/yuroyami/kitetorrent/Sha1Hash;Lio/github/yuroyami/kitetorrent/Sha1Hash;)I // n1, n2
@@ -2348,7 +2340,7 @@ public final class io/github/yuroyami/kitetorrent/dht/VerifyResult {
 	public final fun getValues ()Ljava/util/List;
 }
 
-public final class io/github/yuroyami/kitetorrent/error/HttpError : java/lang/Enum {
+public final class io/github/yuroyami/kitetorrent/error/HttpError : java/lang/Enum { @Experimental
 	public static final field ACCEPTED Lio/github/yuroyami/kitetorrent/error/HttpError;
 	public static final field BAD_GATEWAY Lio/github/yuroyami/kitetorrent/error/HttpError;
 	public static final field BAD_REQUEST Lio/github/yuroyami/kitetorrent/error/HttpError;
@@ -2394,7 +2386,7 @@ public final class io/github/yuroyami/kitetorrent/error/LibtorrentError : java/l
 	public static final field DESTRUCTING_TORRENT Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
 	public static final field DUPLICATE_PEER_ID Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
 	public static final field DUPLICATE_TORRENT Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
-	public static final field ENTRY_COUNT I
+	public static final field ENTRY_COUNT I = 219
 	public static final field EXPECTED_CLOSE_BRACKET_IN_ADDRESS Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
 	public static final field FAILED_HASH_CHECK Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
 	public static final field FILE_COLLISION Lio/github/yuroyami/kitetorrent/error/LibtorrentError;
@@ -2623,13 +2615,13 @@ public final class io/github/yuroyami/kitetorrent/error/TorrentException : io/gi
 }
 
 public final class io/github/yuroyami/kitetorrent/extensions/ExtensionHandshake {
-	public static final field CLIENT_VERSION Ljava/lang/String;
-	public static final field HANDSHAKE_ID I
+	public static final field CLIENT_VERSION Ljava/lang/String; = KiteTorrent
+	public static final field HANDSHAKE_ID I = 0
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/extensions/ExtensionHandshake;
-	public static final field UT_METADATA Ljava/lang/String;
-	public static final field UT_METADATA_ID I
-	public static final field UT_PEX Ljava/lang/String;
-	public static final field UT_PEX_ID I
+	public static final field UT_METADATA Ljava/lang/String; = ut_metadata
+	public static final field UT_METADATA_ID I = 1
+	public static final field UT_PEX Ljava/lang/String; = ut_pex
+	public static final field UT_PEX_ID I = 2
 	public final fun build (Ljava/lang/Long;Ljava/lang/String;Ljava/lang/Integer;ZLjava/lang/Integer;)[B // metadataSize?, clientVersion?, listenPort?, supportUtPex?, requestQueue?
 	public static synthetic fun build$default (Lio/github/yuroyami/kitetorrent/extensions/ExtensionHandshake;Ljava/lang/Long;Ljava/lang/String;Ljava/lang/Integer;ZLjava/lang/Integer;ILjava/lang/Object;)[B
 	public final fun getMESSAGE_IDS ()Lkotlin/ranges/IntRange;
@@ -2662,8 +2654,8 @@ public final class io/github/yuroyami/kitetorrent/extensions/ExtensionHandshake$
 
 public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/extensions/UtMetadata;
-	public static final field MAX_METADATA_SIZE I
-	public static final field PIECE_SIZE I
+	public static final field MAX_METADATA_SIZE I = 8388608
+	public static final field PIECE_SIZE I = 16384
 	public final fun encode (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BZ)[B // type, piece, totalSize?, pieceData?, includeTotalSize?
 	public static synthetic fun encode$default (Lio/github/yuroyami/kitetorrent/extensions/UtMetadata;Lio/github/yuroyami/kitetorrent/extensions/UtMetadata$Type;IJ[BZILjava/lang/Object;)[B
 	public final fun encodeData (IJ[B)[B // piece, totalSize, pieceData
@@ -2714,9 +2706,9 @@ public final class io/github/yuroyami/kitetorrent/extensions/UtMetadata$Type$Com
 
 public final class io/github/yuroyami/kitetorrent/extensions/UtPex {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/extensions/UtPex;
-	public static final field IPV4_ENTRY_SIZE I
-	public static final field IPV6_ENTRY_SIZE I
-	public static final field MAX_ADDED_ENTRIES I
+	public static final field IPV4_ENTRY_SIZE I = 6
+	public static final field IPV6_ENTRY_SIZE I = 18
+	public static final field MAX_ADDED_ENTRIES I = 50
 	public final fun encode (Ljava/util/List;Ljava/util/List;ZI)[B // added, dropped?, includeEmpty?, maxAdded?
 	public static synthetic fun encode$default (Lio/github/yuroyami/kitetorrent/extensions/UtPex;Ljava/util/List;Ljava/util/List;ZIILjava/lang/Object;)[B
 	public final fun parse ([B)Lio/github/yuroyami/kitetorrent/extensions/UtPex$Message; // payload
@@ -2788,7 +2780,7 @@ public final class io/github/yuroyami/kitetorrent/extensions/UtPex$PexPeer {
 public final class io/github/yuroyami/kitetorrent/extensions/UtPex$PexPeer$Companion {
 }
 
-public final class io/github/yuroyami/kitetorrent/peer/ClientInfo {
+public final class io/github/yuroyami/kitetorrent/peer/ClientInfo { @Experimental
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kitetorrent/peer/ClientStyle;IIII)V // name, code, style, major, minor, revision, tag
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
@@ -2812,7 +2804,7 @@ public final class io/github/yuroyami/kitetorrent/peer/ClientInfo {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/yuroyami/kitetorrent/peer/ClientStyle : java/lang/Enum {
+public final class io/github/yuroyami/kitetorrent/peer/ClientStyle : java/lang/Enum { @Experimental
 	public static final field AZUREUS Lio/github/yuroyami/kitetorrent/peer/ClientStyle;
 	public static final field MAINLINE Lio/github/yuroyami/kitetorrent/peer/ClientStyle;
 	public static final field SHADOW Lio/github/yuroyami/kitetorrent/peer/ClientStyle;
@@ -2823,15 +2815,14 @@ public final class io/github/yuroyami/kitetorrent/peer/ClientStyle : java/lang/E
 
 public final class io/github/yuroyami/kitetorrent/peer/Endpoint {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/peer/Endpoint$Companion;
-	public static final field V4_SIZE I
-	public static final field V6_SIZE I
+	public static final field V4_SIZE I = 6
+	public static final field V6_SIZE I = 18
 	public fun <init> (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;I)V // address, port
 	public final fun component1 ()Lio/github/yuroyami/kitetorrent/peer/PeerAddress;
 	public final fun component2 ()I
 	public final fun copy (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;I)Lio/github/yuroyami/kitetorrent/peer/Endpoint; // address?, port?
 	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/peer/Endpoint;Lio/github/yuroyami/kitetorrent/peer/PeerAddress;IILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/peer/Endpoint;
 	public final fun encode ()[B
-	public final fun encodeInto (Lio/github/yuroyami/kitetorrent/io/ByteArrayBuilder;)V // out
 	public fun equals (Ljava/lang/Object;)Z // other
 	public final fun getAddress ()Lio/github/yuroyami/kitetorrent/peer/PeerAddress;
 	public final fun getCompactSize ()I
@@ -2850,17 +2841,25 @@ public final class io/github/yuroyami/kitetorrent/peer/Endpoint$Companion {
 	public final fun of (Ljava/lang/String;I)Lio/github/yuroyami/kitetorrent/peer/Endpoint; // host, port
 }
 
+public final class io/github/yuroyami/kitetorrent/peer/ExternalIp { @Experimental
+	public static final field Companion Lio/github/yuroyami/kitetorrent/peer/ExternalIp$Companion;
+	public fun <init> ()V
+	public fun <init> (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;Lio/github/yuroyami/kitetorrent/peer/PeerAddress;)V // externalV4?, externalV6?
+	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;Lio/github/yuroyami/kitetorrent/peer/PeerAddress;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun externalAddressFor (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;)Lio/github/yuroyami/kitetorrent/peer/PeerAddress; // forRemote
+}
+
 public final class io/github/yuroyami/kitetorrent/peer/ExternalIp$Companion {
 	public final fun getUNKNOWN ()Lio/github/yuroyami/kitetorrent/peer/ExternalIp;
 }
 
 public final class io/github/yuroyami/kitetorrent/peer/IdentifyClientKt {
-	public static final fun identifyClient (Lio/github/yuroyami/kitetorrent/PeerId;)Ljava/lang/String; // peerId
-	public static final fun parseClientInfo (Lio/github/yuroyami/kitetorrent/PeerId;)Lio/github/yuroyami/kitetorrent/peer/ClientInfo; // peerId
+	public static final fun identifyClient (Lio/github/yuroyami/kitetorrent/PeerId;)Ljava/lang/String; // peerId @Experimental
+	public static final fun parseClientInfo (Lio/github/yuroyami/kitetorrent/PeerId;)Lio/github/yuroyami/kitetorrent/peer/ClientInfo; // peerId @Experimental
 }
 
 public final class io/github/yuroyami/kitetorrent/peer/IpFilter {
-	public static final field BLOCKED I
+	public static final field BLOCKED I = 1
 	public static final field Companion Lio/github/yuroyami/kitetorrent/peer/IpFilter$Companion;
 	public fun <init> ()V
 	public final fun access (Ljava/lang/String;)I // ip
@@ -2902,7 +2901,7 @@ public final class io/github/yuroyami/kitetorrent/peer/PeerAddress$Companion {
 	public final fun parseOrNull (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/peer/PeerAddress; // host
 }
 
-public final class io/github/yuroyami/kitetorrent/peer/PeerList {
+public final class io/github/yuroyami/kitetorrent/peer/PeerList { @Experimental
 	public fun <init> (Lkotlin/random/Random;)V // random?
 	public synthetic fun <init> (Lkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun addPeer (Ljava/lang/String;IIILio/github/yuroyami/kitetorrent/peer/PeerListContext;)Lio/github/yuroyami/kitetorrent/peer/TorrentPeer; // host, port, source, pexFlags?, state?
@@ -2931,29 +2930,53 @@ public final class io/github/yuroyami/kitetorrent/peer/PeerList {
 	public final fun updatePeerPort (Lio/github/yuroyami/kitetorrent/peer/TorrentPeer;IILio/github/yuroyami/kitetorrent/peer/PeerListContext;)Z // p, port, src, state
 }
 
+public final class io/github/yuroyami/kitetorrent/peer/PeerListContext { @Experimental
+	public fun <init> ()V
+	public final fun clearErased ()V
+	public final fun getAllowMultipleConnectionsPerIp ()Z
+	public final fun getErased ()Ljava/util/List;
+	public final fun getFirstTimeSeen ()Z
+	public final fun getIp ()Lio/github/yuroyami/kitetorrent/peer/ExternalIp;
+	public final fun getLoopCounter ()I
+	public final fun getMaxFailcount ()I
+	public final fun getMaxPeerlistSize ()I
+	public final fun getMinReconnectTime ()I
+	public final fun getPort ()I
+	public final fun isFinished ()Z
+	public final fun setAllowMultipleConnectionsPerIp (Z)V
+	public final fun setFinished (Z)V
+	public final fun setFirstTimeSeen (Z)V
+	public final fun setIp (Lio/github/yuroyami/kitetorrent/peer/ExternalIp;)V
+	public final fun setLoopCounter (I)V
+	public final fun setMaxFailcount (I)V
+	public final fun setMaxPeerlistSize (I)V
+	public final fun setMinReconnectTime (I)V
+	public final fun setPort (I)V
+}
+
 public final class io/github/yuroyami/kitetorrent/peer/PeerPriorityKt {
 	public static final fun peerPriority (Lio/github/yuroyami/kitetorrent/peer/PeerAddress;ILio/github/yuroyami/kitetorrent/peer/PeerAddress;I)I // addr1, port1, addr2, port2
 }
 
 public final class io/github/yuroyami/kitetorrent/peer/PeerSource {
-	public static final field DHT I
-	public static final field INCOMING I
+	public static final field DHT I = 2
+	public static final field INCOMING I = 32
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/peer/PeerSource;
-	public static final field LSD I
-	public static final field PEX I
-	public static final field RESUME_DATA I
-	public static final field TRACKER I
+	public static final field LSD I = 8
+	public static final field PEX I = 4
+	public static final field RESUME_DATA I = 16
+	public static final field TRACKER I = 1
 }
 
 public final class io/github/yuroyami/kitetorrent/peer/PexFlags {
-	public static final field ENCRYPTION I
-	public static final field HOLEPUNCH I
+	public static final field ENCRYPTION I = 1
+	public static final field HOLEPUNCH I = 8
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/peer/PexFlags;
-	public static final field LT_V2 I
-	public static final field NONE I
-	public static final field RECEIVE_MASK I
-	public static final field SEED I
-	public static final field UTP I
+	public static final field LT_V2 I = 128
+	public static final field NONE I = 0
+	public static final field RECEIVE_MASK I = 127
+	public static final field SEED I = 2
+	public static final field UTP I = 4
 	public final fun build (ZZZZ)I // encryption?, seed?, utp?, holepunch?
 	public static synthetic fun build$default (Lio/github/yuroyami/kitetorrent/peer/PexFlags;ZZZZILjava/lang/Object;)I
 	public final fun isEncrypted (I)Z // flags
@@ -2962,8 +2985,8 @@ public final class io/github/yuroyami/kitetorrent/peer/PexFlags {
 	public final fun supportsHolepunch (I)Z // flags
 }
 
-public final class io/github/yuroyami/kitetorrent/peer/PortFilter {
-	public static final field BLOCKED I
+public final class io/github/yuroyami/kitetorrent/peer/PortFilter { @Experimental
+	public static final field BLOCKED I = 1
 	public static final field Companion Lio/github/yuroyami/kitetorrent/peer/PortFilter$Companion;
 	public fun <init> ()V
 	public final fun access (I)I // port
@@ -3004,7 +3027,7 @@ public final class io/github/yuroyami/kitetorrent/peer/TorrentPeer {
 	public final fun getTrustPoints ()I
 	public final fun getWebSeed ()Z
 	public final fun matchesEndpoint (Ljava/lang/String;I)Z // otherHost, otherPort
-	public final fun rank (Lio/github/yuroyami/kitetorrent/peer/ExternalIp;I)I // external, externalPort
+	public final fun rank (Lio/github/yuroyami/kitetorrent/peer/ExternalIp;I)I // external, externalPort @Experimental
 	public fun toString ()Ljava/lang/String;
 	public final fun totalDownload ()J
 	public final fun totalUpload ()J
@@ -3028,11 +3051,11 @@ public final class io/github/yuroyami/kitetorrent/picker/BlockState : java/lang/
 }
 
 public final class io/github/yuroyami/kitetorrent/picker/DownloadPriority {
-	public static final field DEFAULT_PRIORITY I
-	public static final field DONT_DOWNLOAD I
+	public static final field DEFAULT_PRIORITY I = 4
+	public static final field DONT_DOWNLOAD I = 0
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/picker/DownloadPriority;
-	public static final field LOW_PRIORITY I
-	public static final field TOP_PRIORITY I
+	public static final field LOW_PRIORITY I = 1
+	public static final field TOP_PRIORITY I = 7
 }
 
 public final class io/github/yuroyami/kitetorrent/picker/DownloadingPiece {
@@ -3069,16 +3092,16 @@ public final class io/github/yuroyami/kitetorrent/picker/PieceBlock$Companion {
 
 public final class io/github/yuroyami/kitetorrent/picker/PiecePicker {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/picker/PiecePicker$Companion;
-	public static final field MAX_BLOCKS_PER_PIECE I
-	public static final field MAX_ENDGAME_PARTIALS I
-	public static final field MAX_PARTIAL_BLOCKS I
-	public static final field OPTION_ON_PAROLE I
-	public static final field OPTION_PRIORITIZE_PARTIALS I
-	public static final field OPTION_RAREST_FIRST I
-	public static final field OPTION_REVERSE I
-	public static final field OPTION_SEQUENTIAL I
-	public static final field PRIORITY_LEVELS I
-	public static final field PRIO_FACTOR I
+	public static final field MAX_BLOCKS_PER_PIECE I = 32767
+	public static final field MAX_ENDGAME_PARTIALS I = 200
+	public static final field MAX_PARTIAL_BLOCKS I = 2048
+	public static final field OPTION_ON_PAROLE I = 4
+	public static final field OPTION_PRIORITIZE_PARTIALS I = 8
+	public static final field OPTION_RAREST_FIRST I = 1
+	public static final field OPTION_REVERSE I = 2
+	public static final field OPTION_SEQUENTIAL I = 16
+	public static final field PRIORITY_LEVELS I = 8
+	public static final field PRIO_FACTOR I = 3
 	public fun <init> (II)V // numPieces, blocksPerPiece
 	public final fun abortDownload (Lio/github/yuroyami/kitetorrent/picker/PieceBlock;Ljava/lang/Object;)V // block, peerId?
 	public static synthetic fun abortDownload$default (Lio/github/yuroyami/kitetorrent/picker/PiecePicker;Lio/github/yuroyami/kitetorrent/picker/PieceBlock;Ljava/lang/Object;ILjava/lang/Object;)V
@@ -3179,13 +3202,13 @@ public final class io/github/yuroyami/kitetorrent/protocol/BadFrameLengthExcepti
 
 public final class io/github/yuroyami/kitetorrent/protocol/Handshake {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/protocol/Handshake$Companion;
-	public static final field DHT_FLAG I
-	public static final field EXTENSION_FLAG I
-	public static final field FAST_FLAG I
-	public static final field LENGTH I
-	public static final field PROTOCOL_STRING Ljava/lang/String;
-	public static final field PSTRLEN I
-	public static final field V2_FLAG I
+	public static final field DHT_FLAG I = 1
+	public static final field EXTENSION_FLAG I = 16
+	public static final field FAST_FLAG I = 4
+	public static final field LENGTH I = 68
+	public static final field PROTOCOL_STRING Ljava/lang/String; = BitTorrent protocol
+	public static final field PSTRLEN I = 19
+	public static final field V2_FLAG I = 16
 	public final fun encode ()[B
 	public fun equals (Ljava/lang/Object;)Z // other
 	public final fun getInfoHash ()Lio/github/yuroyami/kitetorrent/Sha1Hash;
@@ -3217,31 +3240,31 @@ public final class io/github/yuroyami/kitetorrent/protocol/MalformedMessageExcep
 }
 
 public final class io/github/yuroyami/kitetorrent/protocol/MessageId {
-	public static final field ALLOWED_FAST I
-	public static final field BITFIELD I
-	public static final field CANCEL I
-	public static final field CHOKE I
-	public static final field DHT_PORT I
-	public static final field EXTENDED I
-	public static final field HASHES I
-	public static final field HASH_REJECT I
-	public static final field HASH_REQUEST I
-	public static final field HAVE I
-	public static final field HAVE_ALL I
-	public static final field HAVE_NONE I
+	public static final field ALLOWED_FAST I = 17
+	public static final field BITFIELD I = 5
+	public static final field CANCEL I = 8
+	public static final field CHOKE I = 0
+	public static final field DHT_PORT I = 9
+	public static final field EXTENDED I = 20
+	public static final field HASHES I = 22
+	public static final field HASH_REJECT I = 23
+	public static final field HASH_REQUEST I = 21
+	public static final field HAVE I = 4
+	public static final field HAVE_ALL I = 14
+	public static final field HAVE_NONE I = 15
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/protocol/MessageId;
-	public static final field INTERESTED I
-	public static final field NOT_INTERESTED I
-	public static final field PIECE I
-	public static final field REJECT_REQUEST I
-	public static final field REQUEST I
-	public static final field SUGGEST I
-	public static final field UNCHOKE I
+	public static final field INTERESTED I = 2
+	public static final field NOT_INTERESTED I = 3
+	public static final field PIECE I = 7
+	public static final field REJECT_REQUEST I = 16
+	public static final field REQUEST I = 6
+	public static final field SUGGEST I = 13
+	public static final field UNCHOKE I = 1
 }
 
 public abstract class io/github/yuroyami/kitetorrent/protocol/PeerMessage {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/protocol/PeerMessage$Companion;
-	public static final field DEFAULT_MAX_MESSAGE_LENGTH I
+	public static final field DEFAULT_MAX_MESSAGE_LENGTH I = 1048576
 	public abstract fun encode ()[B
 	public abstract fun getId ()I
 	public final fun isFastExtension ()Z
@@ -3527,71 +3550,71 @@ public class io/github/yuroyami/kitetorrent/protocol/PeerWireException : io/gith
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/BoolSetting {
-	public static final field ALLOW_I2P_MIXED I
-	public static final field ALLOW_IDNA I
-	public static final field ALLOW_MULTIPLE_CONNECTIONS_PER_IP I
-	public static final field ALLOW_MULTIPLE_CONNECTIONS_PER_PID I
-	public static final field ALWAYS_SEND_USER_AGENT I
-	public static final field ANNOUNCE_CRYPTO_SUPPORT I
-	public static final field ANNOUNCE_TO_ALL_TIERS I
-	public static final field ANNOUNCE_TO_ALL_TRACKERS I
-	public static final field ANONYMOUS_MODE I
-	public static final field APPLY_IP_FILTER_TO_TRACKERS I
-	public static final field AUTO_MANAGE_PREFER_SEEDS I
-	public static final field AUTO_SEQUENTIAL I
-	public static final field BAN_WEB_SEEDS I
-	public static final field CLOSE_REDUNDANT_CONNECTIONS I
-	public static final field DHT_AGGRESSIVE_LOOKUPS I
-	public static final field DHT_ENFORCE_NODE_ID I
-	public static final field DHT_EXTENDED_ROUTING_TABLE I
-	public static final field DHT_IGNORE_DARK_INTERNET I
-	public static final field DHT_PREFER_VERIFIED_NODE_IDS I
-	public static final field DHT_PRIVACY_LOOKUPS I
-	public static final field DHT_READ_ONLY I
-	public static final field DHT_RESTRICT_ROUTING_IPS I
-	public static final field DHT_RESTRICT_SEARCH_IPS I
-	public static final field DISABLE_HASH_CHECKS I
-	public static final field DISK_DISABLE_COPY_ON_WRITE I
-	public static final field DONT_COUNT_SLOW_TORRENTS I
-	public static final field ENABLE_DHT I
-	public static final field ENABLE_INCOMING_TCP I
-	public static final field ENABLE_INCOMING_UTP I
-	public static final field ENABLE_IP_NOTIFIER I
-	public static final field ENABLE_LSD I
-	public static final field ENABLE_NATPMP I
-	public static final field ENABLE_OUTGOING_TCP I
-	public static final field ENABLE_OUTGOING_UTP I
-	public static final field ENABLE_SET_FILE_VALID_DATA I
-	public static final field ENABLE_UPNP I
-	public static final field INCOMING_STARTS_QUEUED_TORRENTS I
+	public static final field ALLOW_I2P_MIXED I = 32791
+	public static final field ALLOW_IDNA I = 32849
+	public static final field ALLOW_MULTIPLE_CONNECTIONS_PER_IP I = 32768
+	public static final field ALLOW_MULTIPLE_CONNECTIONS_PER_PID I = 32854
+	public static final field ALWAYS_SEND_USER_AGENT I = 32813
+	public static final field ANNOUNCE_CRYPTO_SUPPORT I = 32826
+	public static final field ANNOUNCE_TO_ALL_TIERS I = 32786
+	public static final field ANNOUNCE_TO_ALL_TRACKERS I = 32785
+	public static final field ANONYMOUS_MODE I = 32806
+	public static final field APPLY_IP_FILTER_TO_TRACKERS I = 32814
+	public static final field AUTO_MANAGE_PREFER_SEEDS I = 32780
+	public static final field AUTO_SEQUENTIAL I = 32834
+	public static final field BAN_WEB_SEEDS I = 32818
+	public static final field CLOSE_REDUNDANT_CONNECTIONS I = 32782
+	public static final field DHT_AGGRESSIVE_LOOKUPS I = 32841
+	public static final field DHT_ENFORCE_NODE_ID I = 32843
+	public static final field DHT_EXTENDED_ROUTING_TABLE I = 32840
+	public static final field DHT_IGNORE_DARK_INTERNET I = 32844
+	public static final field DHT_PREFER_VERIFIED_NODE_IDS I = 32837
+	public static final field DHT_PRIVACY_LOOKUPS I = 32842
+	public static final field DHT_READ_ONLY I = 32845
+	public static final field DHT_RESTRICT_ROUTING_IPS I = 32838
+	public static final field DHT_RESTRICT_SEARCH_IPS I = 32839
+	public static final field DISABLE_HASH_CHECKS I = 32790
+	public static final field DISK_DISABLE_COPY_ON_WRITE I = 32853
+	public static final field DONT_COUNT_SLOW_TORRENTS I = 32781
+	public static final field ENABLE_DHT I = 32830
+	public static final field ENABLE_INCOMING_TCP I = 32803
+	public static final field ENABLE_INCOMING_UTP I = 32801
+	public static final field ENABLE_IP_NOTIFIER I = 32836
+	public static final field ENABLE_LSD I = 32829
+	public static final field ENABLE_NATPMP I = 32828
+	public static final field ENABLE_OUTGOING_TCP I = 32802
+	public static final field ENABLE_OUTGOING_UTP I = 32800
+	public static final field ENABLE_SET_FILE_VALID_DATA I = 32850
+	public static final field ENABLE_UPNP I = 32827
+	public static final field INCOMING_STARTS_QUEUED_TORRENTS I = 32796
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/BoolSetting;
-	public static final field LISTEN_SYSTEM_PORT_FALLBACK I
-	public static final field NO_ATIME_STORAGE I
-	public static final field NO_CONNECT_PRIVILEGED_PORTS I
-	public static final field NO_RECHECK_INCOMPLETE_RESUME I
-	public static final field PIECE_EXTENT_AFFINITY I
-	public static final field PREFER_RC4 I
-	public static final field PREFER_UDP_TRACKERS I
-	public static final field PRIORITIZE_PARTIAL_PIECES I
-	public static final field PROXY_HOSTNAMES I
-	public static final field PROXY_PEER_CONNECTIONS I
-	public static final field PROXY_SEND_HOST_IN_CONNECT I
-	public static final field PROXY_TRACKER_CONNECTIONS I
-	public static final field RATE_LIMIT_IP_OVERHEAD I
-	public static final field REPORT_REDUNDANT_BYTES I
-	public static final field REPORT_TRUE_DOWNLOADED I
-	public static final field REPORT_WEB_SEED_DOWNLOADS I
-	public static final field SEEDING_OUTGOING_CONNECTIONS I
-	public static final field SEND_REDUNDANT_HAVE I
-	public static final field SMOOTH_CONNECTS I
-	public static final field SOCKS5_UDP_SEND_LOCAL_EP I
-	public static final field SSRF_MITIGATION I
-	public static final field STRICT_END_GAME_MODE I
-	public static final field SUPPORT_SHARE_MODE I
-	public static final field UPNP_IGNORE_NONROUTERS I
-	public static final field USE_DHT_AS_FALLBACK I
-	public static final field USE_PAROLE_MODE I
-	public static final field VALIDATE_HTTPS_TRACKERS I
+	public static final field LISTEN_SYSTEM_PORT_FALLBACK I = 32824
+	public static final field NO_ATIME_STORAGE I = 32795
+	public static final field NO_CONNECT_PRIVILEGED_PORTS I = 32811
+	public static final field NO_RECHECK_INCOMPLETE_RESUME I = 32805
+	public static final field PIECE_EXTENT_AFFINITY I = 32846
+	public static final field PREFER_RC4 I = 32831
+	public static final field PREFER_UDP_TRACKERS I = 32787
+	public static final field PRIORITIZE_PARTIAL_PIECES I = 32783
+	public static final field PROXY_HOSTNAMES I = 32832
+	public static final field PROXY_PEER_CONNECTIONS I = 32833
+	public static final field PROXY_SEND_HOST_IN_CONNECT I = 32852
+	public static final field PROXY_TRACKER_CONNECTIONS I = 32835
+	public static final field RATE_LIMIT_IP_OVERHEAD I = 32784
+	public static final field REPORT_REDUNDANT_BYTES I = 32823
+	public static final field REPORT_TRUE_DOWNLOADED I = 32797
+	public static final field REPORT_WEB_SEED_DOWNLOADS I = 32807
+	public static final field SEEDING_OUTGOING_CONNECTIONS I = 32810
+	public static final field SEND_REDUNDANT_HAVE I = 32770
+	public static final field SMOOTH_CONNECTS I = 32812
+	public static final field SOCKS5_UDP_SEND_LOCAL_EP I = 32851
+	public static final field SSRF_MITIGATION I = 32848
+	public static final field STRICT_END_GAME_MODE I = 32798
+	public static final field SUPPORT_SHARE_MODE I = 32821
+	public static final field UPNP_IGNORE_NONROUTERS I = 32773
+	public static final field USE_DHT_AS_FALLBACK I = 32772
+	public static final field USE_PAROLE_MODE I = 32774
+	public static final field VALIDATE_HTTPS_TRACKERS I = 32847
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/BoolSettingDefaults {
@@ -3602,170 +3625,170 @@ public final class io/github/yuroyami/kitetorrent/settings/BoolSettingDefaults {
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/ChokingAlgorithm {
-	public static final field BITTYRANT_CHOKER I
-	public static final field FIXED_SLOTS_CHOKER I
+	public static final field BITTYRANT_CHOKER I = 3
+	public static final field FIXED_SLOTS_CHOKER I = 0
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/ChokingAlgorithm;
-	public static final field RATE_BASED_CHOKER I
+	public static final field RATE_BASED_CHOKER I = 2
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/EncLevel {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/EncLevel;
-	public static final field PE_BOTH I
-	public static final field PE_PLAINTEXT I
-	public static final field PE_RC4 I
+	public static final field PE_BOTH I = 3
+	public static final field PE_PLAINTEXT I = 1
+	public static final field PE_RC4 I = 2
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/EncPolicy {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/EncPolicy;
-	public static final field PE_DISABLED I
-	public static final field PE_ENABLED I
-	public static final field PE_FORCED I
+	public static final field PE_DISABLED I = 2
+	public static final field PE_ENABLED I = 1
+	public static final field PE_FORCED I = 0
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/IntSetting {
-	public static final field ACTIVE_CHECKING I
-	public static final field ACTIVE_DHT_LIMIT I
-	public static final field ACTIVE_DOWNLOADS I
-	public static final field ACTIVE_LIMIT I
-	public static final field ACTIVE_LSD_LIMIT I
-	public static final field ACTIVE_SEEDS I
-	public static final field ACTIVE_TRACKER_LIMIT I
-	public static final field AIO_THREADS I
-	public static final field ALERT_MASK I
-	public static final field ALERT_QUEUE_SIZE I
-	public static final field ALLOWED_ENC_LEVEL I
-	public static final field ALLOWED_FAST_SET_SIZE I
-	public static final field ANNOUNCE_PORT I
-	public static final field AUTO_MANAGE_INTERVAL I
-	public static final field AUTO_MANAGE_STARTUP I
-	public static final field AUTO_SCRAPE_INTERVAL I
-	public static final field AUTO_SCRAPE_MIN_INTERVAL I
-	public static final field CHECKING_MEM_USAGE I
-	public static final field CHOKING_ALGORITHM I
-	public static final field CLOSE_FILE_INTERVAL I
-	public static final field CONNECTIONS_LIMIT I
-	public static final field CONNECTIONS_SLACK I
-	public static final field CONNECTION_SPEED I
-	public static final field CONNECT_SEED_EVERY_N_DOWNLOAD I
-	public static final field DHT_ANNOUNCE_INTERVAL I
-	public static final field DHT_BLOCK_RATELIMIT I
-	public static final field DHT_BLOCK_TIMEOUT I
-	public static final field DHT_ITEM_LIFETIME I
-	public static final field DHT_MAX_DHT_ITEMS I
-	public static final field DHT_MAX_FAIL_COUNT I
-	public static final field DHT_MAX_INFOHASHES_SAMPLE_COUNT I
-	public static final field DHT_MAX_PEERS I
-	public static final field DHT_MAX_PEERS_REPLY I
-	public static final field DHT_MAX_TORRENTS I
-	public static final field DHT_MAX_TORRENT_SEARCH_REPLY I
-	public static final field DHT_SAMPLE_INFOHASHES_INTERVAL I
-	public static final field DHT_SEARCH_BRANCHING I
-	public static final field DHT_UPLOAD_RATE_LIMIT I
-	public static final field DISK_IO_READ_MODE I
-	public static final field DISK_IO_WRITE_MODE I
-	public static final field DISK_WRITE_MODE I
-	public static final field DOWNLOAD_RATE_LIMIT I
-	public static final field FILE_POOL_SIZE I
-	public static final field HANDSHAKE_TIMEOUT I
-	public static final field HASHING_THREADS I
-	public static final field I2P_INBOUND_LENGTH I
-	public static final field I2P_INBOUND_LENGTH_VARIANCE I
-	public static final field I2P_INBOUND_QUANTITY I
-	public static final field I2P_OUTBOUND_LENGTH I
-	public static final field I2P_OUTBOUND_LENGTH_VARIANCE I
-	public static final field I2P_OUTBOUND_QUANTITY I
-	public static final field I2P_PORT I
-	public static final field INACTIVE_DOWN_RATE I
-	public static final field INACTIVE_UP_RATE I
-	public static final field INACTIVITY_TIMEOUT I
-	public static final field INITIAL_PICKER_THRESHOLD I
+	public static final field ACTIVE_CHECKING I = 16427
+	public static final field ACTIVE_DHT_LIMIT I = 16428
+	public static final field ACTIVE_DOWNLOADS I = 16425
+	public static final field ACTIVE_LIMIT I = 16431
+	public static final field ACTIVE_LSD_LIMIT I = 16430
+	public static final field ACTIVE_SEEDS I = 16426
+	public static final field ACTIVE_TRACKER_LIMIT I = 16429
+	public static final field AIO_THREADS I = 16488
+	public static final field ALERT_MASK I = 16501
+	public static final field ALERT_QUEUE_SIZE I = 16483
+	public static final field ALLOWED_ENC_LEVEL I = 16504
+	public static final field ALLOWED_FAST_SET_SIZE I = 16408
+	public static final field ANNOUNCE_PORT I = 16541
+	public static final field AUTO_MANAGE_INTERVAL I = 16433
+	public static final field AUTO_MANAGE_STARTUP I = 16440
+	public static final field AUTO_SCRAPE_INTERVAL I = 16435
+	public static final field AUTO_SCRAPE_MIN_INTERVAL I = 16436
+	public static final field CHECKING_MEM_USAGE I = 16486
+	public static final field CHOKING_ALGORITHM I = 16415
+	public static final field CLOSE_FILE_INTERVAL I = 16513
+	public static final field CONNECTIONS_LIMIT I = 16469
+	public static final field CONNECTIONS_SLACK I = 16470
+	public static final field CONNECTION_SPEED I = 16402
+	public static final field CONNECT_SEED_EVERY_N_DOWNLOAD I = 16498
+	public static final field DHT_ANNOUNCE_INTERVAL I = 16452
+	public static final field DHT_BLOCK_RATELIMIT I = 16529
+	public static final field DHT_BLOCK_TIMEOUT I = 16528
+	public static final field DHT_ITEM_LIFETIME I = 16530
+	public static final field DHT_MAX_DHT_ITEMS I = 16525
+	public static final field DHT_MAX_FAIL_COUNT I = 16523
+	public static final field DHT_MAX_INFOHASHES_SAMPLE_COUNT I = 16532
+	public static final field DHT_MAX_PEERS I = 16526
+	public static final field DHT_MAX_PEERS_REPLY I = 16521
+	public static final field DHT_MAX_TORRENTS I = 16524
+	public static final field DHT_MAX_TORRENT_SEARCH_REPLY I = 16527
+	public static final field DHT_SAMPLE_INFOHASHES_INTERVAL I = 16531
+	public static final field DHT_SEARCH_BRANCHING I = 16522
+	public static final field DHT_UPLOAD_RATE_LIMIT I = 16466
+	public static final field DISK_IO_READ_MODE I = 16421
+	public static final field DISK_IO_WRITE_MODE I = 16420
+	public static final field DISK_WRITE_MODE I = 16535
+	public static final field DOWNLOAD_RATE_LIMIT I = 16463
+	public static final field FILE_POOL_SIZE I = 16398
+	public static final field HANDSHAKE_TIMEOUT I = 16411
+	public static final field HASHING_THREADS I = 16485
+	public static final field I2P_INBOUND_LENGTH I = 16539
+	public static final field I2P_INBOUND_LENGTH_VARIANCE I = 16542
+	public static final field I2P_INBOUND_QUANTITY I = 16537
+	public static final field I2P_OUTBOUND_LENGTH I = 16540
+	public static final field I2P_OUTBOUND_LENGTH_VARIANCE I = 16543
+	public static final field I2P_OUTBOUND_QUANTITY I = 16538
+	public static final field I2P_PORT I = 16509
+	public static final field INACTIVE_DOWN_RATE I = 16505
+	public static final field INACTIVE_UP_RATE I = 16506
+	public static final field INACTIVITY_TIMEOUT I = 16403
+	public static final field INITIAL_PICKER_THRESHOLD I = 16407
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/IntSetting;
-	public static final field IN_ENC_POLICY I
-	public static final field LISTEN_QUEUE_SIZE I
-	public static final field LOCAL_SERVICE_ANNOUNCE_INTERVAL I
-	public static final field MAX_ALLOWED_IN_REQUEST_QUEUE I
-	public static final field MAX_CONCURRENT_HTTP_ANNOUNCES I
-	public static final field MAX_FAILCOUNT I
-	public static final field MAX_HTTP_RECV_BUFFER_SIZE I
-	public static final field MAX_METADATA_SIZE I
-	public static final field MAX_OUT_REQUEST_QUEUE I
-	public static final field MAX_PAUSED_PEERLIST_SIZE I
-	public static final field MAX_PEERLIST_SIZE I
-	public static final field MAX_PEER_RECV_BUFFER_SIZE I
-	public static final field MAX_PEX_PEERS I
-	public static final field MAX_PIECE_COUNT I
-	public static final field MAX_QUEUED_DISK_BYTES I
-	public static final field MAX_REJECTS I
-	public static final field MAX_RETRY_PORT_BIND I
-	public static final field MAX_SUGGEST_PIECES I
-	public static final field MAX_WEB_SEED_CONNECTIONS I
-	public static final field METADATA_TOKEN_LIMIT I
-	public static final field MIN_ANNOUNCE_INTERVAL I
-	public static final field MIN_RECONNECT_TIME I
-	public static final field MIXED_MODE_ALGORITHM I
-	public static final field MMAP_FILE_SIZE_CUTOFF I
-	public static final field NATPMP_LEASE_DURATION I
-	public static final field NUM_OPTIMISTIC_UNCHOKE_SLOTS I
-	public static final field NUM_OUTGOING_PORTS I
-	public static final field NUM_WANT I
-	public static final field OPTIMISTIC_DISK_RETRY I
-	public static final field OPTIMISTIC_UNCHOKE_INTERVAL I
-	public static final field OUTGOING_PORT I
-	public static final field OUT_ENC_POLICY I
-	public static final field PEER_CONNECT_TIMEOUT I
-	public static final field PEER_DSCP I
-	public static final field PEER_TIMEOUT I
-	public static final field PEER_TURNOVER I
-	public static final field PEER_TURNOVER_CUTOFF I
-	public static final field PEER_TURNOVER_INTERVAL I
-	public static final field PIECE_TIMEOUT I
-	public static final field PREDICTIVE_PIECE_ANNOUNCE I
-	public static final field PROXY_PORT I
-	public static final field PROXY_TYPE I
-	public static final field RATE_CHOKER_INITIAL_THRESHOLD I
-	public static final field RECV_SOCKET_BUFFER_SIZE I
-	public static final field REQUEST_QUEUE_TIME I
-	public static final field REQUEST_TIMEOUT I
-	public static final field RESOLVER_CACHE_TIMEOUT I
-	public static final field SEEDING_PIECE_QUOTA I
-	public static final field SEED_CHOKING_ALGORITHM I
-	public static final field SEED_TIME_LIMIT I
-	public static final field SEED_TIME_RATIO_LIMIT I
-	public static final field SEND_BUFFER_LOW_WATERMARK I
-	public static final field SEND_BUFFER_WATERMARK I
-	public static final field SEND_BUFFER_WATERMARK_FACTOR I
-	public static final field SEND_NOT_SENT_LOW_WATERMARK I
-	public static final field SEND_SOCKET_BUFFER_SIZE I
-	public static final field SHARE_MODE_TARGET I
-	public static final field SHARE_RATIO_LIMIT I
-	public static final field STOP_TRACKER_TIMEOUT I
-	public static final field SUGGEST_MODE I
-	public static final field TICK_INTERVAL I
-	public static final field TORRENT_CONNECT_BOOST I
-	public static final field TRACKER_BACKOFF I
-	public static final field TRACKER_COMPLETION_TIMEOUT I
-	public static final field TRACKER_MAXIMUM_RESPONSE_LENGTH I
-	public static final field TRACKER_RECEIVE_TIMEOUT I
-	public static final field UDP_TRACKER_TOKEN_EXPIRY I
-	public static final field UNCHOKE_INTERVAL I
-	public static final field UNCHOKE_SLOTS_LIMIT I
-	public static final field UPLOAD_RATE_LIMIT I
-	public static final field UPNP_LEASE_DURATION I
-	public static final field URLSEED_MAX_REQUEST_BYTES I
-	public static final field URLSEED_PIPELINE_SIZE I
-	public static final field URLSEED_TIMEOUT I
-	public static final field URLSEED_WAIT_RETRY I
-	public static final field UTP_CONNECT_TIMEOUT I
-	public static final field UTP_CWND_REDUCE_TIMER I
-	public static final field UTP_FIN_RESENDS I
-	public static final field UTP_GAIN_FACTOR I
-	public static final field UTP_LOSS_MULTIPLIER I
-	public static final field UTP_MIN_TIMEOUT I
-	public static final field UTP_NUM_RESENDS I
-	public static final field UTP_SYN_RESENDS I
-	public static final field UTP_TARGET_DELAY I
-	public static final field WEB_SEED_NAME_LOOKUP_RETRY I
-	public static final field WHOLE_PIECES_THRESHOLD I
+	public static final field IN_ENC_POLICY I = 16503
+	public static final field LISTEN_QUEUE_SIZE I = 16481
+	public static final field LOCAL_SERVICE_ANNOUNCE_INTERVAL I = 16451
+	public static final field MAX_ALLOWED_IN_REQUEST_QUEUE I = 16391
+	public static final field MAX_CONCURRENT_HTTP_ANNOUNCES I = 16520
+	public static final field MAX_FAILCOUNT I = 16399
+	public static final field MAX_HTTP_RECV_BUFFER_SIZE I = 16499
+	public static final field MAX_METADATA_SIZE I = 16484
+	public static final field MAX_OUT_REQUEST_QUEUE I = 16392
+	public static final field MAX_PAUSED_PEERLIST_SIZE I = 16438
+	public static final field MAX_PEERLIST_SIZE I = 16437
+	public static final field MAX_PEER_RECV_BUFFER_SIZE I = 16445
+	public static final field MAX_PEX_PEERS I = 16459
+	public static final field MAX_PIECE_COUNT I = 16533
+	public static final field MAX_QUEUED_DISK_BYTES I = 16410
+	public static final field MAX_REJECTS I = 16442
+	public static final field MAX_RETRY_PORT_BIND I = 16500
+	public static final field MAX_SUGGEST_PIECES I = 16450
+	public static final field MAX_WEB_SEED_CONNECTIONS I = 16515
+	public static final field METADATA_TOKEN_LIMIT I = 16534
+	public static final field MIN_ANNOUNCE_INTERVAL I = 16439
+	public static final field MIN_RECONNECT_TIME I = 16400
+	public static final field MIXED_MODE_ALGORITHM I = 16480
+	public static final field MMAP_FILE_SIZE_CUTOFF I = 16536
+	public static final field NATPMP_LEASE_DURATION I = 16544
+	public static final field NUM_OPTIMISTIC_UNCHOKE_SLOTS I = 16455
+	public static final field NUM_OUTGOING_PORTS I = 16423
+	public static final field NUM_WANT I = 16406
+	public static final field OPTIMISTIC_DISK_RETRY I = 16449
+	public static final field OPTIMISTIC_UNCHOKE_INTERVAL I = 16405
+	public static final field OUTGOING_PORT I = 16422
+	public static final field OUT_ENC_POLICY I = 16502
+	public static final field PEER_CONNECT_TIMEOUT I = 16401
+	public static final field PEER_DSCP I = 16424
+	public static final field PEER_TIMEOUT I = 16394
+	public static final field PEER_TURNOVER I = 16495
+	public static final field PEER_TURNOVER_CUTOFF I = 16496
+	public static final field PEER_TURNOVER_INTERVAL I = 16497
+	public static final field PIECE_TIMEOUT I = 16388
+	public static final field PREDICTIVE_PIECE_ANNOUNCE I = 16487
+	public static final field PROXY_PORT I = 16508
+	public static final field PROXY_TYPE I = 16507
+	public static final field RATE_CHOKER_INITIAL_THRESHOLD I = 16518
+	public static final field RECV_SOCKET_BUFFER_SIZE I = 16443
+	public static final field REQUEST_QUEUE_TIME I = 16390
+	public static final field REQUEST_TIMEOUT I = 16389
+	public static final field RESOLVER_CACHE_TIMEOUT I = 16516
+	public static final field SEEDING_PIECE_QUOTA I = 16441
+	public static final field SEED_CHOKING_ALGORITHM I = 16416
+	public static final field SEED_TIME_LIMIT I = 16434
+	public static final field SEED_TIME_RATIO_LIMIT I = 16494
+	public static final field SEND_BUFFER_LOW_WATERMARK I = 16412
+	public static final field SEND_BUFFER_WATERMARK I = 16413
+	public static final field SEND_BUFFER_WATERMARK_FACTOR I = 16414
+	public static final field SEND_NOT_SENT_LOW_WATERMARK I = 16517
+	public static final field SEND_SOCKET_BUFFER_SIZE I = 16444
+	public static final field SHARE_MODE_TARGET I = 16461
+	public static final field SHARE_RATIO_LIMIT I = 16493
+	public static final field STOP_TRACKER_TIMEOUT I = 16386
+	public static final field SUGGEST_MODE I = 16409
+	public static final field TICK_INTERVAL I = 16460
+	public static final field TORRENT_CONNECT_BOOST I = 16482
+	public static final field TRACKER_BACKOFF I = 16492
+	public static final field TRACKER_COMPLETION_TIMEOUT I = 16384
+	public static final field TRACKER_MAXIMUM_RESPONSE_LENGTH I = 16387
+	public static final field TRACKER_RECEIVE_TIMEOUT I = 16385
+	public static final field UDP_TRACKER_TOKEN_EXPIRY I = 16453
+	public static final field UNCHOKE_INTERVAL I = 16404
+	public static final field UNCHOKE_SLOTS_LIMIT I = 16467
+	public static final field UPLOAD_RATE_LIMIT I = 16462
+	public static final field UPNP_LEASE_DURATION I = 16519
+	public static final field URLSEED_MAX_REQUEST_BYTES I = 16511
+	public static final field URLSEED_PIPELINE_SIZE I = 16396
+	public static final field URLSEED_TIMEOUT I = 16395
+	public static final field URLSEED_WAIT_RETRY I = 16397
+	public static final field UTP_CONNECT_TIMEOUT I = 16477
+	public static final field UTP_CWND_REDUCE_TIMER I = 16514
+	public static final field UTP_FIN_RESENDS I = 16475
+	public static final field UTP_GAIN_FACTOR I = 16472
+	public static final field UTP_LOSS_MULTIPLIER I = 16479
+	public static final field UTP_MIN_TIMEOUT I = 16473
+	public static final field UTP_NUM_RESENDS I = 16476
+	public static final field UTP_SYN_RESENDS I = 16474
+	public static final field UTP_TARGET_DELAY I = 16471
+	public static final field WEB_SEED_NAME_LOOKUP_RETRY I = 16512
+	public static final field WHOLE_PIECES_THRESHOLD I = 16393
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/IntSettingDefaults {
@@ -3776,50 +3799,50 @@ public final class io/github/yuroyami/kitetorrent/settings/IntSettingDefaults {
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/IoBufferMode {
-	public static final field DISABLE_OS_CACHE I
-	public static final field ENABLE_OS_CACHE I
+	public static final field DISABLE_OS_CACHE I = 2
+	public static final field ENABLE_OS_CACHE I = 0
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/IoBufferMode;
-	public static final field WRITE_THROUGH I
+	public static final field WRITE_THROUGH I = 3
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/MixedModeAlgorithm {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/MixedModeAlgorithm;
-	public static final field PEER_PROPORTIONAL I
-	public static final field PREFER_TCP I
+	public static final field PEER_PROPORTIONAL I = 1
+	public static final field PREFER_TCP I = 0
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/MmapWriteMode {
-	public static final field ALWAYS_MMAP_WRITE I
-	public static final field ALWAYS_PWRITE I
-	public static final field AUTO_MMAP_WRITE I
+	public static final field ALWAYS_MMAP_WRITE I = 1
+	public static final field ALWAYS_PWRITE I = 0
+	public static final field AUTO_MMAP_WRITE I = 2
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/MmapWriteMode;
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/ProxyType {
-	public static final field HTTP I
-	public static final field HTTP_PW I
-	public static final field I2P_PROXY I
+	public static final field HTTP I = 4
+	public static final field HTTP_PW I = 5
+	public static final field I2P_PROXY I = 6
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/ProxyType;
-	public static final field NONE I
-	public static final field SOCKS4 I
-	public static final field SOCKS5 I
-	public static final field SOCKS5_PW I
+	public static final field NONE I = 0
+	public static final field SOCKS4 I = 1
+	public static final field SOCKS5 I = 2
+	public static final field SOCKS5_PW I = 3
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/SeedChokingAlgorithm {
-	public static final field ANTI_LEECH I
-	public static final field FASTEST_UPLOAD I
+	public static final field ANTI_LEECH I = 2
+	public static final field FASTEST_UPLOAD I = 1
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/SeedChokingAlgorithm;
-	public static final field ROUND_ROBIN I
+	public static final field ROUND_ROBIN I = 0
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/SettingType {
-	public static final field BOOL_TYPE_BASE I
-	public static final field INDEX_MASK I
+	public static final field BOOL_TYPE_BASE I = 32768
+	public static final field INDEX_MASK I = 16383
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/SettingType;
-	public static final field INT_TYPE_BASE I
-	public static final field STRING_TYPE_BASE I
-	public static final field TYPE_MASK I
+	public static final field INT_TYPE_BASE I = 16384
+	public static final field STRING_TYPE_BASE I = 0
+	public static final field TYPE_MASK I = 49152
 	public final fun index (I)I // name
 	public final fun isBool (I)Z // name
 	public final fun isInt (I)Z // name
@@ -3827,35 +3850,35 @@ public final class io/github/yuroyami/kitetorrent/settings/SettingType {
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/Settings {
-	public static final field ALERT_MASK I
-	public static final field ALLOWED_ENC_LEVEL I
-	public static final field ANONYMOUS_MODE I
-	public static final field CHOKING_ALGORITHM I
-	public static final field CONNECTIONS_LIMIT I
-	public static final field DHT_BOOTSTRAP_NODES I
-	public static final field DISK_IO_READ_MODE I
-	public static final field DISK_IO_WRITE_MODE I
-	public static final field DISK_WRITE_MODE I
-	public static final field DOWNLOAD_RATE_LIMIT I
-	public static final field ENABLE_DHT I
-	public static final field ENABLE_LSD I
-	public static final field ENABLE_NATPMP I
-	public static final field ENABLE_UPNP I
-	public static final field I2P_PORT I
+	public static final field ALERT_MASK I = 16501
+	public static final field ALLOWED_ENC_LEVEL I = 16504
+	public static final field ANONYMOUS_MODE I = 32806
+	public static final field CHOKING_ALGORITHM I = 16415
+	public static final field CONNECTIONS_LIMIT I = 16469
+	public static final field DHT_BOOTSTRAP_NODES I = 11
+	public static final field DISK_IO_READ_MODE I = 16421
+	public static final field DISK_IO_WRITE_MODE I = 16420
+	public static final field DISK_WRITE_MODE I = 16535
+	public static final field DOWNLOAD_RATE_LIMIT I = 16463
+	public static final field ENABLE_DHT I = 32830
+	public static final field ENABLE_LSD I = 32829
+	public static final field ENABLE_NATPMP I = 32828
+	public static final field ENABLE_UPNP I = 32827
+	public static final field I2P_PORT I = 16509
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/Settings;
-	public static final field IN_ENC_POLICY I
-	public static final field LISTEN_INTERFACES I
-	public static final field MIXED_MODE_ALGORITHM I
-	public static final field OUT_ENC_POLICY I
-	public static final field PEER_FINGERPRINT I
-	public static final field PEER_TIMEOUT I
-	public static final field PROXY_HOSTNAME I
-	public static final field PROXY_PORT I
-	public static final field PROXY_TYPE I
-	public static final field SEED_CHOKING_ALGORITHM I
-	public static final field UNCHOKE_SLOTS_LIMIT I
-	public static final field UPLOAD_RATE_LIMIT I
-	public static final field USER_AGENT I
+	public static final field IN_ENC_POLICY I = 16503
+	public static final field LISTEN_INTERFACES I = 5
+	public static final field MIXED_MODE_ALGORITHM I = 16480
+	public static final field OUT_ENC_POLICY I = 16502
+	public static final field PEER_FINGERPRINT I = 10
+	public static final field PEER_TIMEOUT I = 16394
+	public static final field PROXY_HOSTNAME I = 6
+	public static final field PROXY_PORT I = 16508
+	public static final field PROXY_TYPE I = 16507
+	public static final field SEED_CHOKING_ALGORITHM I = 16416
+	public static final field UNCHOKE_SLOTS_LIMIT I = 16467
+	public static final field UPLOAD_RATE_LIMIT I = 16462
+	public static final field USER_AGENT I = 0
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/SettingsPack {
@@ -3881,20 +3904,20 @@ public final class io/github/yuroyami/kitetorrent/settings/SettingsPack$Companio
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/StringSetting {
-	public static final field ANNOUNCE_IP I
-	public static final field DEPRECATED_MMAP_CACHE I
-	public static final field DHT_BOOTSTRAP_NODES I
-	public static final field HANDSHAKE_CLIENT_VERSION I
-	public static final field I2P_HOSTNAME I
+	public static final field ANNOUNCE_IP I = 1
+	public static final field DEPRECATED_MMAP_CACHE I = 2
+	public static final field DHT_BOOTSTRAP_NODES I = 11
+	public static final field HANDSHAKE_CLIENT_VERSION I = 3
+	public static final field I2P_HOSTNAME I = 9
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/StringSetting;
-	public static final field LISTEN_INTERFACES I
-	public static final field NATPMP_GATEWAY I
-	public static final field OUTGOING_INTERFACES I
-	public static final field PEER_FINGERPRINT I
-	public static final field PROXY_HOSTNAME I
-	public static final field PROXY_PASSWORD I
-	public static final field PROXY_USERNAME I
-	public static final field USER_AGENT I
+	public static final field LISTEN_INTERFACES I = 5
+	public static final field NATPMP_GATEWAY I = 12
+	public static final field OUTGOING_INTERFACES I = 4
+	public static final field PEER_FINGERPRINT I = 10
+	public static final field PROXY_HOSTNAME I = 6
+	public static final field PROXY_PASSWORD I = 8
+	public static final field PROXY_USERNAME I = 7
+	public static final field USER_AGENT I = 0
 }
 
 public final class io/github/yuroyami/kitetorrent/settings/StringSettingDefaults {
@@ -3906,13 +3929,13 @@ public final class io/github/yuroyami/kitetorrent/settings/StringSettingDefaults
 
 public final class io/github/yuroyami/kitetorrent/settings/SuggestMode {
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/settings/SuggestMode;
-	public static final field NO_PIECE_SUGGESTIONS I
-	public static final field SUGGEST_READ_CACHE I
+	public static final field NO_PIECE_SUGGESTIONS I = 0
+	public static final field SUGGEST_READ_CACHE I = 1
 }
 
 public final class io/github/yuroyami/kitetorrent/stat/Stat {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/stat/Stat$Companion;
-	public static final field NUM_CHANNELS I
+	public static final field NUM_CHANNELS I = 6
 	public fun <init> ()V
 	public final fun addStat (JJ)V // downloaded, uploaded
 	public final fun clear ()V
@@ -3961,7 +3984,7 @@ public final class io/github/yuroyami/kitetorrent/stat/Stat$Kind : java/lang/Enu
 	public static fun values ()[Lio/github/yuroyami/kitetorrent/stat/Stat$Kind;
 }
 
-public final class io/github/yuroyami/kitetorrent/stat/StatChannel {
+public final class io/github/yuroyami/kitetorrent/stat/StatChannel { @Experimental
 	public fun <init> ()V
 	public final fun add (I)V // count
 	public final fun clear ()V
@@ -3976,7 +3999,7 @@ public final class io/github/yuroyami/kitetorrent/stat/StatChannel {
 
 public final class io/github/yuroyami/kitetorrent/torrent/CreateTorrent {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/torrent/CreateTorrent$Companion;
-	public static final field DEFAULT_BLOCK_SIZE I
+	public static final field DEFAULT_BLOCK_SIZE I = 16384
 	public fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;Lio/github/yuroyami/kitetorrent/torrent/TorrentFormat;)V // storage, format
 	public final fun addCollection (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/torrent/CreateTorrent; // c
 	public final fun addHttpSeed (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/torrent/CreateTorrent; // url
@@ -4034,9 +4057,9 @@ public final class io/github/yuroyami/kitetorrent/torrent/FileEntry {
 
 public final class io/github/yuroyami/kitetorrent/torrent/FileStorage {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/torrent/FileStorage$Companion;
-	public static final field DEFAULT_BLOCK_SIZE I
-	public static final field MAX_PIECES I
-	public static final field MAX_PIECE_LENGTH I
+	public static final field DEFAULT_BLOCK_SIZE I = 16384
+	public static final field MAX_PIECES I = 2097152
+	public static final field MAX_PIECE_LENGTH I = 134217728
 	public final fun alignedForV2 ()Lio/github/yuroyami/kitetorrent/torrent/FileStorage;
 	public final fun fileForPiece (I)I // piece
 	public final fun fileIndexAtPiece (I)I // piece
@@ -4063,18 +4086,6 @@ public final class io/github/yuroyami/kitetorrent/torrent/FileStorage {
 
 public final class io/github/yuroyami/kitetorrent/torrent/FileStorage$Companion {
 	public final fun of (Ljava/lang/String;ILjava/util/List;)Lio/github/yuroyami/kitetorrent/torrent/FileStorage; // name, pieceLength, files
-}
-
-public final class io/github/yuroyami/kitetorrent/torrent/HashPicker$Companion {
-}
-
-public final class io/github/yuroyami/kitetorrent/torrent/HashPicker$Result : java/lang/Enum {
-	public static final field ACCEPTED Lio/github/yuroyami/kitetorrent/torrent/HashPicker$Result;
-	public static final field INVALID Lio/github/yuroyami/kitetorrent/torrent/HashPicker$Result;
-	public static final field UNEXPECTED Lio/github/yuroyami/kitetorrent/torrent/HashPicker$Result;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/torrent/HashPicker$Result;
-	public static fun values ()[Lio/github/yuroyami/kitetorrent/torrent/HashPicker$Result;
 }
 
 public final class io/github/yuroyami/kitetorrent/torrent/LoadedTorrent {
@@ -4123,9 +4134,9 @@ public final class io/github/yuroyami/kitetorrent/torrent/MagnetUri$Result {
 }
 
 public final class io/github/yuroyami/kitetorrent/torrent/Merkle {
-	public static final field HASH_SIZE I
+	public static final field HASH_SIZE I = 32
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/torrent/Merkle;
-	public static final field MAX_LEAFS I
+	public static final field MAX_LEAFS I = 1073741824
 	public final fun computeProofRoot (Ljava/util/List;ILjava/util/List;Lio/github/yuroyami/kitetorrent/Sha256Hash;)Lio/github/yuroyami/kitetorrent/torrent/Merkle$ProofRoot; // baseHashes, startIndex, proofLayers, padHash?
 	public static synthetic fun computeProofRoot$default (Lio/github/yuroyami/kitetorrent/torrent/Merkle;Ljava/util/List;ILjava/util/List;Lio/github/yuroyami/kitetorrent/Sha256Hash;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/torrent/Merkle$ProofRoot;
 	public final fun fileRoot (Ljava/util/List;)Lio/github/yuroyami/kitetorrent/Sha256Hash; // blockLeaves
@@ -4218,7 +4229,7 @@ public final class io/github/yuroyami/kitetorrent/torrent/MerkleTree$SetBlockRes
 
 public final class io/github/yuroyami/kitetorrent/torrent/RelativePath {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/torrent/RelativePath$Companion;
-	public static final field MAX_LENGTH I
+	public static final field MAX_LENGTH I = 4096
 	public fun equals (Ljava/lang/Object;)Z // other
 	public final fun getParts ()Ljava/util/List;
 	public fun hashCode ()I
@@ -4289,7 +4300,7 @@ public final class io/github/yuroyami/kitetorrent/torrent/TorrentInfo$Companion 
 
 public final class io/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions$Companion;
-	public static final field NO_LIMIT I
+	public static final field NO_LIMIT I = -1
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Integer;Ljava/lang/Integer;IIZZZZZII)V // maxConnections?, maxUploads?, uploadLimit?, downloadLimit?, sequentialDownload?, superSeeding?, useDht?, usePeerExchange?, isAutoManaged?, shareRatioLimit?, seedTimeLimitSeconds?
 	public synthetic fun <init> (Ljava/lang/Integer;Ljava/lang/Integer;IIZZZZZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -4326,10 +4337,10 @@ public final class io/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions$
 }
 
 public final class io/github/yuroyami/kitetorrent/torrent/resume/ResumeData {
-	public static final field FILE_FORMAT Ljava/lang/String;
-	public static final field FILE_VERSION J
+	public static final field FILE_FORMAT Ljava/lang/String; = libtorrent resume file
+	public static final field FILE_VERSION J = 1
 	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeData;
-	public static final field SNAPSHOT_VERSION J
+	public static final field SNAPSHOT_VERSION J = 1
 	public final fun read ([B)Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot; // buffer
 	public final fun readNode (Lio/github/yuroyami/kitetorrent/bencode/BdecodeNode;)Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot; // rd
 	public final fun write (Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;)[B // snapshot
@@ -4371,7 +4382,7 @@ public final class io/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot 
 
 public final class io/github/yuroyami/kitetorrent/torrent/resume/TorrentHistory {
 	public static final field Companion Lio/github/yuroyami/kitetorrent/torrent/resume/TorrentHistory$Companion;
-	public static final field UNKNOWN I
+	public static final field UNKNOWN I = -1
 	public fun <init> ()V
 	public fun <init> (JJIIIJJJJJII)V // totalUploaded?, totalDownloaded?, activeSeconds?, finishedSeconds?, seedingSeconds?, addedAt?, completedAt?, lastDownloadAt?, lastUploadAt?, lastSeenCompleteAt?, seeds?, leechers?
 	public synthetic fun <init> (JJIIIJJJJJIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -4419,9 +4430,9 @@ public final class io/github/yuroyami/kitetorrent/util/Base32 {
 	public static synthetic fun encodeI2p$default (Lio/github/yuroyami/kitetorrent/util/Base32;[BIIILjava/lang/Object;)Ljava/lang/String;
 }
 
-public final class io/github/yuroyami/kitetorrent/util/BloomFilter {
+public final class io/github/yuroyami/kitetorrent/util/BloomFilter { @Experimental
 	public static final field Companion Lio/github/yuroyami/kitetorrent/util/BloomFilter$Companion;
-	public static final field DHT_SIZE I
+	public static final field DHT_SIZE I = 256
 	public fun <init> (I)V // numBytes
 	public final fun clear ()V
 	public final fun countZeroBits ()I

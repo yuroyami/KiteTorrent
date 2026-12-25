@@ -29,7 +29,7 @@ class PeerIdFingerprintTest {
     fun kiteTorrentDefaultFingerprint() {
         // tag "KT", version 0.0.1, tag 0.
         assertEquals("-KT0010-", generateFingerprint("KT", 0, 0, 1))
-        assertEquals("-KT0010-", defaultFingerprint())
+        assertEquals(generateFingerprint("KT", Version.MAJOR, Version.MINOR, Version.TINY), defaultFingerprint())
     }
 
     @Test

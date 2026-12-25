@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.PeerId
 
 /**
@@ -233,6 +234,7 @@ public class TorrentPeer(
      *   family.
      * @param externalPort the port to pair with our address (our listen port).
      */
+    @ExperimentalKiteTorrentApi
     public fun rank(external: ExternalIp, externalPort: Int): Int {
         if (peerRank == 0) {
             val mine = address?.let { external.externalAddressFor(it) }
