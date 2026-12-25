@@ -341,8 +341,19 @@ public interface DatagramTransport {
     /** Send [data] to [host]:[port]. */
     public suspend fun send(data: ByteArray, host: String, port: Int)
 
+    /**
+     * The same if [isCurrent] says so. The packet then goes the way that was in use before that was asked, and
+     * not one that is opened later, however long it takes.
+     */
+    public suspend fun sendIf(isCurrent: () -> Boolean, data: ByteArray, host: String, port: Int) {
+        if (isCurrent()) send(data, host, port)
+    }
+
     /** Suspend until a datagram arrives; return its bytes and sender host/port. */
     public suspend fun receive(): UdpPacket
+
+    /** The same, and what [tag] said when it came. That is about the way it took, also if that has changed since. */
+    public suspend fun <T> receiveWith(tag: () -> T): Pair<UdpPacket, T> = receive().let { it to tag() }
 
     /**
      * The address [host] stands for, as a literal, so that a reply can be matched to the host
@@ -395,24 +406,34 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
 
     override val localPort: Int get() = (socket.localAddress as InetSocketAddress).port
 
-    override suspend fun send(data: ByteArray, host: String, port: Int) {
-        when (val r = route) {
+    override suspend fun send(data: ByteArray, host: String, port: Int): Unit = sendOver(route, data, host, port)
+
+    override suspend fun sendIf(isCurrent: () -> Boolean, data: ByteArray, host: String, port: Int) {
+        val route = route
+        if (isCurrent()) sendOver(route, data, host, port)
+    }
+
+    private suspend fun sendOver(route: Route, data: ByteArray, host: String, port: Int) {
+        when (route) {
             Route.Direct -> sendRaw(data, host, port)
-            is Route.Relay -> sendRaw(r.association.wrap(host, port, data), r.association.relayHost, r.association.relayPort)
+            is Route.Relay -> sendRaw(route.association.wrap(host, port, data), route.association.relayHost, route.association.relayPort)
             Route.Blocked -> {}
         }
     }
 
-    override suspend fun receive(): UdpPacket {
+    override suspend fun receive(): UdpPacket = receiveWith { }.first
+
+    override suspend fun <T> receiveWith(tag: () -> T): Pair<UdpPacket, T> {
         while (true) {
             val raw = receiveRaw()
+            val tagged = tag() // before the route: what has come the old way does not get past the new one
             when (val r = route) {
-                Route.Direct -> return raw
+                Route.Direct -> return raw to tagged
                 is Route.Relay -> {
                     // Anything that did not come from the relay itself is forged.
                     if (raw.port != r.association.relayPort || (r.address != null && raw.host != r.address)) continue
                     val inner = r.association.unwrap(raw.data) ?: continue
-                    return UdpPacket(inner.payload, inner.host, inner.port)
+                    return UdpPacket(inner.payload, inner.host, inner.port) to tagged
                 }
                 Route.Blocked -> continue
             }

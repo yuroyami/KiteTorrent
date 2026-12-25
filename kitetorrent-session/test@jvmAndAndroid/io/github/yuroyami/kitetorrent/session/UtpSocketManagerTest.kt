@@ -1,8 +1,12 @@
 package io.github.yuroyami.kitetorrent.session
 
+import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.UtpHeader
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.UtpType
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
+import io.github.yuroyami.kitetorrent.session.net.buildUtpPacket
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +55,45 @@ class UtpSocketManagerTest {
             assertEquals(1, b.numStreams())
         } finally {
             workers.cancel()
+        }
+    }
+
+    /** Sends what is ready only when [gate] opens, like a thread that has to wait for its turn. */
+    private class SlowTransport(private val network: ScriptedTransport, private val gate: CompletableDeferred<Unit>) : DatagramTransport by network {
+        val waiting = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Unit>()
+
+        override suspend fun sendIf(isCurrent: () -> Boolean, data: ByteArray, host: String, port: Int) {
+            waiting.complete(Unit)
+            gate.await()
+            network.sendIf(isCurrent, data, host, port)
+            done.complete(Unit)
+        }
+    }
+
+    @Test
+    fun whatWasReadyBeforeTheWayChangedIsNotSentAfterIt() = liveTest { _, scope ->
+        // A new connection, and the answer to a packet that belongs to none.
+        for (begin in listOf<suspend (UtpSocketManager, ScriptedTransport) -> Unit>(
+            { manager, _ -> val _ = manager.connect("10.0.0.1", 1) },
+            { _, network ->
+                val header = UtpHeader(UtpType.ST_DATA, connectionId = 7, timestampMicros = 0, timestampDiffMicros = 0, wndSize = 0, seqNr = 1, ackNr = 1)
+                network.deliver(buildUtpPacket(header, ByteArray(1)), "10.0.0.1", 1)
+            },
+        )) {
+            val network = ScriptedTransport()
+            val gate = CompletableDeferred<Unit>()
+            val slow = SlowTransport(network, gate)
+            val manager = UtpSocketManager(slow, scope)
+            manager.start()
+            val job = scope.launch { runCatching { begin(manager, network) } }
+            slow.waiting.await()
+            manager.abortAll()
+            gate.complete(Unit)
+            slow.done.await()
+            job.join()
+            manager.close(0)
+            assertEquals(0, network.sent.size)
         }
     }
 }

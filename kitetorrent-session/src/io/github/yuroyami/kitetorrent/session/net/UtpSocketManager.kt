@@ -97,6 +97,15 @@ public class UtpSocketManager(
 ) {
     private data class Route(val host: String, val port: Int, val connectionId: Int)
 
+    /**
+     * What sends for the streams until the way out of [socket] changes, and nothing after that. A packet can be
+     * ready and wait for its turn all the while. If it went the new way, its connection id would tell that the two are one.
+     */
+    private class Way(private val socket: DatagramTransport) : DatagramTransport by socket {
+        @Volatile var isOpen = true
+        override suspend fun send(data: ByteArray, host: String, port: Int) = socket.sendIf({ isOpen }, data, host, port)
+    }
+
     private class Accepted(val group: String, val stream: UtpStream, val sinceMicros: Long)
 
     /** Everything that runs here. It ends with the caller's scope or with [close]. */
@@ -105,6 +114,9 @@ public class UtpSocketManager(
 
     private val lock = Mutex()
     private val streams = HashMap<Route, UtpStream>()
+
+    /** Changes with [lock] held. */
+    @Volatile private var way = Way(socket)
 
     /** The accepted streams, with those in [halfOpen]. */
     private val accepted = HashMap<Route, Accepted>()
@@ -159,9 +171,9 @@ public class UtpSocketManager(
         return work.launch {
             try {
                 while (true) {
-                    val packet = socket.receive()
+                    val (packet, cameBy) = socket.receiveWith { way }
                     if (isUtp(packet.data)) {
-                        dispatch(packet)
+                        dispatch(packet, cameBy)
                     } else if (hasOtherReader) {
                         val _ = otherInbox.trySend(packet)
                     }
@@ -188,7 +200,7 @@ public class UtpSocketManager(
                     id = SystemRandom.nextInt(0x10000)
                     free = Route(address, port, (id - 1) and 0xFFFF)
                 } while (free in streams)
-                UtpStream(socket, address, port, work, nowMicros = clock, connectionId = id).also {
+                UtpStream(way, address, port, work, nowMicros = clock, connectionId = id).also {
                     stream = it
                     route = free
                     streams[free] = it
@@ -220,8 +232,15 @@ public class UtpSocketManager(
         for (stream in lock.withLock { streams.values.toList() }) launch { closeAndForget(stream, lingerMs) }
     }
 
-    /** End all streams at once, and send nothing any more, not even a goodbye. */
+    /**
+     * End all streams at once, because the way out changes. Nothing goes out any more that is about them or about
+     * what came the old way, not even a goodbye. Call this while the socket is blocked.
+     */
     internal suspend fun abortAll() = lock.withLock {
+        way.isOpen = false
+        way = Way(socket)
+        while (otherInbox.tryReceive().isSuccess) { // came the old way too
+        }
         for (stream in streams.values) stream.abort(UtpEofException("the way out has changed"))
         streams.clear()
         accepted.clear()
@@ -272,13 +291,13 @@ public class UtpSocketManager(
 
     // --- internal routing ----------------------------------------------------
 
-    private suspend fun dispatch(packet: UdpPacket) {
+    private suspend fun dispatch(packet: UdpPacket, way: Way) {
         val header = UtpHeader.decode(packet.data) ?: return
-        if (header.type == UtpType.ST_SYN) return accept(packet, header)
+        if (header.type == UtpType.ST_SYN) return accept(packet, header, way)
         val route = Route(packet.host, packet.port, header.connectionId)
         val stream = lock.withLock { streams[route] ?: resetTargetLocked(route, header) }
-            ?: acceptLate(packet, header, route)
-            ?: return resetUnknown(packet, header)
+            ?: acceptLate(packet, header, route, way)
+            ?: return resetUnknown(packet, header, way)
         stream.onDatagram(packet.data, packet.host, packet.port)
         if (stream.isConfirmed && lock.withLock { halfOpen.remove(route) } != null) {
             onIncomingConnection?.let { handler -> work.launch { handler(stream) } }
@@ -293,14 +312,14 @@ public class UtpSocketManager(
             ?: route.copy(connectionId = (id - 1) and 0xFFFF).takeIf { it !in accepted }?.let(streams::get) // or opened it
     }
 
-    private suspend fun resetUnknown(packet: UdpPacket, header: UtpHeader) {
+    private suspend fun resetUnknown(packet: UdpPacket, header: UtpHeader, way: Way) {
         if (header.type == UtpType.ST_RESET || resetsLeft <= 0) return
         resetsLeft--
-        reply(packet, header, UtpType.ST_RESET, seqNr = 0)
+        reply(packet, header, UtpType.ST_RESET, seqNr = 0, way)
     }
 
     /** Answer [header] on behalf of no stream. */
-    private suspend fun reply(packet: UdpPacket, header: UtpHeader, type: UtpType, seqNr: Int) {
+    private suspend fun reply(packet: UdpPacket, header: UtpHeader, type: UtpType, seqNr: Int, way: Way) {
         val now = clock()
         val answer = UtpHeader(
             type = type,
@@ -312,7 +331,7 @@ public class UtpSocketManager(
             ackNr = header.seqNr,
         )
         try {
-            socket.send(buildUtpPacket(answer), packet.host, packet.port)
+            way.send(buildUtpPacket(answer), packet.host, packet.port)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -333,7 +352,7 @@ public class UtpSocketManager(
     }
 
     /** The stream for a peer that answers a cookie with this [packet], or null if it does not. */
-    private suspend fun acceptLate(packet: UdpPacket, header: UtpHeader, route: Route): UtpStream? {
+    private suspend fun acceptLate(packet: UdpPacket, header: UtpHeader, route: Route, way: Way): UtpStream? {
         val now = clock()
         if (header.type == UtpType.ST_RESET || onIncomingConnection == null || !acceptsIncoming()) return null
         if (now - (lastCookieMicros ?: return null) > 2 * COOKIE_PERIOD_MICROS) return null
@@ -344,8 +363,8 @@ public class UtpSocketManager(
             val synSeq = (header.seqNr - behind) and 0xFFFF
             if (cookie(packet.host, packet.port, synId, synSeq, period) != first) continue
             val stream = lock.withLock {
-                if (!hasRoomLocked(hostGroup(packet.host))) return null
-                UtpStream(socket, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first).also {
+                if (!way.isOpen || !hasRoomLocked(hostGroup(packet.host))) return null
+                UtpStream(way, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first).also {
                     streams[route] = it
                     accepted[route] = Accepted(hostGroup(packet.host), it, now)
                     // It is confirmed as soon as it has this packet. That takes it out of here again.
@@ -362,15 +381,15 @@ public class UtpSocketManager(
     private fun hasRoomLocked(group: String): Boolean =
         accepted.size < limits.accepted && accepted.values.count { it.group == group } < limits.acceptedPerHost
 
-    private suspend fun accept(packet: UdpPacket, header: UtpHeader) {
+    private suspend fun accept(packet: UdpPacket, header: UtpHeader, way: Way) {
         if (onIncomingConnection == null || !acceptsIncoming()) return
         val route = Route(packet.host, packet.port, (header.connectionId + 1) and 0xFFFF)
         val stream = lock.withLock {
             streams[route]?.let { return@withLock it } // the same SYN once more: our answer got lost
             val group = hostGroup(packet.host)
-            if (!hasRoomLocked(group)) return
+            if (!way.isOpen || !hasRoomLocked(group)) return
             if (halfOpen.size >= limits.halfOpen || halfOpen.values.count { it.group == group } >= limits.halfOpenPerHost) return@withLock null
-            UtpStream(socket, packet.host, packet.port, work, nowMicros = clock).also {
+            UtpStream(way, packet.host, packet.port, work, nowMicros = clock).also {
                 streams[route] = it
                 accepted[route] = Accepted(group, it, clock())
                 halfOpen[route] = accepted.getValue(route)
@@ -380,7 +399,7 @@ public class UtpSocketManager(
         val now = clock()
         lastCookieMicros = now
         val first = cookie(packet.host, packet.port, header.connectionId, header.seqNr, now / COOKIE_PERIOD_MICROS)
-        reply(packet, header, UtpType.ST_STATE, seqNr = first)
+        reply(packet, header, UtpType.ST_STATE, seqNr = first, way)
     }
 
     /** How many more [resetUnknown] sends until the next [sweep]. */
