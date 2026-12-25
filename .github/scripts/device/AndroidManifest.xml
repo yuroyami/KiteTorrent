@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No permissions: this runs in the process of the sample, which has those that docs/mobile.md names. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.yuroyami.kitetorrent.device">
+    <application android:label="KiteTorrent tests" />
+
+    <instrumentation android:name=".OnDevice" android:targetPackage="io.github.yuroyami.kitetorrent.sample" />
+</manifest>

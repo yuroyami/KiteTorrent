@@ -6,6 +6,9 @@ The engine opens sockets and files. On a phone the app that contains it needs pe
 
 [samples/android-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/android-sample) is a small app that downloads into its own storage or into a folder that the user has picked, and goes on after a restart. It stops when Android ends its process, because it has no service. Build it with `./kotlin build -m android-sample`.
 
+!!! warning "Android 5 and 6 with the Kotlin Toolchain"
+    The library runs on Android 5.0 (API level 21). But the Kotlin Toolchain 0.15.0 translates each library of an app without looking at the others. On devices below API level 24 the app then fails with a `NoSuchMethodError` for a method such as `Job.cancel$default`. Set `minSdk: 24` there, as the sample does. The Android Gradle plugin does not have this problem.
+
 ### Permissions
 
 The library declares none, because the build tool that packs it cannot put one into the artifact. Your app needs this in its `AndroidManifest.xml`, or every connection fails:
@@ -62,7 +65,7 @@ To go on downloading, run a foreground service. For apps that target Android 15 
 
 ## iOS
 
-There is no sample for iOS yet, and nothing here has been tried on a device by the project. See [how each target is tested](platforms.md#how-each-target-is-tested).
+[samples/ios-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/ios-sample) is a small app that takes a magnet link, downloads into `Documents`, saves when it leaves the screen, and goes on when it comes back. Its engine is in one Kotlin class, `Downloads.kt`, and its screen in one Swift file. With Xcode on a Mac, `./kotlin build -m ios-sample` and then `python3 .github/scripts/ios_sample.py` build it for the simulator and try it there. It has not run on a device. See [how each target is tested](platforms.md#how-each-target-is-tested).
 
 ### Settings of the app
 
@@ -103,4 +106,4 @@ iOS stops an app shortly after it leaves the screen, and closes its sockets some
 
 ### One framework
 
-Put both libraries into one framework of your own shared module, and write a small class there that Swift calls. Two frameworks that both contain `TorrentInfo` have two different classes with this name, and Swift cannot pass one to the other. For the same reason the project publishes no frameworks. See [Swift](platforms.md#from-java-javascript-and-swift).
+Put both libraries into one framework of your own shared module, and write a small class there that Swift calls. That is what `samples/ios-sample` does. Two frameworks that both contain `TorrentInfo` have two different classes with this name, and Swift cannot pass one to the other. For the same reason the project publishes no frameworks. See [Swift](platforms.md#from-java-javascript-and-swift).

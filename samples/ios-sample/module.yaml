@@ -1,0 +1,14 @@
+# The Kotlin half of a small iOS app: the one framework that its Swift code sees. docs/mobile.md goes through it.
+# .github/scripts/ios_sample.py links it, compiles app/, and tries it in the simulator.
+product:
+  type: kmp/lib
+  platforms: [ iosArm64, iosSimulatorArm64, iosX64 ]
+
+dependencies:
+  - //kitetorrent: exported
+  - //kitetorrent-session: exported
+  - $libs.ktor.client.darwin
+
+settings:
+  kotlin:
+    version: 2.5.0

@@ -55,7 +55,7 @@ These tests run on Kotlin/JVM, except for `FullDiskTest`, which is for iOS, and 
 | Proxies: SOCKS4, SOCKS5 and HTTP | no | `Socks4Test`, `Socks5Test`, `Socks5UdpTest`, `HttpProxyTest`, `HttpTrackerProxyTest` | fuzzed, `ProxyHandshakeTest` |  |
 | Anonymous mode and rules for addresses | `OutboundTest` | `PrivacyTest` | fuzzed, `SecretSourcesTest` |  |
 | Files on disk | `FileDiskIoTest`, `FilesOnDiskTest`, `FileAccessTest` | no | `FileDiskIoRulesTest`, `StorageFailureTest`, `FullDiskTest` | Writes go straight to the file. There is no cache. |
-| Files in a folder that the user picked, on Android | `DocumentDiskIoTest` | no | no | Not run on a device. |
+| Files in a folder that the user picked, on Android | `DocumentDiskIoTest` | no | no | The descriptors are substitutes. An emulator writes with real ones, but not into a picked folder. |
 | Queue and seeding limits | `SeedingLimitsTest` | `QueueManagementTest`, `SeedTimeLimitTest` | no |  |
 | Events, alerts and states | `TorrentEventsTest`, `TorrentStateTest` | `AlertsTest`, `FailureReportsTest` | `AlertLimitTest` |  |
 | Settings while it runs | `EngineSettingsTest` | `SwitchesTest`, `NetworkSettingsTest` | no | Not every setting has an effect. The list says which. |

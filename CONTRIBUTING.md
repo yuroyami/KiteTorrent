@@ -78,6 +78,23 @@ Android artifacts and the sample app:
 ./kotlin build -p android
 ```
 
+The tests of both modules on a device or an emulator, in the process of the sample app, which also has to go on
+with a download after its process has ended. It takes the device that `adb` sees, or starts an emulator:
+
+```bash
+python3 .github/scripts/device.py --emulator 21
+```
+
+The iOS sample in the simulator, on a Mac:
+
+```bash
+./kotlin build -m ios-sample -p iosSimulatorArm64
+```
+
+```bash
+python3 .github/scripts/ios_sample.py
+```
+
 Everything links for Apple targets. The toolchain builds klibs only, so a script links frameworks from
 them. They are for this check, and nobody gets them, see [Swift](docs/platforms.md#from-java-javascript-and-swift):
 
@@ -143,8 +160,8 @@ python3 .github/scripts/api.py
 `@ExperimentalKiteTorrentApi` is for parts that may still change without notice. What is public only
 because another module of ours needs it gets `@InternalKiteTorrentApi`, and is not recorded.
 
-[consumer/](consumer) uses both libraries like an app does, on every target but Android, and on the JVM from Java too. Its tests run with the others. For Android there is
-[samples/android-sample](samples/android-sample). `consumer/gradle` runs the same tests against the published
+[consumer/](consumer) uses both libraries like an app does, on every target but Android, and on the JVM from Java too. Its tests run with the others.
+[samples/android-sample](samples/android-sample) and [samples/ios-sample](samples/ios-sample) are whole apps. `consumer/gradle` runs the same tests against the published
 artifacts, with the oldest versions that the documentation names, see [RELEASING.md](RELEASING.md). What must not compile is in `consumer/refused/`:
 
 ```bash

@@ -41,7 +41,7 @@ What you should know before you build against it. [Platform support](platforms.m
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **Fewer alerts than libtorrent.** [All that there are](alerts.md) are sent, but libtorrent has more.
-- **No real devices.** CI has simulators and build machines. Nobody has run it on a phone, and no test talks to the public network.
+- **No real devices.** CI has simulators, emulators and build machines. Nobody has run it on a phone, and no test talks to the public network.
 - **`progress()` counts pieces, not bytes.** The last piece of a torrent is usually smaller than the others, and counts the same.
 
 ## Reporting bugs

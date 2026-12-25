@@ -19,4 +19,6 @@ settings:
     compileSdk:
       apiLevel: 37
       minorApiLevel: 2
-    minSdk: 21
+    # The library needs 21. But the Kotlin Toolchain 0.15.0 translates each library without the others, and then
+    # Android 5 and 6 do not find static methods of interfaces in them. The Android Gradle plugin does it right.
+    minSdk: 24

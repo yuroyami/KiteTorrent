@@ -117,8 +117,8 @@ the Android SDK in `ANDROID_HOME`.
 
 An Android app has to declare `android.permission.INTERNET` itself, and neither system lets an app
 write to a path like `/downloads`. [Android and iOS apps](docs/mobile.md) has the permissions, the
-places for files and what to do in the background. [samples/android-sample](samples/android-sample) is
-a small app.
+places for files and what to do in the background. [samples/android-sample](samples/android-sample)
+and [samples/ios-sample](samples/ios-sample) are small apps.
 
 ### Download from a magnet link
 
@@ -233,7 +233,7 @@ code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you w
 
 ## Testing
 
-The tests of both modules run on the JVM and, as far as a build machine can, on Android. On an
+The tests of both modules run on the JVM, and for Android on a build machine and on emulators. On an
 iOS simulator run all but those that need Java, and on Kotlin/JS those of the core. [What works](docs/status.md) names the tests for each capability.
 
 The suites check their results against published reference data: FIPS vectors for

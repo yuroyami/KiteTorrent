@@ -13,6 +13,7 @@ The same list is in build/repeat/results.txt afterwards.
 """
 import argparse
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -22,11 +23,11 @@ import time
 from api import MODULES, ROOT, java
 
 
-def launch(module):
+def launch(module, platform="jvm"):
     """The classpath that the toolchain runs the tests of [module] with, and the folders that have the tests."""
     folder = ROOT / "build/temp"
     known = set(folder.glob("java-args-*.txt"))
-    command = [str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "test", "-p", "jvm", "-m", module, "--include-classes=no.such.Test"]
+    command = [str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "test", "-p", platform, "-m", module, "--include-classes=no.such.Test"]
     said = tempfile.TemporaryFile("w+")
     build = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT)
     found = None
@@ -46,7 +47,7 @@ def launch(module):
         sys.exit(f"cannot see how the tests of {module} are run:\n{said.read()}")
     classpath = found[found.index("-cp") + 1]
     classpath = os.pathsep.join(one for one in classpath.split(os.pathsep) if "amper-junit" not in one)  # it writes what the toolchain reads
-    return classpath, [one for one in classpath.split(os.pathsep) if f"{module}jvmTest" in one]
+    return classpath, [one for one in classpath.split(os.pathsep) if f"/{module}{platform}Test" in Path(one).as_posix()]
 
 
 SOCKETS = re.compile(r"liveTest|engineTest|NetworkRuntime\(|import java\.net\.")

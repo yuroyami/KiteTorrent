@@ -89,7 +89,7 @@ def dependency_klibs(module, platform):
 def link(name, spec, platform, build_type, compiler):
     module = spec["module"]
     target, _ = PLATFORMS[platform]
-    out_dir = ROOT / f"{module}/build/bin/{platform}/{build_type}Framework"
+    out_dir = ROOT / spec.get("folder", module) / f"build/bin/{platform}/{build_type}Framework"
     shutil.rmtree(out_dir / f"{name}.framework", ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     deps = dependency_klibs(module, platform)
@@ -101,9 +101,18 @@ def link(name, spec, platform, build_type, compiler):
     for library in deps.values():
         args += ["-library", library]
     args += [f"-Xexport-library={deps[e]}" for e in spec["export"]]
+    args += spec.get("options", [])
     args += ["-g"] if build_type == "debug" else ["-opt"]
     run(*args)
+    renamed = compiler_names((out_dir / f"{name}.framework/Headers/{name}.h").read_text())
+    if renamed:
+        raise RuntimeError(f"{name}.h has types that share a name, and the compiler has renamed them: {renamed}")
     return out_dir / f"{name}.framework"
+
+
+def compiler_names(header):
+    """The types with an underscore at the end, which the compiler adds to the second one of a name."""
+    return sorted(set(re.findall(r'swift_name\("([\w.]+_)"\)\)\)\n@(?:interface|protocol)', header)))
 
 
 def fat_framework(frameworks, destination):

@@ -20,7 +20,7 @@ The split follows one hard line: anything that is pure computation lives in the 
 | | At least |
 |---|---|
 | Java, to run it on Kotlin/JVM | 11 |
-| Android, on the device | 5.0 (API level 21) |
+| Android, on the device | 5.0 (API level 21), or 7.0 (24) if the Kotlin Toolchain builds the app, see [Android](mobile.md#android) |
 | Android, `compileSdk` | nothing, the artifacts do not set one. Tested with 35. |
 | Gradle and the Android Gradle plugin | nothing by themselves. Tested with Gradle 9.8 and the plugin 9.0. |
 | Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5 |
@@ -37,11 +37,11 @@ A target in the first table compiles and is published. That is not the same as p
 | | Shared tests | Tests with real sockets and files | An app that uses the library |
 |---|---|---|---|
 | **Kotlin/JVM** | all | all | the tests in `consumer/`, also from Java |
-| **Android** | all, on the build machine | all, on the build machine, with substitutes for a few calls to the system | `consumer/` on the build machine. The sample app is built, but has not been run on a device |
-| **iOS** | all, on an arm64 simulator | two engines that exchange a torrent, files, a full disk, on an arm64 simulator. Most of the tests with sockets need Java. | `consumer/` compiles |
+| **Android** | all, on the build machine and on emulators with the oldest and the newest Android | the same. On the build machine there are substitutes for a few calls to the system. Below Android 8 the few tests that need `java.nio.file` are left out. | the sample app on both emulators: it downloads, its process ends, and it goes on |
+| **iOS** | all, on an arm64 simulator | two engines that exchange a torrent, files, a full disk, on an arm64 simulator. Most of the tests with sockets need Java. | `consumer/`, and the sample app: it downloads, leaves the screen, ends, and goes on. Both on an arm64 simulator |
 | **Kotlin/JS** | all of the core, in Node and Chrome | none, there are none | the tests in `consumer/`, in Node |
 
-So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). There is no device lab. [CI](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) runs all of this on every push.
+So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). There is no device lab, so no phone has run it. [CI](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml) runs all of this on every push.
 
 [Android and iOS apps](mobile.md) says what an app has to bring: permissions, places for files, and what happens in the background.
 
@@ -57,7 +57,7 @@ KiteTorrent is a library for Kotlin code, and the target names say so.
 
 **JavaScript and TypeScript.** The Kotlin/JS artifact is for Kotlin/JS projects. It exports nothing to plain JavaScript, has no TypeScript definitions and is not on npm. For those, export what you need from a Kotlin/JS module of your own with `@JsExport`.
 
-**Swift.** The Apple targets are Kotlin libraries as well, and the project publishes no frameworks. Put both artifacts into *one* framework of your own shared module, with a small class that Swift calls. With a framework for each, `TorrentInfo` would exist twice, and Swift could not pass one to the other.
+**Swift.** The Apple targets are Kotlin libraries as well, and the project publishes no frameworks. Put both artifacts into *one* framework of your own shared module, with a small class that Swift calls, as [samples/ios-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/ios-sample) does. With a framework for each, `TorrentInfo` would exist twice, and Swift could not pass one to the other.
 
 ## Why the boundary exists
 

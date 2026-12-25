@@ -6,7 +6,7 @@
   status.py --evidence DIR...     each class in it has also passed at this commit, says a manifest that evidence.py wrote
 
 Which tests are "alone" and which are "together" is worked out from what they use, see loopback() in repeat.py. A line
-without a test says on the page that it is untested, and a class that is renamed or deleted fails the check.
+without a test fails the check, and so does a class that is renamed or deleted.
 """
 import argparse
 import json
