@@ -285,7 +285,7 @@ class AlertsTest {
     @Test
     fun aRouter() = alerts {
         // It maps TCP, and says that UDP is not authorized.
-        UdpSink(port = 5351) { ask ->
+        UdpSink { ask ->
             if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
             else ByteArray(16).also {
                 it[1] = (ask[1] + 128).toByte()
@@ -296,6 +296,7 @@ class AlertsTest {
             }
         }.use {
             val engine = engine(gateway = "127.0.0.1", utp = true)
+            engine.natPmpPort = it.port
             engine.start()
             assertEquals(PortmapTransport.NATPMP, await<PortmapErrorAlert>(engine).transport)
             assertEquals(PortmapAlert(PortmapTransport.NATPMP, 27 * 256 + 1, isTcp = true), await<PortmapAlert>(engine))

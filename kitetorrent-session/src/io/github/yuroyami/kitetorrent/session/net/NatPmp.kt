@@ -211,6 +211,9 @@ internal object NatPmpCodec {
             "${p[off + 2].toInt() and 0xFF}.${p[off + 3].toInt() and 0xFF}"
 }
 
+/** Where a gateway listens for NAT-PMP (`udp::endpoint(*route, 5351)`). */
+internal const val NAT_PMP_PORT = 5351
+
 /**
  * A NAT-PMP client: the live half of libtorrent's `natpmp` (`src/natpmp.cpp`),
  * speaking the NAT-PMP (RFC 6886) wire format over the proven [UdpSocket]. The
@@ -240,10 +243,8 @@ internal class NatPmp(
     private val gateway: String,
     private val maxAttempts: Int = 9,
     private val retryStepMs: Long = 250L,
+    private val natPort: Int = NAT_PMP_PORT,
 ) {
-    /** The fixed NAT-PMP server port on the gateway (`udp::endpoint(*route, 5351)`). */
-    private val natPort = 5351
-
     /**
      * Query the gateway for its external (public) IPv4 address (opcode 0). Mirrors
      * `natpmp::send_get_ip_address_request` → the `cmd == 128` branch of `on_reply`.

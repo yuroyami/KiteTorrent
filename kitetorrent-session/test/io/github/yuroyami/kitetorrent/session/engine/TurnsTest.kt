@@ -5,6 +5,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,7 +59,7 @@ class TurnsTest {
         waits.join()
         assertFalse(used)
         var ran = false
-        turns.take { ran = true }
+        withTimeout(5_000) { turns.take { ran = true } }
         assertTrue(ran)
     }
 }

@@ -272,7 +272,7 @@ class PrivacyTest {
     @Test
     fun theGatewaysPortIsTheOneAnnounced() = engineTest { scope ->
         var external = 7001
-        val gateway = UdpSink(port = 5351) { ask ->
+        val gateway = UdpSink { ask ->
             if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
             else ByteArray(16).also {
                 it[1] = (ask[1] + 128).toByte()
@@ -284,6 +284,7 @@ class PrivacyTest {
         gateway.use {
             HttpOrigin { HttpOrigin.announce() }.use { origin ->
                 val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings(), gateway = "127.0.0.1")
+                engine.natPmpPort = gateway.port
                 engine.minLeaseRefreshMs = 100
                 engine.start()
                 val torrent = testTorrent(data, listOf(listOf("http://127.0.0.1:${origin.port}/announce")))
@@ -531,7 +532,7 @@ class PrivacyTest {
     @Test
     fun aGatewayThatMissesOneRequestDoesNotTakeThePort() = engineTest { scope ->
         var answering = true
-        val gateway = UdpSink(port = 5351) { ask ->
+        val gateway = UdpSink { ask ->
             when {
                 !answering -> null
                 ask[1].toInt() == 0 -> byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
@@ -546,6 +547,7 @@ class PrivacyTest {
         gateway.use {
             HttpOrigin { HttpOrigin.announce() }.use { origin ->
                 val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings(), gateway = "127.0.0.1")
+                engine.natPmpPort = gateway.port
                 engine.minLeaseRefreshMs = 100
                 engine.start()
                 val url = "http://127.0.0.1:${origin.port}/announce"

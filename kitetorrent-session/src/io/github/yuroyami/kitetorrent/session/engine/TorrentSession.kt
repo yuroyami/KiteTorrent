@@ -1023,8 +1023,11 @@ public class TorrentSession internal constructor(
      *   return the data of its last moment.
      */
     public suspend fun saveResumeData(savePath: String? = null): ResumeSnapshot {
-        requireOpen()
-        return resumeDataNow(savePath, isPaused = pausedByUser).also { requireOpen() }
+        // The end waits for this lock before it closes the storage, which is asked for its files here.
+        return priorityChanges.withLock {
+            requireOpen()
+            resumeDataNow(savePath, isPaused = pausedByUser).also { requireOpen() }
+        }
     }
 
     private suspend fun resumeDataNow(savePath: String?, isPaused: Boolean): ResumeSnapshot {

@@ -59,16 +59,19 @@ public class Repeat {
         Map<String, Runs> all = new TreeMap<>();
         PrintStream out = System.out;
         Launcher launcher = LauncherFactory.create();
+        var running = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
         TestExecutionListener listener = new TestExecutionListener() {
             final Map<String, Long> started = new java.util.concurrent.ConcurrentHashMap<>();
 
             @Override
             public void executionStarted(TestIdentifier test) {
                 started.put(test.getUniqueId(), System.nanoTime());
+                if (test.isTest()) running.add(test.getUniqueId());
             }
 
             @Override
             public void executionFinished(TestIdentifier test, TestExecutionResult result) {
+                running.remove(test.getUniqueId());
                 var failure = result.getThrowable();
                 if (!test.isTest() && failure.isEmpty()) return;
                 String type = test.getUniqueId().replaceFirst(".*\\[class:([^\\]]*)\\].*", "$1");
@@ -79,29 +82,28 @@ public class Repeat {
                 });
             }
         };
+        // A coroutine that nobody waits for fails here and in no test.
+        Map<String, Integer> uncaught = Collections.synchronizedMap(new TreeMap<>());
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            if (uncaught.merge(String.valueOf(e), 1, Integer::sum) > 1) return;
+            out.println("nobody has caught this, while these ran: " + running);
+            e.printStackTrace(out);
+        });
         List<String> before = List.of();
         // the first runs load classes and start the threads that every later one uses as well
         int warm = Math.min(3, times);
         for (int i = 0; i < times; i++) {
             launcher.execute(found, listener);
             if (i + 1 == warm) before = left();
+            save(describe(all)); // it may be stopped before its end
             if ((i + 1) % 50 == 0) out.println((i + 1) + " times");
         }
         if (all.isEmpty()) {
             out.println("no such test");
             System.exit(2);
         }
-        // how often it failed, and its median and longest time
-        boolean failed = false;
-        StringBuilder list = new StringBuilder();
-        for (var one : all.entrySet()) {
-            Runs runs = one.getValue();
-            Collections.sort(runs.times);
-            int bad = runs.failures.values().stream().mapToInt(Integer::intValue).sum();
-            failed |= bad > 0;
-            list.append(String.format("%d of %d failed  %6d ms  %6d ms  %s%n", bad, runs.times.size(), runs.times.get(runs.times.size() / 2), runs.times.getLast(), one.getKey()));
-            runs.failures.forEach((what, n) -> list.append("    " + n + " x " + what.lines().findFirst().orElse("") + "\n"));
-        }
+        boolean failed = all.values().stream().anyMatch(runs -> !runs.failures.isEmpty());
+        StringBuilder list = new StringBuilder(describe(all));
         List<String> after = left();
         for (int i = 0; i < 50 && after.size() > before.size(); i++) { // what ends by itself has five seconds for it
             Thread.sleep(100);
@@ -115,9 +117,29 @@ public class Repeat {
             before.forEach(more::remove);
             more.stream().limit(20).forEach(one -> list.append("    " + one + "\n"));
         }
+        failed |= !uncaught.isEmpty();
+        uncaught.forEach((what, n) -> list.append("nobody has caught: " + n + " x " + what.lines().findFirst().orElse("") + "\n"));
         out.print(list);
-        if (System.getenv("REPEAT_RESULTS") != null) Files.writeString(Path.of(System.getenv("REPEAT_RESULTS")), list);
+        save(list);
         System.exit(failed ? 1 : 0);
+    }
+
+    /** How often each has failed, and its median and longest time. */
+    private static String describe(Map<String, Runs> all) {
+        StringBuilder list = new StringBuilder();
+        for (var one : all.entrySet()) {
+            Runs runs = one.getValue();
+            List<Long> times = runs.times.stream().sorted().toList();
+            int bad = runs.failures.values().stream().mapToInt(Integer::intValue).sum();
+            list.append(String.format("%d of %d failed  %6d ms  %6d ms  %s%n", bad, times.size(), times.get(times.size() / 2), times.getLast(), one.getKey()));
+            runs.failures.forEach((what, n) -> list.append("    " + n + " x " + what.lines().findFirst().orElse("") + "\n"));
+        }
+        return list.toString();
+    }
+
+    private static void save(CharSequence results) throws java.io.IOException {
+        String to = System.getenv("REPEAT_RESULTS");
+        if (to != null) Files.writeString(Path.of(to), results);
     }
 
     /** The open files and sockets of this process, where the system says so, and the threads that keep it alive. */

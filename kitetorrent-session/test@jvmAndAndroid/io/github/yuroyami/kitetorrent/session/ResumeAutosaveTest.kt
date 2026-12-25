@@ -13,7 +13,6 @@ import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.toList
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -43,20 +42,20 @@ class ResumeAutosaveTest {
         return TorrentInfo.parse(Bencode.encode(Entry.dict().apply { this["info"] = info }))
     }
 
-    private fun session(torrent: TorrentInfo, scope: CoroutineScope, resume: ResumeSnapshot? = null) =
+    private fun session(torrent: TorrentInfo, network: NetworkRuntime, scope: CoroutineScope, resume: ResumeSnapshot? = null) =
         TorrentSession(
             torrent = torrent,
             disk = InMemoryDiskIo(torrent.storage),
-            network = NetworkRuntime(Dispatchers.IO),
+            network = network,
             scope = scope,
             peerId = PeerId.of(ByteArray(20) { 1 }),
             resumeData = resume,
         )
 
     @Test
-    fun autosaveFiresOnPause() = liveTest { _, scope ->
+    fun autosaveFiresOnPause() = liveTest { network, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
-        val s = session(torrent, scope)
+        val s = session(torrent, network, scope)
         val seen = s.observe()
         s.pause()
         s.close()
@@ -64,12 +63,12 @@ class ResumeAutosaveTest {
     }
 
     @Test
-    fun autosaveFiresOnFinish() = liveTest { _, scope ->
+    fun autosaveFiresOnFinish() = liveTest { network, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
         // resume data with every piece present → start() goes straight to SEEDING
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
         val resume = ResumeSnapshot(havePieces = allHave)
-        val s = session(torrent, scope, resume)
+        val s = session(torrent, network, scope, resume)
         val seen = s.observe()
         s.start()
         s.close()

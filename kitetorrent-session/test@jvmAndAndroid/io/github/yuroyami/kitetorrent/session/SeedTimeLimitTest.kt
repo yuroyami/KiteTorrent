@@ -9,10 +9,8 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
-import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -44,14 +42,14 @@ class SeedTimeLimitTest {
     }
 
     @Test
-    fun seederAutoPausesAtSeedTimeLimit() = liveTest { _, scope ->
+    fun seederAutoPausesAtSeedTimeLimit() = liveTest { network, scope ->
         val torrent = buildTorrent(ByteArray(70_000) { (it and 0xff).toByte() })
         val allHave = Bitfield(torrent.numPieces).apply { setAll() }
 
         val session = TorrentSession(
             torrent = torrent,
             disk = InMemoryDiskIo(torrent.storage),
-            network = NetworkRuntime(Dispatchers.IO),
+            network = network,
             scope = scope,
             peerId = PeerId.of(ByteArray(20) { 2 }),
             tickIntervalMs = 50, // fast ticks so a 1s seed-time cap is reached quickly

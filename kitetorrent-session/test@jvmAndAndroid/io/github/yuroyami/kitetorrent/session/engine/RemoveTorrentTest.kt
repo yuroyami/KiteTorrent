@@ -41,17 +41,20 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -433,7 +436,7 @@ class RemoveTorrentTest {
         val torrent = testTorrent(data)
         val hash = String(torrent.wireInfoHash().toByteArray(), Charsets.ISO_8859_1)
         val asked = AtomicInteger()
-        val router = UdpSink(port = 5351) { ask ->
+        val router = UdpSink { ask ->
             if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4) else {
                 val port = if (asked.incrementAndGet() > 2) 40_001 else 40_000
                 byteArrayOf(0, (128 + ask[1]).toByte(), 0, 0, 0, 0, 0, 1, ask[4], ask[5], (port shr 8).toByte(), port.toByte(), 0, 0, 0, 2)
@@ -450,6 +453,7 @@ class RemoveTorrentTest {
         }
         router.use { node.use {
             val engine = KiteTorrentEngine(scope, listenPort = 0, enableDht = true, settings = localSettings(), gateway = "127.0.0.1")
+            engine.natPmpPort = router.port
             engine.minLeaseRefreshMs = 500
             engine.start()
             engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
@@ -487,6 +491,41 @@ class RemoveTorrentTest {
             assertEquals(1, disk.closes.get())
             engine.close()
         }
+    }
+
+    @Test
+    fun theStorageIsNotClosedWhileItsFilesAreLookedAtForTheResumeData() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val looking = CompletableDeferred<Unit>()
+        val goOn = CompletableDeferred<Unit>()
+        val isClosed = AtomicBoolean()
+        val wasClosed = CompletableDeferred<Boolean>()
+        val memory = InMemoryDiskIo(torrent.storage)
+        val disk = object : DiskIo by memory {
+            override suspend fun fingerprints(): List<String>? {
+                looking.complete(Unit)
+                goOn.await()
+                wasClosed.complete(isClosed.get())
+                return memory.fingerprints()
+            }
+
+            override suspend fun close() {
+                isClosed.set(true)
+                memory.close()
+            }
+        }
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(TorrentAddSpec(torrent, { disk }, isPaused = true))
+        val saving = scope.launch { assertFailsWith<TorrentRemovedException> { session.saveResumeData() } }
+        looking.await()
+        val closing = scope.launch { session.close() }
+        delay(200) // enough for the end to come to the storage if nothing stops it
+        goOn.complete(Unit)
+        assertFalse(wasClosed.await())
+        joinAll(saving, closing)
+        assertTrue(isClosed.get())
+        engine.close()
     }
 
     @Test

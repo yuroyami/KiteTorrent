@@ -47,4 +47,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Resume data is checked against the torrent and against the files on disk before anybody relies on it.
 - A connection that arrives just as the engine closes is closed as well, also after `cancel()`. It stayed open for as long as the process ran.
 - Web seeds of one torrent take turns. The first ones could keep the others from ever being asked.
+- `saveResumeData` could look at the files of a torrent that had just been closed.
 - An address such as `http://[::1]x80/` from a tracker or a redirect is refused. It was read as port 80, or ended in an exception.

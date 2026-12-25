@@ -6,7 +6,8 @@
   repeat.py --times 20 --load 8 --cpus 1 .      all of them, with eight threads that compete for one processor
   repeat.py --loopback --part 1/4               a quarter of the classes that open sockets
 
-It fails if a test failed once, or if files, sockets or threads are left. A test that fails here has a cause.
+It fails if a test failed once, if a coroutine or a thread has failed that nobody waits for, or if files, sockets or
+threads are left. A test that fails here has a cause.
 Find it: a retry or a longer time only hides it.
 The same list is in build/repeat/results.txt afterwards.
 """

@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Modifier
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -590,9 +591,13 @@ class AddSpecTest {
             val peer = PeerConnection(server.accept().asByteStream(), secured.wireInfoHash(), ScriptedPeer.peerId(1), numPieces = 0)
             peer.performHandshake()
             peer.sendExtended(ExtensionHandshake.HANDSHAKE_ID, ExtensionHandshake.build(metadataSize = secured.infoBytes.size.toLong()))
-            peer.receiveLoop { message ->
-                val asked = (message as? PeerMessage.Extended)?.takeIf { it.extId == ExtensionHandshake.UT_METADATA_ID }?.let { UtMetadata.parse(it.payload) }
-                if (asked != null) peer.sendExtended(ExtensionHandshake.UT_METADATA_ID, UtMetadata.encodeData(asked.piece, secured.infoBytes.size.toLong(), secured.infoBytes))
+            try {
+                peer.receiveLoop { message ->
+                    val asked = (message as? PeerMessage.Extended)?.takeIf { it.extId == ExtensionHandshake.UT_METADATA_ID }?.let { UtMetadata.parse(it.payload) }
+                    if (asked != null) peer.sendExtended(ExtensionHandshake.UT_METADATA_ID, UtMetadata.encodeData(asked.piece, secured.infoBytes.size.toLong(), secured.infoBytes))
+                }
+            } catch (_: IOException) {
+                // it has what it wanted
             }
         }
         val refusedToo = assertFailsWith<TorrentException> { engine.addMagnet(magnet, listOf(HostPort("127.0.0.1", server.localPort))) { error("no files for it") } }

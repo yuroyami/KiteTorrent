@@ -181,7 +181,7 @@ class FailureReportsTest {
 
     @Test
     fun aRouterThatDoesNotMapPorts() = engineTest { scope ->
-        UdpSink(port = 5351) { ask ->
+        UdpSink { ask ->
             if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
             else ByteArray(16).also {
                 it[1] = (ask[1] + 128).toByte()
@@ -193,6 +193,7 @@ class FailureReportsTest {
         }.use {
             val settings = localSettings { setInt(IntSetting.ALERT_MASK, AlertCategory.all) }
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = settings, gateway = "127.0.0.1")
+            engine.natPmpPort = it.port
             engine.start()
             val told = ArrayList<Alert>()
             until("both") { told += engine.popAlerts(); told.any { it is PortmapErrorAlert } }

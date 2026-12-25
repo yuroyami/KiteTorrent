@@ -6,12 +6,11 @@ import io.github.yuroyami.kitetorrent.bencode.BencodeKey
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.liveTest
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTracker
 import io.github.yuroyami.kitetorrent.session.tracker.HttpTrackerCodec
 import io.github.yuroyami.kitetorrent.session.tracker.ScrapeResponse
 import io.github.yuroyami.kitetorrent.session.tracker.TrackerFailure
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -54,9 +53,9 @@ class HttpScrapeTest {
 
     /** Trackers and what is in front of them refuse long URLs, so there are several requests, and no more than needed. */
     @Test
-    fun manyHashesTakeAFewRequests() = runBlocking {
+    fun manyHashesTakeAFewRequests() = liveTest { network, _ ->
         HttpOrigin { HttpOrigin.ok(reply(1..1000)) }.use { server ->
-            val tracker = HttpTracker(network = NetworkRuntime(Dispatchers.IO), allowPrivateAddresses = true)
+            val tracker = HttpTracker(network = network, allowPrivateAddresses = true)
             for ((count, requests) in listOf(0 to 0, 1 to 1, 64 to 1, 65 to 2, 1000 to 16)) {
                 server.requests.clear()
                 val asked = (1..count).map(::hash)

@@ -147,9 +147,10 @@ class NetworkSettingsTest {
     @Test
     @Proves(BoolSetting.ENABLE_NATPMP, StringSetting.NATPMP_GATEWAY)
     fun theRouterThatIsAskedForAPort() = engineTest { scope ->
-        UdpSink(port = 5351).use { router ->
+        UdpSink().use { router ->
             for (isOn in listOf(false, true)) {
                 val engine = engine(scope) { setString(StringSetting.NATPMP_GATEWAY, "127.0.0.1"); setBool(BoolSetting.ENABLE_NATPMP, isOn) }
+                engine.natPmpPort = router.port
                 engine.start()
                 if (isOn) until("the question") { router.received.isNotEmpty() } else delay(500)
                 assertEquals(isOn, router.received.isNotEmpty())
