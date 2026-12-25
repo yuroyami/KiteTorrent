@@ -6,4 +6,4 @@ package io.github.yuroyami.kitetorrent.session.net
 import io.ktor.network.selector.SelectorManager
 import kotlin.coroutines.CoroutineContext
 
-internal actual fun newSelector(context: CoroutineContext): SelectorManager = SelectorManager(context)
+internal actual fun newSelector(context: CoroutineContext): SelectorManager = QuietSelector(SelectorManager(context))

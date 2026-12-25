@@ -28,7 +28,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Android 7 has the selector of OpenJDK. The one before that needs [OldAndroidSelector]. */
 internal actual fun newSelector(context: CoroutineContext): SelectorManager =
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) OldAndroidSelector(context) else SelectorManager(context)
+    QuietSelector(if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) OldAndroidSelector(context) else SelectorManager(context))
 
 /**
  * A [SelectorManager] for Android 5 and 6. There, [Selector.select] can throw a [CancelledKeyException] when another
