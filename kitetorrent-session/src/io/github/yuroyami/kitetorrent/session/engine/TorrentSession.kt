@@ -169,12 +169,12 @@ internal data class EngineLinks(
 ) {
     companion object {
         /** How many connections may be on their way at a time, from the first packet to the end of the handshakes. */
-        const val MAX_HALF_OPEN = 64
+        internal const val MAX_HALF_OPEN = 64
     }
 }
 
 /** The lifecycle state of a torrent. A small port of libtorrent's `torrent_status::state_t`. */
-enum class TorrentState {
+public enum class TorrentState {
     CHECKING,
     DOWNLOADING,
 
@@ -192,7 +192,7 @@ enum class TorrentState {
      * What alerts call this state, or null for [PAUSED] and [CLOSED], which are not states there.
      * [of] is the way back.
      */
-    fun toAlertState(): AlertTorrentState? = when (this) {
+    public fun toAlertState(): AlertTorrentState? = when (this) {
         CHECKING -> AlertTorrentState.CHECKING_FILES
         DOWNLOADING -> AlertTorrentState.DOWNLOADING
         FINISHED -> AlertTorrentState.FINISHED
@@ -200,9 +200,9 @@ enum class TorrentState {
         PAUSED, CLOSED -> null
     }
 
-    companion object {
+    public companion object {
         /** The state that [state] of an alert belongs to. There are more of them than here. */
-        fun of(state: AlertTorrentState): TorrentState = when (state) {
+        public fun of(state: AlertTorrentState): TorrentState = when (state) {
             AlertTorrentState.CHECKING_QUEUED,
             AlertTorrentState.CHECKING_FILES,
             AlertTorrentState.CHECKING_RESUME_DATA,
@@ -284,13 +284,13 @@ enum class TorrentState {
  * What an observer gets is a value or a copy, and it gets it after the change is complete. It runs in
  * its own coroutine, so it can call whatever it likes on the torrent, and nothing here waits for it.
  */
-class TorrentSession internal constructor(
-    val torrent: TorrentInfo,
+public class TorrentSession internal constructor(
+    public val torrent: TorrentInfo,
     internal val disk: DiskIo,
     private val network: NetworkRuntime,
     scope: CoroutineScope,
     peerId: PeerId = generatePeerId(),
-    val listenPort: Int = 6881,
+    public val listenPort: Int = 6881,
     private val httpTracker: HttpTracker? = null,
     private val defaultMaxPeers: Int = 50,
     private val tickIntervalMs: Long = 1000,
@@ -321,13 +321,13 @@ class TorrentSession internal constructor(
 
     /** Who we are to peers and trackers. It changes when the engine becomes anonymous. */
     @Volatile
-    var peerId: PeerId = peerId
+    public var peerId: PeerId = peerId
         private set
 
     private val optionsNow = MutableStateFlow(resumeData?.options ?: TorrentRuntimeOptions())
 
     /** What is in force now of all that can be changed at any time. [updateOptions] changes it. */
-    val options: TorrentRuntimeOptions get() = optionsNow.value
+    public val options: TorrentRuntimeOptions get() = optionsNow.value
 
     private val maxPeers: Int get() = options.maxConnections ?: defaultMaxPeers
 
@@ -335,7 +335,7 @@ class TorrentSession internal constructor(
     private val uploadSlots: Int get() = options.maxUploads ?: settings.getInt(IntSetting.UNCHOKE_SLOTS_LIMIT)
 
     /** Which torrent this is. It stays the same when the torrent is closed, and alerts have it too. */
-    val id: TorrentId = torrent.id
+    public val id: TorrentId = torrent.id
 
     // the 20-byte wire info-hash: v1 when present, else the truncated v2 hash (BEP-52)
     private val infoHash: Sha1Hash = torrent.wireInfoHash()
@@ -388,7 +388,7 @@ class TorrentSession internal constructor(
     private var verified = Bitfield(numPieces)
 
     /** The pieces we have verified on disk. This is a copy, which does not change any more. */
-    val have: Bitfield get() = verified.copy()
+    public val have: Bitfield get() = verified.copy()
 
     private val lock = Mutex()
     private val treeLock = Mutex()
@@ -521,7 +521,7 @@ class TorrentSession internal constructor(
      * or gone. The torrent is paused when this is set, and [resume] clears it and tries again.
      */
     @Volatile
-    var storageError: String? = null
+    public var storageError: String? = null
         private set
 
     /** Pieces that were downloaded and then not found on disk. Losing one twice is a storage error. */
@@ -576,10 +576,10 @@ class TorrentSession internal constructor(
     private val stateNow = MutableStateFlow(if (paused) TorrentState.PAUSED else TorrentState.CHECKING)
 
     /** Current lifecycle state. */
-    val state: TorrentState get() = stateNow.value
+    public val state: TorrentState get() = stateNow.value
 
     /** [state] as a flow. [TorrentState.CLOSED] is the last one. */
-    val states: StateFlow<TorrentState> = stateNow.asStateFlow()
+    public val states: StateFlow<TorrentState> = stateNow.asStateFlow()
 
     private val hub = TorrentEvents()
 
@@ -592,7 +592,7 @@ class TorrentSession internal constructor(
      * The torrent never waits for an observer. One that is slower than the torrent for long loses the
      * oldest events, and gets a [TorrentEvent.Missed] in their place.
      */
-    val events: Flow<TorrentEvent> = flow { observe().use { emitAll(it.events) } }
+    public val events: Flow<TorrentEvent> = flow { observe().use { emitAll(it.events) } }
 
     /**
      * Begin to observe the torrent at this moment. The result has room for [capacity] events that you have
@@ -601,7 +601,7 @@ class TorrentSession internal constructor(
      * If you ask for [state] after this, you miss no change, but the first event can be about the state that
      * you have already seen.
      */
-    fun observe(capacity: Int = DEFAULT_EVENT_BUFFER): TorrentObserver = hub.observe(capacity)
+    public fun observe(capacity: Int = DEFAULT_EVENT_BUFFER): TorrentObserver = hub.observe(capacity)
 
     /** True when this torrent carries v2 metadata (advertised on the wire, BEP-52 upgrade bit). */
     private val hasV2: Boolean = torrent.infoHashV2 != null
@@ -668,40 +668,40 @@ class TorrentSession internal constructor(
 
     // --- progress ----------------------------------------------------------------
 
-    val bytesDownloaded: Long get() = downloadedBytes
-    val bytesUploaded: Long get() = uploadedBytes
-    suspend fun numHave(): Int = lock.withLock { picker.numHave() }
+    public val bytesDownloaded: Long get() = downloadedBytes
+    public val bytesUploaded: Long get() = uploadedBytes
+    public suspend fun numHave(): Int = lock.withLock { picker.numHave() }
 
     /** Whether every piece is here, whether it is wanted or not. */
-    suspend fun isSeeding(): Boolean = lock.withLock { picker.isSeeding() }
+    public suspend fun isSeeding(): Boolean = lock.withLock { picker.isSeeding() }
 
     /** Whether every piece that is wanted is here. If all files are wanted, it is the same as [isSeeding]. */
-    suspend fun isFinished(): Boolean = lock.withLock { picker.isFinished() }
+    public suspend fun isFinished(): Boolean = lock.withLock { picker.isFinished() }
 
     /** The share of the wanted pieces that is here, from 0 to 1. It is 1 exactly when [isFinished] is true. */
-    suspend fun progress(): Float = lock.withLock {
+    public suspend fun progress(): Float = lock.withLock {
         if (picker.isFinished()) 1f
         else minOf(ALMOST_ONE, (picker.numWant() - picker.numWantLeft()).toFloat() / picker.numWant())
     }
-    suspend fun numPeers(): Int = lock.withLock { peers.size }
+    public suspend fun numPeers(): Int = lock.withLock { peers.size }
 
     /** Blocks that peers have been asked for and have not sent yet. */
-    suspend fun numRequested(): Int = lock.withLock { peers.values.sumOf { it.inflight.size } }
+    public suspend fun numRequested(): Int = lock.withLock { peers.values.sumOf { it.inflight.size } }
 
     /** For every piece, how many connected peers have it (`torrent::piece_availability`). */
-    suspend fun pieceAvailability(): IntArray = lock.withLock { picker.availability() }
+    public suspend fun pieceAvailability(): IntArray = lock.withLock { picker.availability() }
 
     /** Peers currently snubbed (no payload despite outstanding requests). */
-    suspend fun numSnubbedPeers(): Int = lock.withLock { peers.values.count { it.snubbed } }
+    public suspend fun numSnubbedPeers(): Int = lock.withLock { peers.values.count { it.snubbed } }
 
     /** Peers we're currently uploading to (unchoked), never more than `maxUploads` after a choke round. */
-    suspend fun numUnchoked(): Int = lock.withLock { peers.values.count { !it.amChoking } }
+    public suspend fun numUnchoked(): Int = lock.withLock { peers.values.count { !it.amChoking } }
 
     /** True while any peer is in end-game mode (double-requesting the last blocks). */
-    suspend fun inEndgame(): Boolean = lock.withLock { peers.values.any { it.endgameMode } }
+    public suspend fun inEndgame(): Boolean = lock.withLock { peers.values.any { it.endgameMode } }
 
     /** What the torrent has been through, over all runs. */
-    suspend fun history(): TorrentHistory = lock.withLock { historyLocked() }
+    public suspend fun history(): TorrentHistory = lock.withLock { historyLocked() }
 
     private fun historyLocked(): TorrentHistory {
         val counts = tiers.flatten()
@@ -720,7 +720,7 @@ class TorrentSession internal constructor(
      *
      * @throws TorrentRemovedException if the torrent is closed.
      */
-    fun updateOptions(change: (TorrentRuntimeOptions) -> TorrentRuntimeOptions) {
+    public fun updateOptions(change: (TorrentRuntimeOptions) -> TorrentRuntimeOptions) {
         requireOpen()
         val before = optionsNow.getAndUpdate(change)
         optionsChanged(before)
@@ -756,7 +756,7 @@ class TorrentSession internal constructor(
      * If the disk fails during the check, the torrent is paused and [storageError] says why. Does
      * nothing if it has started already. A paused torrent starts when it is resumed.
      */
-    suspend fun start() {
+    public suspend fun start() {
         val round = transitions.withLock {
             requireOpen()
             if (started) return
@@ -842,7 +842,7 @@ class TorrentSession internal constructor(
      * @throws IllegalArgumentException if [atp] belongs to another torrent.
      * @throws UnsupportedResumeException if it asks for something that we cannot do.
      */
-    suspend fun applyResumeData(atp: ResumeSnapshot, check: ResumeCheck = ResumeCheck.CHANGED_FILES) {
+    public suspend fun applyResumeData(atp: ResumeSnapshot, check: ResumeCheck = ResumeCheck.CHANGED_FILES) {
         requireOurs(torrent, atp)
         checkAnew {
             val cutShort = !checked && (started || checkOwed)
@@ -999,7 +999,7 @@ class TorrentSession internal constructor(
      * @throws TorrentRemovedException if the torrent is closed. [KiteTorrentEngine.removeTorrent] can
      *   return the data of its last moment.
      */
-    suspend fun saveResumeData(savePath: String? = null): ResumeSnapshot {
+    public suspend fun saveResumeData(savePath: String? = null): ResumeSnapshot {
         requireOpen()
         return resumeDataNow(savePath, isPaused = pausedByUser).also { requireOpen() }
     }
@@ -1073,7 +1073,7 @@ class TorrentSession internal constructor(
      * takes. [full] looks at every piece, which is right after a crash. Otherwise only the ones the
      * disk layer may have are read.
      */
-    suspend fun recheck(full: Boolean = false) = checkAnew {
+    public suspend fun recheck(full: Boolean = false): Unit = checkAnew {
         adoptOwnResumeDataLocked() // before the check, because it knows less than that
         checked = false
         checkAll = checkAll || full // one that has not come to its end is still owed
@@ -1224,7 +1224,7 @@ class TorrentSession internal constructor(
      * They are taken as they are: an application may well know a peer on this very machine. While
      * the torrent is paused or has not started, they wait.
      */
-    fun connect(peers: List<HostPort>) {
+    public fun connect(peers: List<HostPort>) {
         requireOpen()
         await(peers.distinct().map { Dial(it, discovered = false) })
     }
@@ -1337,7 +1337,7 @@ class TorrentSession internal constructor(
      * `event=stopped` to the trackers and flushes the disk so partial-piece progress is durable.
      * Idempotent.
      */
-    suspend fun pause() {
+    public suspend fun pause() {
         transitions.withLock {
             isQueued = false
             pausedByUser = true
@@ -1381,7 +1381,7 @@ class TorrentSession internal constructor(
      *
      * @throws TorrentRemovedException if the torrent is closed.
      */
-    suspend fun resume() {
+    public suspend fun resume() {
         (transitions.withLock { pausedByUser = false; resumeLocked() } ?: return).join()
     }
 
@@ -1443,7 +1443,7 @@ class TorrentSession internal constructor(
      * `stop_tracker_timeout`. Idempotent. Do not call it from a coroutine of the torrent itself. This
      * also takes it out of the engine, as [KiteTorrentEngine.removeTorrent] does.
      */
-    suspend fun close() {
+    public suspend fun close() {
         end(RemoveTorrentOptions())
     }
 
@@ -1461,7 +1461,7 @@ class TorrentSession internal constructor(
     internal suspend fun awaitEnd() = job.join()
 
     /** Like [close], but at once and without a word to the trackers. It does not wait until it is over. */
-    fun cancel() {
+    public fun cancel() {
         job.cancel()
     }
 
@@ -1512,7 +1512,7 @@ class TorrentSession internal constructor(
      *
      * @throws TorrentRemovedException if the torrent is closed.
      */
-    suspend fun moveStorage(newSavePath: String) = withStorage {
+    public suspend fun moveStorage(newSavePath: String): Unit = withStorage {
         try {
             disk.move(newSavePath)
         } catch (e: Exception) {
@@ -1530,7 +1530,7 @@ class TorrentSession internal constructor(
      *
      * @throws TorrentRemovedException if the torrent is closed.
      */
-    suspend fun renameFile(fileIndex: Int, newName: String) {
+    public suspend fun renameFile(fileIndex: Int, newName: String) {
         require(fileIndex in 0 until torrent.numFiles) { "file index $fileIndex out of range" }
         withStorage {
             val before = try {
@@ -1544,7 +1544,7 @@ class TorrentSession internal constructor(
     }
 
     /** The files that have another path than in the torrent. */
-    suspend fun renamedFiles(): Map<Int, String> = withStorage { disk.renamedFiles() }
+    public suspend fun renamedFiles(): Map<Int, String> = withStorage { disk.renamedFiles() }
 
     /** Run [block] to its end, and before the storage is closed. */
     private suspend fun <T> withStorage(block: suspend () -> T): T = priorityChanges.withLock {
@@ -1555,7 +1555,7 @@ class TorrentSession internal constructor(
     // --- priorities ---------------------------------------------------------------
 
     /** Set a single piece's priority (0 = don't download, 7 = highest). */
-    suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
+    public suspend fun setPiecePriority(piece: Int, priority: Int): Boolean {
         return priorityChanges.withLock {
             requireOpen()
             withContext(NonCancellable) {
@@ -1568,7 +1568,7 @@ class TorrentSession internal constructor(
      * Set a file's download priority. A piece shared by two files takes the *higher* of
      * the two files' priorities (libtorrent's rule), recomputed across all files.
      */
-    suspend fun setFilePriority(fileIndex: Int, priority: Int) {
+    public suspend fun setFilePriority(fileIndex: Int, priority: Int) {
         require(fileIndex in 0 until torrent.numFiles) { "file index $fileIndex out of range" }
         changeFilePriorities { it[fileIndex] = priority }
     }
@@ -1578,7 +1578,7 @@ class TorrentSession internal constructor(
      * storage follows before anything is requested, see [DiskIo.setFilePriorities]. If it cannot, or
      * if anything about [priorities] is not valid, this throws and nothing has changed.
      */
-    suspend fun setFilePriorities(priorities: IntArray) {
+    public suspend fun setFilePriorities(priorities: IntArray) {
         require(priorities.size == torrent.numFiles) { "${priorities.size} priorities for ${torrent.numFiles} files" }
         changeFilePriorities { priorities.copyInto(it) }
     }
@@ -2299,14 +2299,14 @@ class TorrentSession internal constructor(
     }
 
     /** Inbound TCP peer: the engine's accept loop read the [remote] handshake off [conn]. */
-    suspend fun acceptInbound(conn: TcpConnection, remote: Handshake) =
+    internal suspend fun acceptInbound(conn: TcpConnection, remote: Handshake) =
         acceptInbound(conn.asByteStream(), { conn.close() }, remote)
 
     /**
      * Inbound peer over any transport (TCP or µTP). [stream] must be positioned just
      * past the remote's 68-byte handshake; [close] tears the transport down.
      */
-    suspend fun acceptInbound(stream: ByteStream, close: suspend () -> Unit, remote: Handshake) =
+    internal suspend fun acceptInbound(stream: ByteStream, close: suspend () -> Unit, remote: Handshake) =
         acceptInbound(stream, close, remote, if (stream is UtpStream) UTP else TCP, onSettled = {})
 
     /**
@@ -3500,10 +3500,10 @@ class TorrentSession internal constructor(
         val host: String = identityOf(reachable?.host ?: hostOf(pc.remoteAddress) ?: pc.remoteAddress)
     }
 
-    companion object {
-        const val BLOCK_SIZE = 16 * 1024
+    public companion object {
+        internal const val BLOCK_SIZE = 16 * 1024
 
-        const val DEFAULT_PRIORITY = 4
+        internal const val DEFAULT_PRIORITY = 4
 
         /** The number just below 1, so that rounding never makes a download look finished. */
         private const val ALMOST_ONE = 0.99999994f
@@ -3518,34 +3518,34 @@ class TorrentSession internal constructor(
         private val PRIORITIES = 0..7
 
         /** `min_request_queue`: the dynamic queue never drops below this (except snub/end-game). */
-        const val MIN_REQUEST_QUEUE = 2
+        internal const val MIN_REQUEST_QUEUE = 2
 
         /** Slow start ends when a tick grows payload by less than this (upstream's 5000-byte slack). */
-        const val SLOW_START_SLACK_BYTES = 5000
+        internal const val SLOW_START_SLACK_BYTES = 5000
 
         /** Frame overhead of a `piece` message (4 length + 1 id + 8 piece/begin). */
-        const val PIECE_MESSAGE_OVERHEAD = 13
+        internal const val PIECE_MESSAGE_OVERHEAD = 13
 
         /** Keep-alives go out roughly every 75 s of ticks, like `write_keepalive`'s cadence. */
-        const val KEEP_ALIVE_TICKS = 75
+        internal const val KEEP_ALIVE_TICKS = 75
 
         /** PEX gossip cadence: libtorrent's `ut_pex_plugin` ticks once a minute (60 s min). */
-        const val PEX_INTERVAL_SECONDS = 60
+        internal const val PEX_INTERVAL_SECONDS = 60
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
-        const val UTP_CONNECT_TIMEOUT_MS = 3000L
+        internal const val UTP_CONNECT_TIMEOUT_MS = 3000L
 
         /** How many peers may wait for a connection to them. */
-        const val MAX_QUEUED_DIALS = 1000
+        internal const val MAX_QUEUED_DIALS = 1000
 
         /** How many peers a finished torrent remembers, in case it wants more later. */
-        const val MAX_SPARE_PEERS = 200
+        internal const val MAX_SPARE_PEERS = 200
 
         /**
          * Hard ceiling on the byte length of an inbound `request`. libtorrent rejects requests
          * larger than a single block; we bound by 128 KiB defensively.
          */
-        const val MAX_REQUEST_LENGTH = 128 * 1024
+        internal const val MAX_REQUEST_LENGTH = 128 * 1024
 
         /** With this many blocks waiting for the disk or the download limit, 1 MiB, a peer is not asked for more. */
         private const val MAX_UNSTORED_BLOCKS = 64
@@ -3560,10 +3560,10 @@ class TorrentSession internal constructor(
         private fun identityOf(host: String): String = canonicalAddress(host) ?: host.lowercase()
 
         /** Refused requests after which a peer is asked once per tick, and not at once. */
-        const val MAX_REJECTS_IN_A_ROW = 16
+        internal const val MAX_REJECTS_IN_A_ROW = 16
 
         /** Pieces that a peer provably sent wrong data for before it is banned. */
-        const val MAX_HASH_FAILS_BEFORE_BAN = 3
+        internal const val MAX_HASH_FAILS_BEFORE_BAN = 3
 
         /** How many failures of one piece are remembered. */
         private const val MAX_SUSPECT_ROUNDS = 16
@@ -3583,18 +3583,18 @@ class TorrentSession internal constructor(
         private const val MAX_SAVED_PEERS = 200
 
         /** How many events wait for an observer before the oldest are lost. */
-        const val DEFAULT_EVENT_BUFFER = 1024
+        internal const val DEFAULT_EVENT_BUFFER = 1024
 
         /** A torrent file can name any number of DHT nodes, and each one may be a name to look up. */
         private const val MAX_DHT_NODES = 50
 
         /** How many offered endpoints are remembered. */
-        const val MAX_REMEMBERED_ENDPOINTS = 10_000
+        internal const val MAX_REMEMBERED_ENDPOINTS = 10_000
 
         /** Web seeds beyond this many are ignored. The list comes from the torrent file. */
-        const val MAX_WEB_SEEDS = 20
+        internal const val MAX_WEB_SEEDS = 20
 
         /** The most a web seed is asked for at once, in blocks: 1 MiB. */
-        const val WEB_SEED_RUN_BLOCKS = 64
+        internal const val WEB_SEED_RUN_BLOCKS = 64
     }
 }

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+
 /**
  * Our externally-visible IP address: the slimmed port of libtorrent's
  * `external_ip` (`include/libtorrent/ip_voter.hpp`) for what the peer list
@@ -15,7 +17,8 @@ package io.github.yuroyami.kitetorrent.peer
  * @property externalV4 our external IPv4 literal, or `null` if unknown.
  * @property externalV6 our external IPv6 literal, or `null` if unknown.
  */
-class ExternalIp(
+@InternalKiteTorrentApi
+public class ExternalIp(
     private val externalV4: PeerAddress? = null,
     private val externalV6: PeerAddress? = null,
 ) {
@@ -25,12 +28,12 @@ class ExternalIp(
      * `null` if we don't have an address of that family, in which case the
      * caller skips priority ranking for that peer.
      */
-    fun externalAddressFor(forRemote: PeerAddress): PeerAddress? =
+    public fun externalAddressFor(forRemote: PeerAddress): PeerAddress? =
         if (forRemote.isV6) externalV6 else externalV4
 
-    companion object {
+    public companion object {
         /** An [ExternalIp] with no known address. Ranking degrades gracefully. */
-        val UNKNOWN: ExternalIp = ExternalIp(null, null)
+        public val UNKNOWN: ExternalIp = ExternalIp(null, null)
     }
 }
 
@@ -60,7 +63,7 @@ class ExternalIp(
  * via [Int.toUInt]/`and 0xFFFFFFFFL` when a magnitude is needed). [TorrentPeer.rank]
  * compares these as unsigned, matching `std::uint32_t`.
  */
-fun peerPriority(
+public fun peerPriority(
     addr1: PeerAddress,
     port1: Int,
     addr2: PeerAddress,

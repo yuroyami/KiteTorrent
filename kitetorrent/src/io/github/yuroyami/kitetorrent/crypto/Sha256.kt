@@ -9,7 +9,7 @@ package io.github.yuroyami.kitetorrent.crypto
  * An instance computes one digest: after [digest], [update] and [digest] throw
  * [IllegalStateException]. It is not thread safe, so keep it on one thread at a time.
  */
-class Sha256 {
+public class Sha256 {
 
     private val h = intArrayOf(
         0x6a09e667, 0xbb67ae85.toInt(), 0x3c6ef372, 0xa54ff53a.toInt(),
@@ -28,7 +28,7 @@ class Sha256 {
      *
      * @throws IndexOutOfBoundsException if the slice is not inside [data]. The state is unchanged.
      */
-    fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha256 {
+    public fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha256 {
         check(!finished) { "digest() was already called" }
         requireSlice(data, offset, length)
         var i = offset
@@ -52,9 +52,9 @@ class Sha256 {
         return this
     }
 
-    fun update(b: Byte): Sha256 = update(byteArrayOf(b))
+    public fun update(b: Byte): Sha256 = update(byteArrayOf(b))
 
-    fun digest(): ByteArray {
+    public fun digest(): ByteArray {
         check(!finished) { "digest() was already called" }
         finished = true
         val bitLen = totalBytes * 8
@@ -107,7 +107,7 @@ class Sha256 {
         h[4] += e; h[5] += f; h[6] += g; h[7] += hh
     }
 
-    companion object {
+    public companion object {
         private val K = intArrayOf(
             0x428a2f98, 0x71374491, 0xb5c0fbcf.toInt(), 0xe9b5dba5.toInt(),
             0x3956c25b, 0x59f111f1, 0x923f82a4.toInt(), 0xab1c5ed5.toInt(),
@@ -128,7 +128,7 @@ class Sha256 {
         )
 
         /** One-shot SHA-256 of [data]. */
-        fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): ByteArray =
+        public fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): ByteArray =
             Sha256().update(data, offset, length).digest()
     }
 }

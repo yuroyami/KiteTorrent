@@ -12,7 +12,7 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  *
  * A v4 entry is therefore 26 bytes (20 + 6); a v6 entry is 38 bytes (20 + 18).
  */
-class CompactNode(val id: Sha1Hash, val endpoint: Endpoint) {
+public class CompactNode(public val id: Sha1Hash, public val endpoint: Endpoint) {
 
     override fun equals(other: Any?): Boolean =
         other is CompactNode && id == other.id && endpoint == other.endpoint
@@ -29,13 +29,13 @@ class CompactNode(val id: Sha1Hash, val endpoint: Endpoint) {
  * 26-byte records) and the IPv6 form ("n6"/`nodes6`, 38-byte records) are encoded
  * here separately because the record width is fixed per family.
  */
-object CompactNodes {
+public object CompactNodes {
 
     /** Width of one IPv4 compact node record: 20-byte id + 6-byte endpoint. */
-    const val V4_NODE_SIZE = 26
+    public const val V4_NODE_SIZE: Int = 26
 
     /** Width of one IPv6 compact node record: 20-byte id + 18-byte endpoint. */
-    const val V6_NODE_SIZE = 38
+    public const val V6_NODE_SIZE: Int = 38
 
     /**
      * The `nodes` string for [nodes]: one 26-byte `id || endpoint` record per node, a port of
@@ -44,14 +44,14 @@ object CompactNodes {
      *
      * @throws IllegalArgumentException if a node has an IPv6 address.
      */
-    fun encodeV4(nodes: List<CompactNode>): ByteArray = encode(nodes, V4_NODE_SIZE)
+    public fun encodeV4(nodes: List<CompactNode>): ByteArray = encode(nodes, V4_NODE_SIZE)
 
     /**
      * The `nodes6` string for [nodes] (BEP 32): one 38-byte `id || endpoint` record per node.
      *
      * @throws IllegalArgumentException if a node has an IPv4 address.
      */
-    fun encodeV6(nodes: List<CompactNode>): ByteArray = encode(nodes, V6_NODE_SIZE)
+    public fun encodeV6(nodes: List<CompactNode>): ByteArray = encode(nodes, V6_NODE_SIZE)
 
     private fun encode(nodes: List<CompactNode>, recordSize: Int): ByteArray {
         val out = ByteArrayBuilder(nodes.size * recordSize)
@@ -68,13 +68,13 @@ object CompactNodes {
      * trailing partial record is ignored, matching libtorrent's `while (end - in >=
      * 26)` style loops.
      */
-    fun decodeV4(buf: ByteArray): List<CompactNode> = decode(buf, V4_NODE_SIZE, v6 = false)
+    public fun decodeV4(buf: ByteArray): List<CompactNode> = decode(buf, V4_NODE_SIZE, v6 = false)
 
     /**
      * Decode a `nodes6` string of fixed-width IPv6 records (38 bytes each). Any
      * trailing partial record is ignored.
      */
-    fun decodeV6(buf: ByteArray): List<CompactNode> = decode(buf, V6_NODE_SIZE, v6 = true)
+    public fun decodeV6(buf: ByteArray): List<CompactNode> = decode(buf, V6_NODE_SIZE, v6 = true)
 
     private fun decode(buf: ByteArray, recordSize: Int, v6: Boolean): List<CompactNode> {
         val out = ArrayList<CompactNode>(buf.size / recordSize)

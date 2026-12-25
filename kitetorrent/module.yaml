@@ -19,7 +19,9 @@ repositories:
 settings:
   kotlin:
     version: 2.5.0
-    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]
+    # Everything public says so, and says its type. api/ records it, see CONTRIBUTING.md.
+    freeCompilerArgs: [ -Xexplicit-api=strict ]
+    optIns: [ io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi, io.github.yuroyami.kitetorrent.InternalKiteTorrentApi, kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi ]
   jvm:
     jdk:
       version: 25
@@ -83,6 +85,10 @@ settings@iosX64:
 settings@js:
   kotlin:
     freeCompilerArgs: [ -Xir-module-name=io.github.yuroyami:kitetorrent ]
+
+test-settings:
+  kotlin:
+    freeCompilerArgs: [ -Xexplicit-api=disable ]
 
 # Tests compile into their own klib, which needs a different name. The test blocks name the
 # same platforms as the blocks above, so the toolchain applies them last.

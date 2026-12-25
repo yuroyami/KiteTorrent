@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.compression
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.KiteTorrentException
 
 /**
@@ -19,7 +20,8 @@ import io.github.yuroyami.kitetorrent.KiteTorrentException
  * puff's own signed codes because they're the ground truth of the algorithm;
  * the human-readable text is what libtorrent shows to callers.
  */
-enum class InflateError(val code: Int, val message: String) {
+@ExperimentalKiteTorrentApi
+public enum class InflateError(public val code: Int, public val message: String) {
     /** puff 2: `bits()`/`decode()` ran off the end of the input (longjmp path). */
     DATA_DID_NOT_TERMINATE(2, "available inflate data did not terminate"),
 
@@ -69,12 +71,12 @@ enum class InflateError(val code: Int, val message: String) {
     UNKNOWN(999, "unknown gzip error"),
     ;
 
-    companion object {
+    public companion object {
         /**
          * Map a raw `puff()` return value to the corresponding [InflateError].
          * Mirrors the `switch (ret)` in libtorrent's `inflate_gzip`.
          */
-        fun fromPuff(code: Int): InflateError = when (code) {
+        public fun fromPuff(code: Int): InflateError = when (code) {
             2 -> DATA_DID_NOT_TERMINATE
             1 -> SPACE_EXHAUSTED
             -1 -> INVALID_BLOCK_TYPE
@@ -98,4 +100,5 @@ enum class InflateError(val code: Int, val message: String) {
  * faithful libtorrent [error] so callers can branch on the exact failure mode
  * (e.g. distinguish a bad gzip header from a truncated stream).
  */
-class InflateException(val error: InflateError) : KiteTorrentException(error.message)
+@ExperimentalKiteTorrentApi
+public class InflateException(public val error: InflateError) : KiteTorrentException(error.message)

@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.io.IOException
 
 /** What the engine was doing when something failed. */
-enum class Area {
+public enum class Area {
     /** Opening a listen socket. */
     LISTEN,
 
@@ -78,7 +78,7 @@ enum class Area {
 }
 
 /** Why something failed. */
-enum class FailureKind {
+public enum class FailureKind {
     /** The settings forbid it, or it is switched off. Nothing was sent. */
     BLOCKED,
 
@@ -123,12 +123,13 @@ enum class FailureKind {
  *
  * @property message for developers, and not translated.
  */
-data class Failure(val area: Area, val kind: FailureKind, val endpoint: String?, val message: String) {
+public data class Failure(val area: Area, val kind: FailureKind, val endpoint: String?, val message: String) {
     override fun toString(): String = "$area $kind${endpoint?.let { " $it" }.orEmpty()}: $message"
 }
 
 /** How often something of one [Area] has failed, and how it did the last time. */
-data class FailureRecord(val count: Long, val last: Failure)
+@ConsistentCopyVisibility
+public data class FailureRecord internal constructor(val count: Long, val last: Failure)
 
 /**
  * Something that was asked for did not work out, whatever way was tried.
@@ -137,10 +138,10 @@ data class FailureRecord(val count: Long, val last: Failure)
  * @property failures what went wrong on the way, at most [MAX_FAILURES] of them. This is empty if
  *   nothing did, and there was nobody to ask or nobody who knew.
  */
-class EngineException(val reason: Reason, val failures: List<Failure> = emptyList()) :
+public class EngineException(public val reason: Reason, public val failures: List<Failure> = emptyList()) :
     KiteTorrentException(reason.text + failures.lastOrNull()?.let { " (${failures.size} failures, the last: $it)" }.orEmpty()) {
 
-    enum class Reason(internal val text: String) {
+    public enum class Reason(internal val text: String) {
         /** Neither the trackers nor the DHT know a peer. */
         NO_PEERS("no peers were found"),
 
@@ -151,8 +152,8 @@ class EngineException(val reason: Reason, val failures: List<Failure> = emptyLis
         NO_TRACKER("no tracker has answered"),
     }
 
-    companion object {
-        const val MAX_FAILURES = 50
+    public companion object {
+        internal const val MAX_FAILURES = 50
     }
 }
 

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 /** Which pieces that resume data claims are hashed before the torrent offers them to anybody. */
-enum class ResumeCheck {
+public enum class ResumeCheck {
     /**
      * Those in files whose size, time of change or identity is not what it was when the resume data was
      * saved. This finds everything that happens to files by accident. It cannot find resume data

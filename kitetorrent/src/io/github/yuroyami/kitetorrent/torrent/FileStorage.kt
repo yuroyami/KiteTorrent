@@ -11,23 +11,23 @@ import io.github.yuroyami.kitetorrent.frozen
  * It throws [IllegalArgumentException] for a path that is not a [RelativePath], and for a size
  * or an offset that cannot be.
  */
-class FileEntry(
+public class FileEntry(
     /** Full path, '/'-separated, including the torrent's root directory for multi-file torrents. */
-    val path: String,
+    public val path: String,
     /** Size of the file in bytes. */
-    val size: Long,
+    public val size: Long,
     /** Byte offset of this file within the concatenated torrent data. */
-    val offset: Long,
+    public val offset: Long,
     /** v2 per-file merkle root ("pieces root"), or null for v1 torrents. */
-    val piecesRoot: Sha256Hash? = null,
+    public val piecesRoot: Sha256Hash? = null,
     /** True if this is a BEP-47 padding file (`attr` contains 'p'). */
-    val isPadFile: Boolean = false,
+    public val isPadFile: Boolean = false,
     /** Symlink target path if this entry is a symlink (`attr` contains 'l'), else null. It is relative to the torrent's root directory. */
-    val symlinkTarget: String? = null,
+    public val symlinkTarget: String? = null,
     /** True if BEP-47 marks the file executable (`attr` contains 'x'). */
-    val isExecutable: Boolean = false,
+    public val isExecutable: Boolean = false,
     /** True if BEP-47 marks the file hidden (`attr` contains 'h'). */
-    val isHidden: Boolean = false,
+    public val isHidden: Boolean = false,
 ) {
     init {
         RelativePath.problemOf(path)?.let { throw IllegalArgumentException(it) }
@@ -36,7 +36,7 @@ class FileEntry(
     }
 
     /** Just the file name, without directories. */
-    val name: String get() = path.substringAfterLast('/')
+    public val name: String get() = path.substringAfterLast('/')
 
     /** Where the file ends in the data of the torrent. */
     internal val end: Long get() = offset + size
@@ -55,21 +55,21 @@ class FileEntry(
  * One that exists is consistent: each file starts where the one before it ends, and the number of
  * pieces is at most [MAX_PIECES]. Otherwise the constructor throws [IllegalArgumentException].
  */
-class FileStorage internal constructor(
+public class FileStorage internal constructor(
     /** The torrent name: the file name for single-file, the root directory for multi-file. */
-    val name: String,
+    public val name: String,
     /** Piece size in bytes, at most [MAX_PIECE_LENGTH]. */
-    val pieceLength: Int,
+    public val pieceLength: Int,
     files: List<FileEntry>,
     /**
      * True for a torrent that is v2 only. There a piece never goes past the end of its file, so the
      * last piece of every file can be short. The rest of it is a pad file in [files], and no peer
      * sends or asks for any of that. In v1 and hybrid torrents pad files are data like all others.
      */
-    val piecesEndWithFiles: Boolean = false,
+    public val piecesEndWithFiles: Boolean = false,
 ) {
     /** Files in their canonical order. */
-    val files: List<FileEntry> = files.frozen()
+    public val files: List<FileEntry> = files.frozen()
 
     init {
         RelativePath.problemOfPart(name)?.let { throw IllegalArgumentException(it) }
@@ -83,15 +83,15 @@ class FileStorage internal constructor(
     }
 
     /** Sum of all file sizes. */
-    val totalSize: Long = files.lastOrNull()?.end ?: 0L
+    public val totalSize: Long = files.lastOrNull()?.end ?: 0L
 
-    val numFiles: Int get() = files.size
+    public val numFiles: Int get() = files.size
 
     /** Number of pieces covering the concatenated data. */
-    val numPieces: Int = ((totalSize + pieceLength - 1) / pieceLength).toInt()
+    public val numPieces: Int = ((totalSize + pieceLength - 1) / pieceLength).toInt()
 
     /** True for a single-file torrent. */
-    val isSingleFile: Boolean get() = files.size == 1 && files[0].path == name
+    public val isSingleFile: Boolean get() = files.size == 1 && files[0].path == name
 
     // --- per-file piece mapping (BEP-52 / hybrid alignment view) -------------
     //
@@ -103,7 +103,7 @@ class FileStorage internal constructor(
      * The file that holds the first byte of [piece]: port of `file_storage::file_index_at_piece`.
      * Returns -1 for an out-of-range piece. It can be a pad file.
      */
-    fun fileForPiece(piece: Int): Int {
+    public fun fileForPiece(piece: Int): Int {
         if (piece !in 0 until numPieces) return -1
         val start = piece.toLong() * pieceLength
         // The last file that starts there or before. It is not an empty one, since then the next one starts there as well.
@@ -117,7 +117,7 @@ class FileStorage internal constructor(
     }
 
     /** Alias matching libtorrent's `file_index_at_piece`. */
-    fun fileIndexAtPiece(piece: Int): Int = fileForPiece(piece)
+    public fun fileIndexAtPiece(piece: Int): Int = fileForPiece(piece)
 
     private fun fileAt(index: Int): FileEntry {
         require(index in files.indices) { "file index $index out of range [0,${files.size})" }
@@ -125,7 +125,7 @@ class FileStorage internal constructor(
     }
 
     /** The piece index this file starts on (`file_offset / piece_length`). */
-    fun firstPieceOf(fileIndex: Int): Int = (fileAt(fileIndex).offset / pieceLength).toInt()
+    public fun firstPieceOf(fileIndex: Int): Int = (fileAt(fileIndex).offset / pieceLength).toInt()
 
     /**
      * The piece range covering file [fileIndex], inclusive at both ends. The range runs
@@ -133,14 +133,14 @@ class FileStorage internal constructor(
      * This is analogous to `file_storage::file_piece_range`. A zero-length file returns
      * [IntRange.EMPTY].
      */
-    fun pieceRangeForFile(fileIndex: Int): IntRange {
+    public fun pieceRangeForFile(fileIndex: Int): IntRange {
         val file = fileAt(fileIndex)
         if (file.size == 0L) return IntRange.EMPTY
         return firstPieceOf(fileIndex)..((file.end - 1) / pieceLength).toInt()
     }
 
     /** Number of pieces (partial pieces counted) that file [fileIndex] spans. */
-    fun numPiecesInFile(fileIndex: Int): Int {
+    public fun numPiecesInFile(fileIndex: Int): Int {
         val r = pieceRangeForFile(fileIndex)
         return if (r.isEmpty()) 0 else r.last - r.first + 1
     }
@@ -149,7 +149,7 @@ class FileStorage internal constructor(
      * Number of 16 KiB merkle leaf blocks in file [fileIndex]: port of
      * `file_storage::file_num_blocks`. Rounds the file size up to whole blocks.
      */
-    fun numBlocksInFile(fileIndex: Int): Int {
+    public fun numBlocksInFile(fileIndex: Int): Int {
         val blocks = blocksIn(fileAt(fileIndex).size)
         check(blocks <= Merkle.MAX_LEAFS) { "the file has too many blocks for a merkle tree" }
         return blocks.toInt()
@@ -160,22 +160,22 @@ class FileStorage internal constructor(
      * Equivalent to [numPiecesInFile] but computed from the file size alone (independent of
      * the concatenated-stream offset), matching how v2 per-file trees are laid out.
      */
-    fun fileNumPieces(fileIndex: Int): Int = ((fileAt(fileIndex).size + pieceLength - 1) / pieceLength).toInt()
+    public fun fileNumPieces(fileIndex: Int): Int = ((fileAt(fileIndex).size + pieceLength - 1) / pieceLength).toInt()
 
     /** Blocks per piece for the v2 merkle layout (`pieceLength / 16KiB`, at least 1). */
-    val blocksPerPiece: Int get() = if (pieceLength >= DEFAULT_BLOCK_SIZE) pieceLength / DEFAULT_BLOCK_SIZE else 1
+    public val blocksPerPiece: Int get() = if (pieceLength >= DEFAULT_BLOCK_SIZE) pieceLength / DEFAULT_BLOCK_SIZE else 1
 
     /** True if file [fileIndex] is a BEP-47 padding file (not downloadable content). */
-    fun isPadFile(fileIndex: Int): Boolean = fileAt(fileIndex).isPadFile
+    public fun isPadFile(fileIndex: Int): Boolean = fileAt(fileIndex).isPadFile
 
     /** The piece-layer offset of file [fileIndex]'s piece [pieceInFile] within that file's tree. */
-    fun pieceInFileToFilePiece(fileIndex: Int, pieceInFile: Int): Int = firstPieceOf(fileIndex) + pieceInFile
+    public fun pieceInFileToFilePiece(fileIndex: Int, pieceInFile: Int): Int = firstPieceOf(fileIndex) + pieceInFile
 
     /**
      * Size of piece [index], as peers see it. The final piece is usually shorter than [pieceLength].
      * With [piecesEndWithFiles] that goes for the final piece of each file.
      */
-    fun pieceSize(index: Int): Int {
+    public fun pieceSize(index: Int): Int {
         require(index in 0 until numPieces) { "piece index $index out of range [0,$numPieces)" }
         if (piecesEndWithFiles) return pieceSizeInFile(index)
         return minOf(totalSize - index.toLong() * pieceLength, pieceLength.toLong()).toInt()
@@ -185,7 +185,7 @@ class FileStorage internal constructor(
      * How much of piece [index] belongs to the file that it starts in. The v2 hash of a piece covers
      * only that, and not the pad file behind it.
      */
-    fun pieceSizeInFile(index: Int): Int {
+    public fun pieceSizeInFile(index: Int): Int {
         require(index in 0 until numPieces) { "piece index $index out of range [0,$numPieces)" }
         return minOf(files[fileForPiece(index)].end - index.toLong() * pieceLength, pieceLength.toLong()).toInt()
     }
@@ -196,7 +196,7 @@ class FileStorage internal constructor(
      * True if the files lie as v2 and hybrid torrents need it: in the order of the file tree, and each
      * one that is not empty at the start of a piece.
      */
-    fun isAlignedForV2(): Boolean {
+    public fun isAlignedForV2(): Boolean {
         var previous: FileEntry? = null
         for (file in files) {
             if (file.isPadFile) continue
@@ -212,20 +212,20 @@ class FileStorage internal constructor(
      * starts with a piece. Pad files that are here already are left out. Hash the data only after
      * this, because the pieces are not the same.
      */
-    fun alignedForV2(): FileStorage {
+    public fun alignedForV2(): FileStorage {
         val sorted = files.filter { !it.isPadFile }.sortedWith { a, b -> compareInTree(a.path, b.path) }
         return FileStorage(name, pieceLength, padded(name, pieceLength, sorted))
     }
 
-    companion object {
+    public companion object {
         /** v2 merkle leaf size (16 KiB), called `default_block_size` in libtorrent. */
-        const val DEFAULT_BLOCK_SIZE: Int = 16 * 1024
+        public const val DEFAULT_BLOCK_SIZE: Int = 16 * 1024
 
         /** The largest piece. BEP 52 puts this limit on v2 torrents, and no v1 torrent comes near it. */
-        const val MAX_PIECE_LENGTH: Int = 128 * 1024 * 1024
+        public const val MAX_PIECE_LENGTH: Int = 128 * 1024 * 1024
 
         /** The most pieces, as in libtorrent. */
-        const val MAX_PIECES: Int = 0x200000
+        public const val MAX_PIECES: Int = 0x200000
 
         /**
          * Build a storage layout from an explicit file list. This is the public entry
@@ -233,7 +233,7 @@ class FileStorage internal constructor(
          * to keep parse-time construction in one place, so this factory is the supported
          * builder.
          */
-        fun of(name: String, pieceLength: Int, files: List<FileEntry>): FileStorage =
+        public fun of(name: String, pieceLength: Int, files: List<FileEntry>): FileStorage =
             FileStorage(name, pieceLength, files)
 
         internal fun blocksIn(size: Long): Long = if (size == 0L) 0 else (size - 1) / DEFAULT_BLOCK_SIZE + 1

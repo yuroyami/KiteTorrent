@@ -8,7 +8,7 @@ package io.github.yuroyami.kitetorrent.bencode
  * grows the decoder briefly holds up to three times that. A limit of N tokens therefore
  * means at most `36 * N` bytes on top of the input, whatever the input looks like.
  */
-data class BdecodeLimits(
+public data class BdecodeLimits(
     /** The largest buffer accepted, in bytes. */
     val maxBytes: Int = Int.MAX_VALUE,
     /** The most values accepted. Every dictionary key counts as one. */
@@ -20,29 +20,29 @@ data class BdecodeLimits(
         require(maxBytes >= 0 && maxTokens >= 0 && maxDepth >= 0) { "limits must not be negative" }
     }
 
-    companion object {
+    public companion object {
         /** A `.torrent` file or an info dictionary: up to 108 MB of tokens. */
-        val METAINFO = BdecodeLimits(maxBytes = 100 * 1024 * 1024, maxTokens = 3_000_000)
+        public val METAINFO: BdecodeLimits = BdecodeLimits(maxBytes = 100 * 1024 * 1024, maxTokens = 3_000_000)
 
         /**
          * Resume data. It holds a whole info dictionary and then some values for each piece and
          * file, so whatever loads under [METAINFO] has to fit here with room to spare.
          */
-        val RESUME = BdecodeLimits(maxBytes = 200 * 1024 * 1024, maxTokens = 6_000_000)
+        public val RESUME: BdecodeLimits = BdecodeLimits(maxBytes = 200 * 1024 * 1024, maxTokens = 6_000_000)
 
         /** A tracker reply: up to 9 MB of tokens. */
-        val TRACKER = BdecodeLimits(maxBytes = 4 * 1024 * 1024, maxTokens = 250_000, maxDepth = 10)
+        public val TRACKER: BdecodeLimits = BdecodeLimits(maxBytes = 4 * 1024 * 1024, maxTokens = 250_000, maxDepth = 10)
 
         /** An extension message from a peer: up to 144 kB of tokens. */
-        val PEER_MESSAGE = BdecodeLimits(maxBytes = 1024 * 1024, maxTokens = 4_000, maxDepth = 10)
+        public val PEER_MESSAGE: BdecodeLimits = BdecodeLimits(maxBytes = 1024 * 1024, maxTokens = 4_000, maxDepth = 10)
 
         /** A DHT datagram: up to 36 kB of tokens. */
-        val DATAGRAM = BdecodeLimits(maxBytes = 65_535, maxTokens = 1_000, maxDepth = 20)
+        public val DATAGRAM: BdecodeLimits = BdecodeLimits(maxBytes = 65_535, maxTokens = 1_000, maxDepth = 20)
     }
 }
 
 /** A departure from canonical bencoding that still leaves the meaning readable. */
-enum class BdecodeSoftError {
+public enum class BdecodeSoftError {
     /** An integer or string length is written with a leading zero, such as `i03e`. */
     LEADING_ZERO,
 
@@ -63,16 +63,16 @@ enum class BdecodeSoftError {
 }
 
 /** A decoded value together with what the decoder noticed while reading it. */
-class BdecodeResult internal constructor(
+public class BdecodeResult internal constructor(
     /** The value. */
-    val node: BdecodeNode,
+    public val node: BdecodeNode,
     /** How many bytes of the input the value occupies. Anything after them was not read. */
-    val consumed: Int,
+    public val consumed: Int,
     /** Every kind of non-canonical encoding seen. */
-    val softErrors: Set<BdecodeSoftError>,
+    public val softErrors: Set<BdecodeSoftError>,
 ) {
     /** True when encoding the value again would produce the same bytes. */
-    val isCanonical: Boolean get() = softErrors.isEmpty()
+    public val isCanonical: Boolean get() = softErrors.isEmpty()
 }
 
 /**
@@ -89,23 +89,23 @@ class BdecodeResult internal constructor(
  *  - [decodePrefix] when raw bytes follow the value, as in a `ut_metadata` message;
  *  - [decode] for the bare value, ignoring what follows it.
  */
-object Bdecode {
+public object Bdecode {
 
-    const val DEFAULT_DEPTH_LIMIT = 100
-    const val DEFAULT_TOKEN_LIMIT = 2_000_000
+    public const val DEFAULT_DEPTH_LIMIT: Int = 100
+    public const val DEFAULT_TOKEN_LIMIT: Int = 2_000_000
 
     /** Memory held for each decoded value: three 32-bit integers. */
-    const val BYTES_PER_TOKEN = 12
+    public const val BYTES_PER_TOKEN: Int = 12
 
     /** Decode [buffer]; throws [BdecodeException] on malformed input. */
-    fun decode(
+    public fun decode(
         buffer: ByteArray,
         depthLimit: Int = DEFAULT_DEPTH_LIMIT,
         tokenLimit: Int = DEFAULT_TOKEN_LIMIT,
     ): BdecodeNode = decodePrefix(buffer, BdecodeLimits(maxTokens = tokenLimit, maxDepth = depthLimit)).node
 
     /** Decode [buffer]; returns null instead of throwing on malformed input. */
-    fun decodeOrNull(
+    public fun decodeOrNull(
         buffer: ByteArray,
         depthLimit: Int = DEFAULT_DEPTH_LIMIT,
         tokenLimit: Int = DEFAULT_TOKEN_LIMIT,
@@ -117,19 +117,19 @@ object Bdecode {
      * reported as [BdecodeSoftError.TRAILING_BYTES], so a caller that needs canonical
      * input checks [BdecodeResult.isCanonical] and nothing else.
      */
-    fun decodeExact(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult =
+    public fun decodeExact(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult =
         Parser(buffer, limits).parse(reportTrailing = true)
 
     /** [decodeExact], returning null instead of throwing on malformed input. */
-    fun decodeExactOrNull(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult? =
+    public fun decodeExactOrNull(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult? =
         try { decodeExact(buffer, limits) } catch (_: BdecodeException) { null }
 
     /** Decode the value at the start of [buffer]. [BdecodeResult.consumed] says where it ends. */
-    fun decodePrefix(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult =
+    public fun decodePrefix(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult =
         Parser(buffer, limits).parse(reportTrailing = false)
 
     /** [decodePrefix], returning null instead of throwing on malformed input. */
-    fun decodePrefixOrNull(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult? =
+    public fun decodePrefixOrNull(buffer: ByteArray, limits: BdecodeLimits = BdecodeLimits()): BdecodeResult? =
         try { decodePrefix(buffer, limits) } catch (_: BdecodeException) { null }
 
     private class Parser(private val buf: ByteArray, private val limits: BdecodeLimits) {

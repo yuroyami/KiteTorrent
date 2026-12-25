@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * `goesThroughProxy` is your promise that the client has a proxy of its own. An engine with a proxy, or in
  * anonymous mode, refuses `https` without it, because it cannot see where the client connects.
  */
-class HttpsClient private constructor(
+public class HttpsClient private constructor(
     internal val client: HttpClient,
     internal val isOwned: Boolean,
     internal val goesThroughProxy: Boolean,
@@ -30,17 +30,17 @@ class HttpsClient private constructor(
         return this
     }
 
-    companion object {
+    public companion object {
         /**
          * A new client with the ktor engine that your build has, such as `ktor-client-cio` on Android and
          * the JVM or `ktor-client-darwin` on iOS. Throws if it has none.
          */
-        fun default(): HttpsClient = owned(HttpClient())
+        public fun default(): HttpsClient = owned(HttpClient())
 
         /** The engine that gets this closes [client]. */
-        fun owned(client: HttpClient, goesThroughProxy: Boolean = false): HttpsClient = HttpsClient(client, isOwned = true, goesThroughProxy)
+        public fun owned(client: HttpClient, goesThroughProxy: Boolean = false): HttpsClient = HttpsClient(client, isOwned = true, goesThroughProxy)
 
         /** You close [client], after the engines that use it. */
-        fun borrowed(client: HttpClient, goesThroughProxy: Boolean = false): HttpsClient = HttpsClient(client, isOwned = false, goesThroughProxy)
+        public fun borrowed(client: HttpClient, goesThroughProxy: Boolean = false): HttpsClient = HttpsClient(client, isOwned = false, goesThroughProxy)
     }
 }

@@ -43,13 +43,13 @@ import io.github.yuroyami.kitetorrent.peer.PexFlags
  * previously-sent peers, and the `add_peer` side effects live in the peer-plugin
  * layer.
  */
-object UtPex {
+public object UtPex {
 
     /** Bytes per compact IPv4 peer entry: 4-byte address + 2-byte port. */
-    const val IPV4_ENTRY_SIZE: Int = 6
+    public const val IPV4_ENTRY_SIZE: Int = 6
 
     /** Bytes per compact IPv6 peer entry: 16-byte address + 2-byte port. */
-    const val IPV6_ENTRY_SIZE: Int = 18
+    public const val IPV6_ENTRY_SIZE: Int = 18
 
     /**
      * The default cap on how many `added` peers of each address family a single PEX
@@ -58,7 +58,7 @@ object UtPex {
      * peers are *not* counted against this limit. Only newly-added ones count, matching
      * `if (num_added >= max_peer_entries) break;` in `ut_pex_plugin::tick`.
      */
-    const val MAX_ADDED_ENTRIES: Int = 50
+    public const val MAX_ADDED_ENTRIES: Int = 50
 
     /**
      * One peer advertised in (or dropped from) a PEX message.
@@ -71,11 +71,11 @@ object UtPex {
      * @property port the TCP port, 0..65535.
      * @property flags the [PexFlags] bits; `0` for dropped peers (which carry none).
      */
-    class PexPeer(ip: ByteArray, val port: Int, val flags: Int = 0) {
+    public class PexPeer(ip: ByteArray, public val port: Int, public val flags: Int = 0) {
         private val address: ByteArray = ip.copyOf()
 
         /** The address bytes, length 4 (IPv4) or 16 (IPv6), big-endian. This is a copy. */
-        val ip: ByteArray get() = address.copyOf()
+        public val ip: ByteArray get() = address.copyOf()
 
         init {
             require(ip.size == 4 || ip.size == 16) { "an address is 4 or 16 bytes, was ${ip.size}" }
@@ -84,17 +84,17 @@ object UtPex {
         }
 
         /** True if this is an IPv4 (4-byte) address. */
-        val isV4: Boolean get() = address.size == 4
+        public val isV4: Boolean get() = address.size == 4
 
         /** True if this is an IPv6 (16-byte) address. */
-        val isV6: Boolean get() = address.size == 16
+        public val isV6: Boolean get() = address.size == 16
 
         /**
          * The address as a literal string: dotted-quad for IPv4, fully-expanded
          * colon-hex for IPv6. There is no `::` compression, so the form is unambiguous
          * and round-trips.
          */
-        val host: String
+        public val host: String
             get() = if (isV4) {
                 val sb = StringBuilder(15)
                 for (i in 0 until 4) {
@@ -115,19 +115,19 @@ object UtPex {
             }
 
         /** "host:port" with the [host] literal, for logging and tests. */
-        val hostPort: String get() = "$host:$port"
+        public val hostPort: String get() = "$host:$port"
 
         /** True if this peer's [flags] advertise BitTorrent encryption ([PexFlags.ENCRYPTION]). */
-        val supportsEncryption: Boolean get() = PexFlags.isEncrypted(flags)
+        public val supportsEncryption: Boolean get() = PexFlags.isEncrypted(flags)
 
         /** True if this peer's [flags] mark it a seed ([PexFlags.SEED]). */
-        val isSeed: Boolean get() = PexFlags.isSeed(flags)
+        public val isSeed: Boolean get() = PexFlags.isSeed(flags)
 
         /** True if this peer's [flags] advertise uTP support ([PexFlags.UTP]); positive-only. */
-        val supportsUtp: Boolean get() = PexFlags.isUtp(flags)
+        public val supportsUtp: Boolean get() = PexFlags.isUtp(flags)
 
         /** True if this peer's [flags] advertise hole-punch support ([PexFlags.HOLEPUNCH]); positive-only. The engine has no use for it. */
-        val supportsHolepunch: Boolean get() = PexFlags.supportsHolepunch(flags)
+        public val supportsHolepunch: Boolean get() = PexFlags.supportsHolepunch(flags)
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -144,7 +144,7 @@ object UtPex {
 
         override fun toString(): String = "PexPeer($hostPort, flags=0x${flags.toString(16)})"
 
-        companion object {
+        public companion object {
             private fun hexGroup(v: Int): String {
                 // lowercase, no leading zeros (e.g. 0x0db8 -> "db8", 0 -> "0")
                 val s = StringBuilder(4)
@@ -172,7 +172,7 @@ object UtPex {
      * @property added peers newly seen since the last message (with flags).
      * @property dropped peers that left since the last message (no flags).
      */
-    data class Message(
+    public data class Message(
         val added: List<PexPeer> = emptyList(),
         val dropped: List<PexPeer> = emptyList(),
     )
@@ -194,7 +194,7 @@ object UtPex {
      * never truncated. The default cap is [MAX_ADDED_ENTRIES]; pass a larger value to
      * lift it.
      */
-    fun encode(
+    public fun encode(
         added: List<PexPeer>,
         dropped: List<PexPeer> = emptyList(),
         includeEmpty: Boolean = true,
@@ -259,7 +259,7 @@ object UtPex {
      *
      * @return the decoded [Message], or `null` if [payload] is not a bencode dict.
      */
-    fun parse(payload: ByteArray): Message? {
+    public fun parse(payload: ByteArray): Message? {
         val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (root.type != BdecodeNode.Type.DICT) return null
 
@@ -324,7 +324,7 @@ object UtPex {
      * are not parsed here; construct those from raw bytes. That keeps this codec free
      * of a full address parser (the peer layer's `PeerAddress` does that).
      */
-    fun peerFromIpv4(host: String, port: Int, flags: Int = 0): PexPeer? {
+    public fun peerFromIpv4(host: String, port: Int, flags: Int = 0): PexPeer? {
         val parts = host.split('.')
         if (parts.size != 4 || port !in 0..0xffff) return null
         val ip = ByteArray(4)
@@ -354,7 +354,7 @@ object UtPex {
      * @property addedCount how many peers landed in `added` (after the cap).
      * @property droppedCount how many peers landed in `dropped`.
      */
-    data class BuildResult(
+    public data class BuildResult(
         val message: Message,
         val addedCount: Int,
         val droppedCount: Int,
@@ -385,7 +385,7 @@ object UtPex {
      * Not thread-safe; call [tick] from the single coroutine that owns the
      * connection.
      */
-    class Builder(val maxAdded: Int = MAX_ADDED_ENTRIES) {
+    public class Builder(public val maxAdded: Int = MAX_ADDED_ENTRIES) {
         init {
             require(maxAdded >= 0) { "maxAdded must not be negative, was $maxAdded" }
         }
@@ -394,7 +394,7 @@ object UtPex {
         private val old = HashMap<EndpointKey, PexPeer>()
 
         /** Endpoints previously advertised, for inspection/testing. */
-        val knownCount: Int get() = old.size
+        public val knownCount: Int get() = old.size
 
         /**
          * Compute and record the next PEX delta against [current], which is the peers we
@@ -408,7 +408,7 @@ object UtPex {
          * that fit under the [maxAdded] cap (plus those already known), so the next
          * tick diffs correctly.
          */
-        fun tick(current: Collection<PexPeer>): BuildResult {
+        public fun tick(current: Collection<PexPeer>): BuildResult {
             // start from the previous "old" set; we'll carve dropped out of it.
             val dropped = HashMap<EndpointKey, PexPeer>(old)
             val added = ArrayList<PexPeer>()
@@ -441,13 +441,13 @@ object UtPex {
         }
 
         /** Encode the next delta directly to wire bytes: [tick] then [encode]. */
-        fun tickEncoded(current: Collection<PexPeer>): ByteArray {
+        public fun tickEncoded(current: Collection<PexPeer>): ByteArray {
             val r = tick(current)
             return encode(r.message.added, r.message.dropped, includeEmpty = true, maxAdded = maxAdded)
         }
 
         /** Forget all previously-sent peers (e.g. after a reconnect). */
-        fun reset() = old.clear()
+        public fun reset(): Unit = old.clear()
     }
 
     /** Endpoint identity (ip + port, flags-insensitive) used by [Builder]'s sets. */

@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
  *
  * @throws IllegalArgumentException if the torrent has more than [MAX_SIZE] bytes.
  */
-class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
+public class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
 
     init {
         require(storage.totalSize <= MAX_SIZE) { "${storage.totalSize} bytes are too many to keep in memory" }
@@ -73,13 +73,13 @@ class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
         savePath = newSavePath
     }
 
-    override suspend fun rename(fileIndex: Int, newName: String) = lock.withLock {
+    override suspend fun rename(fileIndex: Int, newName: String): Unit = lock.withLock {
         require(fileIndex in storage.files.indices) { "file index $fileIndex out of range" }
         renamed[fileIndex] = newName
     }
 
     /** What [move] was called with last. */
-    var savePath: String = ""
+    public var savePath: String = ""
         private set
 
     private val renamed = HashMap<Int, String>()
@@ -87,13 +87,13 @@ class InMemoryDiskIo(private val storage: FileStorage) : DiskIo {
     override suspend fun renamedFiles(): Map<Int, String> = lock.withLock { renamed.toMap() }
 
     /** The name of [fileIndex] after any [rename]. */
-    suspend fun fileName(fileIndex: Int): String = lock.withLock { renamed[fileIndex] } ?: storage.files[fileIndex].path
+    public suspend fun fileName(fileIndex: Int): String = lock.withLock { renamed[fileIndex] } ?: storage.files[fileIndex].path
 
     /** A copy of all bytes. What was not written is zeros. */
-    suspend fun snapshot(): ByteArray = lock.withLock { data.copyOf() }
+    public suspend fun snapshot(): ByteArray = lock.withLock { data.copyOf() }
 
-    companion object {
+    public companion object {
         /** An array cannot be much longer on any platform. */
-        const val MAX_SIZE = Int.MAX_VALUE - 8L
+        internal const val MAX_SIZE = Int.MAX_VALUE - 8L
     }
 }

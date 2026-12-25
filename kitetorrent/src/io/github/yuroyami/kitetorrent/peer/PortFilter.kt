@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
+
 /**
  * Maps non-overlapping port ranges to access flags. This is the port of
  * `libtorrent::port_filter` (`src/ip_filter.cpp`,
@@ -18,7 +20,8 @@ package io.github.yuroyami.kitetorrent.peer
  *
  * @see IpFilter for the address-range analogue.
  */
-class PortFilter {
+@ExperimentalKiteTorrentApi
+public class PortFilter {
 
     private val filter = RangeFilter(2)
 
@@ -32,7 +35,7 @@ class PortFilter {
      * Returns true if the filter still allows every port (no effective rule).
      * Port of the `filter_impl::empty` behaviour exposed through `port_filter`.
      */
-    fun isEmpty(): Boolean = filter.isEmpty()
+    public fun isEmpty(): Boolean = filter.isEmpty()
 
     /**
      * Sets the flags for the inclusive port range \[[first], [last]] to [flags],
@@ -42,7 +45,7 @@ class PortFilter {
      * @throws IllegalArgumentException if either bound is outside `0..65535` or
      *   `first > last`.
      */
-    fun addRule(first: Int, last: Int, flags: Int) {
+    public fun addRule(first: Int, last: Int, flags: Int) {
         require(first in 0..0xFFFF) { "port out of range: $first" }
         require(last in 0..0xFFFF) { "port out of range: $last" }
         require(first <= last) { "port range start must not exceed end: $first .. $last" }
@@ -55,17 +58,17 @@ class PortFilter {
      *
      * @throws IllegalArgumentException if [port] is outside `0..65535`.
      */
-    fun access(port: Int): Int {
+    public fun access(port: Int): Int {
         require(port in 0..0xFFFF) { "port out of range: $port" }
         return filter.access(key(port))
     }
 
-    companion object {
+    public companion object {
         /**
          * The single defined access flag (`port_filter::access_flags::blocked`):
          * destination ports in a range carrying this bit should not be connected
          * to.
          */
-        const val BLOCKED: Int = 1
+        public const val BLOCKED: Int = 1
     }
 }

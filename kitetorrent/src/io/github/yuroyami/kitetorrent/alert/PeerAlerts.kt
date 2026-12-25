@@ -22,7 +22,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * @property direction whether the connection was incoming or outgoing.
  * @property socketType the socket kind the connection uses.
  */
-data class PeerConnectAlert(
+public data class PeerConnectAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -37,7 +37,7 @@ data class PeerConnectAlert(
     override fun message(): String =
         peerPrefix() + " " + direction.label + " connection to peer (" + socketType + ")"
 
-    companion object { const val ALERT_TYPE: Int = 23 }
+    public companion object { public const val ALERT_TYPE: Int = 23 }
 }
 
 /**
@@ -53,7 +53,7 @@ data class PeerConnectAlert(
  * @property errorMessage the error description.
  * @property reason the numeric close-reason code (`close_reason_t`).
  */
-data class PeerDisconnectedAlert(
+public data class PeerDisconnectedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -72,7 +72,7 @@ data class PeerDisconnectedAlert(
         peerPrefix() + " disconnecting (" + socketType + ") [" + operation + "] [" +
             errorCategory + "]: " + errorMessage + " (reason: " + reason + ")"
 
-    companion object { const val ALERT_TYPE: Int = 24 }
+    public companion object { public const val ALERT_TYPE: Int = 24 }
 }
 
 /**
@@ -85,7 +85,7 @@ data class PeerDisconnectedAlert(
  * @property errorCategory the error category name (`error.category().name()`).
  * @property errorMessage the error description.
  */
-data class PeerErrorAlert(
+public data class PeerErrorAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -101,14 +101,14 @@ data class PeerErrorAlert(
     override fun message(): String =
         peerPrefix() + " peer error [" + operation + "] [" + errorCategory + "]: " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 22 }
+    public companion object { public const val ALERT_TYPE: Int = 22 }
 }
 
 /**
  * Posted when a peer is banned because it has provably sent wrong data too often. Ported from
  * `libtorrent::peer_ban_alert` (alert_type 19).
  */
-data class PeerBanAlert(
+public data class PeerBanAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -120,7 +120,7 @@ data class PeerBanAlert(
 
     override fun message(): String = peerPrefix() + " banned peer"
 
-    companion object { const val ALERT_TYPE: Int = 19 }
+    public companion object { public const val ALERT_TYPE: Int = 19 }
 }
 
 /**
@@ -133,7 +133,7 @@ data class PeerBanAlert(
  *
  * @property reason the reason the peer was blocked.
  */
-data class PeerBlockedAlert(
+public data class PeerBlockedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -148,14 +148,14 @@ data class PeerBlockedAlert(
     override fun message(): String =
         peerPrefix() + ": blocked peer [" + reason.label + "]"
 
-    companion object { const val ALERT_TYPE: Int = 54 }
+    public companion object { public const val ALERT_TYPE: Int = 54 }
 }
 
 /**
  * Posted when a peer has not sent what we asked it for in a long time, which is `piece_timeout`. It gets only
  * one request at a time from then on. Ported from `libtorrent::peer_snubbed_alert` (alert_type 21).
  */
-data class PeerSnubbedAlert(
+public data class PeerSnubbedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -167,14 +167,14 @@ data class PeerSnubbedAlert(
 
     override fun message(): String = peerPrefix() + " peer snubbed"
 
-    companion object { const val ALERT_TYPE: Int = 21 }
+    public companion object { public const val ALERT_TYPE: Int = 21 }
 }
 
 /**
  * Posted when a peer that had a [PeerSnubbedAlert] sends something again. Ported from
  * `libtorrent::peer_unsnubbed_alert` (alert_type 20).
  */
-data class PeerUnsnubbedAlert(
+public data class PeerUnsnubbedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val endpoint: String,
@@ -186,5 +186,5 @@ data class PeerUnsnubbedAlert(
 
     override fun message(): String = peerPrefix() + " peer unsnubbed"
 
-    companion object { const val ALERT_TYPE: Int = 20 }
+    public companion object { public const val ALERT_TYPE: Int = 20 }
 }

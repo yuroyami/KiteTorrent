@@ -14,24 +14,24 @@ package io.github.yuroyami.kitetorrent.peer
  * so does any future serialization, so they must stay exactly as upstream
  * defines them.
  */
-object PeerSource {
+public object PeerSource {
     /** The peer was received from a tracker announce. `0_bit`. */
-    const val TRACKER: Int = 1 shl 0
+    public const val TRACKER: Int = 1 shl 0
 
     /** The peer was received from the DHT. `1_bit`. */
-    const val DHT: Int = 1 shl 1
+    public const val DHT: Int = 1 shl 1
 
     /** The peer was received through peer exchange (PEX). `2_bit`. */
-    const val PEX: Int = 1 shl 2
+    public const val PEX: Int = 1 shl 2
 
     /** The peer was received through local service discovery (LSD). `3_bit`. The engine has none, so no peer of its own has this. */
-    const val LSD: Int = 1 shl 3
+    public const val LSD: Int = 1 shl 3
 
     /** The peer was read back from resume data. `4_bit`. */
-    const val RESUME_DATA: Int = 1 shl 4
+    public const val RESUME_DATA: Int = 1 shl 4
 
     /** The peer connected to us (an incoming connection). `5_bit`. */
-    const val INCOMING: Int = 1 shl 5
+    public const val INCOMING: Int = 1 shl 5
 }
 
 /**
@@ -43,36 +43,36 @@ object PeerSource {
  * be a seed, may support uTP, etc.) that [PeerList.addPeer] folds into the
  * stored [TorrentPeer]. Bit positions match upstream.
  */
-object PexFlags {
+public object PexFlags {
     /** No flags. */
-    const val NONE: Int = 0
+    public const val NONE: Int = 0
 
     /** The peer supports protocol encryption. `0_bit`. */
-    const val ENCRYPTION: Int = 1 shl 0
+    public const val ENCRYPTION: Int = 1 shl 0
 
     /** The peer is (probably) a seed / upload-only. `1_bit`. */
-    const val SEED: Int = 1 shl 1
+    public const val SEED: Int = 1 shl 1
 
     /** The peer supports uTP. `2_bit`. */
-    const val UTP: Int = 1 shl 2
+    public const val UTP: Int = 1 shl 2
 
     /** The peer supports holepunching. `3_bit`. KiteTorrent does not, so the engine neither says it of anybody nor uses it. */
-    const val HOLEPUNCH: Int = 1 shl 3
+    public const val HOLEPUNCH: Int = 1 shl 3
 
     /**
      * The peer supports BitTorrent v2. `7_bit`. This is something that we find out ourselves, and it
      * is never believed when a peer says it of another one.
      */
-    const val LT_V2: Int = 1 shl 7
+    public const val LT_V2: Int = 1 shl 7
 
     /** What is left of a flags byte from the wire: everything except [LT_V2]. */
-    const val RECEIVE_MASK: Int = 0xFF and LT_V2.inv()
+    public const val RECEIVE_MASK: Int = 0xFF and LT_V2.inv()
 
     /**
      * The flags byte of one peer, as `ut_pex_plugin::tick` puts it together. A cleared [UTP] or
      * [HOLEPUNCH] means "unknown", not "unsupported". [LT_V2] is never set.
      */
-    fun build(
+    public fun build(
         encryption: Boolean = false,
         seed: Boolean = false,
         utp: Boolean = false,
@@ -87,16 +87,16 @@ object PexFlags {
     }
 
     /** True if [flags] has the [ENCRYPTION] bit. */
-    fun isEncrypted(flags: Int): Boolean = (flags and ENCRYPTION) != 0
+    public fun isEncrypted(flags: Int): Boolean = (flags and ENCRYPTION) != 0
 
     /** True if [flags] has the [SEED] bit. */
-    fun isSeed(flags: Int): Boolean = (flags and SEED) != 0
+    public fun isSeed(flags: Int): Boolean = (flags and SEED) != 0
 
     /** True if [flags] has the [UTP] bit. False means unknown. */
-    fun isUtp(flags: Int): Boolean = (flags and UTP) != 0
+    public fun isUtp(flags: Int): Boolean = (flags and UTP) != 0
 
     /** True if [flags] has the [HOLEPUNCH] bit. False means unknown. */
-    fun supportsHolepunch(flags: Int): Boolean = (flags and HOLEPUNCH) != 0
+    public fun supportsHolepunch(flags: Int): Boolean = (flags and HOLEPUNCH) != 0
 }
 
 /**
@@ -113,7 +113,7 @@ object PexFlags {
  * verbatim so that the relative magnitudes (and therefore the connect ordering)
  * match libtorrent precisely.
  */
-fun sourceRank(source: Int): Int {
+internal fun sourceRank(source: Int): Int {
     var ret = 0
     if (source and PeerSource.TRACKER != 0) ret = ret or (1 shl 5)
     if (source and PeerSource.LSD != 0) ret = ret or (1 shl 4)

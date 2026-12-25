@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.protocol
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.torrent.Merkle
 
 /**
@@ -10,15 +11,16 @@ import io.github.yuroyami.kitetorrent.torrent.Merkle
  * All of these answer with plain arithmetic and never throw or allocate, because every
  * argument can come from a hostile peer.
  */
-object HashRequestRules {
+@InternalKiteTorrentApi
+public object HashRequestRules {
     /**
      * The most hashes one request may ask for. BEP 52 derives it from the largest piece:
      * 128 MiB holds 8192 blocks of 16 KiB.
      */
-    const val MAX_HASHES: Int = 8192
+    public const val MAX_HASHES: Int = 8192
 
     /** The checks that need no knowledge of the file: signs and the [MAX_HASHES] limit. */
-    fun isWellFormed(baseLayer: Int, index: Int, count: Int, proofLayers: Int): Boolean =
+    public fun isWellFormed(baseLayer: Int, index: Int, count: Int, proofLayers: Int): Boolean =
         baseLayer >= 0 && index >= 0 && count in 1..MAX_HASHES && proofLayers >= 0
 
     /**
@@ -27,7 +29,7 @@ object HashRequestRules {
      * the proof stops before the root, which has no sibling. BEP 52 wants at least two hashes. The proof
      * for one alone would lack the hash next to it.
      */
-    fun fits(numLeafs: Int, baseLayer: Int, index: Int, count: Int, proofLayers: Int): Boolean {
+    public fun fits(numLeafs: Int, baseLayer: Int, index: Int, count: Int, proofLayers: Int): Boolean {
         if (!isWellFormed(baseLayer, index, count, proofLayers)) return false
         if (count < 2 || count.countOneBits() != 1 || index % count != 0) return false
         val numLayers = Merkle.numLayers(numLeafs)
@@ -42,7 +44,7 @@ object HashRequestRules {
      * range folds into its own subtree root, so the proof layers that the range already
      * covers add nothing. Call it only for a request that [isWellFormed] accepts.
      */
-    fun proofHashCount(count: Int, proofLayers: Int): Int {
+    public fun proofHashCount(count: Int, proofLayers: Int): Int {
         val coveredLayers = Merkle.numLayers(Merkle.numLeafs(count)) - 1
         return if (coveredLayers < 0) proofLayers else maxOf(0, proofLayers - coveredLayers)
     }

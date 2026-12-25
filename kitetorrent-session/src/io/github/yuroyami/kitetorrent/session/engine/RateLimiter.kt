@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
  *
  * [scope] runs the ticker. When it is cancelled the limiter is closed, as with [close].
  */
-class RateLimiter(
+internal class RateLimiter(
     private val scope: CoroutineScope,
     private val updateIntervalMs: Long = 250,
     private val timeSource: TimeSource = TimeSource.Monotonic,
@@ -201,7 +201,7 @@ class RateLimiter(
  * channels the way libtorrent stacks `bandwidth_channel`s (global → torrent) in a
  * peer's request. Limits of 0 = unlimited.
  */
-class TorrentBandwidth {
+internal class TorrentBandwidth {
     val upload = BandwidthChannel()
     val download = BandwidthChannel()
 

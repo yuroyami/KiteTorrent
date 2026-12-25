@@ -43,7 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @property timeSource measures the age of cached connection ids.
  * @property allow decides whether a tracker's address, as 4 or 16 bytes, may be contacted. Null allows any.
  */
-class UdpTracker(
+internal class UdpTracker(
     private val udp: DatagramTransport,
     private val random: SecureRandom = SystemRandom,
     private val maxAttempts: Int = 4,

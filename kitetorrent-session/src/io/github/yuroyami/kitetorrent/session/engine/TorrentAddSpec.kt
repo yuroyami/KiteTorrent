@@ -33,7 +33,7 @@ import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
  *   directory of the storage. The storage only looks for the files there, it does not move them.
  * @property ifPresent what to do if the engine has this torrent already.
  */
-data class TorrentAddSpec(
+public data class TorrentAddSpec(
     val torrent: TorrentInfo,
     val storage: (TorrentInfo) -> DiskIo,
     val resume: ResumeSnapshot? = null,
@@ -74,7 +74,7 @@ data class TorrentAddSpec(
 }
 
 /** What to do with a torrent that the engine has already. */
-enum class IfPresent {
+public enum class IfPresent {
     /** Throw. */
     FAIL,
 
@@ -88,7 +88,7 @@ enum class IfPresent {
  *
  * @property features what it is, by the names in the file.
  */
-class UnsupportedResumeException(val features: List<String>) :
+public class UnsupportedResumeException(public val features: List<String>) :
     IllegalArgumentException("the resume data asks for what is not supported: ${features.joinToString()}")
 
 /** Throws an [IllegalArgumentException] unless a session of [torrent] can go on from [snapshot]. */

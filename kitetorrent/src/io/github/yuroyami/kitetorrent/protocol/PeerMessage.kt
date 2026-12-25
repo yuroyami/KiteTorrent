@@ -42,52 +42,52 @@ import io.github.yuroyami.kitetorrent.torrent.Merkle
  * A message is on its way from or to the wire, so its arrays are not copied: whoever makes it does not
  * change them any more, and neither does whoever gets it.
  */
-sealed class PeerMessage {
+public sealed class PeerMessage {
 
     /** The full on-the-wire frame: 4-byte big-endian length prefix + id + payload. */
-    abstract fun encode(): ByteArray
+    public abstract fun encode(): ByteArray
 
     /**
      * The numeric message id, or -1 for [KeepAlive] (which has no id byte on the wire).
      * Matches `bt_peer_connection::message_type`.
      */
-    abstract val id: Int
+    public abstract val id: Int
 
     /** True for the messages that BEP 6 adds. A peer may only send them once both sides set the fast bit. */
-    val isFastExtension: Boolean get() = id in MessageId.SUGGEST..MessageId.ALLOWED_FAST
+    public val isFastExtension: Boolean get() = id in MessageId.SUGGEST..MessageId.ALLOWED_FAST
 
     /** Keep-alive: four zero bytes, length 0, no id, no payload. */
-    object KeepAlive : PeerMessage() {
+    public object KeepAlive : PeerMessage() {
         override val id: Int get() = -1
         override fun encode(): ByteArray = byteArrayOf(0, 0, 0, 0)
     }
 
     /** `choke` (id 0): sender will not honour the receiver's requests. */
-    object Choke : PeerMessage() {
+    public object Choke : PeerMessage() {
         override val id: Int get() = MessageId.CHOKE
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `unchoke` (id 1): sender will now honour the receiver's requests. */
-    object Unchoke : PeerMessage() {
+    public object Unchoke : PeerMessage() {
         override val id: Int get() = MessageId.UNCHOKE
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `interested` (id 2): sender wants to request pieces. */
-    object Interested : PeerMessage() {
+    public object Interested : PeerMessage() {
         override val id: Int get() = MessageId.INTERESTED
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `not_interested` (id 3): sender no longer wants to request pieces. */
-    object NotInterested : PeerMessage() {
+    public object NotInterested : PeerMessage() {
         override val id: Int get() = MessageId.NOT_INTERESTED
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `have` (id 4): the sender now has piece [piece]. */
-    data class Have(val piece: Int) : PeerMessage() {
+    public data class Have(val piece: Int) : PeerMessage() {
         override val id: Int get() = MessageId.HAVE
         override fun encode(): ByteArray = encodeInts(id, piece)
     }
@@ -96,7 +96,7 @@ sealed class PeerMessage {
      * `bitfield` (id 5): the complete set of pieces the sender has. The payload is
      * the bitfield's raw bytes (MSB-first, exactly `Bitfield.data()`).
      */
-    data class Bitfield(val bitfield: io.github.yuroyami.kitetorrent.Bitfield) : PeerMessage() {
+    public data class Bitfield(val bitfield: io.github.yuroyami.kitetorrent.Bitfield) : PeerMessage() {
         override val id: Int get() = MessageId.BITFIELD
         override fun encode(): ByteArray {
             val payload = bitfield.data()
@@ -109,7 +109,7 @@ sealed class PeerMessage {
     }
 
     /** `request` (id 6): ask for [length] bytes at [begin] within [piece]. */
-    data class Request(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
+    public data class Request(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
         override val id: Int get() = MessageId.REQUEST
         override fun encode(): ByteArray = encodeInts(id, piece, begin, length)
     }
@@ -118,7 +118,7 @@ sealed class PeerMessage {
      * `piece` (id 7): a block of data, [block] bytes at [begin] within [piece].
      * On the wire: `[len][7][int32 piece][int32 begin][raw block]`, len = `block.size + 9`.
      */
-    data class Piece(val piece: Int, val begin: Int, val block: ByteArray) : PeerMessage() {
+    public data class Piece(val piece: Int, val begin: Int, val block: ByteArray) : PeerMessage() {
         override val id: Int get() = MessageId.PIECE
         override fun encode(): ByteArray {
             val b = ByteArrayBuilder(13 + block.size)
@@ -149,7 +149,7 @@ sealed class PeerMessage {
     }
 
     /** `cancel` (id 8): cancel a previously sent [Request]. Same body as request. */
-    data class Cancel(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
+    public data class Cancel(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
         override val id: Int get() = MessageId.CANCEL
         override fun encode(): ByteArray = encodeInts(id, piece, begin, length)
     }
@@ -158,7 +158,7 @@ sealed class PeerMessage {
      * `port` (id 9, BEP-5): the sender's DHT UDP [port]. On the wire the port is a
      * 16-bit big-endian value (`write_dht_port` emits `{0,0,0,3, 9, hi, lo}`).
      */
-    data class Port(val port: Int) : PeerMessage() {
+    public data class Port(val port: Int) : PeerMessage() {
         init {
             require(port in 0..0xffff) { "port $port does not fit in 16 bits" }
         }
@@ -174,31 +174,31 @@ sealed class PeerMessage {
     }
 
     /** `suggest` (id 13, BEP-6): a hint that the receiver may want [piece]. */
-    data class Suggest(val piece: Int) : PeerMessage() {
+    public data class Suggest(val piece: Int) : PeerMessage() {
         override val id: Int get() = MessageId.SUGGEST
         override fun encode(): ByteArray = encodeInts(id, piece)
     }
 
     /** `have_all` (id 14, BEP-6): the sender has every piece (a seed). */
-    object HaveAll : PeerMessage() {
+    public object HaveAll : PeerMessage() {
         override val id: Int get() = MessageId.HAVE_ALL
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `have_none` (id 15, BEP-6): the sender has no pieces. */
-    object HaveNone : PeerMessage() {
+    public object HaveNone : PeerMessage() {
         override val id: Int get() = MessageId.HAVE_NONE
         override fun encode(): ByteArray = encodeEmpty(id)
     }
 
     /** `reject_request` (id 16, BEP-6): refuse a [Request]. Same body as request. */
-    data class RejectRequest(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
+    public data class RejectRequest(val piece: Int, val begin: Int, val length: Int) : PeerMessage() {
         override val id: Int get() = MessageId.REJECT_REQUEST
         override fun encode(): ByteArray = encodeInts(id, piece, begin, length)
     }
 
     /** `allowed_fast` (id 17, BEP-6): the receiver may request [piece] even while choked. */
-    data class AllowedFast(val piece: Int) : PeerMessage() {
+    public data class AllowedFast(val piece: Int) : PeerMessage() {
         override val id: Int get() = MessageId.ALLOWED_FAST
         override fun encode(): ByteArray = encodeInts(id, piece)
     }
@@ -209,7 +209,7 @@ sealed class PeerMessage {
      * opaque (usually bencoded) [payload]. On the wire:
      * `[len][20][uint8 extId][payload]`, len = `payload.size + 2`.
      */
-    data class Extended(val extId: Int, val payload: ByteArray) : PeerMessage() {
+    public data class Extended(val extId: Int, val payload: ByteArray) : PeerMessage() {
         init {
             require(extId in 0..0xff) { "extended message id $extId does not fit in one byte" }
         }
@@ -244,7 +244,7 @@ sealed class PeerMessage {
      * `file`/`base`/`index`/`count`/`proof_layers`; the file is identified on the wire
      * by its `pieces_root`, and `count` is named [length] here).
      */
-    data class HashRequest(
+    public data class HashRequest(
         val piecesRoot: ByteArray,
         val baseLayer: Int,
         val index: Int,
@@ -285,7 +285,7 @@ sealed class PeerMessage {
      * [HashRequest] followed by N concatenated 32-byte [hashes]. On the wire:
      * `[len=49+32*N][22][header][hash...]`. Mirrors `write_hashes` / `on_hashes`.
      */
-    data class Hashes(
+    public data class Hashes(
         val piecesRoot: ByteArray,
         val baseLayer: Int,
         val index: Int,
@@ -332,7 +332,7 @@ sealed class PeerMessage {
      * 48-byte header as [HashRequest], with no trailing hashes. On the wire:
      * `[len=49][23][header]`. Mirrors `write_hash_reject` / `on_hash_reject`.
      */
-    data class HashReject(
+    public data class HashReject(
         val piecesRoot: ByteArray,
         val baseLayer: Int,
         val index: Int,
@@ -372,7 +372,7 @@ sealed class PeerMessage {
      * route this to a peer-plugin or drop the connection; we surface it so the caller
      * can decide. [id] is the raw id byte, [payload] is everything after it.
      */
-    data class Unknown(override val id: Int, val payload: ByteArray) : PeerMessage() {
+    public data class Unknown(override val id: Int, val payload: ByteArray) : PeerMessage() {
         override fun encode(): ByteArray {
             val b = ByteArrayBuilder(5 + payload.size)
             ByteIo.writeUInt32BE(b, (1 + payload.size).toLong())
@@ -392,13 +392,13 @@ sealed class PeerMessage {
         override fun toString(): String = "Unknown(id=$id, payload.size=${payload.size})"
     }
 
-    companion object {
+    public companion object {
         /**
          * The largest message body [tryReadMessage] accepts unless told otherwise. A block
          * needs 16 KiB and the largest hash reply 256 KiB, and 1 MiB of bitfield covers
          * eight million pieces, so no honest peer comes near it.
          */
-        const val DEFAULT_MAX_MESSAGE_LENGTH: Int = 1 shl 20
+        public const val DEFAULT_MAX_MESSAGE_LENGTH: Int = 1 shl 20
 
         private fun requireUnsigned(value: Int) =
             require(value >= 0) { "a peer message cannot carry the negative value $value" }
@@ -474,7 +474,7 @@ sealed class PeerMessage {
          * disconnects such a peer, because nothing after it can be trusted either.
          */
         @Throws(MalformedMessageException::class)
-        fun decode(frame: ByteArray): PeerMessage {
+        public fun decode(frame: ByteArray): PeerMessage {
             if (frame.isEmpty()) return KeepAlive
             val id = frame[0].toInt() and 0xff
             return when (id) {
@@ -612,7 +612,7 @@ sealed class PeerMessage {
          * @throws IllegalArgumentException if [offset] is outside [buffer].
          */
         @Throws(PeerWireException::class)
-        fun tryReadMessage(
+        public fun tryReadMessage(
             buffer: ByteArray,
             offset: Int = 0,
             maxMessageLength: Int = DEFAULT_MAX_MESSAGE_LENGTH,
@@ -637,20 +637,20 @@ sealed class PeerMessage {
  * A peer broke the wire protocol. Its stream cannot be trusted any more, so the only
  * answer is to close the connection.
  */
-open class PeerWireException(message: String) : KiteTorrentException(message)
+public open class PeerWireException(message: String) : KiteTorrentException(message)
 
 /** A peer announced a message longer than the receiver accepts. */
-class BadFrameLengthException(
+public class BadFrameLengthException(
     /** The announced body length, 0 to 2^32-1. */
-    val declaredLength: Long,
+    public val declaredLength: Long,
     /** The limit it exceeds. */
-    val maxLength: Int,
+    public val maxLength: Int,
 ) : PeerWireException("peer announced a message of $declaredLength bytes, the limit is $maxLength")
 
 /** A message with a known id whose body does not have the shape that id requires. */
-class MalformedMessageException(
+public class MalformedMessageException(
     /** The id byte of the message. */
-    val messageId: Int,
+    public val messageId: Int,
     reason: String,
 ) : PeerWireException("malformed peer message $messageId: $reason")
 
@@ -658,34 +658,34 @@ class MalformedMessageException(
  * The numeric BitTorrent peer-message ids. This is a faithful copy of the
  * `bt_peer_connection::message_type` enum (include/libtorrent/bt_peer_connection.hpp).
  */
-object MessageId {
-    const val CHOKE: Int = 0
-    const val UNCHOKE: Int = 1
-    const val INTERESTED: Int = 2
-    const val NOT_INTERESTED: Int = 3
-    const val HAVE: Int = 4
-    const val BITFIELD: Int = 5
-    const val REQUEST: Int = 6
-    const val PIECE: Int = 7
-    const val CANCEL: Int = 8
+public object MessageId {
+    public const val CHOKE: Int = 0
+    public const val UNCHOKE: Int = 1
+    public const val INTERESTED: Int = 2
+    public const val NOT_INTERESTED: Int = 3
+    public const val HAVE: Int = 4
+    public const val BITFIELD: Int = 5
+    public const val REQUEST: Int = 6
+    public const val PIECE: Int = 7
+    public const val CANCEL: Int = 8
 
     /** DHT extension (BEP-5). */
-    const val DHT_PORT: Int = 9
+    public const val DHT_PORT: Int = 9
 
     // Fast extension (BEP-6).
-    const val SUGGEST: Int = 13
-    const val HAVE_ALL: Int = 14
-    const val HAVE_NONE: Int = 15
-    const val REJECT_REQUEST: Int = 16
-    const val ALLOWED_FAST: Int = 17
+    public const val SUGGEST: Int = 13
+    public const val HAVE_ALL: Int = 14
+    public const val HAVE_NONE: Int = 15
+    public const val REJECT_REQUEST: Int = 16
+    public const val ALLOWED_FAST: Int = 17
 
     /** Extension protocol (BEP-10). */
-    const val EXTENDED: Int = 20
+    public const val EXTENDED: Int = 20
 
     // BitTorrent v2 hash messages (BEP-52). See HashRequestRules for their limits.
-    const val HASH_REQUEST: Int = 21
-    const val HASHES: Int = 22
-    const val HASH_REJECT: Int = 23
+    public const val HASH_REQUEST: Int = 21
+    public const val HASHES: Int = 22
+    public const val HASH_REJECT: Int = 23
 }
 
 /**

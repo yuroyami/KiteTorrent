@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.extensions
 
 import io.github.yuroyami.kitetorrent.Digest
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
@@ -49,22 +50,22 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  * C++ peer plugin adds lives elsewhere. [MetadataTransfer] is the small
  * reassembly + verification helper.
  */
-object UtMetadata {
+public object UtMetadata {
 
     /** Size of one metadata piece, 16 KiB, written as `16 * 1024` in libtorrent. */
-    const val PIECE_SIZE: Int = 16 * 1024
+    public const val PIECE_SIZE: Int = 16 * 1024
 
     /**
      * The largest metadata blob accepted by default: 8 MiB, about 400,000 v1 pieces.
      * The size arrives from a peer before any of it can be checked.
      */
-    const val MAX_METADATA_SIZE: Int = 8 * 1024 * 1024
+    public const val MAX_METADATA_SIZE: Int = 8 * 1024 * 1024
 
     /**
      * The `msg_type` field, the port of the anonymous `enum class msg_t : uint8_t`
      * in `ut_metadata.cpp`. The integer values are part of the wire format.
      */
-    enum class Type(val value: Int) {
+    public enum class Type(public val value: Int) {
         /** `msg_type` 0: ask a peer for a metadata piece. */
         REQUEST(0),
 
@@ -77,9 +78,9 @@ object UtMetadata {
          */
         REJECT(2);
 
-        companion object {
+        public companion object {
             /** The [Type] for wire value [v], or `null` if it is not one of 0/1/2. */
-            fun fromValue(v: Int): Type? = when (v) {
+            public fun fromValue(v: Int): Type? = when (v) {
                 0 -> REQUEST
                 1 -> DATA
                 2 -> REJECT
@@ -99,7 +100,7 @@ object UtMetadata {
      * @property data for a [Type.DATA] message, the raw piece bytes that followed
      *   the bencode dict; an empty array otherwise.
      */
-    data class Message(
+    public data class Message(
         val type: Type,
         val piece: Int,
         val totalSize: Long = 0L,
@@ -130,7 +131,7 @@ object UtMetadata {
         override fun toString(): String =
             "UtMetadata.Message(type=$type, piece=$piece, totalSize=$totalSize, data.size=${data.size})"
 
-        companion object {
+        public companion object {
             private val EMPTY = ByteArray(0)
         }
     }
@@ -145,7 +146,7 @@ object UtMetadata {
      * BEP-9 request format, so it is omitted here. Use [encode] if you need to
      * reproduce that exactly.
      */
-    fun encodeRequest(piece: Int): ByteArray = encode(Type.REQUEST, piece)
+    public fun encodeRequest(piece: Int): ByteArray = encode(Type.REQUEST, piece)
 
     /**
      * Encode a `data` message: the bencode dict
@@ -159,14 +160,14 @@ object UtMetadata {
      * @param totalSize the total length of the whole metadata blob.
      * @param pieceData the raw bytes of this piece (≤ [PIECE_SIZE]).
      */
-    fun encodeData(piece: Int, totalSize: Long, pieceData: ByteArray): ByteArray =
+    public fun encodeData(piece: Int, totalSize: Long, pieceData: ByteArray): ByteArray =
         encode(Type.DATA, piece, totalSize, pieceData)
 
     /**
      * Encode a `reject` (`dont_have`) message:
      * `d8:msg_typei2e5:piecei<n>ee`.
      */
-    fun encodeReject(piece: Int): ByteArray = encode(Type.REJECT, piece)
+    public fun encodeReject(piece: Int): ByteArray = encode(Type.REJECT, piece)
 
     /**
      * General encoder. Builds the `{msg_type, piece [, total_size]}` dict and, for
@@ -176,7 +177,7 @@ object UtMetadata {
      * [Type.DATA], to match libtorrent and BEP-9). [pieceData] is appended only for
      * [Type.DATA]; it is ignored for request/reject.
      */
-    fun encode(
+    public fun encode(
         type: Type,
         piece: Int,
         totalSize: Long = 0L,
@@ -220,7 +221,7 @@ object UtMetadata {
      *   index that is negative or does not fit an `Int`, or a data message whose total
      *   size exceeds [maxMetadataSize] or that carries more than one piece of data.
      */
-    fun parse(payload: ByteArray, maxMetadataSize: Int = MAX_METADATA_SIZE): Message? {
+    public fun parse(payload: ByteArray, maxMetadataSize: Int = MAX_METADATA_SIZE): Message? {
         val root: BdecodeNode = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (root.type != BdecodeNode.Type.DICT) return null
 
@@ -250,14 +251,14 @@ object UtMetadata {
     }
 
     /** Number of 16 KiB pieces needed to carry a metadata blob of [totalSize] bytes. */
-    fun pieceCount(totalSize: Int): Int =
+    public fun pieceCount(totalSize: Int): Int =
         if (totalSize <= 0) 0 else (totalSize - 1) / PIECE_SIZE + 1
 
     /**
      * The length of metadata piece [piece] for a blob of [totalSize] bytes. Throws
      * [IllegalArgumentException] if the blob has no such piece.
      */
-    fun pieceLength(piece: Int, totalSize: Int): Int {
+    public fun pieceLength(piece: Int, totalSize: Int): Int {
         require(piece in 0 until pieceCount(totalSize)) { "no metadata piece $piece in $totalSize bytes" }
         // cannot overflow: the piece starts inside totalSize
         return minOf(totalSize - piece * PIECE_SIZE, PIECE_SIZE)
@@ -288,7 +289,8 @@ object UtMetadata {
  * @param maxSize the largest [totalSize] to accept. The buffer is allocated up front and
  *   the size usually comes from a peer, so raise it only for a torrent you expect to be larger.
  */
-class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADATA_SIZE) {
+@InternalKiteTorrentApi
+public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADATA_SIZE) {
 
     init {
         require(totalSize in 1..maxSize) { "metadata totalSize must be in 1..$maxSize, was $totalSize" }
@@ -297,19 +299,19 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
     private val buffer = ByteArray(totalSize)
 
     /** The number of 16 KiB pieces this metadata spans. */
-    val pieceCount: Int = UtMetadata.pieceCount(totalSize)
+    public val pieceCount: Int = UtMetadata.pieceCount(totalSize)
 
     private val have = BooleanArray(pieceCount)
     private var haveCount = 0
 
     /** True once every piece has been received. */
-    val isComplete: Boolean get() = haveCount == pieceCount
+    public val isComplete: Boolean get() = haveCount == pieceCount
 
     /** True if piece [piece] has already been stored. */
-    fun hasPiece(piece: Int): Boolean = piece in 0 until pieceCount && have[piece]
+    public fun hasPiece(piece: Int): Boolean = piece in 0 until pieceCount && have[piece]
 
     /** The list of piece indices still missing. Use it to drive [UtMetadata.encodeRequest]. */
-    fun missingPieces(): List<Int> {
+    public fun missingPieces(): List<Int> {
         val out = ArrayList<Int>()
         for (i in 0 until pieceCount) if (!have[i]) out.add(i)
         return out
@@ -330,7 +332,7 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
      * @return `true` if the piece was accepted (or already present); `false` if it
      *   was out of range or the wrong size for its position.
      */
-    fun addPiece(piece: Int, data: ByteArray): Boolean {
+    public fun addPiece(piece: Int, data: ByteArray): Boolean {
         if (piece < 0 || piece >= pieceCount) return false
         val offset = piece * UtMetadata.PIECE_SIZE
         val expected = UtMetadata.pieceLength(piece, totalSize)
@@ -348,7 +350,7 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
      * Convenience: accept a parsed [UtMetadata.Message]. Only [UtMetadata.Type.DATA]
      * messages contribute; anything else returns `false`.
      */
-    fun addMessage(msg: UtMetadata.Message): Boolean =
+    public fun addMessage(msg: UtMetadata.Message): Boolean =
         if (msg.type == UtMetadata.Type.DATA) addPiece(msg.piece, msg.data) else false
 
     /**
@@ -356,14 +358,14 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
      * it still returns the (partially-filled) buffer so callers can hash-check
      * incrementally if they wish.
      */
-    fun assembled(): ByteArray = buffer.copyOf()
+    public fun assembled(): ByteArray = buffer.copyOf()
 
     /**
      * Verify the assembled metadata against an expected **v1** (SHA-1) info-hash, that
      * is `hasher(info).final() == info_hashes().v1`. Returns `false` if not yet
      * [isComplete].
      */
-    fun verifySha1(expected: Sha1Hash): Boolean {
+    public fun verifySha1(expected: Sha1Hash): Boolean {
         if (!isComplete) return false
         return Hasher.hash(buffer) == expected
     }
@@ -373,13 +375,13 @@ class MetadataTransfer(val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADAT
      * is `hasher256(info).final() == info_hashes().v2`. Returns `false` if not yet
      * [isComplete].
      */
-    fun verifySha256(expected: Sha256Hash): Boolean {
+    public fun verifySha256(expected: Sha256Hash): Boolean {
         if (!isComplete) return false
         return Hasher256.hash(buffer) == expected
     }
 
     /** Verify against an info-hash, which is a [Sha1Hash] or a [Sha256Hash]. */
-    fun verify(expected: Digest): Boolean = when (expected) {
+    public fun verify(expected: Digest): Boolean = when (expected) {
         is Sha1Hash -> verifySha1(expected)
         is Sha256Hash -> verifySha256(expected)
         is PeerId -> false

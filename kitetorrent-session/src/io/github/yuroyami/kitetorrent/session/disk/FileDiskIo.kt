@@ -39,7 +39,7 @@ import kotlinx.io.files.SystemFileSystem
  * The locks are taken in this order: [exclusive], [leases], [partLock], and in the end those of the
  * [FilePool]. The pool is not used while holding [partLock], except by who has all [leases].
  */
-class FileDiskIo internal constructor(
+public class FileDiskIo internal constructor(
     private val storage: FileStorage,
     basePath: String,
     private val dispatcher: CoroutineDispatcher,
@@ -53,7 +53,7 @@ class FileDiskIo internal constructor(
      * @param storageMode sparse files, or all of their space reserved with the first write.
      * @param maxOpenFiles how many files may be open at once. Every torrent has its own.
      */
-    constructor(
+    public constructor(
         storage: FileStorage,
         basePath: String,
         dispatcher: CoroutineDispatcher = blockingCalls,
@@ -473,9 +473,9 @@ class FileDiskIo internal constructor(
     }
 
 
-    companion object {
+    public companion object {
         /** The `file_pool_size` of libtorrent. */
-        const val DEFAULT_MAX_OPEN_FILES = 40
+        internal const val DEFAULT_MAX_OPEN_FILES = 40
 
         /** A multiple of the block size, so that no block is split. */
         private const val HASH_BUFFER_SIZE = 256 * 1024
@@ -511,6 +511,6 @@ internal class PieceHasher(storage: FileStorage, piece: Int) {
     fun result() = PieceHashes(v1?.final(), leaves)
 
     private companion object {
-        const val BLOCK_SIZE = 16 * 1024
+        internal const val BLOCK_SIZE = 16 * 1024
     }
 }

@@ -53,7 +53,8 @@ import kotlinx.coroutines.launch
  *   for many of them.
  * @property badDatagrams what arrived and could not be handled.
  */
-data class DhtStats(
+@ConsistentCopyVisibility
+public data class DhtStats internal constructor(
     val nodes: Int,
     val pendingQueries: Int,
     val answered: Long,
@@ -85,7 +86,7 @@ data class DhtStats(
  * @param timeSource measures how long ago things happened, for expiry and rate windows. Nothing
  *   here needs the time of day.
  */
-class DhtNode(
+internal class DhtNode(
     private val socket: DatagramTransport,
     nodeId: Sha1Hash,
     scope: CoroutineScope,

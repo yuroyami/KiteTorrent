@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.ASocket
@@ -37,13 +38,14 @@ import kotlinx.io.readByteArray
  * Waiting for sockets blocks a thread for up to half a second at a time, so that happens on the
  * dispatcher for blocking calls. The one in [context] may well be the main thread of an app.
  */
-class NetworkRuntime(context: CoroutineContext) {
-    val selector = SelectorManager(context + blockingCalls)
+@InternalKiteTorrentApi
+public class NetworkRuntime(context: CoroutineContext) {
+    public val selector: SelectorManager = SelectorManager(context + blockingCalls)
 
     private val open = MutableStateFlow(0)
 
     /** How many sockets there are that this has opened and nobody has closed yet. */
-    val openSockets: Int get() = open.value
+    public val openSockets: Int get() = open.value
 
     internal fun <S : ASocket> counted(socket: S): S {
         open.update { it + 1 }
@@ -53,33 +55,33 @@ class NetworkRuntime(context: CoroutineContext) {
 
     /** When set, outbound connections are tunnelled through this proxy, as [proxyFor] decides. */
     @Volatile
-    var proxy: ProxyConfig? = null
+    public var proxy: ProxyConfig? = null
 
     /**
      * Refuse anything that cannot go through [proxy], and everything when there is none. This is
      * what anonymous mode turns on. Without it, traffic that has no proxy setting goes direct.
      */
     @Volatile
-    var requireProxy: Boolean = false
+    public var requireProxy: Boolean = false
 
     /** Send peer and DHT traffic through [proxy]. */
     @Volatile
-    var proxyPeers: Boolean = true
+    public var proxyPeers: Boolean = true
 
     /** Send tracker and web seed traffic through [proxy]. */
     @Volatile
-    var proxyTrackers: Boolean = true
+    public var proxyTrackers: Boolean = true
 
     /** Let the proxy look names up. Otherwise they are looked up here first. */
     @Volatile
-    var proxyHostnames: Boolean = true
+    public var proxyHostnames: Boolean = true
 
     /**
      * The proxy [traffic] has to go through, or null when it goes direct.
      *
      * @throws OutboundBlockedException when it may do neither.
      */
-    fun proxyFor(traffic: Traffic): ProxyConfig? {
+    public fun proxyFor(traffic: Traffic): ProxyConfig? {
         val throughProxy = when (traffic) {
             Traffic.PROXY -> return null
             Traffic.GATEWAY -> {
@@ -94,7 +96,7 @@ class NetworkRuntime(context: CoroutineContext) {
         return current.takeIf { throughProxy || requireProxy }
     }
 
-    fun close() = selector.close()
+    public fun close(): Unit = selector.close()
 }
 
 /**
@@ -103,12 +105,13 @@ class NetworkRuntime(context: CoroutineContext) {
  * bytes, and write a frame. Replaces the bespoke async read/write buffers in
  * libtorrent's peer_connection.
  */
-class TcpConnection(private val socket: Socket) {
+@InternalKiteTorrentApi
+public class TcpConnection(private val socket: Socket) {
     private val readCh = socket.openReadChannel()
     private val writeCh = socket.openWriteChannel(autoFlush = false)
 
     /** `host:port`, with an IPv6 host in brackets. */
-    val remoteAddress: String = when (val address = socket.remoteAddress) {
+    public val remoteAddress: String = when (val address = socket.remoteAddress) {
         is InetSocketAddress -> {
             // Built by hand, because the text form of a socket address differs between platforms.
             val host = address.resolveAddress()?.let(::addressLiteral) ?: address.hostname
@@ -122,22 +125,22 @@ class TcpConnection(private val socket: Socket) {
         get() = (socket.localAddress as? InetSocketAddress)?.resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
     /** Suspends until exactly [n] bytes have been read, then returns them. */
-    suspend fun readExactly(n: Int): ByteArray {
+    public suspend fun readExactly(n: Int): ByteArray {
         val buf = ByteArray(n)
         readCh.readFully(buf, 0, n)
         return buf
     }
 
     /** Read whatever is there into [into], waiting for at least one byte. Returns -1 at the end. */
-    suspend fun readSome(into: ByteArray): Int = readCh.readAvailable(into, 0, into.size)
+    public suspend fun readSome(into: ByteArray): Int = readCh.readAvailable(into, 0, into.size)
 
     /** Write [bytes] and flush. */
-    suspend fun write(bytes: ByteArray) {
+    public suspend fun write(bytes: ByteArray) {
         writeCh.writeFully(bytes, 0, bytes.size)
         writeCh.flush()
     }
 
-    fun close() {
+    public fun close() {
         socket.close()
     }
 }
@@ -155,7 +158,8 @@ class TcpConnection(private val socket: Socket) {
  *
  * @throws OutboundBlockedException if the proxy settings or [allow] forbid it.
  */
-suspend fun NetworkRuntime.connectTcp(
+@InternalKiteTorrentApi
+public suspend fun NetworkRuntime.connectTcp(
     host: String,
     port: Int,
     connectTimeoutMs: Long = 0L,
@@ -209,17 +213,18 @@ suspend fun NetworkRuntime.connectTcp(
  * `listen_socket_t`). Used by the engine to receive connections and by tests to
  * stand up a loopback seeder.
  */
-class TcpServer internal constructor(private val serverSocket: ServerSocket, private val network: NetworkRuntime) {
+@InternalKiteTorrentApi
+public class TcpServer internal constructor(private val serverSocket: ServerSocket, private val network: NetworkRuntime) {
     /** The actually-bound port (useful when binding to port 0 for an ephemeral port). */
-    val localPort: Int = (serverSocket.localAddress as InetSocketAddress).port
+    public val localPort: Int = (serverSocket.localAddress as InetSocketAddress).port
 
     /** The address it is bound to. */
     internal val localHost: String? = (serverSocket.localAddress as InetSocketAddress).resolveAddress()?.let { canonicalAddress(addressLiteral(it)) }
 
     /** Suspend until a peer connects, then return the connection. */
-    suspend fun accept(): TcpConnection = TcpConnection(network.counted(serverSocket.accept()))
+    public suspend fun accept(): TcpConnection = TcpConnection(network.counted(serverSocket.accept()))
 
-    fun close() = serverSocket.close()
+    public fun close(): Unit = serverSocket.close()
 }
 
 /**
@@ -256,7 +261,8 @@ private const val CLOSE_TIMEOUT_MS = 2_000L
 private const val MAX_CLOSE_PAUSE_MS = 128L
 
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
-suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
+@InternalKiteTorrentApi
+public suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
     TcpServer(counted(aSocket(selector).tcp().bind(InetSocketAddress(host, port))), this)
 
 /**
@@ -265,15 +271,16 @@ suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServ
  * `UtpSocketManager`) hands out *virtual* transports over one shared socket, the way
  * libtorrent's `session_impl` routes one listen socket to uTP, DHT and trackers.
  */
-interface DatagramTransport {
+@InternalKiteTorrentApi
+public interface DatagramTransport {
     /** The actually-bound local port (useful when bound to port 0). */
-    val localPort: Int
+    public val localPort: Int
 
     /** Send [data] to [host]:[port]. */
-    suspend fun send(data: ByteArray, host: String, port: Int)
+    public suspend fun send(data: ByteArray, host: String, port: Int)
 
     /** Suspend until a datagram arrives; return its bytes and sender host/port. */
-    suspend fun receive(): UdpPacket
+    public suspend fun receive(): UdpPacket
 
     /**
      * The address [host] stands for, as a literal, so that a reply can be matched to the host
@@ -282,9 +289,9 @@ interface DatagramTransport {
      *
      * @throws IOException if the name does not resolve.
      */
-    suspend fun resolve(host: String): String? = canonicalAddress(host)
+    public suspend fun resolve(host: String): String? = canonicalAddress(host)
 
-    fun close()
+    public fun close()
 }
 
 /**
@@ -294,7 +301,8 @@ interface DatagramTransport {
  * outbound datagrams are wrapped and sent to the relay, inbound ones are unwrapped, and callers
  * keep seeing the true origin. Its users never notice, so the proxy can be changed under them.
  */
-class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
+@InternalKiteTorrentApi
+public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
 
     private sealed interface Route {
         data object Direct : Route
@@ -381,14 +389,16 @@ class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
 }
 
 /** A received datagram: payload [data] and the sender's [host]:[port]. The host is an address, not a name. */
-class UdpPacket(val data: ByteArray, val host: String, val port: Int)
+@InternalKiteTorrentApi
+public class UdpPacket(public val data: ByteArray, public val host: String, public val port: Int)
 
 /**
  * Bind a UDP socket on [host]:[port] (port 0 = any free port). [host] defaults to the IPv4 wildcard
  * `0.0.0.0`; pass `"::"` to bind the IPv6 (dual-stack on most OSes) wildcard, the way libtorrent's
  * `udp_socket::bind` honours the listen interface's address family.
  */
-suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
+@InternalKiteTorrentApi
+public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
     UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(host, port))))
 
 /**
@@ -397,7 +407,7 @@ suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): Udp
  * @throws OutboundBlockedException if the proxy cannot carry UDP.
  * @throws ProxyException if the proxy refuses the relay.
  */
-suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String = "0.0.0.0"): UdpSocket {
+internal suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String = "0.0.0.0"): UdpSocket {
     val proxy = proxyFor(traffic)
     val socket = bindUdp(port, host)
     try {

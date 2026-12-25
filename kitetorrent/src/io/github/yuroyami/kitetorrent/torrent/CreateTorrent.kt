@@ -54,9 +54,9 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  *   power of two from 16 KiB, and the [storage] must be [aligned][FileStorage.isAlignedForV2]. A v1
  *   torrent can have any piece length up to [FileStorage.MAX_PIECE_LENGTH], also an odd one.
  */
-class CreateTorrent(
+public class CreateTorrent(
     private val storage: FileStorage,
-    val format: TorrentFormat,
+    public val format: TorrentFormat,
 ) {
     init {
         require(storage.totalSize > 0) { "the total size of the file storage is 0 bytes" }
@@ -97,7 +97,7 @@ class CreateTorrent(
      * time, but core code has no clock, so omission is the honest default. Set it
      * explicitly via [creationDate] / [setCreationDate].
      */
-    var creationDate: Long? = null
+    public var creationDate: Long? = null
 
     // ---- piece hashes (step 3, supplied by the caller) ----------------------
 
@@ -111,30 +111,30 @@ class CreateTorrent(
     private var fileRoots: Array<Sha256Hash>? = null
 
     /** The files and piece geometry used to build the torrent. */
-    fun files(): FileStorage = storage
+    public fun files(): FileStorage = storage
 
     /** Number of pieces in the associated [FileStorage]. */
-    fun numPieces(): Int = storage.numPieces
+    public fun numPieces(): Int = storage.numPieces
 
     /** Piece size of all pieces but the last. Forwards to the [FileStorage]. */
-    fun pieceLength(): Int = storage.pieceLength
+    public fun pieceLength(): Int = storage.pieceLength
 
     /** Size of piece [index]; the last piece is usually shorter. */
-    fun pieceSize(index: Int): Int = storage.pieceSize(index)
+    public fun pieceSize(index: Int): Int = storage.pieceSize(index)
 
     /** Total number of bytes across all files. */
-    fun totalSize(): Long = storage.totalSize
+    public fun totalSize(): Long = storage.totalSize
 
     // ---- property setters (mirroring create_torrent member functions) -------
 
     /** Sets the (optional) UTF-8 comment. Passing `null` clears it. */
-    fun setComment(str: String?): CreateTorrent { comment = str; return this }
+    public fun setComment(str: String?): CreateTorrent { comment = str; return this }
 
     /** Sets the (optional) UTF-8 creator string, e.g. the software name. */
-    fun setCreator(str: String?): CreateTorrent { createdBy = str; return this }
+    public fun setCreator(str: String?): CreateTorrent { createdBy = str; return this }
 
     /** Sets the "creation date" field (POSIX seconds); 0 or `null` omits it. */
-    fun setCreationDate(timestamp: Long?): CreateTorrent {
+    public fun setCreationDate(timestamp: Long?): CreateTorrent {
         creationDate = if (timestamp == 0L) null else timestamp
         return this
     }
@@ -143,17 +143,17 @@ class CreateTorrent(
      * Sets the private flag (BEP 27). Private torrents ask clients to use only the
      * tracker -- no DHT, no PEX, no other peer sources.
      */
-    fun setPrivate(p: Boolean): CreateTorrent { isPrivate = p; return this }
+    public fun setPrivate(p: Boolean): CreateTorrent { isPrivate = p; return this }
 
     /** Whether the private flag is set. */
-    fun priv(): Boolean = isPrivate
+    public fun priv(): Boolean = isPrivate
 
     /**
      * Adds a tracker. Duplicate URLs are ignored. The [tier] is the fallback
      * priority (all tier-0 trackers are tried first, then tier-1, ...); the URL list
      * is kept sorted by tier, matching `create_torrent::add_tracker`.
      */
-    fun addTracker(url: String, tier: Int = 0): CreateTorrent {
+    public fun addTracker(url: String, tier: Int = 0): CreateTorrent {
         if (url.isEmpty()) return this
         if (trackers.any { it.first == url }) return this
         trackers.add(url to tier)
@@ -163,25 +163,25 @@ class CreateTorrent(
     }
 
     /** Adds a BEP 19 web seed (`url-list`). */
-    fun addUrlSeed(url: String): CreateTorrent { urlSeeds.add(url); return this }
+    public fun addUrlSeed(url: String): CreateTorrent { urlSeeds.add(url); return this }
 
     /** Adds an HTTP seed (`httpseeds`). */
-    fun addHttpSeed(url: String): CreateTorrent { httpSeeds.add(url); return this }
+    public fun addHttpSeed(url: String): CreateTorrent { httpSeeds.add(url); return this }
 
     /** Adds a DHT bootstrap node as a host/port pair (`nodes`). */
-    fun addNode(host: String, port: Int): CreateTorrent { nodes.add(HostPort(host, port)); return this }
+    public fun addNode(host: String, port: Int): CreateTorrent { nodes.add(HostPort(host, port)); return this }
 
     /** Adds a BEP 38 "similar torrent" by info-hash. */
-    fun addSimilarTorrent(ih: Sha1Hash): CreateTorrent { similar.add(ih); return this }
+    public fun addSimilarTorrent(ih: Sha1Hash): CreateTorrent { similar.add(ih); return this }
 
     /** Adds a BEP 38 collection name. */
-    fun addCollection(c: String): CreateTorrent { collections.add(c); return this }
+    public fun addCollection(c: String): CreateTorrent { collections.add(c); return this }
 
     /**
      * Sets the X.509 root certificate (PEM) for an SSL torrent. The string is the
      * certificate content, not a path. The engine of KiteTorrent cannot share such a torrent.
      */
-    fun setRootCert(cert: String): CreateTorrent { rootCert = cert; return this }
+    public fun setRootCert(cert: String): CreateTorrent { rootCert = cert; return this }
 
     // ---- piece-hash setters (step 3) ----------------------------------------
 
@@ -191,7 +191,7 @@ class CreateTorrent(
      *
      * @throws IllegalStateException if the [format] has no v1 hashes.
      */
-    fun setHash(index: Int, h: Sha1Hash): CreateTorrent {
+    public fun setHash(index: Int, h: Sha1Hash): CreateTorrent {
         check(format.hasV1) { "setHash() called on a v2-only torrent" }
         require(index in 0 until storage.numPieces) {
             "piece index $index out of range [0,${storage.numPieces})"
@@ -213,7 +213,7 @@ class CreateTorrent(
      *
      * @throws IllegalStateException if the [format] has no v2 hashes.
      */
-    fun setHash2(file: Int, block: Int, h: Sha256Hash): CreateTorrent {
+    public fun setHash2(file: Int, block: Int, h: Sha256Hash): CreateTorrent {
         check(format.hasV2) { "setHash2() called on a v1-only torrent" }
         require(file in 0 until storage.numFiles) {
             "file index $file out of range [0,${storage.numFiles})"
@@ -238,7 +238,7 @@ class CreateTorrent(
      *
      * @throws IllegalStateException if the [format] has no v2 hashes.
      */
-    fun setFileV2Leaves(file: Int, leaves: List<Sha256Hash>): CreateTorrent {
+    public fun setFileV2Leaves(file: Int, leaves: List<Sha256Hash>): CreateTorrent {
         leaves.forEachIndexed { i, h -> setHash2(file, i, h) }
         return this
     }
@@ -246,7 +246,7 @@ class CreateTorrent(
     // ---- generation (step 4) -------------------------------------------------
 
     /** Bencodes [generate] into a fresh byte array (= `Bencode.encode(generate())`). */
-    fun generateBuffer(): ByteArray = Bencode.encode(generate())
+    public fun generateBuffer(): ByteArray = Bencode.encode(generate())
 
     /**
      * Builds the `.torrent` as a bencode [Entry] tree, ready for [Bencode.encode] or
@@ -254,7 +254,7 @@ class CreateTorrent(
      *
      * @throws IllegalStateException if a hash of the [format] is missing, or a v2 file-tree path conflict is found.
      */
-    fun generate(): Entry {
+    public fun generate(): Entry {
         val makeV1 = format.hasV1
         val makeV2 = format.hasV2
         check(!makeV1 || validateV1Hashes()) { "not every piece has a v1 hash yet, see setHash()" }
@@ -593,7 +593,7 @@ class CreateTorrent(
      * torrent, file paths are stored as `name/<relative path>` so they round-trip
      * through [TorrentInfo].
      */
-    class Builder(private val name: String, private val pieceLength: Int) {
+    public class Builder(private val name: String, private val pieceLength: Int) {
         /** The files with their path below the torrent. */
         private val specs = ArrayList<FileEntry>()
 
@@ -603,7 +603,7 @@ class CreateTorrent(
          * torrent [name] (or empty, treated as the name). A link has a [symlinkTarget], which is
          * below the torrent root as well, and no [size].
          */
-        fun addFile(
+        public fun addFile(
             relPath: String,
             size: Long,
             isPadFile: Boolean = false,
@@ -621,7 +621,7 @@ class CreateTorrent(
         }
 
         /** The files one after the other in the order they were added, which is only right for v1. */
-        fun buildStorage(): FileStorage {
+        public fun buildStorage(): FileStorage {
             require(specs.isNotEmpty()) { "no files added" }
             val singleFile = specs.size == 1 && !specs[0].isPadFile && specs[0].path == name
             var offset = 0L
@@ -638,15 +638,15 @@ class CreateTorrent(
         }
 
         /** Builds the [CreateTorrent] from the collected files. */
-        fun build(format: TorrentFormat): CreateTorrent {
+        public fun build(format: TorrentFormat): CreateTorrent {
             val storage = buildStorage()
             return CreateTorrent(if (format.hasV2) storage.alignedForV2() else storage, format)
         }
     }
 
-    companion object {
+    public companion object {
         /** v2 block size (BEP 52): 16 KiB. */
-        const val DEFAULT_BLOCK_SIZE: Int = 16 * 1024
+        public const val DEFAULT_BLOCK_SIZE: Int = 16 * 1024
 
         private val ZERO_SHA1: Sha1Hash = Sha1Hash.ZERO
         private val ZERO_SHA256: Sha256Hash = Sha256Hash.ZERO
@@ -654,7 +654,7 @@ class CreateTorrent(
 }
 
 /** Which hashes a torrent has. */
-enum class TorrentFormat(val hasV1: Boolean, val hasV2: Boolean) {
+public enum class TorrentFormat(public val hasV1: Boolean, public val hasV2: Boolean) {
     /** SHA-1 over pieces that can span files (BEP 3). Every client reads it. */
     V1(true, false),
 

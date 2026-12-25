@@ -17,440 +17,440 @@ import io.github.yuroyami.kitetorrent.frozen
  *  - `disk_io_write_mode` -> [IoBufferMode.ENABLE_OS_CACHE] (Windows uses `write_through`)
  *  - `close_file_interval` -> 0 (Windows uses 240)
  */
-object IntSetting {
+public object IntSetting {
     private const val B = SettingType.INT_TYPE_BASE
 
     /** Not used by the engine. Seconds before a tracker request is considered timed out (from sending). */
-    const val TRACKER_COMPLETION_TIMEOUT = B + 0
+    public const val TRACKER_COMPLETION_TIMEOUT: Int = B + 0
 
     /** Not used by the engine. Seconds with no data from a tracker before it times out. */
-    const val TRACKER_RECEIVE_TIMEOUT = B + 1
+    public const val TRACKER_RECEIVE_TIMEOUT: Int = B + 1
 
     /** Seconds to wait for a tracker when a torrent stops. 0 means that the trackers are not told at all. */
-    const val STOP_TRACKER_TIMEOUT = B + 2
+    public const val STOP_TRACKER_TIMEOUT: Int = B + 2
 
     /** Not used by the engine. Max bytes (uncompressed) accepted in a tracker response. */
-    const val TRACKER_MAXIMUM_RESPONSE_LENGTH = B + 3
+    public const val TRACKER_MAXIMUM_RESPONSE_LENGTH: Int = B + 3
 
     /**
      * Seconds without a block after which a peer that was asked for some counts as stalled. It is then
      * asked for one block at a time.
      */
-    const val PIECE_TIMEOUT = B + 4
+    public const val PIECE_TIMEOUT: Int = B + 4
 
     /** Seconds after which a block that a peer does not send is asked for elsewhere. */
-    const val REQUEST_TIMEOUT = B + 5
+    public const val REQUEST_TIMEOUT: Int = B + 5
 
     /** Target request-queue length expressed in seconds of transfer. */
-    const val REQUEST_QUEUE_TIME = B + 6
+    public const val REQUEST_QUEUE_TIME: Int = B + 6
 
     /** Max outstanding block requests a peer may queue in us. */
-    const val MAX_ALLOWED_IN_REQUEST_QUEUE = B + 7
+    public const val MAX_ALLOWED_IN_REQUEST_QUEUE: Int = B + 7
 
     /** The most requests that wait at a peer, whatever [REQUEST_QUEUE_TIME] asks for. */
-    const val MAX_OUT_REQUEST_QUEUE = B + 8
+    public const val MAX_OUT_REQUEST_QUEUE: Int = B + 8
 
     /** Not used by the engine. If a whole piece downloads within this many seconds, prefer whole-piece requests. */
-    const val WHOLE_PIECES_THRESHOLD = B + 9
+    public const val WHOLE_PIECES_THRESHOLD: Int = B + 9
 
     /** Seconds of peer-connection inactivity before timing it out (protocol: 120). */
-    const val PEER_TIMEOUT = B + 10
+    public const val PEER_TIMEOUT: Int = B + 10
 
     /** Like [PEER_TIMEOUT] but for url-seeds (usually lower). */
-    const val URLSEED_TIMEOUT = B + 11
+    public const val URLSEED_TIMEOUT: Int = B + 11
 
     /** Not used by the engine. HTTP request pipelining depth for url/http seeds. */
-    const val URLSEED_PIPELINE_SIZE = B + 12
+    public const val URLSEED_PIPELINE_SIZE: Int = B + 12
 
     /** Seconds to leave a web seed alone after it failed. It gets longer if it fails again. */
-    const val URLSEED_WAIT_RETRY = B + 13
+    public const val URLSEED_WAIT_RETRY: Int = B + 13
 
     /** Not used by the engine. Upper limit on simultaneously open files this session keeps. */
-    const val FILE_POOL_SIZE = B + 14
+    public const val FILE_POOL_SIZE: Int = B + 14
 
     /** How often to call a peer again that cannot be reached, or hangs up. */
-    const val MAX_FAILCOUNT = B + 15
+    public const val MAX_FAILCOUNT: Int = B + 15
 
     /** Seconds to wait before reconnecting (multiplied by failcount). */
-    const val MIN_RECONNECT_TIME = B + 16
+    public const val MIN_RECONNECT_TIME: Int = B + 16
 
     /** Seconds after initiating a connection before it times out. */
-    const val PEER_CONNECT_TIMEOUT = B + 17
+    public const val PEER_CONNECT_TIMEOUT: Int = B + 17
 
     /** Not used by the engine. Connection attempts per second; 0 means no outgoing connections. */
-    const val CONNECTION_SPEED = B + 18
+    public const val CONNECTION_SPEED: Int = B + 18
 
     /** Not used by the engine. Seconds a mutually-uninterested peer stays before disconnect. */
-    const val INACTIVITY_TIMEOUT = B + 19
+    public const val INACTIVITY_TIMEOUT: Int = B + 19
 
     /** Seconds between two looks at which peers may download from us. */
-    const val UNCHOKE_INTERVAL = B + 20
+    public const val UNCHOKE_INTERVAL: Int = B + 20
 
     /**
      * Seconds after which another peer gets the slot that does not depend on what a peer gives us. In
      * whole rounds of [UNCHOKE_INTERVAL].
      */
-    const val OPTIMISTIC_UNCHOKE_INTERVAL = B + 21
+    public const val OPTIMISTIC_UNCHOKE_INTERVAL: Int = B + 21
 
     /** How many peers to ask a tracker for (`&numwant=`). Not more than the torrent may have. */
-    const val NUM_WANT = B + 22
+    public const val NUM_WANT: Int = B + 22
 
     /** Pieces picked at random before switching to rarest-first. */
-    const val INITIAL_PICKER_THRESHOLD = B + 23
+    public const val INITIAL_PICKER_THRESHOLD: Int = B + 23
 
     /** Not used by the engine. Number of allowed-fast pieces offered to fast-extension peers. */
-    const val ALLOWED_FAST_SET_SIZE = B + 24
+    public const val ALLOWED_FAST_SET_SIZE: Int = B + 24
 
     /** Not used by the engine. Suggest-message mode; see [SuggestMode]. */
-    const val SUGGEST_MODE = B + 25
+    public const val SUGGEST_MODE: Int = B + 25
 
     /** Not used by the engine. Max bytes queued for the disk-write thread before peers stop reading sockets. */
-    const val MAX_QUEUED_DISK_BYTES = B + 26
+    public const val MAX_QUEUED_DISK_BYTES: Int = B + 26
 
     /** Seconds that a handshake may take. For peers that call us it applies at once. */
-    const val HANDSHAKE_TIMEOUT = B + 27
+    public const val HANDSHAKE_TIMEOUT: Int = B + 27
 
     /** Not used by the engine. Minimum send-buffer target size in bytes (initial window). */
-    const val SEND_BUFFER_LOW_WATERMARK = B + 28
+    public const val SEND_BUFFER_LOW_WATERMARK: Int = B + 28
 
     /** Not used by the engine. Upper bound on the send-buffer watermark in bytes. */
-    const val SEND_BUFFER_WATERMARK = B + 29
+    public const val SEND_BUFFER_WATERMARK: Int = B + 29
 
     /** Not used by the engine. Percentage factor applied to upload rate to compute the send-buffer watermark. */
-    const val SEND_BUFFER_WATERMARK_FACTOR = B + 30
+    public const val SEND_BUFFER_WATERMARK_FACTOR: Int = B + 30
 
     /** Not used by the engine. Downloading-unchoke algorithm; see [ChokingAlgorithm]. */
-    const val CHOKING_ALGORITHM = B + 31
+    public const val CHOKING_ALGORITHM: Int = B + 31
 
     /** Not used by the engine. Seeding-unchoke algorithm; see [SeedChokingAlgorithm]. */
-    const val SEED_CHOKING_ALGORITHM = B + 32
+    public const val SEED_CHOKING_ALGORITHM: Int = B + 32
 
     /** Not used by the engine. How files are opened in read-only vs read/write mode; see [IoBufferMode]. */
-    const val DISK_IO_WRITE_MODE = B + 36
+    public const val DISK_IO_WRITE_MODE: Int = B + 36
 
     /** Not used by the engine. Read-mode file open behaviour; see [IoBufferMode]. */
-    const val DISK_IO_READ_MODE = B + 37
+    public const val DISK_IO_READ_MODE: Int = B + 37
 
     /** Not used by the engine. First port for binding outgoing connections (0 = OS-chosen). */
-    const val OUTGOING_PORT = B + 38
+    public const val OUTGOING_PORT: Int = B + 38
 
     /** Not used by the engine. Size of the outgoing-port range starting at [OUTGOING_PORT]. */
-    const val NUM_OUTGOING_PORTS = B + 39
+    public const val NUM_OUTGOING_PORTS: Int = B + 39
 
     /** Not used by the engine. DSCP field of the IP header for packets to peers (0x01 = Lower Effort). */
-    const val PEER_DSCP = B + 40
+    public const val PEER_DSCP: Int = B + 40
 
     /** Not used by the engine. Upper limit on active downloading torrents (auto-managed); -1 = unlimited. */
-    const val ACTIVE_DOWNLOADS = B + 41
+    public const val ACTIVE_DOWNLOADS: Int = B + 41
 
     /** Not used by the engine. Upper limit on active seeding torrents (auto-managed); -1 = unlimited. */
-    const val ACTIVE_SEEDS = B + 42
+    public const val ACTIVE_SEEDS: Int = B + 42
 
     /** Not used by the engine. Limit on simultaneously checking torrents. */
-    const val ACTIVE_CHECKING = B + 43
+    public const val ACTIVE_CHECKING: Int = B + 43
 
     /** Not used by the engine. Max torrents announced to the DHT. */
-    const val ACTIVE_DHT_LIMIT = B + 44
+    public const val ACTIVE_DHT_LIMIT: Int = B + 44
 
     /** Not used by the engine. Max torrents announced to their trackers. */
-    const val ACTIVE_TRACKER_LIMIT = B + 45
+    public const val ACTIVE_TRACKER_LIMIT: Int = B + 45
 
     /** Not used by the engine. Max torrents announced over local service discovery. */
-    const val ACTIVE_LSD_LIMIT = B + 46
+    public const val ACTIVE_LSD_LIMIT: Int = B + 46
 
     /** Not used by the engine. Hard limit on active (auto-managed) torrents. */
-    const val ACTIVE_LIMIT = B + 47
+    public const val ACTIVE_LIMIT: Int = B + 47
 
     /** Not used by the engine. Seconds between auto-manage queue updates/rotations. */
-    const val AUTO_MANAGE_INTERVAL = B + 49
+    public const val AUTO_MANAGE_INTERVAL: Int = B + 49
 
     /** Not used by the engine. Seconds of active seeding before the seed-time criterion is met. */
-    const val SEED_TIME_LIMIT = B + 50
+    public const val SEED_TIME_LIMIT: Int = B + 50
 
     /** Not used by the engine. Seconds between scrapes of queued torrents. */
-    const val AUTO_SCRAPE_INTERVAL = B + 51
+    public const val AUTO_SCRAPE_INTERVAL: Int = B + 51
 
     /** Not used by the engine. Minimum seconds between any automatic scrape. */
-    const val AUTO_SCRAPE_MIN_INTERVAL = B + 52
+    public const val AUTO_SCRAPE_MIN_INTERVAL: Int = B + 52
 
     /** Not used by the engine. Max known peers in the peer list (0 = unlimited). */
-    const val MAX_PEERLIST_SIZE = B + 53
+    public const val MAX_PEERLIST_SIZE: Int = B + 53
 
     /** Not used by the engine. Max peer-list size for paused torrents. */
-    const val MAX_PAUSED_PEERLIST_SIZE = B + 54
+    public const val MAX_PAUSED_PEERLIST_SIZE: Int = B + 54
 
     /** Not used by the engine. Minimum allowed tracker announce interval (sanity clamp), in seconds. */
-    const val MIN_ANNOUNCE_INTERVAL = B + 55
+    public const val MIN_ANNOUNCE_INTERVAL: Int = B + 55
 
     /** Not used by the engine. Seconds a freshly-started torrent stays considered active regardless of rate. */
-    const val AUTO_MANAGE_STARTUP = B + 56
+    public const val AUTO_MANAGE_STARTUP: Int = B + 56
 
     /** Not used by the engine. Pieces to send a peer while seeding before rotating the unchoke set. */
-    const val SEEDING_PIECE_QUOTA = B + 57
+    public const val SEEDING_PIECE_QUOTA: Int = B + 57
 
     /** Not used by the engine. Consecutive rejected requests from a choked peer before it's deemed abusive. */
-    const val MAX_REJECTS = B + 58
+    public const val MAX_REJECTS: Int = B + 58
 
     /** Not used by the engine. Socket receive-buffer size (`SO_RCVBUF`); 0 = OS default. */
-    const val RECV_SOCKET_BUFFER_SIZE = B + 59
+    public const val RECV_SOCKET_BUFFER_SIZE: Int = B + 59
 
     /** Not used by the engine. Socket send-buffer size (`SO_SNDBUF`); 0 = OS default. */
-    const val SEND_SOCKET_BUFFER_SIZE = B + 60
+    public const val SEND_SOCKET_BUFFER_SIZE: Int = B + 60
 
     /** Not used by the engine. Max bytes a single peer connection's receive buffer may grow to. */
-    const val MAX_PEER_RECV_BUFFER_SIZE = B + 61
+    public const val MAX_PEER_RECV_BUFFER_SIZE: Int = B + 61
 
     /** Not used by the engine. Seconds from a disk write error until upload-only mode is retried. */
-    const val OPTIMISTIC_DISK_RETRY = B + 65
+    public const val OPTIMISTIC_DISK_RETRY: Int = B + 65
 
     /** Max remembered suggested piece indices from a peer. */
-    const val MAX_SUGGEST_PIECES = B + 66
+    public const val MAX_SUGGEST_PIECES: Int = B + 66
 
     /** Not used by the engine. Seconds between local-network announces for a torrent. */
-    const val LOCAL_SERVICE_ANNOUNCE_INTERVAL = B + 67
+    public const val LOCAL_SERVICE_ANNOUNCE_INTERVAL: Int = B + 67
 
     /** Not used by the engine. Seconds between DHT announces. */
-    const val DHT_ANNOUNCE_INTERVAL = B + 68
+    public const val DHT_ANNOUNCE_INTERVAL: Int = B + 68
 
     /** Not used by the engine. Seconds UDP-tracker connection tokens are kept (protocol: 60). */
-    const val UDP_TRACKER_TOKEN_EXPIRY = B + 69
+    public const val UDP_TRACKER_TOKEN_EXPIRY: Int = B + 69
 
     /** Not used by the engine. Number of optimistic-unchoke slots (0 = automatic, 20% of upload slots). */
-    const val NUM_OPTIMISTIC_UNCHOKE_SLOTS = B + 71
+    public const val NUM_OPTIMISTIC_UNCHOKE_SLOTS: Int = B + 71
 
     /** Not used by the engine. Max peers accepted from a single peer's PEX message. */
-    const val MAX_PEX_PEERS = B + 75
+    public const val MAX_PEX_PEERS: Int = B + 75
 
     /** Not used by the engine. Milliseconds between internal ticks (bandwidth-quota distribution). */
-    const val TICK_INTERVAL = B + 76
+    public const val TICK_INTERVAL: Int = B + 76
 
     /** Not used by the engine. Target share ratio for share-mode torrents (e.g. 3 = upload 3x download). */
-    const val SHARE_MODE_TARGET = B + 77
+    public const val SHARE_MODE_TARGET: Int = B + 77
 
     /** The most bytes per second that all torrents together upload (0 = unlimited). */
-    const val UPLOAD_RATE_LIMIT = B + 78
+    public const val UPLOAD_RATE_LIMIT: Int = B + 78
 
     /** The most bytes per second that all torrents together download (0 = unlimited). */
-    const val DOWNLOAD_RATE_LIMIT = B + 79
+    public const val DOWNLOAD_RATE_LIMIT: Int = B + 79
 
     /** Not used by the engine. Average bytes/s the DHT may send. */
-    const val DHT_UPLOAD_RATE_LIMIT = B + 82
+    public const val DHT_UPLOAD_RATE_LIMIT: Int = B + 82
 
     /** Max unchoked peers of a torrent (-1 = unlimited). */
-    const val UNCHOKE_SLOTS_LIMIT = B + 83
+    public const val UNCHOKE_SLOTS_LIMIT: Int = B + 83
 
     /** The most peers that all torrents together are connected to. */
-    const val CONNECTIONS_LIMIT = B + 85
+    public const val CONNECTIONS_LIMIT: Int = B + 85
 
     /** Not used by the engine. Incoming connections accepted above the limit to potentially replace existing ones. */
-    const val CONNECTIONS_SLACK = B + 86
+    public const val CONNECTIONS_SLACK: Int = B + 86
 
     /** Not used by the engine. Target uTP delay in milliseconds. */
-    const val UTP_TARGET_DELAY = B + 87
+    public const val UTP_TARGET_DELAY: Int = B + 87
 
     /** Not used by the engine. Max bytes the uTP congestion window can grow per RTT. */
-    const val UTP_GAIN_FACTOR = B + 88
+    public const val UTP_GAIN_FACTOR: Int = B + 88
 
     /** Not used by the engine. Shortest allowed uTP socket timeout in milliseconds. */
-    const val UTP_MIN_TIMEOUT = B + 89
+    public const val UTP_MIN_TIMEOUT: Int = B + 89
 
     /** Not used by the engine. SYN packets sent (and timed out) before giving up a uTP connect. */
-    const val UTP_SYN_RESENDS = B + 90
+    public const val UTP_SYN_RESENDS: Int = B + 90
 
     /** Not used by the engine. FIN packets resent before giving up closing a uTP socket. */
-    const val UTP_FIN_RESENDS = B + 91
+    public const val UTP_FIN_RESENDS: Int = B + 91
 
     /** Not used by the engine. Times a uTP packet is resent before closing the connection. */
-    const val UTP_NUM_RESENDS = B + 92
+    public const val UTP_NUM_RESENDS: Int = B + 92
 
     /** Not used by the engine. Milliseconds timeout for the initial uTP SYN (doubles per timeout). */
-    const val UTP_CONNECT_TIMEOUT = B + 93
+    public const val UTP_CONNECT_TIMEOUT: Int = B + 93
 
     /** Not used by the engine. Percentage multiplier for cwnd on uTP packet loss (never > 100). */
-    const val UTP_LOSS_MULTIPLIER = B + 95
+    public const val UTP_LOSS_MULTIPLIER: Int = B + 95
 
     /** Not used by the engine. TCP-vs-uTP bandwidth balancing mode; see [MixedModeAlgorithm]. */
-    const val MIXED_MODE_ALGORITHM = B + 96
+    public const val MIXED_MODE_ALGORITHM: Int = B + 96
 
     /** Not used by the engine. Backlog passed to `listen()` for the listen socket. */
-    const val LISTEN_QUEUE_SIZE = B + 97
+    public const val LISTEN_QUEUE_SIZE: Int = B + 97
 
     /** Not used by the engine. Peers connected immediately on the first tracker response (<= 255). */
-    const val TORRENT_CONNECT_BOOST = B + 98
+    public const val TORRENT_CONNECT_BOOST: Int = B + 98
 
     /** Not used by the engine. Max alerts queued internally before new alerts are dropped. */
-    const val ALERT_QUEUE_SIZE = B + 99
+    public const val ALERT_QUEUE_SIZE: Int = B + 99
 
     /** Not used by the engine. Max bytes accepted by the metadata (magnet) extension. */
-    const val MAX_METADATA_SIZE = B + 100
+    public const val MAX_METADATA_SIZE: Int = B + 100
 
     /** Not used by the engine. Disk I/O threads dedicated to piece-hash verification (full checks). */
-    const val HASHING_THREADS = B + 101
+    public const val HASHING_THREADS: Int = B + 101
 
     /** Not used by the engine. Outstanding 16 KiB blocks while checking torrents. */
-    const val CHECKING_MEM_USAGE = B + 102
+    public const val CHECKING_MEM_USAGE: Int = B + 102
 
     /** Not used by the engine. Milliseconds in advance to announce pieces before completion (0 = off). */
-    const val PREDICTIVE_PIECE_ANNOUNCE = B + 103
+    public const val PREDICTIVE_PIECE_ANNOUNCE: Int = B + 103
 
     /** Not used by the engine. Number of aio (disk) I/O threads. */
-    const val AIO_THREADS = B + 104
+    public const val AIO_THREADS: Int = B + 104
 
     /** Not used by the engine. Aggressiveness of tracker retry back-off (the `x` in the back-off formula). */
-    const val TRACKER_BACKOFF = B + 108
+    public const val TRACKER_BACKOFF: Int = B + 108
 
     /** Not used by the engine. Share-ratio (up/down) percentage at which a seed is considered done. */
-    const val SHARE_RATIO_LIMIT = B + 109
+    public const val SHARE_RATIO_LIMIT: Int = B + 109
 
     /** Not used by the engine. Seed-time-ratio (seed/leech seconds) percentage at which a seed is considered done. */
-    const val SEED_TIME_RATIO_LIMIT = B + 110
+    public const val SEED_TIME_RATIO_LIMIT: Int = B + 110
 
     /** Not used by the engine. Percentage of peers to disconnect on each turnover interval. */
-    const val PEER_TURNOVER = B + 111
+    public const val PEER_TURNOVER: Int = B + 111
 
     /** Not used by the engine. Connection-fill percentage above which turnover disconnects kick in. */
-    const val PEER_TURNOVER_CUTOFF = B + 112
+    public const val PEER_TURNOVER_CUTOFF: Int = B + 112
 
     /** Not used by the engine. Seconds between optimistic turnover disconnects. */
-    const val PEER_TURNOVER_INTERVAL = B + 113
+    public const val PEER_TURNOVER_INTERVAL: Int = B + 113
 
     /** Not used by the engine. Every n:th connection attempt is given to a finished torrent. */
-    const val CONNECT_SEED_EVERY_N_DOWNLOAD = B + 114
+    public const val CONNECT_SEED_EVERY_N_DOWNLOAD: Int = B + 114
 
     /** Not used by the engine. Max bytes for an HTTP response when announcing or fetching a `.torrent`. */
-    const val MAX_HTTP_RECV_BUFFER_SIZE = B + 115
+    public const val MAX_HTTP_RECV_BUFFER_SIZE: Int = B + 115
 
     /** Not used by the engine. Times to retry a failed port bind (incrementing the port). */
-    const val MAX_RETRY_PORT_BIND = B + 116
+    public const val MAX_RETRY_PORT_BIND: Int = B + 116
 
     /** Which alerts to receive, as the sum of categories from `AlertCategory`. */
-    const val ALERT_MASK = B + 117
+    public const val ALERT_MASK: Int = B + 117
 
     /** Outgoing-connection encryption policy; see [EncPolicy]. */
-    const val OUT_ENC_POLICY = B + 118
+    public const val OUT_ENC_POLICY: Int = B + 118
 
     /** Incoming-connection encryption policy; see [EncPolicy]. */
-    const val IN_ENC_POLICY = B + 119
+    public const val IN_ENC_POLICY: Int = B + 119
 
     /** Allowed encryption level; see [EncLevel]. */
-    const val ALLOWED_ENC_LEVEL = B + 120
+    public const val ALLOWED_ENC_LEVEL: Int = B + 120
 
     /** Not used by the engine. Download-rate threshold (bytes/s) under which a torrent counts as inactive. */
-    const val INACTIVE_DOWN_RATE = B + 121
+    public const val INACTIVE_DOWN_RATE: Int = B + 121
 
     /** Not used by the engine. Upload-rate threshold (bytes/s) under which a torrent counts as inactive. */
-    const val INACTIVE_UP_RATE = B + 122
+    public const val INACTIVE_UP_RATE: Int = B + 122
 
     /** Proxy type; see [ProxyType]. There is no I2P here: the engine refuses it. */
-    const val PROXY_TYPE = B + 123
+    public const val PROXY_TYPE: Int = B + 123
 
     /** Proxy server port. */
-    const val PROXY_PORT = B + 124
+    public const val PROXY_PORT: Int = B + 124
 
     /** Not used by the engine. i2p SAM bridge port. */
-    const val I2P_PORT = B + 125
+    public const val I2P_PORT: Int = B + 125
 
     /** Not used by the engine. Largest sequential web-seed request in bytes. */
-    const val URLSEED_MAX_REQUEST_BYTES = B + 127
+    public const val URLSEED_MAX_REQUEST_BYTES: Int = B + 127
 
     /** Not used by the engine. Seconds before retrying a web-seed name lookup. */
-    const val WEB_SEED_NAME_LOOKUP_RETRY = B + 128
+    public const val WEB_SEED_NAME_LOOKUP_RETRY: Int = B + 128
 
     /** Not used by the engine. Seconds between closing the longest-open file (0 = disabled; portable default). */
-    const val CLOSE_FILE_INTERVAL = B + 129
+    public const val CLOSE_FILE_INTERVAL: Int = B + 129
 
     /** Not used by the engine. Milliseconds to hold the uTP cwnd reduction after packet loss. */
-    const val UTP_CWND_REDUCE_TIMER = B + 130
+    public const val UTP_CWND_REDUCE_TIMER: Int = B + 130
 
     /** The most web seeds of a torrent that are used at the same time. */
-    const val MAX_WEB_SEED_CONNECTIONS = B + 131
+    public const val MAX_WEB_SEED_CONNECTIONS: Int = B + 131
 
     /** Not used by the engine. Seconds before a host-name resolver cache entry is considered stale. */
-    const val RESOLVER_CACHE_TIMEOUT = B + 132
+    public const val RESOLVER_CACHE_TIMEOUT: Int = B + 132
 
     /** Not used by the engine. Not-sent low watermark for socket send buffers (`TCP_NOTSENT_LOWAT`). */
-    const val SEND_NOT_SENT_LOW_WATERMARK = B + 133
+    public const val SEND_NOT_SENT_LOW_WATERMARK: Int = B + 133
 
     /** Not used by the engine. Start threshold for the rate-based choker. */
-    const val RATE_CHOKER_INITIAL_THRESHOLD = B + 134
+    public const val RATE_CHOKER_INITIAL_THRESHOLD: Int = B + 134
 
     /** Seconds for which the router maps a port over UPnP. It is renewed after half of them. 0 means an hour. */
-    const val UPNP_LEASE_DURATION = B + 135
+    public const val UPNP_LEASE_DURATION: Int = B + 135
 
     /** Not used by the engine. Max concurrent HTTP tracker announces. */
-    const val MAX_CONCURRENT_HTTP_ANNOUNCES = B + 136
+    public const val MAX_CONCURRENT_HTTP_ANNOUNCES: Int = B + 136
 
     /** Not used by the engine. Max peers returned in a DHT `get_peers` reply. */
-    const val DHT_MAX_PEERS_REPLY = B + 137
+    public const val DHT_MAX_PEERS_REPLY: Int = B + 137
 
     /** Not used by the engine. DHT search branching factor (alpha in the Kademlia paper). */
-    const val DHT_SEARCH_BRANCHING = B + 138
+    public const val DHT_SEARCH_BRANCHING: Int = B + 138
 
     /** Max failed contact attempts before a DHT node is removed. */
-    const val DHT_MAX_FAIL_COUNT = B + 139
+    public const val DHT_MAX_FAIL_COUNT: Int = B + 139
 
     /** Not used by the engine. Upper limit on torrents tracked from the DHT. */
-    const val DHT_MAX_TORRENTS = B + 140
+    public const val DHT_MAX_TORRENTS: Int = B + 140
 
     /** Not used by the engine. Max items the DHT will store. */
-    const val DHT_MAX_DHT_ITEMS = B + 141
+    public const val DHT_MAX_DHT_ITEMS: Int = B + 141
 
     /** Not used by the engine. Max peers stored per torrent in the DHT. */
-    const val DHT_MAX_PEERS = B + 142
+    public const val DHT_MAX_PEERS: Int = B + 142
 
     /** Not used by the engine. Max torrents returned in a DHT torrent-search reply. */
-    const val DHT_MAX_TORRENT_SEARCH_REPLY = B + 143
+    public const val DHT_MAX_TORRENT_SEARCH_REPLY: Int = B + 143
 
     /** Not used by the engine. Seconds a DHT node is banned after exceeding the rate limit. */
-    const val DHT_BLOCK_TIMEOUT = B + 144
+    public const val DHT_BLOCK_TIMEOUT: Int = B + 144
 
     /** Not used by the engine. Max packets/s a DHT node may send without being banned. */
-    const val DHT_BLOCK_RATELIMIT = B + 145
+    public const val DHT_BLOCK_RATELIMIT: Int = B + 145
 
     /** Not used by the engine. Seconds an (im)mutable DHT item lives (0 = never expires). */
-    const val DHT_ITEM_LIFETIME = B + 146
+    public const val DHT_ITEM_LIFETIME: Int = B + 146
 
     /** Not used by the engine. Info-hashes sample recomputation interval, in seconds (0..21600). */
-    const val DHT_SAMPLE_INFOHASHES_INTERVAL = B + 147
+    public const val DHT_SAMPLE_INFOHASHES_INTERVAL: Int = B + 147
 
     /** Not used by the engine. Max elements in the sampled info-hashes subset. */
-    const val DHT_MAX_INFOHASHES_SAMPLE_COUNT = B + 148
+    public const val DHT_MAX_INFOHASHES_SAMPLE_COUNT: Int = B + 148
 
     /** Not used by the engine. Max pieces in metadata received via magnet links. */
-    const val MAX_PIECE_COUNT = B + 149
+    public const val MAX_PIECE_COUNT: Int = B + 149
 
     /** Not used by the engine. Max bencoded tokens parsed when receiving metadata from peers. */
-    const val METADATA_TOKEN_LIMIT = B + 150
+    public const val METADATA_TOKEN_LIMIT: Int = B + 150
 
     /** Not used by the engine. mmap-vs-pwrite disk-write mode (mmap_disk_io only); see [MmapWriteMode]. */
-    const val DISK_WRITE_MODE = B + 151
+    public const val DISK_WRITE_MODE: Int = B + 151
 
     /** Not used by the engine. Files smaller than this many 16 KiB blocks are not memory-mapped. */
-    const val MMAP_FILE_SIZE_CUTOFF = B + 152
+    public const val MMAP_FILE_SIZE_CUTOFF: Int = B + 152
 
     /** Not used by the engine. i2p inbound tunnel quantity [1..16]. */
-    const val I2P_INBOUND_QUANTITY = B + 153
+    public const val I2P_INBOUND_QUANTITY: Int = B + 153
 
     /** Not used by the engine. i2p outbound tunnel quantity [1..16]. */
-    const val I2P_OUTBOUND_QUANTITY = B + 154
+    public const val I2P_OUTBOUND_QUANTITY: Int = B + 154
 
     /** Not used by the engine. i2p inbound tunnel hop count [0..7]. */
-    const val I2P_INBOUND_LENGTH = B + 155
+    public const val I2P_INBOUND_LENGTH: Int = B + 155
 
     /** Not used by the engine. i2p outbound tunnel hop count [0..7]. */
-    const val I2P_OUTBOUND_LENGTH = B + 156
+    public const val I2P_OUTBOUND_LENGTH: Int = B + 156
 
     /** Not used by the engine. `port` parameter sent to remote trackers (0 = use the listening port). */
-    const val ANNOUNCE_PORT = B + 157
+    public const val ANNOUNCE_PORT: Int = B + 157
 
     /** Not used by the engine. Variance for i2p inbound tunnel length [-7..7]. */
-    const val I2P_INBOUND_LENGTH_VARIANCE = B + 158
+    public const val I2P_INBOUND_LENGTH_VARIANCE: Int = B + 158
 
     /** Not used by the engine. Variance for i2p outbound tunnel length [-7..7]. */
-    const val I2P_OUTBOUND_LENGTH_VARIANCE = B + 159
+    public const val I2P_OUTBOUND_LENGTH_VARIANCE: Int = B + 159
 
     /** Not used by the engine. NAT-PMP / PCP port-mapping lease duration in seconds. */
-    const val NATPMP_LEASE_DURATION = B + 160
+    public const val NATPMP_LEASE_DURATION: Int = B + 160
 }
 
 /**
@@ -458,12 +458,12 @@ object IntSetting {
  * 14-bit index (`key and SettingType.INDEX_MASK`). Mirrors the `int_settings` array in
  * `settings_pack.cpp` one-to-one, deprecated slots included.
  */
-object IntSettingDefaults {
+public object IntSettingDefaults {
     /**
      * Names used for bencoded serialisation, in index order. Deprecated slots keep an
      * empty name (matching `DEPRECATED_SET` under the default ABI).
      */
-    val NAMES: List<String> = listOf(
+    public val NAMES: List<String> = listOf(
         "tracker_completion_timeout",     // 0
         "tracker_receive_timeout",        // 1
         "stop_tracker_timeout",           // 2
@@ -631,7 +631,7 @@ object IntSettingDefaults {
      * Default values in index order, matching `int_settings` in `settings_pack.cpp`.
      * Platform-conditional defaults use the non-Windows (portable) value.
      */
-    val DEFAULTS: List<Int> = intArrayOf(
+    public val DEFAULTS: List<Int> = intArrayOf(
         30,             // 0   tracker_completion_timeout
         10,             // 1   tracker_receive_timeout
         5,              // 2   stop_tracker_timeout
@@ -796,5 +796,5 @@ object IntSettingDefaults {
     ).asList().frozen()
 
     /** Number of int settings (= libtorrent's `num_int_settings`). */
-    val COUNT: Int get() = DEFAULTS.size
+    public val COUNT: Int get() = DEFAULTS.size
 }

@@ -17,27 +17,27 @@ import io.github.yuroyami.kitetorrent.bencode.Entry
  * is the id WE must put on `extended` messages we send them; the ids in [build] are the
  * ones we ask them to use toward us.
  */
-object ExtensionHandshake {
+public object ExtensionHandshake {
     /** `extended` message id reserved for the handshake itself. */
-    const val HANDSHAKE_ID = 0
+    public const val HANDSHAKE_ID: Int = 0
 
     /** Ids we advertise for peers to use when sending these extensions to us. */
-    const val UT_METADATA_ID = 1
-    const val UT_PEX_ID = 2
+    public const val UT_METADATA_ID: Int = 1
+    public const val UT_PEX_ID: Int = 2
 
     /** The ids a peer may assign to an extension. Id 0 is the handshake, and turns an extension off. */
-    val MESSAGE_IDS: IntRange = 1..255
+    public val MESSAGE_IDS: IntRange = 1..255
 
     /** The names these extensions go by in the `m` dictionary. */
-    const val UT_METADATA = "ut_metadata"
-    const val UT_PEX = "ut_pex"
+    public const val UT_METADATA: String = "ut_metadata"
+    public const val UT_PEX: String = "ut_pex"
 
     /** What we call ourselves in `v`. */
-    const val CLIENT_VERSION = "KiteTorrent"
+    public const val CLIENT_VERSION: String = "KiteTorrent"
 
     /** Build our handshake payload. [metadataSize] is included only when we know the info size, and an empty
      * [clientVersion] is left out. */
-    fun build(
+    public fun build(
         metadataSize: Long? = null,
         clientVersion: String = CLIENT_VERSION,
         listenPort: Int? = null,
@@ -59,7 +59,7 @@ object ExtensionHandshake {
     }
 
     /** A peer's parsed handshake: the ids to use toward them + the metadata size they reported. */
-    data class Parsed(
+    public data class Parsed(
         val utMetadataId: Int?,
         val utPexId: Int?,
         val metadataSize: Long?,
@@ -83,7 +83,7 @@ object ExtensionHandshake {
      * than one extension (a message sent under it would be ambiguous), and a metadata size
      * that is not between 1 and [maxMetadataSize].
      */
-    fun parse(payload: ByteArray, maxMetadataSize: Int = UtMetadata.MAX_METADATA_SIZE): Parsed? {
+    public fun parse(payload: ByteArray, maxMetadataSize: Int = UtMetadata.MAX_METADATA_SIZE): Parsed? {
         val node = Bdecode.decodePrefixOrNull(payload, BdecodeLimits.PEER_MESSAGE)?.node ?: return null
         if (node.type != BdecodeNode.Type.DICT) return null
         val m = node.dictFindDict("m")

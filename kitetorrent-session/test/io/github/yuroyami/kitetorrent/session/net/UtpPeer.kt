@@ -5,7 +5,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The other end of one uTP connection, written out by hand. It answers nothing by itself. */
-class UtpPeer(
+internal class UtpPeer(
     val host: FakeNetwork.Host,
     private val to: String,
     private val toPort: Int = FakeNetwork.PORT,

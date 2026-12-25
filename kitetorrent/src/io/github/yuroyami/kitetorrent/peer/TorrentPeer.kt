@@ -38,9 +38,9 @@ import io.github.yuroyami.kitetorrent.PeerId
  * ### Ownership
  * Once it is in a [PeerList] it belongs to that, and so to the owner of the list.
  */
-class TorrentPeer(
+public class TorrentPeer(
     /** The peer's host, as a literal IP string (e.g. `"192.168.0.4"`). Immutable identity. */
-    val host: String,
+    public val host: String,
     port: Int,
     connectable: Boolean,
     source: Int,
@@ -50,7 +50,7 @@ class TorrentPeer(
      * created with the *source* port of its connection and later updated to its
      * advertised listen port. Held as a 16-bit unsigned value in `[0, 65535]`.
      */
-    var port: Int = port
+    public var port: Int = port
         internal set
 
     init {
@@ -62,7 +62,7 @@ class TorrentPeer(
      * IP (e.g. an unresolved name). Cached on first access. Used for ranking,
      * locality and the canonical address ordering.
      */
-    val address: PeerAddress? by lazy { PeerAddress.parseOrNull(host) }
+    public val address: PeerAddress? by lazy { PeerAddress.parseOrNull(host) }
 
     /** Whether a [PeerList] holds this peer. One that was erased no longer counts for anything. */
     internal var listed: Boolean = false
@@ -70,11 +70,11 @@ class TorrentPeer(
     // ---- accumulated transfer (kiB; shift left 10 to compare to byte counters) ----
 
     /** Bytes uploaded to this peer during the last closed connection, in kiB. */
-    var prevAmountUpload: Int = 0
+    public var prevAmountUpload: Int = 0
         internal set
 
     /** Bytes downloaded from this peer during the last closed connection, in kiB. */
-    var prevAmountDownload: Int = 0
+    public var prevAmountDownload: Int = 0
         internal set
 
     // ---- connection state ----
@@ -85,7 +85,7 @@ class TorrentPeer(
      * only the boolean "is connected" fact that all of the connect-candidate logic
      * actually keys off of. Set through [PeerList.setConnected].
      */
-    var connected: Boolean = false
+    public var connected: Boolean = false
         internal set
 
     /**
@@ -94,29 +94,29 @@ class TorrentPeer(
      * 0) by [PeerList.clearPeerPrio] when our external IP changes. Held as a
      * 32-bit value in an [Int]; read as unsigned when comparing.
      */
-    var peerRank: Int = 0
+    public var peerRank: Int = 0
         internal set
 
     /**
      * Session-time (seconds since session start) at which we last connected to
      * (or disconnected from) this peer. 0 means "never". 16-bit in upstream.
      */
-    var lastConnected: Int = 0
+    public var lastConnected: Int = 0
         internal set
 
     /** Session-time of this peer's last optimistic unchoke. 0 means "never". */
-    var lastOptimisticallyUnchoked: Int = 0
+    public var lastOptimisticallyUnchoked: Int = 0
         internal set
 
     /** Number of pieces this peer participated in that failed the hash check. `[0, 255]`. */
-    var hashFails: Int = 0
+    public var hashFails: Int = 0
         internal set
 
     /**
      * Number of failed connection attempts to this peer. Saturates at 31 (a 5-bit
      * field upstream); [PeerList.incFailcount] never lets it exceed that.
      */
-    var failcount: Int = 0
+    public var failcount: Int = 0
         internal set
 
     /**
@@ -124,18 +124,18 @@ class TorrentPeer(
      * outgoing connection. Incoming peers that never advertise a port are *not*
      * connectable. This is a precondition of being a connect candidate.
      */
-    var connectable: Boolean = connectable
+    public var connectable: Boolean = connectable
         internal set
 
     /** True while this peer is unchoked because of an optimistic unchoke. */
-    var optimisticallyUnchoked: Boolean = false
+    public var optimisticallyUnchoked: Boolean = false
         internal set
 
     /**
      * True once we *know* this peer is a seed because we connected and it told us.
      * Distinct from [maybeUploadOnly], which is only a hint.
      */
-    var seed: Boolean = false
+    public var seed: Boolean = false
         internal set
 
     /**
@@ -143,11 +143,11 @@ class TorrentPeer(
      * is upload-only / probably a seed. Cleared the moment we connect, since we
      * then learn the truth. De-prioritised when we are finished.
      */
-    var maybeUploadOnly: Boolean = false
+    public var maybeUploadOnly: Boolean = false
         internal set
 
     /** Number of fast reconnects we have allowed this peer. `[0, 15]` (4-bit). */
-    var fastReconnects: Int = 0
+    public var fastReconnects: Int = 0
         internal set
 
     /**
@@ -156,40 +156,40 @@ class TorrentPeer(
      * If it sinks far enough the peer is treated as bad. Used as a tie-breaker
      * when choosing which peer to evict ([comparePeerErase]).
      */
-    var trustPoints: Int = 0
+    public var trustPoints: Int = 0
         internal set
 
     /**
      * Bitmap of [PeerSource] flags: every channel that has told us about this
      * peer, OR-ed together. Drives [sourceRank] in connect ordering.
      */
-    var source: Int = source and 0x3F // 6-bit field upstream
+    public var source: Int = source and 0x3F // 6-bit field upstream
         internal set
 
     // ---- assorted capability / status flags (single bits upstream) ----
 
     /** Encryption-support hint. Initially false to prefer plaintext, per upstream. */
-    var peSupport: Boolean = false
+    public var peSupport: Boolean = false
         internal set
 
     /** True if this peer is on parole after participating in a failed piece. */
-    var onParole: Boolean = false
+    public var onParole: Boolean = false
         internal set
 
     /** True once this peer has been banned; a banned peer is never a connect candidate. */
-    var banned: Boolean = false
+    public var banned: Boolean = false
         internal set
 
     /** We think this peer supports uTP. Defaults true (assume support), per upstream. */
-    var supportsUtp: Boolean = true
+    public var supportsUtp: Boolean = true
         internal set
 
     /** We have connected via uTP at least once. */
-    var confirmedSupportsUtp: Boolean = false
+    public var confirmedSupportsUtp: Boolean = false
         internal set
 
     /** Somebody said that this peer supports holepunching, which KiteTorrent does not. */
-    var supportsHolepunch: Boolean = false
+    public var supportsHolepunch: Boolean = false
         internal set
 
     /**
@@ -197,11 +197,11 @@ class TorrentPeer(
      * and are exempt from connect-candidate bookkeeping, so a web-seed peer is
      * never a connect candidate. Present for fidelity; v0 does not add web seeds.
      */
-    var webSeed: Boolean = false
+    public var webSeed: Boolean = false
         internal set
 
     /** True if this peer supports BitTorrent protocol v2. */
-    var protocolV2: Boolean = false
+    public var protocolV2: Boolean = false
         internal set
 
     /**
@@ -210,7 +210,7 @@ class TorrentPeer(
      * field for a connection-less peer record and called for by the KiteTorrent
      * assignment.
      */
-    var peerId: PeerId? = null
+    public var peerId: PeerId? = null
         internal set
 
     /**
@@ -218,10 +218,10 @@ class TorrentPeer(
      * connection layer in v0, this is simply [prevAmountDownload] scaled from kiB
      * to bytes. The port of `torrent_peer::total_download`'s offline branch.
      */
-    fun totalDownload(): Long = prevAmountDownload.toLong() shl 10
+    public fun totalDownload(): Long = prevAmountDownload.toLong() shl 10
 
     /** Total bytes uploaded to this peer. See [totalDownload]. */
-    fun totalUpload(): Long = prevAmountUpload.toLong() shl 10
+    public fun totalUpload(): Long = prevAmountUpload.toLong() shl 10
 
     /**
      * The BEP 40 rank of this peer relative to our [external] address. The port
@@ -233,7 +233,7 @@ class TorrentPeer(
      *   family.
      * @param externalPort the port to pair with our address (our listen port).
      */
-    fun rank(external: ExternalIp, externalPort: Int): Int {
+    public fun rank(external: ExternalIp, externalPort: Int): Int {
         if (peerRank == 0) {
             val mine = address?.let { external.externalAddressFor(it) }
             val theirs = address
@@ -251,7 +251,7 @@ class TorrentPeer(
      * literal IPs (so `"127.0.0.1"` and `"127.000.000.001"` match), falling back
      * to string equality otherwise.
      */
-    fun matchesEndpoint(otherHost: String, otherPort: Int): Boolean {
+    public fun matchesEndpoint(otherHost: String, otherPort: Int): Boolean {
         if (port != otherPort) return false
         val a = address
         val b = PeerAddress.parseOrNull(otherHost)

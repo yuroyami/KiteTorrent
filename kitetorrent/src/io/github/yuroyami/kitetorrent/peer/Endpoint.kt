@@ -8,7 +8,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  * `aux::write_endpoint` and `aux::read_v4_endpoint` (include/libtorrent/socket_io.hpp) deal with.
  * [io.github.yuroyami.kitetorrent.HostPort] is for what may also be a name.
  */
-data class Endpoint(val address: PeerAddress, val port: Int) {
+public data class Endpoint(val address: PeerAddress, val port: Int) {
     init {
         require(port in 0..65535) { "a port cannot be $port" }
     }
@@ -21,14 +21,14 @@ data class Endpoint(val address: PeerAddress, val port: Int) {
     val compactSize: Int get() = address.raw.size + 2
 
     /** Append the compact form to [out]. */
-    fun encodeInto(out: ByteArrayBuilder) {
+    public fun encodeInto(out: ByteArrayBuilder) {
         out.append(address.raw)
         out.append((port ushr 8).toByte())
         out.append(port.toByte())
     }
 
     /** The compact form. */
-    fun encode(): ByteArray {
+    public fun encode(): ByteArray {
         val out = ByteArrayBuilder(compactSize)
         encodeInto(out)
         return out.toByteArray()
@@ -36,21 +36,21 @@ data class Endpoint(val address: PeerAddress, val port: Int) {
 
     override fun toString(): String = if (isV4) "$address:$port" else "[$address]:$port"
 
-    companion object {
+    public companion object {
         /** The compact size of an IPv4 endpoint. */
-        const val V4_SIZE = 6
+        public const val V4_SIZE: Int = 6
 
         /** The compact size of an IPv6 endpoint. */
-        const val V6_SIZE = 18
+        public const val V6_SIZE: Int = 18
 
         /** Read the 6 bytes of an IPv4 endpoint from [buf] at [offset]. */
-        fun decodeV4(buf: ByteArray, offset: Int = 0): Endpoint = decode(buf, offset, V4_SIZE)
+        public fun decodeV4(buf: ByteArray, offset: Int = 0): Endpoint = decode(buf, offset, V4_SIZE)
 
         /** Read the 18 bytes of an IPv6 endpoint from [buf] at [offset]. */
-        fun decodeV6(buf: ByteArray, offset: Int = 0): Endpoint = decode(buf, offset, V6_SIZE)
+        public fun decodeV6(buf: ByteArray, offset: Int = 0): Endpoint = decode(buf, offset, V6_SIZE)
 
         /** The endpoint with the address [host], or null if that is a name. */
-        fun of(host: String, port: Int): Endpoint? = PeerAddress.parseOrNull(host)?.let { Endpoint(it, port) }
+        public fun of(host: String, port: Int): Endpoint? = PeerAddress.parseOrNull(host)?.let { Endpoint(it, port) }
 
         private fun decode(buf: ByteArray, offset: Int, size: Int): Endpoint {
             require(offset >= 0 && offset <= buf.size - size) { "need $size bytes at $offset, there are ${buf.size}" }

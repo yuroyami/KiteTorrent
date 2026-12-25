@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
 import io.github.yuroyami.kitetorrent.HostPort
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.alert.TrackerEvent
@@ -49,7 +50,8 @@ import io.github.yuroyami.kitetorrent.crypto.nextInt
  *   parameter is omitted from the query. UDP trackers have no such field, so this is
  *   ignored by the UDP codec.
  */
-data class AnnounceRequest(
+@InternalKiteTorrentApi
+public data class AnnounceRequest(
     val infoHash: Sha1Hash,
     val peerId: PeerId,
     val port: Int,
@@ -82,7 +84,8 @@ data class AnnounceRequest(
  *   the next announce (libtorrent `resp.trackerid`). Empty when not present; UDP
  *   trackers never set it.
  */
-data class AnnounceResponse(
+@InternalKiteTorrentApi
+public data class AnnounceResponse(
     val interval: Int,
     val leechers: Int,
     val seeders: Int,
@@ -92,18 +95,18 @@ data class AnnounceResponse(
     /** What the tracker wants the user to know, although it has accepted the announce. Empty if nothing. */
     val warning: String = "",
 ) {
-    companion object {
+    public companion object {
         /**
          * libtorrent's default `min interval` when the tracker omits it
          * (`e.dict_find_int_value("min interval", 30)`).
          */
-        const val DEFAULT_MIN_INTERVAL = 30
+        public const val DEFAULT_MIN_INTERVAL: Int = 30
 
         /**
          * libtorrent's default `interval` when the tracker omits it
          * (`e.dict_find_int_value("interval", 1800)`).
          */
-        const val DEFAULT_INTERVAL = 1800
+        public const val DEFAULT_INTERVAL: Int = 1800
     }
 }
 
@@ -112,18 +115,19 @@ data class AnnounceResponse(
  * someone else chose: too small makes us hammer it, too large means never announcing again,
  * and narrowing it unchecked can turn the second into the first.
  */
-object AnnounceInterval {
+@InternalKiteTorrentApi
+public object AnnounceInterval {
     /** The shortest wait between two regular announces, in seconds. */
-    const val MIN_SECONDS: Int = 60
+    public const val MIN_SECONDS: Int = 60
 
     /** The longest wait between two regular announces, in seconds. */
-    const val MAX_SECONDS: Int = 24 * 60 * 60
+    public const val MAX_SECONDS: Int = 24 * 60 * 60
 
     /** [seconds] within [MIN_SECONDS] and [MAX_SECONDS]. */
-    fun clamp(seconds: Long): Int = seconds.coerceIn(MIN_SECONDS.toLong(), MAX_SECONDS.toLong()).toInt()
+    public fun clamp(seconds: Long): Int = seconds.coerceIn(MIN_SECONDS.toLong(), MAX_SECONDS.toLong()).toInt()
 
     /** A `min interval`, which may be as short as the tracker likes but not negative. */
-    fun clampMinimum(seconds: Long): Int = seconds.coerceIn(0L, MAX_SECONDS.toLong()).toInt()
+    public fun clampMinimum(seconds: Long): Int = seconds.coerceIn(0L, MAX_SECONDS.toLong()).toInt()
 }
 
 /**
@@ -136,7 +140,7 @@ object AnnounceInterval {
  *   (`downloaded`).
  * @property leechers incomplete peers (`incomplete`).
  */
-data class ScrapeResponse(
+public data class ScrapeResponse(
     val seeders: Int,
     val completed: Int,
     val leechers: Int,
@@ -179,7 +183,7 @@ data class ScrapeResponse(
  * @property trackerId the last `tracker id` string this tracker handed back, to be
  *   echoed on the next announce (libtorrent `announce_entry::trackerid`). Empty if none.
  */
-class AnnounceEntry(
+internal class AnnounceEntry(
     val url: String,
     val tier: Int = 0,
     var fails: Int = 0,
@@ -232,7 +236,7 @@ class AnnounceEntry(
  * without duplicating the formula. The loop owns *when* to call it; this just does
  * the arithmetic.
  */
-object TrackerBackoff {
+internal object TrackerBackoff {
     /** libtorrent `tracker_retry_delay_min`: never retry sooner than 5 seconds. */
     const val MIN_DELAY_SECS = 5
 
@@ -274,7 +278,7 @@ object TrackerBackoff {
  * random 32-bit value once per torrent and reuse it. The wire semantics are
  * identical: the same opaque key travels on every announce for this torrent.
  */
-object TrackerKey {
+internal object TrackerKey {
     /** Draw a fresh random 32-bit announce key for a torrent. */
     fun generate(random: SecureRandom = SystemRandom): Int {
         while (true) random.nextInt().let { if (it != 0) return it } // 0 is what a client without a key sends

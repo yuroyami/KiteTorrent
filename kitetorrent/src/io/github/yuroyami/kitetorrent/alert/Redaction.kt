@@ -1,11 +1,13 @@
 package io.github.yuroyami.kitetorrent.alert
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+
 /**
  * The part of [url] that can be shown to anyone: its scheme, host and port. A private tracker puts
  * the user's passkey into the path or the query, and there may be a password before the host. What
  * was left out shows as `/...`.
  */
-fun redactUrl(url: String): String {
+public fun redactUrl(url: String): String {
     val scheme = url.substringBefore("://", "")
     if (scheme.isEmpty()) return HIDDEN
     val rest = url.substring(scheme.length + 3)
@@ -22,7 +24,8 @@ fun redactUrl(url: String): String {
  * the URL. Pass those that were used as [known]. One with a space in it cannot be told from the text
  * around it otherwise, and a server may repeat just the passkey, which is removed then as well.
  */
-fun redactUrls(text: String, vararg known: String): String {
+@InternalKiteTorrentApi
+public fun redactUrls(text: String, vararg known: String): String {
     var out = text
     for (url in known) if (url.isNotEmpty()) {
         out = out.replace(url, redactUrl(url))

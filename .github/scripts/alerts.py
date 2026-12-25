@@ -18,7 +18,7 @@ TEST = SESSION / "test@jvm/io/github/yuroyami/kitetorrent/session/engine/AlertsT
 PAGE = ROOT / "docs/alerts.md"
 BEGIN, END = "<!-- alerts.py begins here -->\n", "<!-- alerts.py ends here -->\n"
 
-ALERT = re.compile(r"/\*\*((?:(?!\*/).)*?)\*/\n(?:data )?class (\w+Alert)\b(.*?)\n\}\n", re.S)
+ALERT = re.compile(r"/\*\*((?:(?!\*/).)*?)\*/\n(?:public )?(?:data )?class (\w+Alert)\b(.*?)\n\}\n", re.S)
 
 
 def without_comments(text: str) -> str:
@@ -37,7 +37,7 @@ def declared() -> set[str]:
     while True:
         more = {
             (name, bool(is_abstract)) for is_abstract, name, body in kinds
-            if (base := re.search(r"(?:^|\))\s*:\s*(\w+)\(", body)) and base[1] in bases
+            if (above := re.search(r"(?:^|\))\s*:\s*([^{]*)", body)) and bases & set(re.findall(r"(\w+)\(", above[1]))
         }
         if {name for name, _ in more} <= bases:
             return {name for name, is_abstract in more if not is_abstract}

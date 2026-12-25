@@ -22,7 +22,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * @property errorMessage the error description, or `null`/empty on success.
  * @property errorCategory the error category name (e.g. `"libtorrent"`), for the failure text.
  */
-data class AddTorrentAlert(
+public data class AddTorrentAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val errorMessage: String? = null,
@@ -41,7 +41,7 @@ data class AddTorrentAlert(
         else
             "added torrent: ${nameOrDash()}"
 
-    companion object { const val ALERT_TYPE: Int = 67 }
+    public companion object { public const val ALERT_TYPE: Int = 67 }
 }
 
 /**
@@ -50,7 +50,7 @@ data class AddTorrentAlert(
  * it does not have to mean that the user has removed it. Ported from `libtorrent::torrent_removed_alert`
  * (alert_type 4).
  */
-data class TorrentRemovedAlert(
+public data class TorrentRemovedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -60,14 +60,14 @@ data class TorrentRemovedAlert(
 
     override fun message(): String = torrentPrefix() + " removed"
 
-    companion object { const val ALERT_TYPE: Int = 4 }
+    public companion object { public const val ALERT_TYPE: Int = 4 }
 }
 
 /**
  * Posted when the last piece that was still wanted is here. It comes again if more is wanted later and that
  * arrives too. Ported from `libtorrent::torrent_finished_alert` (alert_type 26).
  */
-data class TorrentFinishedAlert(
+public data class TorrentFinishedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -77,7 +77,7 @@ data class TorrentFinishedAlert(
 
     override fun message(): String = torrentPrefix() + " torrent finished downloading"
 
-    companion object { const val ALERT_TYPE: Int = 26 }
+    public companion object { public const val ALERT_TYPE: Int = 26 }
 }
 
 /**
@@ -91,7 +91,7 @@ data class TorrentFinishedAlert(
  * @property errorMessage the error description, or `null`/empty if unset.
  * @property filename the file (or object) the error occurred on; may be empty.
  */
-data class TorrentErrorAlert(
+public data class TorrentErrorAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val errorValue: Int = 0,
@@ -110,7 +110,7 @@ data class TorrentErrorAlert(
         return torrentPrefix() + tail
     }
 
-    companion object { const val ALERT_TYPE: Int = 64 }
+    public companion object { public const val ALERT_TYPE: Int = 64 }
 }
 
 /**
@@ -121,7 +121,7 @@ data class TorrentErrorAlert(
  * @property state the new state.
  * @property prevState the previous state.
  */
-data class StateChangedAlert(
+public data class StateChangedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val state: AlertTorrentState,
@@ -134,7 +134,7 @@ data class StateChangedAlert(
     override fun message(): String =
         torrentPrefix() + ": state changed to: " + state.label
 
-    companion object { const val ALERT_TYPE: Int = 10 }
+    public companion object { public const val ALERT_TYPE: Int = 10 }
 }
 
 /**
@@ -143,7 +143,7 @@ data class StateChangedAlert(
  *
  * @property pieceIndex the index of the piece that failed.
  */
-data class HashFailedAlert(
+public data class HashFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val pieceIndex: Int,
@@ -155,7 +155,7 @@ data class HashFailedAlert(
     override fun message(): String =
         torrentPrefix() + " hash for piece $pieceIndex failed"
 
-    companion object { const val ALERT_TYPE: Int = 18 }
+    public companion object { public const val ALERT_TYPE: Int = 18 }
 }
 
 /**
@@ -164,7 +164,7 @@ data class HashFailedAlert(
  *
  * @property pieceIndex the index of the piece that finished.
  */
-data class PieceFinishedAlert(
+public data class PieceFinishedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val pieceIndex: Int,
@@ -176,7 +176,7 @@ data class PieceFinishedAlert(
     override fun message(): String =
         torrentPrefix() + " piece: $pieceIndex finished downloading"
 
-    companion object { const val ALERT_TYPE: Int = 27 }
+    public companion object { public const val ALERT_TYPE: Int = 27 }
 }
 
 /**
@@ -186,7 +186,7 @@ data class PieceFinishedAlert(
  *
  * @property index the index of the file that completed.
  */
-data class FileCompletedAlert(
+public data class FileCompletedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val index: Int,
@@ -198,7 +198,7 @@ data class FileCompletedAlert(
     override fun message(): String =
         torrentPrefix() + ": file $index finished downloading"
 
-    companion object { const val ALERT_TYPE: Int = 6 }
+    public companion object { public const val ALERT_TYPE: Int = 6 }
 }
 
 /**
@@ -211,7 +211,7 @@ data class FileCompletedAlert(
  * @property filename the path of the file in the torrent, or empty if that is not known.
  * @property errorMessage the error description.
  */
-data class FileErrorAlert(
+public data class FileErrorAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val operation: String,
@@ -226,14 +226,14 @@ data class FileErrorAlert(
     override fun message(): String =
         torrentPrefix() + " " + operation + " (" + filename + ") error: " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 43 }
+    public companion object { public const val ALERT_TYPE: Int = 43 }
 }
 
 /**
  * Posted when a peer has sent us the metadata for a magnet link. The torrent is added next. Ported from
  * `libtorrent::metadata_received_alert` (alert_type 45).
  */
-data class MetadataReceivedAlert(
+public data class MetadataReceivedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -243,7 +243,7 @@ data class MetadataReceivedAlert(
 
     override fun message(): String = torrentPrefix() + " metadata successfully received"
 
-    companion object { const val ALERT_TYPE: Int = 45 }
+    public companion object { public const val ALERT_TYPE: Int = 45 }
 }
 
 /**
@@ -251,7 +251,7 @@ data class MetadataReceivedAlert(
  * makes no torrent. libtorrent posts it for each peer that sends something wrong. Ported from
  * `libtorrent::metadata_failed_alert` (alert_type 44).
  */
-data class MetadataFailedAlert(
+public data class MetadataFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val errorMessage: String,
@@ -262,5 +262,5 @@ data class MetadataFailedAlert(
 
     override fun message(): String = torrentPrefix() + " invalid metadata received: " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 44 }
+    public companion object { public const val ALERT_TYPE: Int = 44 }
 }

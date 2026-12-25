@@ -17,7 +17,7 @@ import io.ktor.client.HttpClient
  * This is the pure, network-free output of [WebSeed.rangesFor]. See that function for
  * how a BitTorrent `(piece, offset, length)` request becomes a list of these.
  */
-data class HttpRange(
+internal data class HttpRange(
     /** Absolute URL of the file this range lives in. */
     val url: String,
     /** First byte of the range *within that file* (0-based, inclusive). */
@@ -86,7 +86,7 @@ data class HttpRange(
  * @param baseUrl the web-seed URL from the torrent's `url-list`.
  * @param torrent the parsed torrent whose files this seed serves.
  */
-class WebSeed internal constructor(
+internal class WebSeed internal constructor(
     private val fetcher: HttpFetcher,
     baseUrl: String,
     private val torrent: TorrentInfo,

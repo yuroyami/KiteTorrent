@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * @param limit the cap. It can change at any time. When it goes below what is in use, nobody is
  *   disconnected, but no slot is given out until enough peers have left.
  */
-class ConnectionBudget(@Volatile var limit: Int) {
+internal class ConnectionBudget(@Volatile var limit: Int) {
     private val lock = Mutex()
     private var inUse = 0
 

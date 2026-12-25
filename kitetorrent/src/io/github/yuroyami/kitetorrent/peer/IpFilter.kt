@@ -26,7 +26,7 @@ package io.github.yuroyami.kitetorrent.peer
  * adds another one. To change the filter of a running `KiteTorrentEngine`, fill a new one and set
  * that.
  */
-class IpFilter {
+public class IpFilter {
 
     private val filter4 = RangeFilter(4)
     private val filter6 = RangeFilter(16)
@@ -36,7 +36,7 @@ class IpFilter {
      * IPv6 sub-filters are still their seeded allow-all entry). Port of
      * `ip_filter::empty`.
      */
-    fun isEmpty(): Boolean = filter4.isEmpty() && filter6.isEmpty()
+    public fun isEmpty(): Boolean = filter4.isEmpty() && filter6.isEmpty()
 
     /**
      * Adds a rule marking the inclusive range \[[startIp], [endIp]] with [flags]
@@ -50,7 +50,7 @@ class IpFilter {
      * @throws IllegalArgumentException if either endpoint is not a literal IP
      *   address, if they belong to different families, or if `start > last`.
      */
-    fun addRule(startIp: String, endIp: String, flags: Int) {
+    public fun addRule(startIp: String, endIp: String, flags: Int) {
         val first = PeerAddress.parseOrNull(startIp)
             ?: throw IllegalArgumentException("not an IP address: $startIp")
         val last = PeerAddress.parseOrNull(endIp)
@@ -75,7 +75,7 @@ class IpFilter {
      *
      * @throws IllegalArgumentException if [ip] is not a literal IP address.
      */
-    fun access(ip: String): Int {
+    public fun access(ip: String): Int {
         val addr = PeerAddress.parseOrNull(ip)
             ?: throw IllegalArgumentException("not an IP address: $ip")
         return if (addr.isV4) filter4.access(addr.raw) else filter6.access(addr.raw)
@@ -86,21 +86,21 @@ class IpFilter {
      * `ip_filter::export_filter`'s tuple. Each [IpRange] carries inclusive 4-byte
      * keys and its flags; the list always spans `0.0.0.0 … 255.255.255.255`.
      */
-    fun exportFilterV4(): List<IpRange> = filter4.exportRanges()
+    public fun exportFilterV4(): List<IpRange> = filter4.exportRanges()
 
     /**
      * The current IPv6 ranges, minimal and ascending. This is the second element of
      * `ip_filter::export_filter`'s tuple. Each [IpRange] carries inclusive 16-byte
      * keys; the list always spans `:: … ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff`.
      */
-    fun exportFilterV6(): List<IpRange> = filter6.exportRanges()
+    public fun exportFilterV6(): List<IpRange> = filter6.exportRanges()
 
-    companion object {
+    public companion object {
         /**
          * The single defined access flag (`ip_filter::access_flags::blocked`):
          * IPs in a range carrying this bit must not be connected to nor accepted
          * as incoming connections.
          */
-        const val BLOCKED: Int = 1
+        public const val BLOCKED: Int = 1
     }
 }

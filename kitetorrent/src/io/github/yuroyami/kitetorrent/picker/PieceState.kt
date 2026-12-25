@@ -10,7 +10,7 @@ package io.github.yuroyami.kitetorrent.picker
  * from [NONE] to [WRITING] or [FINISHED] (e.g. resume data, or a peer that hands
  * us a whole block at once), and may fall back to [NONE] on abort / write-failure.
  */
-enum class BlockState {
+public enum class BlockState {
     /** Not requested from anyone yet, so any peer can be asked for it. */
     NONE,
 
@@ -36,13 +36,13 @@ enum class BlockState {
  * ### Ownership
  * It belongs to its [PiecePicker], and is only valid until the next call to that.
  */
-class BlockInfo {
+public class BlockInfo {
     /**
      * The opaque peer token this block was last requested from / downloaded from,
      * or `null`. libtorrent stores a `torrent_peer*`; KiteTorrent keeps peers
      * opaque, so the picker stores whatever token the caller passed in.
      */
-    var peer: Any? = null
+    public var peer: Any? = null
         internal set
 
     /**
@@ -50,11 +50,11 @@ class BlockInfo {
      * [BlockState.REQUESTED] has `numPeers > 0`; in any other state it is 0.
      * (End-game mode is the reason this can exceed 1.)
      */
-    var numPeers: Int = 0
+    public var numPeers: Int = 0
         internal set
 
     /** The state of this block. */
-    var state: BlockState = BlockState.NONE
+    public var state: BlockState = BlockState.NONE
         internal set
 
     /** The other blocks with the same [peer] are a list, which [PiecePicker.clearPeer] goes through. */
@@ -78,29 +78,29 @@ class BlockInfo {
  * ### Ownership
  * It belongs to its [PiecePicker], and is only valid until the next call to that.
  */
-class DownloadingPiece(
+public class DownloadingPiece(
     /** The piece index this entry describes. */
-    val index: Int,
+    public val index: Int,
     /** Per-block info; `blocks.size == blocksInPiece(index)`. */
-    val blocks: Array<BlockInfo>,
+    public val blocks: Array<BlockInfo>,
 ) {
     /** Number of blocks in [BlockState.FINISHED]. */
-    var finished: Int = 0
+    public var finished: Int = 0
         internal set
 
     /** Number of blocks in [BlockState.WRITING]. */
-    var writing: Int = 0
+    public var writing: Int = 0
         internal set
 
     /** Number of blocks in [BlockState.REQUESTED]. */
-    var requested: Int = 0
+    public var requested: Int = 0
         internal set
 
     /**
      * Set once the piece's hash has been verified. The piece may not be "had" yet
      * because the last block might still be flushing to disk.
      */
-    var passedHashCheck: Boolean = false
+    public var passedHashCheck: Boolean = false
         internal set
 
     /**
@@ -108,14 +108,14 @@ class DownloadingPiece(
      * with the disk thread after a hash-failure or write-failure, until
      * [PiecePicker.restorePiece] clears it.
      */
-    var locked: Boolean = false
+    public var locked: Boolean = false
         internal set
 
     /** Where this is in the picker's list of them. */
     internal var position: Int = -1
 
     /** Set while there is an outstanding hash job for this piece (v2 torrents). */
-    var hashing: Boolean = false
+    public var hashing: Boolean = false
         internal set
 }
 
@@ -123,7 +123,7 @@ class DownloadingPiece(
  * A snapshot of one piece's high-level state, the port of
  * `piece_picker::piece_stats_t`. Returned by [PiecePicker.pieceStats].
  */
-data class PieceStats(
+public data class PieceStats(
     /** Availability: number of connected peers (incl. seeds) that have the piece. */
     val peerCount: Int,
     /** The effective priority/sort value (`piece_pos::priority`); -1 = not pickable. */

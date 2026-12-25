@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.bandwidth
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+
 /**
  * Schedules bandwidth fairly across competing consumers. This is a pure-Kotlin port of
  * libtorrent's `bandwidth_manager` (aux_/bandwidth_manager.hpp,
@@ -26,7 +28,8 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * @param channel which direction this manager assigns (upload or download); passed
  *   straight back to [BandwidthSocket.assignBandwidth].
  */
-class BandwidthManager(private val channel: Int) {
+@InternalKiteTorrentApi
+public class BandwidthManager(private val channel: Int) {
 
     /** Consumers waiting for bandwidth, in arrival order. (`m_queue`) */
     private val queue: ArrayDeque<BwRequest> = ArrayDeque()
@@ -38,20 +41,20 @@ class BandwidthManager(private val channel: Int) {
     private var abort: Boolean = false
 
     /** Number of requests currently queued. (`queue_size`) */
-    fun queueSize(): Int = queue.size
+    public fun queueSize(): Int = queue.size
 
     /** Total still-unassigned bytes across all queued requests. (`queued_bytes`) */
-    fun queuedBytes(): Long = queuedBytes
+    public fun queuedBytes(): Long = queuedBytes
 
     /** True if [peer] has a request in the queue. (`is_queued`) */
-    fun isQueued(peer: BandwidthSocket): Boolean = queue.any { it.peer === peer }
+    public fun isQueued(peer: BandwidthSocket): Boolean = queue.any { it.peer === peer }
 
     /**
      * Shuts the manager down: clears the queue and immediately dispatches every
      * pending request with whatever it had been [BwRequest.assigned] so far.
      * Faithful to `bandwidth_manager::close`.
      */
-    fun close() {
+    public fun close() {
         abort = true
         val pending = ArrayList(queue)
         queue.clear()
@@ -67,7 +70,7 @@ class BandwidthManager(private val channel: Int) {
      * Take back the request of [peer], which does not want it any more. What it had been assigned
      * goes back to the channels, and it is not called. Does nothing if it has none.
      */
-    fun cancel(peer: BandwidthSocket) {
+    public fun cancel(peer: BandwidthSocket) {
         val at = queue.indexOfFirst { it.peer === peer }
         if (at < 0) return
         val request = queue.removeAt(at)
@@ -88,7 +91,7 @@ class BandwidthManager(private val channel: Int) {
      * A return of 0 while aborting means the manager is shutting down and nothing
      * will be assigned.
      */
-    fun requestBandwidth(
+    public fun requestBandwidth(
         peer: BandwidthSocket,
         blk: Int,
         priority: Int,
@@ -137,7 +140,7 @@ class BandwidthManager(private val channel: Int) {
      *    dispatched and removed;
      * 5. [queuedBytes] is decremented by everything handed out or dropped.
      */
-    fun updateQuotas(dtMilliseconds: Long) {
+    public fun updateQuotas(dtMilliseconds: Long) {
         require(dtMilliseconds >= 0) { "elapsed time must be non-negative, was $dtMilliseconds" }
         if (abort) return
         if (queue.isEmpty()) return

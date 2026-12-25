@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.crypto
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha1Hash
 
 /**
@@ -36,17 +37,17 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  * The verification constant ([VERIFICATION_CONSTANT]) is 8 zero bytes, RC4-encrypted
  * and matched by the peer to confirm the keys agree.
  */
-object MseCrypto {
+public object MseCrypto {
 
     /** Size in bytes of the DH shared secret `S` and each public key (768 bits). */
-    const val SECRET_LEN: Int = DhKeyExchange.KEY_LEN
+    public const val SECRET_LEN: Int = DhKeyExchange.KEY_LEN
 
     /**
      * Number of leading RC4 keystream bytes discarded immediately after keying.
      * libtorrent's `rc4_handler::set_incoming_key` / `set_outgoing_key` run
      * (and throw away) exactly 1024 bytes of output before any real data.
      */
-    const val RC4_DISCARD: Int = 1024
+    public const val RC4_DISCARD: Int = 1024
 
     // --- crypto_provide / crypto_select bitfield values -------------------------
     // From settings_pack::pe_plaintext/pe_rc4/pe_both (settings_pack.hpp). These
@@ -54,13 +55,13 @@ object MseCrypto {
     // crypto_select (receiver chooses) field of the MSE handshake.
 
     /** Plaintext (no stream encryption) allowed: bit value 1. */
-    const val CRYPTO_PLAINTEXT: Int = 1
+    public const val CRYPTO_PLAINTEXT: Int = 1
 
     /** Full RC4 stream encryption allowed: bit value 2. */
-    const val CRYPTO_RC4: Int = 2
+    public const val CRYPTO_RC4: Int = 2
 
     /** Both plaintext and RC4 offered: `CRYPTO_PLAINTEXT or CRYPTO_RC4` = 3. */
-    const val CRYPTO_BOTH: Int = CRYPTO_PLAINTEXT or CRYPTO_RC4
+    public const val CRYPTO_BOTH: Int = CRYPTO_PLAINTEXT or CRYPTO_RC4
 
     /**
      * The MSE verification constant (VC): 8 zero bytes. After the crypto field is
@@ -69,10 +70,10 @@ object MseCrypto {
      * `errors::invalid_encryption_constant`). A fresh array is returned each call
      * so callers may not mutate shared state.
      */
-    val VERIFICATION_CONSTANT: ByteArray get() = ByteArray(VC_LEN)
+    public val VERIFICATION_CONSTANT: ByteArray get() = ByteArray(VC_LEN)
 
     /** Length of the verification constant, in bytes. */
-    const val VC_LEN: Int = 8
+    public const val VC_LEN: Int = 8
 
     // ASCII literals used to key the SHA-1 derivations. Kept as byte arrays so we
     // never depend on a platform charset (these are pure ASCII in libtorrent).
@@ -90,14 +91,14 @@ object MseCrypto {
      *   as produced by [DhKeyExchange.computeSecret]).
      * @param streamKey the 20-byte v1 info-hash `SKEY`.
      */
-    fun keyA(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
+    public fun keyA(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
         deriveKey(KEY_A, secret, streamKey)
 
     /**
      * `keyB = SHA1("keyB" + S + SKEY)`: the 20-byte RC4 key used to *decrypt* by
      * the initiating (outgoing) peer and to *encrypt* by the receiving peer.
      */
-    fun keyB(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
+    public fun keyB(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
         deriveKey(KEY_B, secret, streamKey)
 
     private fun deriveKey(prefix: ByteArray, secret: ByteArray, streamKey: Sha1Hash): Sha1Hash {
@@ -116,7 +117,7 @@ object MseCrypto {
      * writes this 20-byte hash so the receiver can find the start of the encrypted
      * handshake by scanning for it in the byte stream.
      */
-    fun reqSyncHash(secret: ByteArray): Sha1Hash {
+    public fun reqSyncHash(secret: ByteArray): Sha1Hash {
         require(secret.size == SECRET_LEN) {
             "MSE shared secret must be $SECRET_LEN bytes, was ${secret.size}"
         }
@@ -129,7 +130,7 @@ object MseCrypto {
      * `compute_secret`) and is reproduced by [DhKeyExchange] as well; provided here
      * so the whole MSE derivation can be done from raw `S` bytes.
      */
-    fun req3XorMask(secret: ByteArray): Sha1Hash {
+    public fun req3XorMask(secret: ByteArray): Sha1Hash {
         require(secret.size == SECRET_LEN) {
             "MSE shared secret must be $SECRET_LEN bytes, was ${secret.size}"
         }
@@ -137,7 +138,7 @@ object MseCrypto {
     }
 
     /** `SHA1("req2" + SKEY)`: the un-obfuscated stream-key hash. */
-    fun req2StreamKeyHash(streamKey: Sha1Hash): Sha1Hash =
+    public fun req2StreamKeyHash(streamKey: Sha1Hash): Sha1Hash =
         Hasher().update(REQ2).update(streamKey.toByteArray()).final()
 
     /**
@@ -147,7 +148,7 @@ object MseCrypto {
      * received value with [req3XorMask] and matches it against each candidate
      * torrent's info-hash.
      */
-    fun obfuscatedStreamKeyHash(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
+    public fun obfuscatedStreamKeyHash(secret: ByteArray, streamKey: Sha1Hash): Sha1Hash =
         req2StreamKeyHash(streamKey) xor req3XorMask(secret)
 
     /**
@@ -162,7 +163,7 @@ object MseCrypto {
      *
      * so that one side's outgoing stream is the other side's incoming stream.
      */
-    fun rc4(secret: ByteArray, streamKey: Sha1Hash, outgoing: Boolean): MseEncryption {
+    public fun rc4(secret: ByteArray, streamKey: Sha1Hash, outgoing: Boolean): MseEncryption {
         val a = keyA(secret, streamKey)
         val b = keyB(secret, streamKey)
         return if (outgoing) {
@@ -192,7 +193,8 @@ object MseCrypto {
  * moves its key stream on. In the session module those are the reader and the writer of a
  * connection.
  */
-class MseEncryption(encryptKey: Sha1Hash, decryptKey: Sha1Hash) {
+@InternalKiteTorrentApi
+public class MseEncryption(encryptKey: Sha1Hash, decryptKey: Sha1Hash) {
 
     private val out = Rc4(encryptKey.toByteArray()).also { it.discard(MseCrypto.RC4_DISCARD) }
     private val inc = Rc4(decryptKey.toByteArray()).also { it.discard(MseCrypto.RC4_DISCARD) }
@@ -201,11 +203,11 @@ class MseEncryption(encryptKey: Sha1Hash, decryptKey: Sha1Hash) {
      * Encrypt [data] with the outgoing keystream, returning a new array; advances
      * the outgoing stream by `data.size` bytes. The input is not modified.
      */
-    fun encrypt(data: ByteArray): ByteArray = out.process(data)
+    public fun encrypt(data: ByteArray): ByteArray = out.process(data)
 
     /**
      * Decrypt [data] with the incoming keystream, returning a new array; advances
      * the incoming stream by `data.size` bytes. The input is not modified.
      */
-    fun decrypt(data: ByteArray): ByteArray = inc.process(data)
+    public fun decrypt(data: ByteArray): ByteArray = inc.process(data)
 }

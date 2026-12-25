@@ -1,0 +1,19 @@
+# What an app sees: code that uses only the public API and opts in to nothing. That it compiles for each
+# target and works is the test. `refused/` holds what must not compile, .github/scripts/refused.py tries it.
+product:
+  type: kmp/lib
+  platforms: [ jvm, iosArm64, iosSimulatorArm64, iosX64, js ]
+
+dependencies:
+  - //kitetorrent
+
+dependencies@jvm:
+  - //kitetorrent-session
+
+settings:
+  kotlin:
+    version: 2.5.0
+  jvm:
+    jdk:
+      version: 25
+    release: 21

@@ -5,7 +5,7 @@ import java.net.NetworkInterface
 import java.util.Collections
 
 /** JVM/desktop interface enumeration via [NetworkInterface]. */
-actual fun enumerateLocalInterfaces(): List<LocalInterface> {
+internal actual fun enumerateLocalInterfaces(): List<LocalInterface> {
     val out = ArrayList<LocalInterface>()
     val ifaces = NetworkInterface.getNetworkInterfaces() ?: return out
     for (iface in Collections.list(ifaces)) {

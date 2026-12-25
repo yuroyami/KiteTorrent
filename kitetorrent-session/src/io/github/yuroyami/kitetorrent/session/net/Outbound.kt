@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
@@ -10,7 +11,8 @@ import kotlinx.coroutines.async
 import kotlinx.io.IOException
 
 /** What a connection is for. It decides whether the proxy applies, and what a private mode refuses. */
-enum class Traffic {
+@InternalKiteTorrentApi
+public enum class Traffic {
     /** Peers, over TCP or uTP, and the DHT. */
     PEER,
 
@@ -31,13 +33,13 @@ enum class Traffic {
  * Nothing was sent, because sending it would have broken a rule the user set: it could not go
  * through the proxy, or it pointed at a place that untrusted data may not reach.
  */
-open class OutboundBlockedException(message: String) : IOException(message)
+internal open class OutboundBlockedException(message: String) : IOException(message)
 
 /** It pointed at a place that untrusted data may not reach. */
 internal class BlockedDestinationException(message: String) : OutboundBlockedException(message)
 
 /** Nobody knows the address of a host. */
-class NameNotFoundException(message: String) : IOException(message)
+internal class NameNotFoundException(message: String) : IOException(message)
 
 /**
  * Where addresses and names from untrusted places may point. Torrent files, trackers and other

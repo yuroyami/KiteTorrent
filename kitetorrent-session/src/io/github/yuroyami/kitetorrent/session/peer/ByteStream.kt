@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.peer
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 
 /**
@@ -12,15 +13,16 @@ import io.github.yuroyami.kitetorrent.session.net.TcpConnection
  * [TcpConnection] (session.net) already provides exactly these two operations; the
  * [asByteStream] adapter wraps one without modifying it.
  */
-interface ByteStream {
+@InternalKiteTorrentApi
+public interface ByteStream {
     /** Suspend until exactly [n] bytes have been read, then return them. */
-    suspend fun readExactly(n: Int): ByteArray
+    public suspend fun readExactly(n: Int): ByteArray
 
     /** Write [bytes] in full (and flush, for a socket implementation). */
-    suspend fun write(bytes: ByteArray)
+    public suspend fun write(bytes: ByteArray)
 
     /** A human-readable identifier for the remote end, for logging. */
-    val remoteAddress: String
+    public val remoteAddress: String
 }
 
 /**
@@ -28,7 +30,7 @@ interface ByteStream {
  * untouched; this is a thin forwarding wrapper so production code feeds a real
  * socket into [PeerConnection] while tests feed a fake.
  */
-fun TcpConnection.asByteStream(): ByteStream = object : ByteStream {
+internal fun TcpConnection.asByteStream(): ByteStream = object : ByteStream {
     override suspend fun readExactly(n: Int): ByteArray = this@asByteStream.readExactly(n)
     override suspend fun write(bytes: ByteArray) = this@asByteStream.write(bytes)
     override val remoteAddress: String get() = this@asByteStream.remoteAddress

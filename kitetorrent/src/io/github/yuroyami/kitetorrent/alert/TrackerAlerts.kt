@@ -18,7 +18,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * @property event the announce event sent to the tracker.
  * @property version the BitTorrent protocol version announced.
  */
-data class TrackerAnnounceAlert(
+public data class TrackerAnnounceAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -33,7 +33,7 @@ data class TrackerAnnounceAlert(
     override fun message(): String =
         trackerPrefix() + " " + version.label + " sending announce (" + event.label + ")"
 
-    companion object { const val ALERT_TYPE: Int = 17 }
+    public companion object { public const val ALERT_TYPE: Int = 17 }
 }
 
 /**
@@ -45,7 +45,7 @@ data class TrackerAnnounceAlert(
  * @property numPeers how many peers the tracker returned.
  * @property version the BitTorrent protocol version announced.
  */
-data class TrackerReplyAlert(
+public data class TrackerReplyAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -60,7 +60,7 @@ data class TrackerReplyAlert(
     override fun message(): String =
         trackerPrefix() + " " + version.label + " received peers: " + numPeers
 
-    companion object { const val ALERT_TYPE: Int = 15 }
+    public companion object { public const val ALERT_TYPE: Int = 15 }
 }
 
 /**
@@ -75,7 +75,7 @@ data class TrackerReplyAlert(
  *   not known what is in it, but [message] leaves out what looks like a passkey.
  * @property version the BitTorrent protocol version announced.
  */
-data class TrackerErrorAlert(
+public data class TrackerErrorAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -93,7 +93,7 @@ data class TrackerErrorAlert(
         trackerPrefix() + " " + version.label + " " + redactUrls(errorMessage, trackerUrl) +
             " \"" + redactUrls(failureReason, trackerUrl) + "\" (" + timesInRow + ")"
 
-    companion object { const val ALERT_TYPE: Int = 11 }
+    public companion object { public const val ALERT_TYPE: Int = 11 }
 }
 
 /**
@@ -107,7 +107,7 @@ data class TrackerErrorAlert(
  * @property complete number of seeds reported, or `-1` if unknown.
  * @property version the BitTorrent protocol version that was scraped.
  */
-data class ScrapeReplyAlert(
+public data class ScrapeReplyAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -123,7 +123,7 @@ data class ScrapeReplyAlert(
     override fun message(): String =
         trackerPrefix() + " " + version.label + " scrape reply: " + incomplete + " " + complete
 
-    companion object { const val ALERT_TYPE: Int = 13 }
+    public companion object { public const val ALERT_TYPE: Int = 13 }
 }
 
 /**
@@ -135,7 +135,7 @@ data class ScrapeReplyAlert(
  * @property errorMessage the description of why the scrape failed (the tracker's
  *   failure message when present, otherwise the system error text).
  */
-data class ScrapeFailedAlert(
+public data class ScrapeFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -149,7 +149,7 @@ data class ScrapeFailedAlert(
     override fun message(): String =
         trackerPrefix() + " scrape failed: " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 14 }
+    public companion object { public const val ALERT_TYPE: Int = 14 }
 }
 
 /**
@@ -163,7 +163,7 @@ data class ScrapeFailedAlert(
  * @property warningMessage the warning text from the tracker.
  * @property version the BitTorrent protocol version announced.
  */
-data class TrackerWarningAlert(
+public data class TrackerWarningAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     override val trackerUrl: String,
@@ -178,7 +178,7 @@ data class TrackerWarningAlert(
     override fun message(): String =
         trackerPrefix() + " " + version.label + " warning: " + redactUrls(warningMessage, trackerUrl)
 
-    companion object { const val ALERT_TYPE: Int = 12 }
+    public companion object { public const val ALERT_TYPE: Int = 12 }
 }
 
 /**
@@ -189,7 +189,7 @@ data class TrackerWarningAlert(
  *
  * @property numPeers how many peers it has found.
  */
-data class DhtReplyAlert(
+public data class DhtReplyAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val numPeers: Int,
@@ -204,5 +204,5 @@ data class DhtReplyAlert(
     override fun message(): String =
         trackerPrefix() + " received DHT peers: " + numPeers
 
-    companion object { const val ALERT_TYPE: Int = 16 }
+    public companion object { public const val ALERT_TYPE: Int = 16 }
 }

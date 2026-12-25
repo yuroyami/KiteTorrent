@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.dht
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
@@ -31,20 +32,20 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  */
 
 /** The number of bytes in a [NodeId] (160 bits). */
-const val NODE_ID_SIZE: Int = Sha1Hash.SIZE
+public const val NODE_ID_SIZE: Int = Sha1Hash.SIZE
 
 /**
  * The distance between two nodes under the Kademlia XOR metric:
  * `distance(n1, n2) = n1 ^ n2`. Direct port of `node_id distance(...)`.
  */
-fun distance(n1: Sha1Hash, n2: Sha1Hash): Sha1Hash = n1 xor n2
+public fun distance(n1: Sha1Hash, n2: Sha1Hash): Sha1Hash = n1 xor n2
 
 /**
  * `true` iff `distance(n1, ref) < distance(n2, ref)`, i.e. n1 is strictly closer
  * to `ref` than n2 is. Port of `bool compare_ref(...)`. This is the comparator
  * [RoutingTable.findNode] uses to order results by closeness to the target.
  */
-fun compareRef(n1: Sha1Hash, n2: Sha1Hash, ref: Sha1Hash): Boolean =
+public fun compareRef(n1: Sha1Hash, n2: Sha1Hash, ref: Sha1Hash): Boolean =
     (n1 xor ref) < (n2 xor ref)
 
 /**
@@ -62,7 +63,7 @@ fun compareRef(n1: Sha1Hash, n2: Sha1Hash, ref: Sha1Hash): Boolean =
  * tuned to this convention, so we reproduce it exactly. The off-by-one is part
  * of the contract every caller (notably [RoutingTable]) relies on.
  */
-fun distanceExp(n1: Sha1Hash, n2: Sha1Hash): Int {
+public fun distanceExp(n1: Sha1Hash, n2: Sha1Hash): Int {
     val v = 159 - distance(n1, n2).countLeadingZeroes()
     return if (v > 0) v else 0
 }
@@ -72,7 +73,7 @@ fun distanceExp(n1: Sha1Hash, n2: Sha1Hash): Int {
  * `int min_distance_exp(...)`. [ids] must be non-empty (libtorrent asserts it).
  * The seed value 160 mirrors the upstream constant (see [distanceExp] for why).
  */
-fun minDistanceExp(n1: Sha1Hash, ids: List<Sha1Hash>): Int {
+internal fun minDistanceExp(n1: Sha1Hash, ids: List<Sha1Hash>): Int {
     require(ids.isNotEmpty()) { "min_distance_exp requires at least one id" }
     var min = 160
     for (id in ids) {
@@ -119,7 +120,7 @@ private val V6_MASK = intArrayOf(0x01, 0x03, 0x07, 0x0f, 0x1f, 0x3f, 0x7f, 0xff)
  *        `random(max)` which is inclusive of `max`, so `rand(0..7)` and
  *        `rand(0..255)` are realised as `nextInt(8)` / `nextInt(256)`.
  */
-fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom): Sha1Hash {
+internal fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom): Sha1Hash {
     val numOctets = if (ip.isV6) 8 else 4
     val mask = if (ip.isV6) V6_MASK else V4_MASK
 
@@ -150,7 +151,7 @@ fun generateIdImpl(ip: PeerAddress, r: Int, random: SecureRandom = SystemRandom)
  * `return generate_id_impl(ip, random(0xffffffff));`. Only the low byte of `r`
  * (and its low 3 bits, via the CRC) matter, so we draw a random 8-bit `r`.
  */
-fun generateId(ip: PeerAddress, random: SecureRandom = SystemRandom): Sha1Hash =
+public fun generateId(ip: PeerAddress, random: SecureRandom = SystemRandom): Sha1Hash =
     generateIdImpl(ip, random.nextInt(256), random)
 
 /**
@@ -159,7 +160,8 @@ fun generateId(ip: PeerAddress, random: SecureRandom = SystemRandom): Sha1Hash =
  * is just a whitening step over an already-random buffer, so 20 fresh random
  * bytes are an equivalent uniform 160-bit value).
  */
-fun generateRandomId(random: SecureRandom = SystemRandom): Sha1Hash =
+@InternalKiteTorrentApi
+public fun generateRandomId(random: SecureRandom = SystemRandom): Sha1Hash =
     Sha1Hash.of(random.nextBytes(NODE_ID_SIZE))
 
 /**
@@ -171,7 +173,7 @@ fun generateRandomId(random: SecureRandom = SystemRandom): Sha1Hash =
  * Otherwise we recompute the secure prefix using `nid[19]` as `r` and require the
  * first two bytes to match and the top 5 bits of the third byte to match.
  */
-fun verifyId(nid: Sha1Hash, sourceIp: PeerAddress): Boolean {
+public fun verifyId(nid: Sha1Hash, sourceIp: PeerAddress): Boolean {
     if (sourceIp.isLocal) return true
     val h = generateIdImpl(sourceIp, nid[19])
     return nid[0] == h[0] &&
@@ -186,7 +188,7 @@ fun verifyId(nid: Sha1Hash, sourceIp: PeerAddress): Boolean {
  * [mask] equals [prefix]. Port of
  * `bool matching_prefix(node_id const& nid, int mask, int prefix, int offset)`.
  */
-fun matchingPrefix(nid: Sha1Hash, mask: Int, prefix: Int, offset: Int): Boolean {
+internal fun matchingPrefix(nid: Sha1Hash, mask: Int, prefix: Int, offset: Int): Boolean {
     val id = nid.shl(offset)
     return (id[0] and mask) == prefix
 }
@@ -201,7 +203,8 @@ fun matchingPrefix(nid: Sha1Hash, mask: Int, prefix: Int, offset: Int): Boolean 
  * if (bits < 160) mask[b/8] |= (0xff << (8 - (bits & 7))) & 0xff;
  * ```
  */
-fun generatePrefixMask(bits: Int): Sha1Hash {
+@InternalKiteTorrentApi
+public fun generatePrefixMask(bits: Int): Sha1Hash {
     require(bits in 0..NODE_ID_SIZE * 8) { "bits must be in 0..160, was $bits" }
     val mask = ByteArray(NODE_ID_SIZE)
     var b = 0

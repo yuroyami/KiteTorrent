@@ -22,13 +22,13 @@ import kotlin.math.floor
  *    privateKey[0..32) is the clamped scalar and privateKey[32..64) is the nonce prefix.
  *  - `sign` and `verify` work on those 32 and 64 byte arrays.
  */
-object Ed25519 {
+public object Ed25519 {
 
     /**
      * Derive a key pair from a 32-byte seed (libtorrent's `ed25519_create_keypair`).
      * @return Pair(publicKey 32 bytes, privateKey 64 bytes).
      */
-    fun createKeypair(seed: ByteArray): Pair<ByteArray, ByteArray> {
+    public fun createKeypair(seed: ByteArray): Pair<ByteArray, ByteArray> {
         require(seed.size == 32) { "seed must be 32 bytes, was ${seed.size}" }
         val privateKey = Sha512.hash(seed)
         privateKey[0] = (privateKey[0].toInt() and 248).toByte()
@@ -41,7 +41,7 @@ object Ed25519 {
      * @param publicKey 32 bytes, @param privateKey 64 bytes (from [createKeypair]).
      * @return 64-byte signature R || S.
      */
-    fun sign(message: ByteArray, publicKey: ByteArray, privateKey: ByteArray): ByteArray {
+    public fun sign(message: ByteArray, publicKey: ByteArray, privateKey: ByteArray): ByteArray {
         require(publicKey.size == 32) { "public key must be 32 bytes" }
         require(privateKey.size == 64) { "private key must be 64 bytes" }
 
@@ -71,7 +71,7 @@ object Ed25519 {
      * Returns true iff valid. An `S` at or above the group order, and a public key that is not the
      * canonical encoding of a curve point, are both rejected.
      */
-    fun verify(signature: ByteArray, message: ByteArray, publicKey: ByteArray): Boolean {
+    public fun verify(signature: ByteArray, message: ByteArray, publicKey: ByteArray): Boolean {
         if (signature.size != 64 || publicKey.size != 32) return false
         val s = signature.copyOfRange(32, 64)
         if (!isBelow(s, ORDER)) return false

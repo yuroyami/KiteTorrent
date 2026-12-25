@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.bandwidth
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import kotlin.concurrent.Volatile
 
 /**
@@ -27,7 +28,8 @@ import kotlin.concurrent.Volatile
  * It belongs to the owner of the [BandwidthManager], and calls must not overlap. Only [throttle]
  * can be called from any thread at any time.
  */
-class BandwidthChannel {
+@InternalKiteTorrentApi
+public class BandwidthChannel {
 
     /**
      * Scratch accumulator the manager uses while distributing quota: the sum of the
@@ -36,7 +38,7 @@ class BandwidthChannel {
     internal var tmp: Long = 0L
 
     /** The number of bytes this channel offers for distribution this round. */
-    var distributeQuota: Int = 0
+    public var distributeQuota: Int = 0
         internal set
 
     /** Bytes accrued but not yet handed out. 64-bit to survive cap arithmetic. */
@@ -50,17 +52,17 @@ class BandwidthChannel {
      * Sets the rate limit to [value] bytes/second; `0` means infinite. Must be in
      * `0 until inf`: at or beyond [inf] the token-bucket arithmetic could overflow.
      */
-    fun throttle(value: Int) {
+    public fun throttle(value: Int) {
         require(value >= 0) { "throttle limit must be non-negative, was $value" }
         require(value < inf) { "throttle limit must be below inf, was $value" }
         limit = value
     }
 
     /** The current rate limit in bytes/second; `0` means infinite. */
-    fun throttle(): Int = limit
+    public fun throttle(): Int = limit
 
     /** Bytes currently available, or [inf] when the channel is unlimited. */
-    fun quotaLeft(): Int {
+    public fun quotaLeft(): Int {
         if (limit == 0) return inf
         return maxOf(quotaLeft, 0L).toInt()
     }
@@ -78,7 +80,7 @@ class BandwidthChannel {
      *
      * An unlimited channel (limit 0) does nothing.
      */
-    fun updateQuota(dtMilliseconds: Int) {
+    public fun updateQuota(dtMilliseconds: Int) {
         require(dtMilliseconds >= 0) { "elapsed time must be non-negative, was $dtMilliseconds" }
         if (limit == 0) return
 
@@ -102,14 +104,14 @@ class BandwidthChannel {
      * quota it never spent. The bucket saturates at [inf]. No-op on an unlimited channel.
      * (`return_quota`)
      */
-    fun returnQuota(amount: Int) {
+    public fun returnQuota(amount: Int) {
         require(amount >= 0) { "return amount must be non-negative, was $amount" }
         if (limit == 0) return
         quotaLeft = minOf(quotaLeft + amount, inf.toLong())
     }
 
     /** Withdraws [amount] bytes from the bucket. No-op on an unlimited channel. (`use_quota`) */
-    fun useQuota(amount: Int) {
+    public fun useQuota(amount: Int) {
         require(amount >= 0) { "use amount must be non-negative, was $amount" }
         if (limit == 0) return
         quotaLeft = maxOf(quotaLeft - amount, -inf.toLong())
@@ -122,7 +124,7 @@ class BandwidthChannel {
      * returns true. Faithful to `bandwidth_channel::need_queueing`. An unlimited
      * channel never needs queueing.
      */
-    fun needQueueing(amount: Int): Boolean {
+    public fun needQueueing(amount: Int): Boolean {
         require(amount >= 0) { "amount must be non-negative, was $amount" }
         if (limit == 0) return false
         if (quotaLeft - amount < limit) return true
@@ -130,8 +132,8 @@ class BandwidthChannel {
         return false
     }
 
-    companion object {
+    public companion object {
         /** Sentinel for "infinite" quota or limit (`int32` max, as in libtorrent). */
-        const val inf: Int = Int.MAX_VALUE
+        public const val inf: Int = Int.MAX_VALUE
     }
 }

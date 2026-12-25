@@ -14,24 +14,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** Something that has happened to a torrent, see [TorrentSession.events]. */
-sealed interface TorrentEvent {
+public sealed interface TorrentEvent {
     /** The torrent went to [state]. [TorrentState.CLOSED] is the last event of all. */
-    data class StateChanged(val state: TorrentState) : TorrentEvent
+    public data class StateChanged(val state: TorrentState) : TorrentEvent
 
     /** The piece number [piece] is here and right. It was so when this was sent, and can be lost again later. */
-    data class PieceVerified(val piece: Int) : TorrentEvent
+    public data class PieceVerified(val piece: Int) : TorrentEvent
 
     /**
      * The torrent has finished or was paused, so this is a good moment to call
      * [TorrentSession.saveResumeData] and to write down what it returns.
      */
-    data object ResumeDataChanged : TorrentEvent
+    public data object ResumeDataChanged : TorrentEvent
 
     /** Something of lesser interest, such as a peer that came or a tracker that has answered. */
-    data class AlertPosted(val alert: Alert) : TorrentEvent
+    public data class AlertPosted(val alert: Alert) : TorrentEvent
 
     /** The observer was too slow, and [count] events were lost for it, at about this place. */
-    data class Missed(val count: Long) : TorrentEvent
+    public data class Missed(val count: Long) : TorrentEvent
 }
 
 /**
@@ -39,7 +39,7 @@ sealed interface TorrentEvent {
  * closed, also what happens before [events] is collected. It has a buffer of its own, so it disturbs
  * neither the torrent nor other observers, however slow it is.
  */
-class TorrentObserver internal constructor(capacity: Int, private val leave: (TorrentObserver) -> Unit) : AutoCloseable {
+public class TorrentObserver internal constructor(capacity: Int, private val leave: (TorrentObserver) -> Unit) : AutoCloseable {
     private val missed = MutableStateFlow(0L)
 
     @Volatile
@@ -51,7 +51,7 @@ class TorrentObserver internal constructor(capacity: Int, private val leave: (To
      * order, and [TorrentEvent.PieceVerified] can come after the state that it led to. It ends when the observer or the torrent is closed. Collect it once, in a
      * coroutine of yours: an exception in there is yours too.
      */
-    val events: Flow<TorrentEvent> = flow {
+    public val events: Flow<TorrentEvent> = flow {
         while (true) {
             val event = channel.next() ?: break
             if (closed) break

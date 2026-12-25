@@ -19,12 +19,12 @@ import io.github.yuroyami.kitetorrent.Hex
  * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
  * the handshake it is made for.
  */
-class DhKeyExchange private constructor(private val secret: ByteArray) {
+public class DhKeyExchange private constructor(private val secret: ByteArray) {
 
     private val ownPublicKey: ByteArray = GROUP.pow(GENERATOR, secret)
 
     /** This peer's public key: `g^secret mod P`, exactly 96 bytes (big-endian). This is a copy. */
-    val publicKey: ByteArray get() = ownPublicKey.copyOf()
+    public val publicKey: ByteArray get() = ownPublicKey.copyOf()
 
     private var destroyed = false
 
@@ -35,7 +35,7 @@ class DhKeyExchange private constructor(private val secret: ByteArray) {
      *   Such a key collapses the shared secret into a tiny subgroup and would let a man in the middle
      *   pin it (libtorrent's `compute_secret` returns false).
      */
-    fun computeSecret(remotePublicKey: ByteArray): ByteArray {
+    public fun computeSecret(remotePublicKey: ByteArray): ByteArray {
         check(!destroyed) { "the key exchange was destroyed" }
         require(remotePublicKey.size == KEY_LEN) {
             "remote public key must be $KEY_LEN bytes, was ${remotePublicKey.size}"
@@ -45,14 +45,14 @@ class DhKeyExchange private constructor(private val secret: ByteArray) {
     }
 
     /** Overwrite the secret. [computeSecret] fails afterwards; [publicKey] stays readable. */
-    fun destroy() {
+    public fun destroy() {
         destroyed = true
         secret.fill(0)
     }
 
-    companion object {
+    public companion object {
         /** Size of public keys and the shared secret, in bytes (768 bits). */
-        const val KEY_LEN = 96
+        public const val KEY_LEN: Int = 96
 
         /** The MSE prime P, big-endian, identical to libtorrent's `dh_prime` (`src/pe_crypto.cpp`). */
         private val PRIME: ByteArray = Hex.decode(
@@ -68,7 +68,7 @@ class DhKeyExchange private constructor(private val secret: ByteArray) {
          * Create an exchange with a fresh secret, uniform over `[2, P-2]`. A candidate outside that
          * range is drawn again rather than reduced, so the distribution stays even.
          */
-        fun random(rng: SecureRandom = SystemRandom): DhKeyExchange {
+        public fun random(rng: SecureRandom = SystemRandom): DhKeyExchange {
             while (true) {
                 val secret = rng.nextBytes(KEY_LEN)
                 if (inRange(secret)) return DhKeyExchange(secret)
@@ -82,7 +82,7 @@ class DhKeyExchange private constructor(private val secret: ByteArray) {
          * @throws IllegalArgumentException if the secret is outside `[2, P-2]`. Zero and one publish
          *   the keys 1 and 2, which give the secret away.
          */
-        fun fromSecret(secret: ByteArray): DhKeyExchange {
+        public fun fromSecret(secret: ByteArray): DhKeyExchange {
             require(secret.size in 1..KEY_LEN) { "secret must be 1 to $KEY_LEN bytes, was ${secret.size}" }
             val padded = ByteArray(KEY_LEN)
             secret.copyInto(padded, KEY_LEN - secret.size)

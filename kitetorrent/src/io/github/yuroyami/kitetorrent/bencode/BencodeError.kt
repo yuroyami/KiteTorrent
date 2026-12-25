@@ -7,7 +7,7 @@ import io.github.yuroyami.kitetorrent.KiteTorrentException
  * (bdecode.hpp). [BdecodeException] carries one of these plus the byte offset where
  * parsing failed, mirroring libtorrent's `error_code` + `error_pos`.
  */
-enum class BdecodeError(val message: String) {
+public enum class BdecodeError(public val message: String) {
     NO_ERROR("no error"),
     EXPECTED_DIGIT("expected digit in bencoded string"),
     EXPECTED_COLON("expected colon in bencoded string"),
@@ -19,8 +19,8 @@ enum class BdecodeError(val message: String) {
 }
 
 /** Thrown by [Bdecode.decode] when the input is not valid bencoding. */
-class BdecodeException(
-    val error: BdecodeError,
+public class BdecodeException(
+    public val error: BdecodeError,
     /** Byte offset into the buffer where the failure occurred. */
-    val position: Int,
+    public val position: Int,
 ) : KiteTorrentException("${error.message} (at byte $position)")

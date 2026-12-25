@@ -77,4 +77,4 @@ internal fun FileAccess.readFully(offset: Long, into: ByteArray, intoOffset: Int
 internal class StorageClosedException : IllegalStateException("the storage is closed")
 
 /** There is something already where a file was to go. Nothing was changed. */
-class StorageCollisionException(val path: String) : IOException("there is something at $path already")
+public class StorageCollisionException(public val path: String) : IOException("there is something at $path already")

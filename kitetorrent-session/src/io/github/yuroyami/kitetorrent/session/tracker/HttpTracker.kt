@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.tracker
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
@@ -30,7 +31,8 @@ import io.ktor.client.HttpClient
  * @param clientUsesProxy set this when [client] itself goes through a proxy. `https` requests are
  *   refused without it while [network] has a proxy to use.
  */
-class HttpTracker(
+@InternalKiteTorrentApi
+public class HttpTracker(
     internal val client: HttpClient? = null,
     private val maxResponseBytes: Int = DEFAULT_MAX_RESPONSE_BYTES,
     private val network: NetworkRuntime? = null,
@@ -53,7 +55,7 @@ class HttpTracker(
      * @throws TorrentException if the answer is an error, malformed, too large or too late.
      * @throws TrackerFailure if the tracker refuses the announce.
      */
-    suspend fun announce(announceUrl: String, req: AnnounceRequest): AnnounceResponse =
+    public suspend fun announce(announceUrl: String, req: AnnounceRequest): AnnounceResponse =
         HttpTrackerCodec.parseAnnounceResponse(fetch(HttpTrackerCodec.buildAnnounceUrl(announceUrl, req)))
 
     /**
@@ -68,7 +70,7 @@ class HttpTracker(
      * @throws TorrentException if the answer is an error, malformed, too large or too late.
      * @throws TrackerFailure if the tracker refuses the scrape.
      */
-    suspend fun scrape(announceUrl: String, infoHashes: List<Sha1Hash>): Map<Sha1Hash, ScrapeResponse> {
+    public suspend fun scrape(announceUrl: String, infoHashes: List<Sha1Hash>): Map<Sha1Hash, ScrapeResponse> {
         if (HttpTrackerCodec.announceToScrape(announceUrl) == null) return emptyMap()
         val out = HashMap<Sha1Hash, ScrapeResponse>()
         for (some in infoHashes.distinct().chunked(MAX_HASHES_PER_SCRAPE)) {
@@ -83,14 +85,14 @@ class HttpTracker(
         return answer.body
     }
 
-    companion object {
+    public companion object {
         /** Default response-body cap: 2 MiB, libtorrent's `max_http_recv_buffer_size` default. */
-        const val DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        public const val DEFAULT_MAX_RESPONSE_BYTES: Int = 2 * 1024 * 1024
 
         /** What opentracker allows, and a URL of less than 5 KB. */
-        const val MAX_HASHES_PER_SCRAPE = 64
+        public const val MAX_HASHES_PER_SCRAPE: Int = 64
 
         /** The time for a whole request, redirects included: `tracker_completion_timeout`'s default. */
-        const val DEFAULT_TIMEOUT_MS = 30_000L
+        public const val DEFAULT_TIMEOUT_MS: Long = 30_000L
     }
 }

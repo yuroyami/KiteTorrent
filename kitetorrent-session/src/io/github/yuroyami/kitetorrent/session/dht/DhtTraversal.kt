@@ -56,7 +56,7 @@ import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
  *   candidates. This is Kademlia's α (libtorrent's `m_branch_factor`, default 3).
  * @param maxCandidates the most nodes remembered at once (libtorrent keeps 100).
  */
-class TraversalState(
+internal class TraversalState(
     val target: Sha1Hash,
     val resultsTarget: Int = DEFAULT_RESULTS_TARGET,
     val branchFactor: Int = DEFAULT_BRANCH_FACTOR,
@@ -256,7 +256,7 @@ class TraversalState(
  * comparator [TraversalState] inserts under, exposed for callers (and tests) that just
  * want a sorted snapshot of compact nodes. Stable on ties by id.
  */
-fun sortByDistance(nodes: List<CompactNode>, target: Sha1Hash): List<CompactNode> =
+internal fun sortByDistance(nodes: List<CompactNode>, target: Sha1Hash): List<CompactNode> =
     nodes.sortedWith { a, b ->
         val da = distance(a.id, target)
         val db = distance(b.id, target)

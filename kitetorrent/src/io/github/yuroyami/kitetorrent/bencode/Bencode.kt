@@ -12,17 +12,17 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  * find peers. libtorrent gets canonical order for free because its `entry` dict is a
  * `std::map`; we sort explicitly here.
  */
-object Bencode {
+public object Bencode {
 
     /** Encode [e] to a fresh byte array. */
-    fun encode(e: Entry): ByteArray {
+    public fun encode(e: Entry): ByteArray {
         val out = ByteArrayBuilder(256)
         encodeInto(out, e)
         return out.toByteArray()
     }
 
     /** Encode [e], appending to an existing [out] buffer. */
-    fun encodeInto(out: ByteArrayBuilder, e: Entry) {
+    public fun encodeInto(out: ByteArrayBuilder, e: Entry) {
         when (e) {
             is Entry.Int -> {
                 out.append('i'.code.toByte())

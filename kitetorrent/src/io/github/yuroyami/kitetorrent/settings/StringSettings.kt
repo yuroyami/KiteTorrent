@@ -17,50 +17,50 @@ import io.github.yuroyami.kitetorrent.frozen
  * [StringSettingDefaults.DEFAULTS]; libtorrent treats those as the empty string when
  * read.
  */
-object StringSetting {
+public object StringSetting {
     private const val B = SettingType.STRING_TYPE_BASE
 
     /** What trackers and web seeds are told about the client. Nothing in anonymous mode. */
-    const val USER_AGENT = B + 0
+    public const val USER_AGENT: Int = B + 0
 
     /** Not used by the engine. IP address passed to trackers as `&ip=`. Empty/unset omits the parameter. */
-    const val ANNOUNCE_IP = B + 1
+    public const val ANNOUNCE_IP: Int = B + 1
 
     /** Not used by the engine. Deprecated `mmap_cache` slot (kept to preserve indices). */
-    const val DEPRECATED_MMAP_CACHE = B + 2
+    public const val DEPRECATED_MMAP_CACHE: Int = B + 2
 
     /** Not used by the engine. Client name/version sent to peers in the BT handshake; falls back to [USER_AGENT] if empty. */
-    const val HANDSHAKE_CLIENT_VERSION = B + 3
+    public const val HANDSHAKE_CLIENT_VERSION: Int = B + 3
 
     /** Not used by the engine. Comma-separated IPs/interface names to bind outgoing TCP peer connections to. */
-    const val OUTGOING_INTERFACES = B + 4
+    public const val OUTGOING_INTERFACES: Int = B + 4
 
     /**
      * Where to listen for peers, as `address:port`. The engine takes the address of the first one only.
      * The port is the `listenPort` of the engine and not the one in here.
      */
-    const val LISTEN_INTERFACES = B + 5
+    public const val LISTEN_INTERFACES: Int = B + 5
 
     /** Name or address of the proxy, see [IntSetting.PROXY_TYPE]. */
-    const val PROXY_HOSTNAME = B + 6
+    public const val PROXY_HOSTNAME: Int = B + 6
 
     /** Proxy username. */
-    const val PROXY_USERNAME = B + 7
+    public const val PROXY_USERNAME: Int = B + 7
 
     /** Proxy password. */
-    const val PROXY_PASSWORD = B + 8
+    public const val PROXY_PASSWORD: Int = B + 8
 
     /** Not used by the engine. i2p SAM bridge hostname (see [IntSetting.I2P_PORT]). */
-    const val I2P_HOSTNAME = B + 9
+    public const val I2P_HOSTNAME: Int = B + 9
 
     /** Not used by the engine. Peer-id fingerprint prefix; if >= 20 bytes it is truncated and used as the whole peer-id. */
-    const val PEER_FINGERPRINT = B + 10
+    public const val PEER_FINGERPRINT: Int = B + 10
 
     /** Not used by the engine. Comma-separated host:port DHT bootstrap nodes. */
-    const val DHT_BOOTSTRAP_NODES = B + 11
+    public const val DHT_BOOTSTRAP_NODES: Int = B + 11
 
     /** Address of the router for NAT-PMP. Takes the place of the `gateway` parameter of the engine. */
-    const val NATPMP_GATEWAY = B + 12
+    public const val NATPMP_GATEWAY: Int = B + 12
 }
 
 /**
@@ -68,12 +68,12 @@ object StringSetting {
  * 14-bit index (i.e. `key and SettingType.INDEX_MASK`). Mirrors the `str_settings`
  * array in `settings_pack.cpp` one-to-one.
  */
-object StringSettingDefaults {
+public object StringSettingDefaults {
     /**
      * Names used for bencoded serialisation, in index order. Deprecated entries that
      * libtorrent compiles out keep an empty name (matching `DEPRECATED_SET_STR`).
      */
-    val NAMES: List<String> = listOf(
+    public val NAMES: List<String> = listOf(
         "user_agent",
         "announce_ip",
         "", // deprecated mmap_cache
@@ -94,7 +94,7 @@ object StringSettingDefaults {
      * C++ `nullptr` and reports the empty string). [StringSetting.USER_AGENT] embeds
      * the tracked libtorrent version from [Version.LIBTORRENT_VERSION].
      */
-    val DEFAULTS: List<String?> = listOf(
+    public val DEFAULTS: List<String?> = listOf(
         "libtorrent/" + Version.LIBTORRENT_VERSION, // user_agent
         null,                                        // announce_ip
         null,                                        // deprecated mmap_cache
@@ -111,5 +111,5 @@ object StringSettingDefaults {
     ).frozen()
 
     /** Number of string settings (= libtorrent's `num_string_settings`). */
-    val COUNT: Int get() = NAMES.size
+    public val COUNT: Int get() = NAMES.size
 }

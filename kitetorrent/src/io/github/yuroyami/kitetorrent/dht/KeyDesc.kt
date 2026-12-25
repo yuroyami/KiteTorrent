@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.dht
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 
 /**
@@ -10,50 +11,51 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
  * contain, their bencode [type], optional exact [size] constraints, and nesting
  * [flags].
  */
-class KeyDesc(
+@ExperimentalKiteTorrentApi
+public class KeyDesc(
     /** The dictionary key to look up. */
-    val name: String,
+    public val name: String,
     /** Required bencode type, or [BdecodeNode.Type.NONE] to accept any type. */
-    val type: BdecodeNode.Type,
+    public val type: BdecodeNode.Type,
     /**
      * Required string length (only checked for [BdecodeNode.Type.STRING]); 0 means
      * "no length constraint". With [SIZE_DIVISIBLE] the length must instead be a
      * multiple of this.
      */
-    val size: Int = 0,
+    public val size: Int = 0,
     /** Bit-mask of [OPTIONAL] / [PARSE_CHILDREN] / [LAST_CHILD] / [SIZE_DIVISIBLE]. */
-    val flags: Int = 0,
+    public val flags: Int = 0,
 ) {
-    companion object {
+    public companion object {
         /** The key is optional; parsing does not fail if it is absent. */
-        const val OPTIONAL = 1
+        public const val OPTIONAL: Int = 1
 
         /**
          * For a dictionary: the following descriptors describe child keys of this
          * node, up to and including the next descriptor with [LAST_CHILD]. Nestable.
          */
-        const val PARSE_CHILDREN = 2
+        public const val PARSE_CHILDREN: Int = 2
 
         /** Marks the last descriptor inside a [PARSE_CHILDREN] dictionary. */
-        const val LAST_CHILD = 4
+        public const val LAST_CHILD: Int = 4
 
         /** [size] means "length must be divisible by N" rather than "length == N". */
-        const val SIZE_DIVISIBLE = 8
+        public const val SIZE_DIVISIBLE: Int = 8
     }
 }
 
 /** Result of [verifyMessage]: success plus the extracted nodes, or a failure reason. */
-class VerifyResult internal constructor(
+public class VerifyResult internal constructor(
     /** True if every required key was present and well-typed/-sized. */
-    val ok: Boolean,
+    public val ok: Boolean,
     /**
      * Parallel to the descriptor array passed in: the matched node for each
      * descriptor, or [BdecodeNode.none] if absent (only possible for [KeyDesc.OPTIONAL]
      * keys when [ok]). Index with the same position as the descriptor.
      */
-    val values: List<BdecodeNode>,
+    public val values: List<BdecodeNode>,
     /** Human-readable failure reason, matching libtorrent's `error_string`; "" on success. */
-    val error: String,
+    public val error: String,
 )
 
 /**
@@ -71,7 +73,8 @@ class VerifyResult internal constructor(
  * @return a [VerifyResult] whose [VerifyResult.values] line up index-for-index with
  *   [desc]. This is the `ret[]` array libtorrent fills in.
  */
-fun verifyMessage(message: BdecodeNode, desc: List<KeyDesc>): VerifyResult {
+@ExperimentalKiteTorrentApi
+public fun verifyMessage(message: BdecodeNode, desc: List<KeyDesc>): VerifyResult {
     val size = desc.size
     val ret = arrayOfNulls<BdecodeNode>(size)
 

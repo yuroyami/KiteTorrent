@@ -27,7 +27,7 @@ package io.github.yuroyami.kitetorrent.util
  *     exactly like the C++ (which returns `std::string()`); [decodeOrNull] surfaces
  *     that as `null` while [decode] returns an empty array, matching the C++ return.
  */
-object Base32 {
+public object Base32 {
 
     /** RFC 4648 alphabet (uppercase). Index = 5-bit value, value = output char. */
     private const val RFC_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -54,14 +54,14 @@ object Base32 {
      * @param offset start of the sub-range to encode (default 0)
      * @param length number of bytes to encode (default: to end of array)
      */
-    fun encode(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String =
+    public fun encode(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String =
         encodeImpl(bytes, offset, length, RFC_ALPHABET, pad = true)
 
     /**
      * Encode [bytes] using i2p's lowercase, **unpadded** base32 alphabet: the exact
      * behaviour of libtorrent's `base32encode_i2p`.
      */
-    fun encodeI2p(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String =
+    public fun encodeI2p(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String =
         encodeImpl(bytes, offset, length, I2P_ALPHABET, pad = false)
 
     private fun encodeImpl(
@@ -113,14 +113,14 @@ object Base32 {
      * Lenient like the C++: accepts lowercase (upper-cased internally) and maps `'1'`
      * to `'I'`. `=` padding is honoured.
      */
-    fun decode(s: String): ByteArray = decodeOrNull(s) ?: ByteArray(0)
+    public fun decode(s: String): ByteArray = decodeOrNull(s) ?: ByteArray(0)
 
     /**
      * Like [decode], but returns `null` (instead of an empty array) when the input
      * contains a character outside the base32 alphabet, so callers can distinguish
      * "decoded to nothing" from "malformed".
      */
-    fun decodeOrNull(s: String): ByteArray? {
+    public fun decodeOrNull(s: String): ByteArray? {
         if (s.isEmpty()) return ByteArray(0)
 
         // worst case 5 bytes out per 8 chars in

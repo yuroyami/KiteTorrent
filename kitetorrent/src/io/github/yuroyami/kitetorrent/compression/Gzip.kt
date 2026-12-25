@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.compression
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
+
 /**
  * gzip (RFC 1952) / zlib (RFC 1950) wrapper handling on top of [Inflate]: a
  * pure-Kotlin port of libtorrent's `inflate_gzip` + `gzip_header` (src/gzip.cpp).
@@ -18,7 +20,8 @@ package io.github.yuroyami.kitetorrent.compression
  * code, e.g. [InflateError.INVALID_GZIP_HEADER] for a malformed header,
  * [InflateError.INFLATED_DATA_TOO_LARGE] when a size cap is exceeded.
  */
-object Gzip {
+@ExperimentalKiteTorrentApi
+public object Gzip {
 
     // gzip header flag bits (gzip.cpp anonymous enum).
     private const val FHCRC = 0x02
@@ -31,7 +34,7 @@ object Gzip {
     private const val GZIP_MAGIC1 = 0x8b
 
     /** Default cap mirroring libtorrent callers (tracker responses are small). */
-    const val DEFAULT_MAXIMUM_SIZE = 4 * 1024 * 1024
+    public const val DEFAULT_MAXIMUM_SIZE: Int = 4 * 1024 * 1024
 
     /**
      * Decompress a gzip (or zlib) wrapped DEFLATE buffer and return the inflated
@@ -45,7 +48,7 @@ object Gzip {
      *   a valid gzip nor zlib header is present, [InflateError.INFLATED_DATA_TOO_LARGE]
      *   if the cap is hit, or one of the DEFLATE-level errors from [Inflate].
      */
-    fun decompress(input: ByteArray, maximumSize: Int = DEFAULT_MAXIMUM_SIZE): ByteArray {
+    public fun decompress(input: ByteArray, maximumSize: Int = DEFAULT_MAXIMUM_SIZE): ByteArray {
         require(maximumSize > 0) { "maximumSize must be > 0" }
 
         val headerLen = headerLength(input)

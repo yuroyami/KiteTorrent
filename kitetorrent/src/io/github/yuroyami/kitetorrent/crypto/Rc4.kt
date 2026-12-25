@@ -22,7 +22,7 @@ package io.github.yuroyami.kitetorrent.crypto
  * One owner at a time: it takes no lock, so calls must not overlap. Every call moves the key
  * stream on. In the session module there is one for each direction of a connection.
  */
-class Rc4(key: ByteArray) {
+public class Rc4(key: ByteArray) {
 
     // Permutation state S (256 bytes), held as Int (0..255) to avoid signed-byte pain.
     private val s = IntArray(256)
@@ -53,7 +53,7 @@ class Rc4(key: ByteArray) {
      * Encrypt or decrypt [data], returning a new array of the same length.
      * Advances the internal keystream position. The input array is not modified.
      */
-    fun process(data: ByteArray): ByteArray {
+    public fun process(data: ByteArray): ByteArray {
         val out = ByteArray(data.size)
         var i = x
         var jj = y
@@ -74,7 +74,7 @@ class Rc4(key: ByteArray) {
      * MSE keys the cipher then discards the first 1024 bytes of keystream
      * (see `rc4_handler::set_incoming_key` in pe_crypto.cpp).
      */
-    fun discard(count: Int) {
+    public fun discard(count: Int) {
         var i = x
         var jj = y
         var n = count

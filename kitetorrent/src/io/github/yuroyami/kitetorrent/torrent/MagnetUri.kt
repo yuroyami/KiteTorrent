@@ -35,13 +35,13 @@ import io.github.yuroyami.kitetorrent.util.UrlEscape
  *  - `xt=urn:btmh:1220<hash>` (BEP 52) where `1220` is the multihash prefix for
  *    "sha2-256, 32 bytes" and `<hash>` is the 64-character hex of the v2 info-hash.
  */
-class MagnetLink(
+public class MagnetLink(
     /** v1 info-hash (SHA-1) from `xt=urn:btih:`, or null if the link had no v1 URN. */
-    val infoHashV1: Sha1Hash?,
+    public val infoHashV1: Sha1Hash?,
     /** v2 info-hash (SHA-256) from `xt=urn:btmh:1220…`, or null if no v2 URN. */
-    val infoHashV2: Sha256Hash?,
+    public val infoHashV2: Sha256Hash?,
     /** Display name from the (URL-decoded) `dn` parameter, or null if absent. */
-    val displayName: String?,
+    public val displayName: String?,
     trackers: List<String>,
     trackerTiers: List<Int>,
     webSeeds: List<String>,
@@ -50,26 +50,26 @@ class MagnetLink(
     selectOnly: Set<Int>?,
 ) {
     /** Tracker URLs from the `tr` parameters, URL-decoded and validated, in link order. */
-    val trackers: List<String> = trackers.frozen()
+    public val trackers: List<String> = trackers.frozen()
 
     /**
      * Tier index assigned to each tracker, aligned with [trackers]. libtorrent assigns a
      * strictly increasing tier to every accepted `tr` (each tracker in its own tier).
      */
-    val trackerTiers: List<Int> = trackerTiers.frozen()
+    public val trackerTiers: List<Int> = trackerTiers.frozen()
 
     /** Web seed URLs from the `ws` parameters (BEP 19), URL-decoded. */
-    val webSeeds: List<String> = webSeeds.frozen()
+    public val webSeeds: List<String> = webSeeds.frozen()
 
     /**
      * Peers from `x.pe` parameters, as their raw `host:port` text (e.g. `1.2.3.4:6881`
      * or `[::1]:6881`). libtorrent parses these into `tcp::endpoint`s; with no endpoint
      * type available in commonMain the textual form is preserved verbatim.
      */
-    val peers: List<String> = peers.frozen()
+    public val peers: List<String> = peers.frozen()
 
     /** DHT bootstrap nodes from `dht` parameters, as `host` to `port` pairs. */
-    val dhtNodes: List<HostPort> = dhtNodes.frozen()
+    public val dhtNodes: List<HostPort> = dhtNodes.frozen()
 
     /**
      * The set of file indices selected *for* download by the `so` (select-only)
@@ -77,16 +77,16 @@ class MagnetLink(
      * file **not** in this set is to be skipped (libtorrent expresses this by setting
      * `default_dont_download` and giving the listed indices `default_priority`).
      */
-    val selectOnly: Set<Int>? = selectOnly?.let { buildSet(it.size) { addAll(it) } }
+    public val selectOnly: Set<Int>? = selectOnly?.let { buildSet(it.size) { addAll(it) } }
 
-    val hasV1: Boolean get() = infoHashV1 != null
-    val hasV2: Boolean get() = infoHashV2 != null
+    public val hasV1: Boolean get() = infoHashV1 != null
+    public val hasV2: Boolean get() = infoHashV2 != null
 
     /**
      * The canonical info-hash hex for display/lookups: the v2 hash when present (it is
      * the stronger identity), otherwise the v1 hash, or "" if somehow neither is set.
      */
-    fun infoHashHex(): String = (infoHashV2 ?: infoHashV1)?.toHex() ?: ""
+    public fun infoHashHex(): String = (infoHashV2 ?: infoHashV1)?.toHex() ?: ""
 
     override fun toString(): String =
         "MagnetLink(v1=${infoHashV1?.toHex()}, v2=${infoHashV2?.toHex()}, " +
@@ -123,7 +123,7 @@ class MagnetLink(
  *    [LibtorrentError.INVALID_INFO_HASH], and a non-`magnet:?` input with
  *    [LibtorrentError.UNSUPPORTED_URL_PROTOCOL].
  */
-object MagnetUri {
+public object MagnetUri {
 
     private const val SCHEME = "magnet:?"
     private const val URN_BTIH = "urn:btih:"
@@ -142,7 +142,7 @@ object MagnetUri {
      * left out. Mirrors the throwing overload
      * `parse_magnet_uri(string_view)` in src/magnet_uri.cpp.
      */
-    fun parseMagnetUri(uri: String): MagnetLink {
+    public fun parseMagnetUri(uri: String): MagnetLink {
         val r = parseMagnetUriOrNull(uri)
         if (r.error != null) throw TorrentException(r.error)
         return r.link!!
@@ -154,7 +154,7 @@ object MagnetUri {
      * [Result.error] is null on success. Mirrors the
      * `parse_magnet_uri(string_view, add_torrent_params&, error_code&)` overload.
      */
-    fun parseMagnetUriOrNull(uri: String): Result {
+    public fun parseMagnetUriOrNull(uri: String): Result {
         // sv.substr(0, 8) != "magnet:?"
         if (!uri.startsWith(SCHEME)) {
             return Result(null, LibtorrentError.UNSUPPORTED_URL_PROTOCOL)
@@ -364,7 +364,7 @@ object MagnetUri {
      * `udp://`. The remaining structural check from the C++ (`parse_url_components`
      * succeeding) is reproduced by [parseUrlComponentsOk].
      */
-    fun isValidTrackerUrl(url: String): Boolean {
+    public fun isValidTrackerUrl(url: String): Boolean {
         if (url.isEmpty()) return false
         // reject control characters and space (uc <= 0x20 || uc == 0x7f)
         for (c in url) {
@@ -488,7 +488,7 @@ object MagnetUri {
      * `escape_string`. Returns "" when [info] has no info-hash at all (so no link can be
      * formed), matching the C++ early-out.
      */
-    fun makeMagnetUri(info: TorrentInfo): String {
+    public fun makeMagnetUri(info: TorrentInfo): String {
         val sb = StringBuilder()
         sb.append(SCHEME)
 
@@ -533,7 +533,7 @@ object MagnetUri {
      * is returned. [dhtNodes] are emitted as `dht=host:port` and [peers] verbatim as
      * `x.pe=…` (already in `host:port` text form), matching the C++.
      */
-    fun makeMagnetUri(
+    public fun makeMagnetUri(
         infoHashV1: Sha1Hash? = null,
         infoHashV2: Sha256Hash? = null,
         displayName: String? = null,
@@ -624,12 +624,12 @@ object MagnetUri {
     /**
      * Result of [parseMagnetUriOrNull]: exactly one of [link] / [error] is non-null.
      */
-    class Result internal constructor(
+    public class Result internal constructor(
         /** The parsed link on success, or null when [error] is set. */
-        val link: MagnetLink?,
+        public val link: MagnetLink?,
         /** The fatal error on failure, or null when [link] is set. */
-        val error: LibtorrentError?,
+        public val error: LibtorrentError?,
     ) {
-        val isSuccess: Boolean get() = link != null
+        public val isSuccess: Boolean get() = link != null
     }
 }

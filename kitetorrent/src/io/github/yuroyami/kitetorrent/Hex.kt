@@ -7,12 +7,12 @@ package io.github.yuroyami.kitetorrent
  *
  * Output is always lowercase, matching libtorrent. Decoding accepts either case.
  */
-object Hex {
+public object Hex {
 
     private const val DIGITS = "0123456789abcdef"
 
     /** Encode [bytes] (optionally a sub-range) as a lowercase hex string. */
-    fun encode(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String {
+    public fun encode(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String {
         val sb = StringBuilder(length * 2)
         var i = offset
         val end = offset + length
@@ -30,7 +30,7 @@ object Hex {
      * contains a non-hex character, mirroring libtorrent's `from_hex` returning
      * false rather than throwing on malformed input.
      */
-    fun decodeOrNull(s: String): ByteArray? {
+    public fun decodeOrNull(s: String): ByteArray? {
         if (s.length and 1 != 0) return null
         val out = ByteArray(s.length / 2)
         var i = 0
@@ -45,7 +45,7 @@ object Hex {
     }
 
     /** Decode a hex string to bytes, throwing [IllegalArgumentException] if malformed. */
-    fun decode(s: String): ByteArray =
+    public fun decode(s: String): ByteArray =
         decodeOrNull(s) ?: throw IllegalArgumentException("not a valid hex string: $s")
 
     private fun nibble(c: Char): Int = when (c) {

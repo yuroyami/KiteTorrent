@@ -26,35 +26,35 @@ import io.github.yuroyami.kitetorrent.Sha1Hash
  *
  * (`reserved[7]` is the last byte; `reserved[5]` is the 6th byte / index 5.)
  */
-class Handshake private constructor(
+public class Handshake private constructor(
     /** The 20-byte info-hash of the torrent both peers claim to be swarming. */
-    val infoHash: Sha1Hash,
+    public val infoHash: Sha1Hash,
     /** The remote (or local) 20-byte peer id. */
-    val peerId: PeerId,
+    public val peerId: PeerId,
     /** Ours alone: neither the caller of [of] nor a reader of [reserved] holds it. */
     private val reservedBytes: ByteArray,
 ) {
     /** A copy of the 8 reserved bytes exactly as they appeared on the wire. */
-    val reserved: ByteArray get() = reservedBytes.copyOf()
+    public val reserved: ByteArray get() = reservedBytes.copyOf()
 
     /** True if the peer set the DHT bit (`reserved[7] & 0x01`, BEP-5). */
-    val supportsDht: Boolean get() = (reservedBytes[7].toInt() and DHT_FLAG) != 0
+    public val supportsDht: Boolean get() = (reservedBytes[7].toInt() and DHT_FLAG) != 0
 
     /** True if the peer set the Fast-extension bit (`reserved[7] & 0x04`, BEP-6). */
-    val supportsFast: Boolean get() = (reservedBytes[7].toInt() and FAST_FLAG) != 0
+    public val supportsFast: Boolean get() = (reservedBytes[7].toInt() and FAST_FLAG) != 0
 
     /** True if the peer set the extension-protocol bit (`reserved[5] & 0x10`, BEP-10). */
-    val supportsExtended: Boolean get() = (reservedBytes[5].toInt() and EXTENSION_FLAG) != 0
+    public val supportsExtended: Boolean get() = (reservedBytes[5].toInt() and EXTENSION_FLAG) != 0
 
     /**
      * True if the peer set the v2-upgrade bit (`reserved[7] & 0x10`, BEP-52). For a
      * v1 connection this signals the peer is willing to upgrade to the BitTorrent v2
      * protocol on a hybrid torrent.
      */
-    val supportsV2: Boolean get() = (reservedBytes[7].toInt() and V2_FLAG) != 0
+    public val supportsV2: Boolean get() = (reservedBytes[7].toInt() and V2_FLAG) != 0
 
     /** Re-encode this handshake to its canonical 68-byte form. */
-    fun encode(): ByteArray = encode(infoHash, peerId, reservedBytes)
+    public fun encode(): ByteArray = encode(infoHash, peerId, reservedBytes)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -75,27 +75,27 @@ class Handshake private constructor(
         "Handshake(infoHash=${infoHash.toHex()}, peerId=${peerId.toHex()}, " +
             "dht=$supportsDht, fast=$supportsFast, ext=$supportsExtended, v2=$supportsV2)"
 
-    companion object {
+    public companion object {
         /** The single length-prefix byte: the length of [PROTOCOL_STRING]. */
-        const val PSTRLEN: Int = 19
+        public const val PSTRLEN: Int = 19
 
         /** The BitTorrent v1 protocol identifier string ("pstr"). */
-        const val PROTOCOL_STRING: String = "BitTorrent protocol"
+        public const val PROTOCOL_STRING: String = "BitTorrent protocol"
 
         /** Total on-the-wire size of a handshake: `1 + 19 + 8 + 20 + 20`. */
-        const val LENGTH: Int = 1 + PSTRLEN + 8 + Sha1Hash.SIZE + Sha1Hash.SIZE // 68
+        public const val LENGTH: Int = 1 + PSTRLEN + 8 + Sha1Hash.SIZE + Sha1Hash.SIZE // 68
 
         /** DHT-support flag, OR'd into reserved byte 7 (BEP-5). */
-        const val DHT_FLAG: Int = 0x01
+        public const val DHT_FLAG: Int = 0x01
 
         /** Fast-extension flag, OR'd into reserved byte 7 (BEP-6). */
-        const val FAST_FLAG: Int = 0x04
+        public const val FAST_FLAG: Int = 0x04
 
         /** Extension-protocol flag, OR'd into reserved byte 5 (BEP-10). */
-        const val EXTENSION_FLAG: Int = 0x10
+        public const val EXTENSION_FLAG: Int = 0x10
 
         /** v2-upgrade flag, OR'd into reserved byte 7 (BEP-52). */
-        const val V2_FLAG: Int = 0x10
+        public const val V2_FLAG: Int = 0x10
 
         /** The protocol string as raw ASCII bytes, computed once. */
         private val PROTOCOL_BYTES: ByteArray = PROTOCOL_STRING.encodeToByteArray()
@@ -109,7 +109,7 @@ class Handshake private constructor(
          * sets it for a v1 peer in a hybrid torrent (`!protocol_v2 && info_hash.has_v2()`),
          * so it defaults to `false` to preserve the prior wire output.
          */
-        fun defaultReserved(v2: Boolean = false): ByteArray =
+        public fun defaultReserved(v2: Boolean = false): ByteArray =
             buildReserved(dht = true, fast = true, extended = true, v2 = v2)
 
         /**
@@ -120,7 +120,7 @@ class Handshake private constructor(
          *  - [extended] → `reserved[5] |= 0x10` (BEP-10),
          *  - [v2] → `reserved[7] |= 0x10` (BEP-52).
          */
-        fun buildReserved(
+        public fun buildReserved(
             dht: Boolean = true,
             fast: Boolean = true,
             extended: Boolean = true,
@@ -139,7 +139,7 @@ class Handshake private constructor(
         /**
          * Build a handshake. [reserved] must be 8 bytes, which are copied.
          */
-        fun of(
+        public fun of(
             infoHash: Sha1Hash,
             peerId: PeerId,
             reserved: ByteArray = defaultReserved(),
@@ -152,7 +152,7 @@ class Handshake private constructor(
          * Encode a handshake. [reserved] must be exactly 8 bytes; it defaults to
          * [defaultReserved]. Mirrors the byte order written by `write_handshake()`.
          */
-        fun encode(
+        public fun encode(
             infoHash: Sha1Hash,
             peerId: PeerId,
             reserved: ByteArray = defaultReserved(),
@@ -174,7 +174,7 @@ class Handshake private constructor(
          * not match, which means the peer is not speaking BitTorrent v1. Bytes beyond
          * [LENGTH] are ignored (they belong to subsequent messages on the stream).
          */
-        fun decode(bytes: ByteArray): Handshake? {
+        public fun decode(bytes: ByteArray): Handshake? {
             if (bytes.size < LENGTH) return null
             if ((bytes[0].toInt() and 0xff) != PSTRLEN) return null
             for (i in 0 until PSTRLEN) {

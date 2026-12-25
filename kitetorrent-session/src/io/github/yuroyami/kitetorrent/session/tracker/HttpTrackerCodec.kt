@@ -378,6 +378,6 @@ internal object HttpTrackerCodec {
  * @property reason the failure text the tracker sent.
  * @property error always [LibtorrentError.TRACKER_FAILURE].
  */
-class TrackerFailure(val reason: String) : KiteTorrentException(reason) {
+internal class TrackerFailure(val reason: String) : KiteTorrentException(reason) {
     val error: LibtorrentError get() = LibtorrentError.TRACKER_FAILURE
 }

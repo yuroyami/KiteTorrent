@@ -5,14 +5,14 @@ import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
 
 /** A block within a piece: [piece] index, byte [offset] into the piece, and [length]. */
-data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
+public data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
 
 /**
  * The hashes of a piece: its v1 SHA-1, which is null if the torrent is v2 only, and the SHA-256 of each
  * 16 KiB block. The blocks are those of the file that the piece starts in, without the pad file behind
  * it. There are none if that file has no v2 root to compare them with.
  */
-data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
+public data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
 
 /**
  * The disk subsystem boundary. This is the Kotlin counterpart of libtorrent's
@@ -28,7 +28,7 @@ data class PieceHashes(val v1: Sha1Hash?, val v2Leaves: List<Sha256Hash>)
  * A torrent owns its storage from the moment that it is added, and closes it once when it is removed.
  * To move or rename files, ask the torrent and not the storage.
  */
-interface DiskIo {
+public interface DiskIo {
 
     /**
      * Read [length] bytes at [offset] within [piece].
@@ -38,38 +38,38 @@ interface DiskIo {
      * [MissingDataException] and does not make the bytes up. A hole inside a sparse file still
      * reads as zeros, so only read what a hash check has confirmed.
      */
-    suspend fun read(piece: Int, offset: Int, length: Int): ByteArray
+    public suspend fun read(piece: Int, offset: Int, length: Int): ByteArray
 
     /** Write [data] at [offset] within [piece]. The bytes are owned by the callee after the call. */
-    suspend fun write(piece: Int, offset: Int, data: ByteArray)
+    public suspend fun write(piece: Int, offset: Int, data: ByteArray)
 
     /**
      * Hash a fully-downloaded [piece] for verification against the torrent's hashes.
      * Throws [MissingDataException] if the storage ends before the piece does.
      */
-    suspend fun hashPiece(piece: Int): PieceHashes
+    public suspend fun hashPiece(piece: Int): PieceHashes
 
     /**
      * The pieces that may be there completely, so that it is worth hashing them. This does not say
      * that they are right.
      */
-    suspend fun checkExistingFiles(): BooleanArray
+    public suspend fun checkExistingFiles(): BooleanArray
 
     /**
      * What tells whether the data of each file is still the same after a restart: one text for each
      * file, which is empty for a file that is not there. It has to change with every write, by whoever.
      * Null means that nothing but this object can change the data, so that there is nothing to compare.
      */
-    suspend fun fingerprints(): List<String>? = null
+    public suspend fun fingerprints(): List<String>? = null
 
     /** How many files are open now. 0 in backends without files. */
-    suspend fun openFiles(): Int = 0
+    public suspend fun openFiles(): Int = 0
 
     /** Flush any buffered writes to durable storage. */
-    suspend fun flush()
+    public suspend fun flush()
 
     /** Write everything out and release the files. Whatever still runs is waited for. Idempotent. */
-    suspend fun close()
+    public suspend fun close()
 
     /**
      * Say which files the user wants: one priority for each, and 0 for the ones that are not to be
@@ -81,7 +81,7 @@ interface DiskIo {
      * up again, the part file's bytes move to the real file, and the space they took is used again
      * or given back.
      */
-    suspend fun setFilePriorities(priorities: IntArray) {}
+    public suspend fun setFilePriorities(priorities: IntArray) {}
 
     /**
      * Move everything to the directory [newSavePath]. This waits for what is running, and whatever
@@ -89,14 +89,14 @@ interface DiskIo {
      * that is already at the destination is never replaced: that is a [StorageCollisionException].
      * Nothing happens in backends without files.
      */
-    suspend fun move(newSavePath: String) {}
+    public suspend fun move(newSavePath: String) {}
 
     /**
      * Give the file at [fileIndex] the name [newName], a path below the save directory with '/'
      * between its parts. Like [move], this replaces nothing. The storage does not remember it, so
      * after a restart it has to be told with [restoreNames]. Nothing happens in backends without files.
      */
-    suspend fun rename(fileIndex: Int, newName: String) {}
+    public suspend fun rename(fileIndex: Int, newName: String) {}
 
     /**
      * Take the file names of an earlier run, as [renamedFiles] has returned them. Before the first use
@@ -104,16 +104,16 @@ interface DiskIo {
      * called before anything else, because the storage does not remember the names. Files that are not
      * in [names] have the name they had. If this throws before the first use, nothing has changed.
      */
-    suspend fun restoreNames(names: Map<Int, String>) {
+    public suspend fun restoreNames(names: Map<Int, String>) {
         for ((file, name) in names) rename(file, name)
     }
 
     /** The files that are not called what the torrent calls them. Empty in backends that keep no names. */
-    suspend fun renamedFiles(): Map<Int, String> = emptyMap()
+    public suspend fun renamedFiles(): Map<Int, String> = emptyMap()
 }
 
 /** A read reached data that is not on disk, for example past the end of a file that was cut short. */
-class MissingDataException(message: String) : Exception(message)
+public class MissingDataException(message: String) : Exception(message)
 
 /** Throws unless [length] bytes at [offset] lie inside [piece]. Written so that no sum can wrap. */
 internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int) {
@@ -128,7 +128,7 @@ internal fun FileStorage.requireBlockRange(piece: Int, offset: Int, length: Int)
  * How files are laid out on disk. This is the port of libtorrent's `storage_mode_t`
  * (storage_defs.hpp).
  */
-enum class StorageMode {
+public enum class StorageMode {
     /**
      * Reserve the whole space of a file with the first write to it, so that a full disk shows then and
      * not in the middle. Android and Apple systems have a call for that. On a JVM, and on filesystems

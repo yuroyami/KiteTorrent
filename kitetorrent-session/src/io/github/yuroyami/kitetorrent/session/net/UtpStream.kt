@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +20,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.concurrent.Volatile
 
 /**
  * One uTP connection (Micro Transport Protocol, BEP 29) to `(remoteHost, remotePort)`: the port of
@@ -56,7 +57,8 @@ import kotlin.concurrent.Volatile
  * @param nagleEnabled hold back short packets while others are on their way.
  * @param mtuProbeDelayMicros how long the packet size stays reduced before a larger one is tried.
  */
-class UtpStream(
+@InternalKiteTorrentApi
+public class UtpStream(
     private val socket: DatagramTransport,
     private val remoteHost: String,
     private val remotePort: Int,
@@ -219,10 +221,10 @@ class UtpStream(
     override val remoteAddress: String = if (':' in remoteHost) "[$remoteHost]:$remotePort" else "$remoteHost:$remotePort"
 
     /** The peer has proven that it receives what we send to its address. */
-    val isConfirmed: Boolean get() = connected.isCompleted && errored == null
+    public val isConfirmed: Boolean get() = connected.isCompleted && errored == null
 
     /** Nothing more will be sent or received. */
-    val isClosed: Boolean get() = finished.isCompleted
+    public val isClosed: Boolean get() = finished.isCompleted
 
     // The timer dies with the scope, and then nothing would ever wake a reader or a writer again.
     private val scopeWatch = scope.coroutineContext[Job]?.invokeOnCompletion { fail(UtpEofException("uTP stopped")) }
@@ -235,7 +237,7 @@ class UtpStream(
      * Open the connection: send a SYN, and wait until the peer acknowledges it. Datagrams have to
      * reach [onDatagram] meanwhile.
      */
-    suspend fun connect() {
+    public suspend fun connect() {
         val syn = lock.withLock {
             check(state == State.NONE) { "connect() was already called" }
             errored?.let { throw it }
@@ -252,7 +254,7 @@ class UtpStream(
      * Then the stream is gone. It is safe to call this more than once. When the scope of the
      * stream has ended, one FIN is sent and nothing is waited for.
      */
-    suspend fun close(lingerMs: Long = CLOSE_LINGER_MS) = withContext(NonCancellable) {
+    public suspend fun close(lingerMs: Long = CLOSE_LINGER_MS): Unit = withContext(NonCancellable) {
         val open = lock.withLock {
             closing = true
             !isClosed && connected.isCompleted && state != State.SYN_SENT
@@ -291,7 +293,7 @@ class UtpStream(
     // =========================================================================
 
     /** Queue [bytes] for sending. This waits while the queue is full, and not until they are sent. */
-    override suspend fun write(bytes: ByteArray) = writeLock.withLock {
+    override suspend fun write(bytes: ByteArray): Unit = writeLock.withLock {
         connected.await()
         while (true) {
             val queued = lock.withLock {
@@ -338,7 +340,7 @@ class UtpStream(
      * Take in one datagram for this stream. What is malformed, does not come from the peer's
      * address, or cannot belong to this connection is ignored.
      */
-    suspend fun onDatagram(raw: ByteArray, fromHost: String = remoteHost, fromPort: Int = remotePort) {
+    public suspend fun onDatagram(raw: ByteArray, fromHost: String = remoteHost, fromPort: Int = remotePort) {
         if (fromPort != remotePort || fromHost != remoteHost) return
         val packet = parseUtpPacket(raw) ?: return
         val h = packet.header
@@ -634,7 +636,7 @@ class UtpStream(
     // =========================================================================
 
     /** Look at the clock: give up packets that were not acknowledged in time, or the whole stream. */
-    suspend fun tick() {
+    public suspend fun tick() {
         lock.withLock {
             if (isClosed || state == State.NONE) return
             val now = nowMicros()
@@ -830,10 +832,10 @@ class UtpStream(
     }
 
     /** Current congestion window in bytes, for tests and observability. */
-    suspend fun congestionWindowBytes(): Int = lock.withLock { cwnd }
+    public suspend fun congestionWindowBytes(): Int = lock.withLock { cwnd }
 
     /** The current discovered maximum payload per packet (MSS), for tests and observability. */
-    suspend fun currentMss(): Int = lock.withLock { mss }
+    public suspend fun currentMss(): Int = lock.withLock { mss }
 
     /** How much has arrived and was not read, and how much more waits for what comes before it. */
     internal suspend fun heldBytes(): Pair<Int, Int> = lock.withLock { inbound.size to reorderBytes }
@@ -860,80 +862,80 @@ class UtpStream(
         nextMtuProbeMicros = nowMicros()
     }
 
-    companion object {
+    public companion object {
         /** ACK_MASK from utp_stream.cpp: seq/ack numbers are 16-bit wrap counters. */
-        const val ACK_MASK = 0xFFFF
+        public const val ACK_MASK: Int = 0xFFFF
 
         /** Our advertised receive window / the cwnd ceiling (bytes). */
-        const val DEFAULT_SEND_WINDOW = 64 * 1024
+        public const val DEFAULT_SEND_WINDOW: Int = 64 * 1024
 
         /** The largest payload that is tried (1500 - IP/UDP/uTP, with some room for tunnels). */
-        const val DEFAULT_MAX_PAYLOAD = 1400
+        public const val DEFAULT_MAX_PAYLOAD: Int = 1400
 
         /**
          * Floor the discovered MSS can shrink to (`mtu_floor`): a safe payload for the
          * IPv6 minimum MTU (1280) minus IPv6+UDP+uTP overhead (40+8+20). Below this we
          * stop shrinking, since essentially every path carries at least this.
          */
-        const val MIN_MSS = 1280 - 40 - 8 - 20   // = 1212
+        public const val MIN_MSS: Int = 1280 - 40 - 8 - 20   // = 1212
 
         /** Bytes the MSS drops per shrink step when repeated loss suggests over-MTU packets. */
-        const val MSS_SHRINK_STEP = 64
+        public const val MSS_SHRINK_STEP: Int = 64
 
         /** Consecutive RTO rounds before the first MSS shrink (treat the first round as plain loss). */
-        const val MTU_SHRINK_AFTER = 2
+        public const val MTU_SHRINK_AFTER: Int = 2
 
         /** Initial congestion window: two MSS, the conventional slow-start start. */
-        const val INIT_CWND = 2 * DEFAULT_MAX_PAYLOAD
+        public const val INIT_CWND: Int = 2 * DEFAULT_MAX_PAYLOAD
 
         /** Cap on cwnd growth (bytes). The peer's advertised `wnd_size` caps it further. */
-        const val MAX_CWND = DEFAULT_SEND_WINDOW
+        public const val MAX_CWND: Int = DEFAULT_SEND_WINDOW
 
         /** LEDBAT target queuing delay: 100 ms, the BEP-29 / libtorrent `target_delay`. */
-        const val TARGET_DELAY_MICROS = 100_000L
+        public const val TARGET_DELAY_MICROS: Long = 100_000L
 
         /** Duration of one base-delay bucket (~1 minute), matching libtorrent's delay-base update. */
-        const val BASE_DELAY_BUCKET_MICROS = 60_000_000L
+        public const val BASE_DELAY_BUCKET_MICROS: Long = 60_000_000L
 
         /** Number of live base-delay buckets kept (the rolling window the base-min spans). */
-        const val BASE_DELAY_BUCKETS = 13
+        public const val BASE_DELAY_BUCKETS: Int = 13
 
         /** RTO floor (`min_timeout`): 500 ms, matching libtorrent's `min_timeout`. */
-        const val DEFAULT_MIN_TIMEOUT_MICROS = 500_000L
+        public const val DEFAULT_MIN_TIMEOUT_MICROS: Long = 500_000L
 
         /** Internal retransmission ticker cadence (ms). */
-        const val DEFAULT_TICK_INTERVAL_MS = 100L
+        public const val DEFAULT_TICK_INTERVAL_MS: Long = 100L
 
         /** Give up (fail the socket) after this many consecutive RTO retransmits. */
-        const val MAX_TIMEOUTS = 6
+        public const val MAX_TIMEOUTS: Int = 6
 
         /** The most bytes [write] queues before it waits, short of one whole write more. */
-        const val SEND_BUFFER_BYTES = 64 * 1024
+        public const val SEND_BUFFER_BYTES: Int = 64 * 1024
 
         /** How far ahead of the first missing packet one may be and still be kept. */
-        const val MAX_REORDER_PACKETS = 1024
+        public const val MAX_REORDER_PACKETS: Int = 1024
 
         /** How far behind the newest an acknowledgement may be before it counts as made up. */
-        const val MAX_ACK_LAG = 512
+        public const val MAX_ACK_LAG: Int = 512
 
         /** How long [close] waits for the peer to take the rest and the FIN. */
-        const val CLOSE_LINGER_MS = 3_000L
+        public const val CLOSE_LINGER_MS: Long = 3_000L
 
         /** How long the packet size stays reduced before a larger one is tried (doubles with each failure). */
-        const val DEFAULT_MTU_PROBE_DELAY_MICROS = 10_000_000L
-        const val MAX_MTU_PROBE_DELAY_MICROS = 600_000_000L
+        public const val DEFAULT_MTU_PROBE_DELAY_MICROS: Long = 10_000_000L
+        public const val MAX_MTU_PROBE_DELAY_MICROS: Long = 600_000_000L
 
         /** Dup-ACK / SACKed-above threshold that triggers a fast retransmit (`dup_ack_limit`). */
-        const val DUP_ACK_LIMIT = 3
+        public const val DUP_ACK_LIMIT: Int = 3
 
         /** Max bits a SACK bitmask can carry (32 bytes × 8), per libtorrent. */
-        const val SACK_MAX_BITS = 256
+        public const val SACK_MAX_BITS: Int = 256
 
         /** Cap the exponential backoff shift so the timeout can't run away. */
-        const val MAX_BACKOFF_SHIFT = 5
+        public const val MAX_BACKOFF_SHIFT: Int = 5
 
         /** Absolute ceiling on a single RTO interval (60 s). */
-        const val MAX_TIMEOUT_MICROS = 60_000_000L
+        public const val MAX_TIMEOUT_MICROS: Long = 60_000_000L
     }
 }
 
@@ -947,7 +949,7 @@ class UtpStream(
  * return dist_up < dist_down;
  * ```
  */
-fun seqLessWrap(lhs: Int, rhs: Int, mask: Int = UtpStream.ACK_MASK): Boolean {
+internal fun seqLessWrap(lhs: Int, rhs: Int, mask: Int = UtpStream.ACK_MASK): Boolean {
     val distDown = (lhs - rhs) and mask
     val distUp = (rhs - lhs) and mask
     return distUp < distDown
@@ -966,7 +968,7 @@ fun seqLessWrap(lhs: Int, rhs: Int, mask: Int = UtpStream.ACK_MASK): Boolean {
  *
  * Production streams must inject [MonotonicMicros].
  */
-class MicrosCounter(start: Long = 0L) : () -> Long {
+internal class MicrosCounter(start: Long = 0L) : () -> Long {
     private var n = start
     override fun invoke(): Long = n++
 }
@@ -980,13 +982,13 @@ class MicrosCounter(start: Long = 0L) : () -> Long {
  * [kotlin.time.TimeSource.Monotonic], which every Kotlin Multiplatform target
  * provides.
  */
-class MonotonicMicros : () -> Long {
+internal class MonotonicMicros : () -> Long {
     private val start = kotlin.time.TimeSource.Monotonic.markNow()
     override fun invoke(): Long = start.elapsedNow().inWholeMicroseconds
 }
 
 /** Raised by [UtpStream.readExactly] when the peer closes the stream early. */
-class UtpEofException(message: String) : KiteTorrentException(message)
+internal class UtpEofException(message: String) : KiteTorrentException(message)
 
 /** Raised when the peer sends ST_RESET. */
-class UtpResetException(message: String) : KiteTorrentException(message)
+internal class UtpResetException(message: String) : KiteTorrentException(message)

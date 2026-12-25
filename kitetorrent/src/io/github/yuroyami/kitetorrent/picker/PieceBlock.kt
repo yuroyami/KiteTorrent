@@ -12,7 +12,7 @@ package io.github.yuroyami.kitetorrent.picker
  * The C++ type defines a total order (piece first, then block) and value
  * equality; we mirror both so blocks can live in sorted/hashed containers.
  */
-data class PieceBlock(val pieceIndex: Int, val blockIndex: Int) : Comparable<PieceBlock> {
+public data class PieceBlock(val pieceIndex: Int, val blockIndex: Int) : Comparable<PieceBlock> {
 
     override fun compareTo(other: PieceBlock): Int {
         // piece_block::operator< : compare by piece, then by block.
@@ -20,11 +20,11 @@ data class PieceBlock(val pieceIndex: Int, val blockIndex: Int) : Comparable<Pie
         return if (byPiece != 0) byPiece else blockIndex.compareTo(other.blockIndex)
     }
 
-    companion object {
+    public companion object {
         /**
          * The sentinel "invalid" block. libtorrent uses
          * `{numeric_limits<piece_index_t>::max(), numeric_limits<int>::max()}`.
          */
-        val INVALID: PieceBlock = PieceBlock(Int.MAX_VALUE, Int.MAX_VALUE)
+        public val INVALID: PieceBlock = PieceBlock(Int.MAX_VALUE, Int.MAX_VALUE)
     }
 }

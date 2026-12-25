@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.dht
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
@@ -19,28 +20,29 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  * [ByteArray]s validated against [PUBLIC_KEY_LEN] / [SECRET_KEY_LEN] /
  * [SIGNATURE_LEN]. The `sequence_number` is a 64-bit value, so a Kotlin [Long].
  */
-object DhtKeySizes {
+@InternalKiteTorrentApi
+public object DhtKeySizes {
     /** ed25519 public key length, from `public_key::len`. */
-    const val PUBLIC_KEY_LEN = 32
+    public const val PUBLIC_KEY_LEN: Int = 32
 
     /** ed25519 secret (private) key length, from `secret_key::len`. */
-    const val SECRET_KEY_LEN = 64
+    public const val SECRET_KEY_LEN: Int = 64
 
     /** ed25519 signature length, from `signature::len`. */
-    const val SIGNATURE_LEN = 64
+    public const val SIGNATURE_LEN: Int = 64
 
     /**
      * Maximum salt length the DHT will accept for a mutable put. libtorrent rejects a
      * `salt` longer than this in `node::incoming_request` ("salt too big", 207).
      */
-    const val MAX_SALT_LEN = 64
+    public const val MAX_SALT_LEN: Int = 64
 
     /**
      * Maximum size of the bencoded `v` value libtorrent will store/sign for a DHT
      * item. `node::incoming_request` rejects a `v` larger than this ("message too
      * big", 205). The `assign` path asserts the bencoding fits in 1000 bytes.
      */
-    const val MAX_VALUE_LEN = 1000
+    public const val MAX_VALUE_LEN: Int = 1000
 }
 
 /**
@@ -82,14 +84,14 @@ internal fun canonicalString(value: ByteArray, seq: Long, salt: ByteArray): Byte
  * Free functions mirroring the file-scope helpers in src/kademlia/item.cpp:
  * `item_target_id`, `sign_mutable_item`, `verify_mutable_item`.
  */
-object DhtItems {
+public object DhtItems {
 
     /**
      * Target hash for an **immutable** item, from `sha1_hash item_target_id(span<char
      * const> v)` in item.cpp. The argument is the *already bencoded* value; the
      * target is simply its SHA-1.
      */
-    fun immutableTargetId(bencodedValue: ByteArray): Sha1Hash =
+    public fun immutableTargetId(bencodedValue: ByteArray): Sha1Hash =
         Sha1Hash.of(Sha1.hash(bencodedValue))
 
     /**
@@ -97,7 +99,7 @@ object DhtItems {
      * const> salt, public_key const& pk)` in item.cpp:
      * `sha1(public_key || salt)` (salt omitted when empty).
      */
-    fun mutableTargetId(publicKey: ByteArray, salt: ByteArray = EMPTY): Sha1Hash {
+    public fun mutableTargetId(publicKey: ByteArray, salt: ByteArray = EMPTY): Sha1Hash {
         require(publicKey.size == DhtKeySizes.PUBLIC_KEY_LEN) {
             "public key must be ${DhtKeySizes.PUBLIC_KEY_LEN} bytes, was ${publicKey.size}"
         }
@@ -111,7 +113,7 @@ object DhtItems {
      * Produce an ed25519 signature over the canonical BEP-44 buffer. This is the port of
      * `signature sign_mutable_item(...)`. [bencodedValue] must be valid bencoding.
      */
-    fun signMutableItem(
+    public fun signMutableItem(
         bencodedValue: ByteArray,
         salt: ByteArray,
         seq: Long,
@@ -126,7 +128,7 @@ object DhtItems {
      * Verify an ed25519 signature over the canonical BEP-44 buffer. This is the port
      * of `bool verify_mutable_item(...)`.
      */
-    fun verifyMutableItem(
+    public fun verifyMutableItem(
         bencodedValue: ByteArray,
         salt: ByteArray,
         seq: Long,
@@ -151,45 +153,45 @@ object DhtItems {
  * entries go in and out as copies. Use [ImmutableItem] / [MutableItem] rather than constructing this
  * directly.
  */
-sealed class DhtItem {
+public sealed class DhtItem {
     /** Not a copy, so do not change it. */
     internal abstract val encoded: ByteArray
 
     /** The item's value. It is made anew each time, and to change it does not change the item. */
-    val value: Entry get() = Entry.from(Bdecode.decodeExact(encoded, BdecodeLimits(maxTokens = Int.MAX_VALUE, maxDepth = Int.MAX_VALUE)).node)
+    public val value: Entry get() = Entry.from(Bdecode.decodeExact(encoded, BdecodeLimits(maxTokens = Int.MAX_VALUE, maxDepth = Int.MAX_VALUE)).node)
 
     /** The exact bencoding of [value]: the bytes that travel as `a["v"]`. This is a copy. */
-    val bencodedValue: ByteArray get() = encoded.copyOf()
+    public val bencodedValue: ByteArray get() = encoded.copyOf()
 
     /** True for a BEP-44 mutable (signed) item. */
-    abstract val isMutable: Boolean
+    public abstract val isMutable: Boolean
 
     /** The DHT key this item is stored under. */
-    abstract val target: Sha1Hash
+    public abstract val target: Sha1Hash
 }
 
 /**
  * An immutable BEP-44 item, `item(entry v)` in libtorrent. Its [target] is the
  * SHA-1 of the bencoded value, so the value cannot change without changing the key.
  */
-class ImmutableItem private constructor(override val encoded: ByteArray) : DhtItem() {
+public class ImmutableItem private constructor(override val encoded: ByteArray) : DhtItem() {
 
     override val isMutable: Boolean get() = false
 
     override val target: Sha1Hash = DhtItems.immutableTargetId(encoded)
 
-    companion object {
+    public companion object {
         /** Build from an editable [Entry] (it is bencoded immediately). */
-        fun of(value: Entry): ImmutableItem = ImmutableItem(Bencode.encode(value))
+        public fun of(value: Entry): ImmutableItem = ImmutableItem(Bencode.encode(value))
 
         /** Build from a parsed `v` node, e.g. the `v` of an incoming get/put. */
-        fun of(value: BdecodeNode): ImmutableItem = ImmutableItem(value.dataSection())
+        public fun of(value: BdecodeNode): ImmutableItem = ImmutableItem(value.dataSection())
 
         /**
          * Reconstruct from raw bencoding (e.g. the bytes pulled off the wire). The
          * bytes are kept verbatim so the target hash matches the sender's.
          */
-        fun fromBencoded(bencodedValue: ByteArray): ImmutableItem =
+        public fun fromBencoded(bencodedValue: ByteArray): ImmutableItem =
             ImmutableItem(bencodedValue.copyOf()).also { Bdecode.decode(it.encoded) }
     }
 }
@@ -204,23 +206,23 @@ class ImmutableItem private constructor(override val encoded: ByteArray) : DhtIt
  * sequence number it can verify). Make an unsigned one with [of], and [sign] returns a signed one; or
  * rebuild a received item with [received].
  */
-class MutableItem private constructor(
+public class MutableItem private constructor(
     override val encoded: ByteArray,
     private val key: ByteArray,
     private val ownSalt: ByteArray,
     /** Sequence number, from `seq()`. */
-    val seq: Long,
+    public val seq: Long,
     private val sig: ByteArray?,
 ) : DhtItem() {
 
     /** ed25519 public key, 32 bytes, from `pk()`. This is a copy. */
-    val publicKey: ByteArray get() = key.copyOf()
+    public val publicKey: ByteArray get() = key.copyOf()
 
     /** Salt, possibly empty, from `salt()`. This is a copy. */
-    val salt: ByteArray get() = ownSalt.copyOf()
+    public val salt: ByteArray get() = ownSalt.copyOf()
 
     /** ed25519 signature, 64 bytes, or null if it is not signed. From `sig()`. This is a copy. */
-    val signature: ByteArray? get() = sig?.copyOf()
+    public val signature: ByteArray? get() = sig?.copyOf()
 
     init {
         require(key.size == DhtKeySizes.PUBLIC_KEY_LEN) {
@@ -239,38 +241,38 @@ class MutableItem private constructor(
     override val target: Sha1Hash = DhtItems.mutableTargetId(key, ownSalt)
 
     /** True once a non-null signature is present. */
-    val isSigned: Boolean get() = sig != null
+    public val isSigned: Boolean get() = sig != null
 
     /**
      * The exact bytes that are (or would be) signed: the BEP-44 canonical buffer
      * for this item's value, seq and salt. Exposed so callers can audit or re-verify.
      */
-    fun signingBuffer(): ByteArray = canonicalString(encoded, seq, ownSalt)
+    public fun signingBuffer(): ByteArray = canonicalString(encoded, seq, ownSalt)
 
     /**
      * The same item, signed with [secretKey], which has to belong to [publicKey]. This mirrors
      * `item::assign(entry v, salt, seq, pk, sk)`.
      */
-    fun sign(secretKey: ByteArray): MutableItem = withSignature(DhtItems.signMutableItem(encoded, ownSalt, seq, key, secretKey))
+    public fun sign(secretKey: ByteArray): MutableItem = withSignature(DhtItems.signMutableItem(encoded, ownSalt, seq, key, secretKey))
 
     /** The same item with a [signature] that was made elsewhere. It is not checked, see [verify]. */
-    fun withSignature(signature: ByteArray): MutableItem = MutableItem(encoded, key, ownSalt, seq, signature.copyOf())
+    public fun withSignature(signature: ByteArray): MutableItem = MutableItem(encoded, key, ownSalt, seq, signature.copyOf())
 
     /**
      * Verify this item's stored signature against its public key. This is the port of the
      * `verify_mutable_item` check in `item::assign(bdecode_node, salt, seq, pk,
      * sig)`. Returns false if unsigned.
      */
-    fun verify(): Boolean {
+    public fun verify(): Boolean {
         return DhtItems.verifyMutableItem(encoded, ownSalt, seq, key, sig ?: return false)
     }
 
-    companion object {
+    public companion object {
         /**
          * Build an unsigned mutable item from an editable value. Only what [sign] returns
          * can be sent. Mirrors libtorrent constructing an `item` then `assign`-ing.
          */
-        fun of(
+        public fun of(
             value: Entry,
             publicKey: ByteArray,
             seq: Long,
@@ -287,7 +289,7 @@ class MutableItem private constructor(
          * bencoding that was signed, so the signature round-trips. A key, signature, salt, value
          * or sequence number that BEP-44 does not allow is refused before any cryptography.
          */
-        fun received(
+        public fun received(
             value: BdecodeNode,
             publicKey: ByteArray,
             seq: Long,
@@ -302,7 +304,7 @@ class MutableItem private constructor(
          * sequence number, but **not** its signature. Null if BEP-44 does not allow one of them.
          * Call [verify] before trusting the result.
          */
-        fun unverified(
+        public fun unverified(
             value: BdecodeNode,
             publicKey: ByteArray,
             seq: Long,

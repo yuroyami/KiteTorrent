@@ -227,7 +227,7 @@ internal object NatPmpCodec {
  * @property gateway the default-route gateway IPv4 address (e.g. `"192.168.1.1"`),
  *   as libtorrent obtains from `get_gateway` / `enum_routes`.
  */
-class NatPmp(
+internal class NatPmp(
     private val udp: DatagramTransport,
     private val gateway: String,
     private val maxAttempts: Int = 9,

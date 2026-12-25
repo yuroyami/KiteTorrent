@@ -7,4 +7,4 @@ package io.github.yuroyami.kitetorrent
  * or an [IllegalStateException] instead, and trouble with files and sockets an `IOException`. It is
  * unchecked, or Java could only catch it where a function declares it.
  */
-abstract class KiteTorrentException(message: String?, cause: Throwable? = null) : RuntimeException(message, cause)
+public abstract class KiteTorrentException(message: String?, cause: Throwable? = null) : RuntimeException(message, cause)

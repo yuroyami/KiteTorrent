@@ -7,21 +7,21 @@ package io.github.yuroyami.kitetorrent
  * Each kind is a class of its own, so the compiler does not take one for another: [Sha1Hash] and
  * [Sha256Hash] for hashes, and [PeerId]. Two of different kinds are never equal.
  */
-sealed class Digest(internal val bytes: ByteArray) {
+public sealed class Digest(internal val bytes: ByteArray) {
     /** The size in bytes. */
-    val size: Int get() = bytes.size
+    public val size: Int get() = bytes.size
 
     /** Byte [i], from 0 to 255. */
-    operator fun get(i: Int): Int = bytes[i].toInt() and 0xff
+    public operator fun get(i: Int): Int = bytes[i].toInt() and 0xff
 
     /** A copy of the bytes. */
-    fun toByteArray(): ByteArray = bytes.copyOf()
+    public fun toByteArray(): ByteArray = bytes.copyOf()
 
     /** The bytes as lowercase hexadecimal digits. */
-    fun toHex(): String = Hex.encode(bytes)
+    public fun toHex(): String = Hex.encode(bytes)
 
     /** True if every byte is zero, which stands for "not known" in many places. */
-    fun isAllZeros(): Boolean = bytes.all { it == 0.toByte() }
+    public fun isAllZeros(): Boolean = bytes.all { it == 0.toByte() }
 
     override fun equals(other: Any?): Boolean =
         this === other || other is Digest && this::class == other::class && bytes.contentEquals(other.bytes)
@@ -58,23 +58,23 @@ sealed class Digest(internal val bytes: ByteArray) {
  * because they and the info-hashes lie in one space and are compared with each other. That is what
  * the bit operations are for.
  */
-class Sha1Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable<Sha1Hash> {
-    infix fun xor(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] xor other[it]).toByte() })
-    infix fun and(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] and other[it]).toByte() })
-    infix fun or(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] or other[it]).toByte() })
-    fun inv(): Sha1Hash = Sha1Hash(ByteArray(SIZE) { this[it].inv().toByte() })
+public class Sha1Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable<Sha1Hash> {
+    public infix fun xor(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] xor other[it]).toByte() })
+    public infix fun and(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] and other[it]).toByte() })
+    public infix fun or(other: Sha1Hash): Sha1Hash = Sha1Hash(ByteArray(SIZE) { (this[it] or other[it]).toByte() })
+    public fun inv(): Sha1Hash = Sha1Hash(ByteArray(SIZE) { this[it].inv().toByte() })
 
     /** As one unsigned number, with the first byte as the highest one. */
     override fun compareTo(other: Sha1Hash): Int = compareBytes(other)
 
     /** How many of the first bits are zero. */
-    fun countLeadingZeroes(): Int {
+    public fun countLeadingZeroes(): Int {
         val first = bytes.indexOfFirst { it != 0.toByte() }
         return if (first < 0) SIZE * 8 else first * 8 + this[first].countLeadingZeroBits() - 24
     }
 
     /** Moved to the left by [bits], with zeros coming in on the right. */
-    fun shl(bits: Int): Sha1Hash {
+    public fun shl(bits: Int): Sha1Hash {
         require(bits >= 0)
         fun at(i: Int) = if (i < SIZE) this[i] else 0
         return Sha1Hash(ByteArray(SIZE) {
@@ -84,7 +84,7 @@ class Sha1Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable
     }
 
     /** Moved to the right by [bits], with zeros coming in on the left. */
-    fun shr(bits: Int): Sha1Hash {
+    public fun shr(bits: Int): Sha1Hash {
         require(bits >= 0)
         fun at(i: Int) = if (i >= 0) this[i] else 0
         return Sha1Hash(ByteArray(SIZE) {
@@ -93,31 +93,31 @@ class Sha1Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable
         })
     }
 
-    companion object {
-        const val SIZE = 20
+    public companion object {
+        public const val SIZE: Int = 20
 
         /** All bits zero. */
-        val ZERO = Sha1Hash(ByteArray(SIZE))
+        public val ZERO: Sha1Hash = Sha1Hash(ByteArray(SIZE))
 
         /** All bits one. */
-        val MAX = Sha1Hash(ByteArray(SIZE) { -1 })
+        public val MAX: Sha1Hash = Sha1Hash(ByteArray(SIZE) { -1 })
 
         /** Exactly the [bytes]. */
-        fun of(bytes: ByteArray): Sha1Hash {
+        public fun of(bytes: ByteArray): Sha1Hash {
             require(bytes.size == SIZE) { "a SHA-1 hash has $SIZE bytes, not ${bytes.size}" }
             return Sha1Hash(bytes.copyOf())
         }
 
         /** The 20 bytes at [offset] in [bytes]. */
-        fun of(bytes: ByteArray, offset: Int): Sha1Hash = Sha1Hash(cut(bytes, offset, SIZE, "a SHA-1 hash"))
+        public fun of(bytes: ByteArray, offset: Int): Sha1Hash = Sha1Hash(cut(bytes, offset, SIZE, "a SHA-1 hash"))
 
         /** From 40 hexadecimal digits. */
-        fun fromHex(hex: String): Sha1Hash = Sha1Hash(decode(hex, SIZE, "a SHA-1 hash"))
+        public fun fromHex(hex: String): Sha1Hash = Sha1Hash(decode(hex, SIZE, "a SHA-1 hash"))
     }
 }
 
 /** 32 bytes: a SHA-256 hash, such as the info-hash and the piece hashes of a v2 torrent. */
-class Sha256Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable<Sha256Hash> {
+public class Sha256Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparable<Sha256Hash> {
     /** As one unsigned number, with the first byte as the highest one. */
     override fun compareTo(other: Sha256Hash): Int = compareBytes(other)
 
@@ -125,25 +125,25 @@ class Sha256Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparab
      * The first 20 bytes. Handshakes, trackers and the DHT have room for no more, so there they stand
      * for the info-hash of a v2 torrent (BEP 52).
      */
-    fun truncated(): Sha1Hash = Sha1Hash.of(bytes, 0)
+    public fun truncated(): Sha1Hash = Sha1Hash.of(bytes, 0)
 
-    companion object {
-        const val SIZE = 32
+    public companion object {
+        public const val SIZE: Int = 32
 
         /** All bits zero. */
-        val ZERO = Sha256Hash(ByteArray(SIZE))
+        public val ZERO: Sha256Hash = Sha256Hash(ByteArray(SIZE))
 
         /** Exactly the [bytes]. */
-        fun of(bytes: ByteArray): Sha256Hash {
+        public fun of(bytes: ByteArray): Sha256Hash {
             require(bytes.size == SIZE) { "a SHA-256 hash has $SIZE bytes, not ${bytes.size}" }
             return Sha256Hash(bytes.copyOf())
         }
 
         /** The 32 bytes at [offset] in [bytes]. */
-        fun of(bytes: ByteArray, offset: Int): Sha256Hash = Sha256Hash(cut(bytes, offset, SIZE, "a SHA-256 hash"))
+        public fun of(bytes: ByteArray, offset: Int): Sha256Hash = Sha256Hash(cut(bytes, offset, SIZE, "a SHA-256 hash"))
 
         /** From 64 hexadecimal digits. */
-        fun fromHex(hex: String): Sha256Hash = Sha256Hash(decode(hex, SIZE, "a SHA-256 hash"))
+        public fun fromHex(hex: String): Sha256Hash = Sha256Hash(decode(hex, SIZE, "a SHA-256 hash"))
     }
 }
 
@@ -151,20 +151,20 @@ class Sha256Hash private constructor(bytes: ByteArray) : Digest(bytes), Comparab
  * The 20 bytes with which a client names itself to peers and trackers. It is made up and not a
  * hash: the first bytes tell which client it is, and the rest is random. See [generatePeerId].
  */
-class PeerId private constructor(bytes: ByteArray) : Digest(bytes), Comparable<PeerId> {
+public class PeerId private constructor(bytes: ByteArray) : Digest(bytes), Comparable<PeerId> {
     /** As one unsigned number, with the first byte as the highest one. */
     override fun compareTo(other: PeerId): Int = compareBytes(other)
 
-    companion object {
-        const val SIZE = 20
+    public companion object {
+        public const val SIZE: Int = 20
 
         /** Exactly the [bytes]. */
-        fun of(bytes: ByteArray): PeerId {
+        public fun of(bytes: ByteArray): PeerId {
             require(bytes.size == SIZE) { "a peer id has $SIZE bytes, not ${bytes.size}" }
             return PeerId(bytes.copyOf())
         }
 
         /** The 20 bytes at [offset] in [bytes]. */
-        fun of(bytes: ByteArray, offset: Int): PeerId = PeerId(cut(bytes, offset, SIZE, "a peer id"))
+        public fun of(bytes: ByteArray, offset: Int): PeerId = PeerId(cut(bytes, offset, SIZE, "a peer id"))
     }
 }

@@ -11,7 +11,7 @@ package io.github.yuroyami.kitetorrent.crypto
  * An instance computes one digest: after [digest], [update] and [digest] throw
  * [IllegalStateException]. It is not thread safe, so keep it on one thread at a time.
  */
-class Sha512 {
+public class Sha512 {
 
     private val h = longArrayOf(
         0x6a09e667f3bcc908uL.toLong(), 0xbb67ae8584caa73buL.toLong(),
@@ -32,7 +32,7 @@ class Sha512 {
      *
      * @throws IndexOutOfBoundsException if the slice is not inside [data]. The state is unchanged.
      */
-    fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha512 {
+    public fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha512 {
         check(!finished) { "digest() was already called" }
         requireSlice(data, offset, length)
         var i = offset
@@ -56,7 +56,7 @@ class Sha512 {
         return this
     }
 
-    fun digest(): ByteArray {
+    public fun digest(): ByteArray {
         check(!finished) { "digest() was already called" }
         finished = true
         val bitLen = totalBytes * 8
@@ -114,8 +114,8 @@ class Sha512 {
         h[4] += e; h[5] += f; h[6] += g; h[7] += hh
     }
 
-    companion object {
-        fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): ByteArray =
+    public companion object {
+        public fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): ByteArray =
             Sha512().update(data, offset, length).digest()
 
         private val K = longArrayOf(

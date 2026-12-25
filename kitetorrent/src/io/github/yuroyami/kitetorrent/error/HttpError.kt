@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.error
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
+
 /**
  * HTTP status codes recognised by libtorrent, ported from `errors::http_errors`
  * (include/libtorrent/error_code.hpp) and the `http_error_category` message
@@ -14,7 +16,8 @@ package io.github.yuroyami.kitetorrent.error
  * @property code the HTTP status code.
  * @property reason the reason phrase libtorrent appends after the status number.
  */
-enum class HttpError(val code: Int, val reason: String) {
+@ExperimentalKiteTorrentApi
+public enum class HttpError(public val code: Int, public val reason: String) {
     /** 100 Continue */
     CONT(100, "Continue"),
 
@@ -72,11 +75,11 @@ enum class HttpError(val code: Int, val reason: String) {
      * produce: the status number, a space, then the [reason] phrase. e.g.
      * `HttpError.NOT_FOUND.message == "404 Not Found"`.
      */
-    val message: String get() = "$code $reason"
+    public val message: String get() = "$code $reason"
 
-    companion object {
+    public companion object {
         /** Look up an [HttpError] by its numeric status [code], or `null` if unknown. */
-        fun fromCodeOrNull(code: Int): HttpError? = entries.firstOrNull { it.code == code }
+        public fun fromCodeOrNull(code: Int): HttpError? = entries.firstOrNull { it.code == code }
 
         /**
          * Render the libtorrent `http_category().message(ev)` string for an arbitrary
@@ -84,7 +87,7 @@ enum class HttpError(val code: Int, val reason: String) {
          * phrase, anything else falls back to `"(unknown HTTP error)"`, always
          * prefixed by the numeric code and a space.
          */
-        fun messageOf(code: Int): String {
+        public fun messageOf(code: Int): String {
             val reason = fromCodeOrNull(code)?.reason ?: "(unknown HTTP error)"
             return "$code $reason"
         }

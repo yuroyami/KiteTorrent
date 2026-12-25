@@ -56,16 +56,16 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  *   must be a power of two.
  * @param settings the DHT routing knobs (see [RoutingTableSettings]).
  */
-class RoutingTable(
+public class RoutingTable(
     id: Sha1Hash,
-    val bucketSize: Int,
-    val settings: RoutingTableSettings = RoutingTableSettings(),
+    public val bucketSize: Int,
+    public val settings: RoutingTableSettings = RoutingTableSettings(),
 ) {
     /** Result of [addNodeImpl], port of `routing_table::add_node_status_t`. */
-    enum class AddNodeStatus { FAILED_TO_ADD, NODE_ADDED, NEED_BUCKET_SPLIT }
+    public enum class AddNodeStatus { FAILED_TO_ADD, NODE_ADDED, NEED_BUCKET_SPLIT }
 
     /** our own node id (`m_id`). Read-only from outside; mutated by [updateNodeId]. */
-    var id: Sha1Hash = id
+    public var id: Sha1Hash = id
         private set
 
     init {
@@ -101,17 +101,17 @@ class RoutingTable(
     // --- public surface --------------------------------------------------------
 
     /** The number of active buckets (`num_active_buckets`). */
-    fun numActiveBuckets(): Int = buckets.size
+    public fun numActiveBuckets(): Int = buckets.size
 
     /** Our own node id (`id()`); same as the [id] property. */
-    fun ownId(): Sha1Hash = id
+    public fun ownId(): Sha1Hash = id
 
     /**
      * `(nodes, replacements, confirmed)`: total live nodes, total replacement
      * nodes, and the number of live nodes that are confirmed up. Port of
      * `std::tuple<int,int,int> routing_table::size()`.
      */
-    fun size(): Triple<Int, Int, Int> {
+    public fun size(): Triple<Int, Int, Int> {
         var nodes = 0
         var replacements = 0
         var confirmed = 0
@@ -130,14 +130,14 @@ class RoutingTable(
      * [nodeSeen]). A freshly-constructed table that has never seen a node is
      * empty and therefore needs bootstrapping.
      */
-    fun needBootstrap(): Boolean = size().first == 0
+    public fun needBootstrap(): Boolean = size().first == 0
 
     /**
      * The per-bucket size limit. Port of `int routing_table::bucket_limit(int)`.
      * With the extended routing table (the default), the first four buckets are
      * larger (`k*{16,8,4,2}`) so the table gets closer to us in fewer hops.
      */
-    fun bucketLimit(bucket: Int): Int {
+    public fun bucketLimit(bucket: Int): Int {
         if (!settings.extendedRoutingTable) return bucketSize
         return when (bucket) {
             0 -> bucketSize * 16
@@ -149,7 +149,7 @@ class RoutingTable(
     }
 
     /** Number of live nodes in bucket [bucket] (`bucket_size(int)`). */
-    fun bucketSize(bucket: Int): Int {
+    public fun bucketSize(bucket: Int): Int {
         if (buckets.isEmpty()) return 0
         val b = if (bucket >= buckets.size) buckets.size - 1 else bucket
         return buckets[b].liveNodes.size
@@ -159,7 +159,7 @@ class RoutingTable(
      * `true` if bucket [bucket] is full in both its live list and its replacement
      * cache. Port of `bool routing_table::is_full(int)`.
      */
-    fun isFull(bucket: Int): Boolean {
+    public fun isFull(bucket: Int): Boolean {
         if (bucket >= buckets.size) return false
         val b = buckets[bucket]
         return b.liveNodes.size >= bucketLimit(bucket) && b.replacements.size >= bucketSize
@@ -169,7 +169,7 @@ class RoutingTable(
      * The number of bits down we have full buckets. Port of `int depth()`. This
      * uses (and updates) [depthCache] exactly like the upstream `mutable m_depth`.
      */
-    fun depth(): Int {
+    public fun depth(): Int {
         if (depthCache >= buckets.size) depthCache = buckets.size - 1
         if (depthCache < 0) return depthCache
         while (depthCache < buckets.size - 1 &&
@@ -182,15 +182,15 @@ class RoutingTable(
     }
 
     /** Register a router node by endpoint (`add_router_node`). */
-    fun addRouterNode(host: String, port: Int) {
+    public fun addRouterNode(host: String, port: Int) {
         routerNodes.add(endpointKey(host, port))
     }
 
     /** The set of router endpoints, each as `"host:port"` (`begin()`/`end()`). */
-    fun routerNodes(): Set<String> = routerNodes
+    public fun routerNodes(): Set<String> = routerNodes
 
     /** Invoke [f] for every live node, then (optionally) every replacement node. */
-    fun forEachNode(includeReplacements: Boolean = false, f: (NodeEntry) -> Unit) {
+    public fun forEachNode(includeReplacements: Boolean = false, f: (NodeEntry) -> Unit) {
         for (b in buckets) {
             for (n in b.liveNodes) f(n)
             if (includeReplacements) for (n in b.replacements) f(n)
@@ -206,7 +206,7 @@ class RoutingTable(
      * wants a refresh (i.e. a [findNode] on our own id should be issued). The node
      * is only considered if it passes [verifyNodeAddress].
      */
-    fun nodeSeen(id: Sha1Hash, host: String, port: Int, rtt: Int): Boolean {
+    public fun nodeSeen(id: Sha1Hash, host: String, port: Int, rtt: Int): Boolean {
         val addr = PeerAddress.parseOrNull(host)
         if (!verifyNodeAddress(id, addr)) return false
         return addNode(NodeEntry(id, host, port, rtt, pinged = true))
@@ -217,7 +217,7 @@ class RoutingTable(
      * have not confirmed it ourselves. Port of `void heard_about(...)`: the entry
      * is created un-pinged, and if its bucket is full it is simply ignored.
      */
-    fun heardAbout(id: Sha1Hash, host: String, port: Int) {
+    public fun heardAbout(id: Sha1Hash, host: String, port: Int) {
         val addr = PeerAddress.parseOrNull(host)
         if (!verifyNodeAddress(id, addr)) return
         addNode(NodeEntry(id, host, port))
@@ -241,7 +241,7 @@ class RoutingTable(
      * `bool routing_table::add_node(node_entry const& e)`. Returns `true` if the
      * node ended up in the table (live or replacement bucket).
      */
-    fun addNode(e: NodeEntry): Boolean {
+    public fun addNode(e: NodeEntry): Boolean {
         var s = addNodeImpl(e)
         if (s == AddNodeStatus.FAILED_TO_ADD) return false
         if (s == AddNodeStatus.NODE_ADDED) return true
@@ -278,7 +278,7 @@ class RoutingTable(
      * Returns one of [AddNodeStatus]; [addNode] drives the splitting loop on
      * [AddNodeStatus.NEED_BUCKET_SPLIT].
      */
-    fun addNodeImpl(eIn: NodeEntry): AddNodeStatus {
+    public fun addNodeImpl(eIn: NodeEntry): AddNodeStatus {
         var e = eIn
 
         // if we already have this router node by endpoint, ignore it. (libtorrent
@@ -443,7 +443,7 @@ class RoutingTable(
      * @param includeFailed if `true`, also include non-confirmed (failed /
      *   un-pinged) live nodes (`include_failed` flag).
      */
-    fun findNode(target: Sha1Hash, count: Int = 0, includeFailed: Boolean = false): List<NodeEntry> {
+    public fun findNode(target: Sha1Hash, count: Int = 0, includeFailed: Boolean = false): List<NodeEntry> {
         val want = if (count == 0) bucketSize else count
         val l = ArrayList<NodeEntry>()
 
@@ -514,7 +514,7 @@ class RoutingTable(
      * heard about, and live ones whose last query failed (those come last). A lookup starts
      * from these when [findNode] has too little to offer, as after a restart or a bootstrap.
      */
-    fun findUnconfirmed(target: Sha1Hash, count: Int): List<NodeEntry> {
+    public fun findUnconfirmed(target: Sha1Hash, count: Int): List<NodeEntry> {
         val found = ArrayList<NodeEntry>()
         forEachNode(includeReplacements = true) { if (!it.confirmed()) found.add(it) }
         found.sortWith { x, y ->
@@ -535,7 +535,7 @@ class RoutingTable(
      * After enough failures (or for a never-pinged node) the entry is removed and
      * the bucket back-filled from its replacement cache.
      */
-    fun nodeFailed(nid: Sha1Hash, host: String, port: Int) {
+    public fun nodeFailed(nid: Sha1Hash, host: String, port: Int) {
         if (nid == id) return
         val bucketIndex = findBucketIndex(nid)
         val b = buckets[bucketIndex].liveNodes
@@ -679,7 +679,7 @@ class RoutingTable(
      * Change our node id and rebuild the whole table around it. Port of
      * `void routing_table::update_node_id(node_id const& id)`.
      */
-    fun updateNodeId(newId: Sha1Hash) {
+    public fun updateNodeId(newId: Sha1Hash) {
         id = newId
         ips.clear()
         val old = ArrayList(buckets)
@@ -689,7 +689,7 @@ class RoutingTable(
         for (bk in old) for (n in bk.replacements) addNode(n)
     }
 
-    companion object {
+    public companion object {
         /** `"host:port"` endpoint key for router-node and same-endpoint matching. */
         private fun endpointKey(host: String, port: Int): String = "$host:$port"
     }
@@ -716,7 +716,7 @@ class RoutingTable(
  * @property enforceNodeId `dht_enforce_node_id` (default `false`): require every
  *   admitted node to have a BEP 42 secure id matching its IP.
  */
-data class RoutingTableSettings(
+public data class RoutingTableSettings(
     val maxFailCount: Int = 20,
     val restrictRoutingIps: Boolean = true,
     val extendedRoutingTable: Boolean = true,
@@ -761,7 +761,7 @@ internal class IpSet {
  * A bucket with at least one node but *no* verified node short-circuits to
  * `false`; an empty bucket returns `true` (`0 >= 0`), exactly as upstream.
  */
-fun mostlyVerifiedNodes(b: List<NodeEntry>): Boolean {
+internal fun mostlyVerifiedNodes(b: List<NodeEntry>): Boolean {
     val numVerified = b.count { it.verified }
     if (numVerified == 0 && b.isNotEmpty()) return false
     return numVerified >= b.size * 2 / 3
@@ -773,7 +773,7 @@ fun mostlyVerifiedNodes(b: List<NodeEntry>): Boolean {
  * same /64 and IPv4 addresses in the same /24 are considered too close. Mixed
  * families are never close.
  */
-fun compareIpCidr(lhs: PeerAddress, rhs: PeerAddress): Boolean {
+internal fun compareIpCidr(lhs: PeerAddress, rhs: PeerAddress): Boolean {
     if (lhs.isV4 != rhs.isV4) return false
     return if (lhs.isV6) {
         // same /64: the first 8 bytes are identical
@@ -790,7 +790,7 @@ fun compareIpCidr(lhs: PeerAddress, rhs: PeerAddress): Boolean {
  * of the split at bit [bucketIndex]? If so, splitting the bucket gains nothing.
  * Port of `bool all_in_same_bucket(span<node_entry const>, node_id const&, int)`.
  */
-fun allInSameBucket(b: List<NodeEntry>, nodeId: Sha1Hash, bucketIndex: Int): Boolean {
+internal fun allInSameBucket(b: List<NodeEntry>, nodeId: Sha1Hash, bucketIndex: Int): Boolean {
     val byteOffset = bucketIndex / 8
     val bitOffset = bucketIndex % 8
     val mask = 0x80 ushr bitOffset
@@ -813,7 +813,7 @@ fun allInSameBucket(b: List<NodeEntry>, nodeId: Sha1Hash, bucketIndex: Int): Boo
  *   defining bit is included (one fewer left-shift).
  * @param bucketSizeLimit the bucket's size limit; must be a power of two ≤ 256.
  */
-fun classifyPrefix(bucketIdx: Int, lastBucket: Boolean, bucketSizeLimit: Int, nid: Sha1Hash): Int {
+internal fun classifyPrefix(bucketIdx: Int, lastBucket: Boolean, bucketSizeLimit: Int, nid: Sha1Hash): Int {
     require(bucketSizeLimit in 1..256) { "bucket size must be in 1..256, was $bucketSizeLimit" }
     var mask = bucketSizeLimit - 1
     require(mask and bucketSizeLimit == 0) { "bucket size must be a power of two, was $bucketSizeLimit" }

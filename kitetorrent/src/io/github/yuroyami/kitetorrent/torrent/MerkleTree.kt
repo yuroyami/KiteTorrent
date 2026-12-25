@@ -46,8 +46,8 @@ import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
  *   this. May be null when the root is not yet known (e.g. building a tree to then
  *   read its [root]).
  */
-class MerkleTree(
-    val numBlocks: Int,
+public class MerkleTree(
+    public val numBlocks: Int,
     blocksPerPiece: Int = 1,
     private val expectedRoot: Sha256Hash? = null,
 ) {
@@ -64,7 +64,7 @@ class MerkleTree(
      * number of tree levels between the block layer and the piece layer (0 when a
      * piece is a single block). Stored as a small int.
      */
-    val blocksPerPieceLog: Int = run {
+    public val blocksPerPieceLog: Int = run {
         var v = blocksPerPiece
         var log = 0
         while (v > 1) { v = v shr 1; log++ }
@@ -72,22 +72,22 @@ class MerkleTree(
     }
 
     /** Blocks per piece, reconstructed from [blocksPerPieceLog]. */
-    fun blocksPerPiece(): Int = 1 shl blocksPerPieceLog
+    public fun blocksPerPiece(): Int = 1 shl blocksPerPieceLog
 
     /** Padded leaf count: `numBlocks` rounded up to a power of two. */
-    val numLeafs: Int = Merkle.numLeafs(numBlocks)
+    public val numLeafs: Int = Merkle.numLeafs(numBlocks)
 
     /** Total number of nodes in the (padded) tree. */
-    val size: Int = Merkle.numNodes(numLeafs)
+    public val size: Int = Merkle.numNodes(numLeafs)
 
     /** Flat index of the first leaf (block) node. */
-    val blockLayerStart: Int = Merkle.firstLeaf(numLeafs)
+    public val blockLayerStart: Int = Merkle.firstLeaf(numLeafs)
 
     /** Number of real pieces (rounding up the partial trailing piece). */
-    fun numPieces(): Int = (numBlocks + blocksPerPiece() - 1) shr blocksPerPieceLog
+    public fun numPieces(): Int = (numBlocks + blocksPerPiece() - 1) shr blocksPerPieceLog
 
     /** Flat index of the first node in the piece layer. */
-    fun pieceLayerStart(): Int = Merkle.firstLeaf(Merkle.numLeafs(numPieces()))
+    public fun pieceLayerStart(): Int = Merkle.firstLeaf(Merkle.numLeafs(numPieces()))
 
     /** How many layers lie between the block layer and the root of a piece. In a file smaller than a piece, that is the root of the file. */
     private val layersInPiece: Int = Merkle.numLayers(numLeafs) - Merkle.numLayers(Merkle.numLeafs(numPieces()))
@@ -140,19 +140,19 @@ class MerkleTree(
     // --- node access ---------------------------------------------------------
 
     /** The hash at flat node `idx` (all-zero if unknown). */
-    operator fun get(idx: Int): Sha256Hash {
+    public operator fun get(idx: Int): Sha256Hash {
         require(idx in 0 until size) { "node index $idx out of range [0,$size)" }
         return tree[idx]
     }
 
     /** Sets the hash at flat node `idx` directly (no validation). */
-    operator fun set(idx: Int, h: Sha256Hash) {
+    public operator fun set(idx: Int, h: Sha256Hash) {
         require(idx in 0 until size) { "node index $idx out of range [0,$size)" }
         tree[idx] = h
     }
 
     /** True if node `idx` holds a (non-zero) hash. From `has_node` (full-tree mode). */
-    fun hasNode(idx: Int): Boolean {
+    public fun hasNode(idx: Int): Boolean {
         require(idx in 0 until size) { "node index $idx out of range [0,$size)" }
         return !tree[idx].isAllZeros()
     }
@@ -162,14 +162,14 @@ class MerkleTree(
      * [expectedRoot] passed to the constructor (or all-zero if neither is set).
      * Mirrors `merkle_tree::root()`.
      */
-    fun root(): Sha256Hash {
+    public fun root(): Sha256Hash {
         val computed = tree[0]
         if (!computed.isAllZeros()) return computed
         return expectedRoot ?: ZERO
     }
 
     /** The known/expected root supplied at construction, if any. */
-    fun expectedRoot(): Sha256Hash? = expectedRoot
+    public fun expectedRoot(): Sha256Hash? = expectedRoot
 
     // --- filling -------------------------------------------------------------
 
@@ -181,7 +181,7 @@ class MerkleTree(
      *
      * @param leaves exactly [numBlocks] block hashes, in order.
      */
-    fun fillFromLeaves(leaves: List<Sha256Hash>) {
+    public fun fillFromLeaves(leaves: List<Sha256Hash>) {
         require(leaves.size == numBlocks) {
             "expected $numBlocks block hashes, got ${leaves.size}"
         }
@@ -203,7 +203,7 @@ class MerkleTree(
      *
      * @param pieces exactly [numPieces] piece hashes, in order.
      */
-    fun fillFromPieces(pieces: List<Sha256Hash>) {
+    public fun fillFromPieces(pieces: List<Sha256Hash>) {
         val np = numPieces()
         require(pieces.size == np) { "expected $np piece hashes, got ${pieces.size}" }
 
@@ -223,7 +223,7 @@ class MerkleTree(
      * adjacent pair is hashed into its parent, repeating up to the root. Direct port
      * of `merkle_fill_tree`.
      */
-    fun fillTree(levelSize: Int, levelStart: Int) {
+    public fun fillTree(levelSize: Int, levelStart: Int) {
         require(levelSize >= 1) { "levelSize must be >= 1, was $levelSize" }
         require(levelStart >= 0) { "levelStart must be >= 0, was $levelStart" }
         var start = levelStart
@@ -248,7 +248,7 @@ class MerkleTree(
      * That means the layer immediately above the leaves is internally consistent.
      * Direct port of `merkle_validate_single_layer`. (A one-node tree is trivially valid.)
      */
-    fun validateSingleLayer(): Boolean {
+    public fun validateSingleLayer(): Boolean {
         if (size == 1) return true
         var idx = blockLayerStart
         while (idx < size) {
@@ -266,7 +266,7 @@ class MerkleTree(
      *
      * This is the headline "does my data match the torrent?" check.
      */
-    fun verifyAgainstRoot(): Boolean {
+    public fun verifyAgainstRoot(): Boolean {
         val target = expectedRoot ?: return false
         val leaves = ArrayList<Sha256Hash>(numLeafs)
         for (i in 0 until numLeafs) leaves.add(tree[blockLayerStart + i])
@@ -281,7 +281,7 @@ class MerkleTree(
      *
      * @return true if `pieces` produce the expected root.
      */
-    fun verifyPieceLayer(pieces: List<Sha256Hash>): Boolean {
+    public fun verifyPieceLayer(pieces: List<Sha256Hash>): Boolean {
         val target = expectedRoot ?: return false
         if (pieces.size != numPieces()) return false
         if (numBlocks == 1) return pieces.size == 1 && pieces[0] == target
@@ -301,7 +301,7 @@ class MerkleTree(
      *
      * @return one of [SetBlockResult].
      */
-    fun setBlock(blockIndex: Int, h: Sha256Hash): SetBlockResult {
+    public fun setBlock(blockIndex: Int, h: Sha256Hash): SetBlockResult {
         require(blockIndex in 0 until numBlocks) {
             "block index $blockIndex out of range [0,$numBlocks)"
         }
@@ -357,7 +357,7 @@ class MerkleTree(
      * Forgets the block hashes of [pieceIndex] and frees their memory. A file has 32 bytes of them for
      * every 16 KiB, so keep them only for as long as they are used. The hash of the piece stays.
      */
-    fun forgetBlocks(pieceIndex: Int) {
+    public fun forgetBlocks(pieceIndex: Int) {
         require(pieceIndex in 0 until numPieces()) { "piece index $pieceIndex out of range [0,${numPieces()})" }
         tree.forgetBelow(pieceIndex)
         val start = pieceIndex shl layersInPiece
@@ -365,13 +365,13 @@ class MerkleTree(
     }
 
     /** The hash of piece [pieceIndex] of this file, or null if it is not known. */
-    fun pieceHash(pieceIndex: Int): Sha256Hash? {
+    public fun pieceHash(pieceIndex: Int): Sha256Hash? {
         require(pieceIndex in 0 until numPieces()) { "piece index $pieceIndex out of range [0,${numPieces()})" }
         return tree[pieceLayerStart() + pieceIndex].takeUnless { it.isAllZeros() }
     }
 
     /** True if block `blockIndex`'s hash has been verified against the root. */
-    fun isBlockVerified(blockIndex: Int): Boolean {
+    public fun isBlockVerified(blockIndex: Int): Boolean {
         require(blockIndex in 0 until numBlocks)
         return blockVerified[blockIndex]
     }
@@ -384,7 +384,7 @@ class MerkleTree(
      *
      * @param pieceIndex the piece, in `[0, numPieces())`.
      */
-    fun isPieceVerified(pieceIndex: Int): Boolean {
+    public fun isPieceVerified(pieceIndex: Int): Boolean {
         require(pieceIndex in 0 until numPieces()) {
             "piece index $pieceIndex out of range [0,${numPieces()})"
         }
@@ -395,7 +395,7 @@ class MerkleTree(
     }
 
     /** True if every block hash has been verified. From `is_complete` (full-tree). */
-    fun isComplete(): Boolean = blockVerified.allSet()
+    public fun isComplete(): Boolean = blockVerified.allSet()
 
     /**
      * Loads a file's whole **piece layer** (the per-piece roots) and validates it
@@ -411,7 +411,7 @@ class MerkleTree(
      * @param pieces exactly [numPieces] piece hashes, in order.
      * @return true if the piece layer validated and was loaded.
      */
-    fun loadPieceLayer(pieces: List<Sha256Hash>): Boolean {
+    public fun loadPieceLayer(pieces: List<Sha256Hash>): Boolean {
         if (!verifyPieceLayer(pieces)) return false
         fillFromPieces(pieces)
         return true
@@ -429,7 +429,7 @@ class MerkleTree(
      * @param pieces the run of piece roots, in order. `startPiece + pieces.size`
      *   must not exceed [numPieces].
      */
-    fun loadPieceLayerRow(startPiece: Int, pieces: List<Sha256Hash>) {
+    public fun loadPieceLayerRow(startPiece: Int, pieces: List<Sha256Hash>) {
         require(startPiece >= 0) { "startPiece must be >= 0, was $startPiece" }
         require(startPiece + pieces.size <= numPieces()) {
             "piece row [$startPiece,${startPiece + pieces.size}) exceeds numPieces ${numPieces()}"
@@ -473,7 +473,7 @@ class MerkleTree(
      *   entries; a short trailing run is padded with the all-zero block hash.
      * @return true iff the leaves fold to the stored (non-zero) piece root.
      */
-    fun verifyPieceLeaves(pieceIndex: Int, leaves: List<Sha256Hash>): Boolean {
+    public fun verifyPieceLeaves(pieceIndex: Int, leaves: List<Sha256Hash>): Boolean {
         require(pieceIndex in 0 until numPieces()) {
             "piece index $pieceIndex out of range [0,${numPieces()})"
         }
@@ -507,7 +507,7 @@ class MerkleTree(
      * @param padHash pad hash for the base layer (default the all-zero block pad).
      * @return true iff the proof validated against this tree's known hashes/root.
      */
-    fun addHashesWithProof(
+    public fun addHashesWithProof(
         baseHashes: List<Sha256Hash>,
         startIndex: Int,
         proofLayers: List<Sha256Hash>,
@@ -574,7 +574,7 @@ class MerkleTree(
      * @param proofLayers number of uncle-hash layers to append above the run.
      * @return the run hashes followed by the proof hashes, or `null` if we cannot fully answer.
      */
-    fun getHashes(base: Int, index: Int, count: Int, proofLayers: Int): List<Sha256Hash>? {
+    public fun getHashes(base: Int, index: Int, count: Int, proofLayers: Int): List<Sha256Hash>? {
         // checked before anything is allocated: every argument can come from a peer
         if (!HashRequestRules.fits(numLeafs, base, index, count, proofLayers)) return null
 
@@ -627,7 +627,7 @@ class MerkleTree(
     }
 
     /** Result of [setBlock], mirroring `merkle_tree::set_block_result`. */
-    enum class SetBlockResult {
+    public enum class SetBlockResult {
         /** The block hash was accepted (and, where possible, verified). */
         OK,
 
@@ -641,7 +641,7 @@ class MerkleTree(
         BLOCK_HASH_FAILED,
     }
 
-    companion object {
+    public companion object {
         private val ZERO: Sha256Hash = Sha256Hash.ZERO
 
         /**
@@ -649,7 +649,7 @@ class MerkleTree(
          * resulting tree's [root] is the file root; pass `blocksPerPiece` to position
          * the piece layer.
          */
-        fun fromLeaves(leaves: List<Sha256Hash>, blocksPerPiece: Int = 1): MerkleTree {
+        public fun fromLeaves(leaves: List<Sha256Hash>, blocksPerPiece: Int = 1): MerkleTree {
             val t = MerkleTree(leaves.size, blocksPerPiece, null)
             t.fillFromLeaves(leaves)
             return t

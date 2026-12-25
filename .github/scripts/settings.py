@@ -31,19 +31,19 @@ def constants() -> dict[str, str]:
         text = (SETTINGS / f"{kind}Settings.kt").read_text()
         text = text[text.index(f"object {kind}Setting {{"):]
         text = text[:text.index("\n}\n")]
-        for line in re.findall(r"const val (\w+) = B", text):
-            kdoc = re.search(rf"/\*\*((?:(?!\*/).)*?)\*/\s*const val {line} = B", text, re.S)
+        for line in re.findall(r"\n    (?:public )?const val (\w+)\b", text):
+            kdoc = re.search(rf"/\*\*((?:(?!\*/).)*?)\*/\s*(?:public )?const val {line}\b", text, re.S)
             found[f"{kind}Setting.{line}"] = " ".join(re.sub(r"\n\s*\* ?", " ", kdoc[1]).split()) if kdoc else ""
     return found
 
 
-def support() -> tuple[dict[str, str], dict[str, str]]:
+def support(problems: list[str]) -> tuple[dict[str, str], dict[str, str]]:
     text = SUPPORT.read_text()
     when = {}
     for group in WHEN:
         for name in re.findall(r"\w+Setting\.\w+", re.search(rf"val {group} = setOf\((.*?)\n    \)", text, re.S)[1]):
             if name in when:
-                print(f"{name} is in {SUPPORT.name} twice")
+                problems.append(f"{name} is in {SUPPORT.name} twice")
             when[name] = group
     instead = dict(re.findall(r"(\w+Setting\.\w+) to ([^,\n]+)", re.search(r"val instead = mapOf\((.*?)\n    \)", text, re.S)[1]))
     return when, instead
@@ -71,11 +71,18 @@ def table(known: dict[str, str], when: dict[str, str], instead: dict[str, str]) 
 
 def main() -> int:
     known = constants()
-    when, instead = support()
-    problems = [f"{name} is in {SUPPORT.name}, and there is no such setting" for name in [*when, *instead] if name not in known]
+    problems = []
+    when, instead = support(problems)
+    problems += [f"{name} is in {SUPPORT.name}, and there is no such setting" for name in [*when, *instead] if name not in known]
     problems += [f"{name} is supported, so nothing happens instead" for name in instead if name in when]
-    used = set(re.findall(r"\b(?:String|Int|Bool)Setting\.[A-Z]\w+", sources("src*", SUPPORT)))
-    proofs = re.findall(r"@Proves\(([^)]*)\)", sources("test*"))
+    # Writing a setting is not a use of it.
+    used = set(re.findall(r"(?<!setBool\()(?<!setInt\()(?<!setString\()\b(?:String|Int|Bool)Setting\.[A-Z]\w+", sources("src*", SUPPORT)))
+    proofs = []
+    for around, names in re.findall(r"((?:@\w+(?:\([^)]*\))?\s+)*?@Proves\(([^)]*)\)\s*(?:@\w+(?:\([^)]*\))?\s+)*)", sources("test*")):
+        if "@Test" in around and "@Ignore" not in around:
+            proofs.append(names)
+        else:
+            problems.append(f"@Proves({names}) is not on a test that runs")
     proven = set(re.findall(r"\w+Setting\.\w+", " ".join(proofs)))
     for name, kdoc in known.items():
         says_unused = kdoc.startswith(UNUSED)

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.bandwidth
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+
 /**
  * One consumer's outstanding bandwidth request: pure-Kotlin port of libtorrent's
  * `bw_request` (aux_/bandwidth_queue_entry.hpp, bandwidth_queue_entry.cpp).
@@ -14,13 +16,14 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * ### Ownership
  * It belongs to the [BandwidthManager] that it is queued in.
  */
-class BwRequest(
+@InternalKiteTorrentApi
+public class BwRequest(
     /** The consumer awaiting bandwidth. */
-    val peer: BandwidthSocket,
+    public val peer: BandwidthSocket,
     /** Total bytes requested. (`request_size`) */
-    val requestSize: Int,
+    public val requestSize: Int,
     /** Scheduling priority; 1 is normal, higher gets a larger share. (`priority`) */
-    val priority: Int,
+    public val priority: Int,
 ) {
     init {
         require(requestSize > 0) { "bandwidth request size must be positive, was $requestSize" }
@@ -28,7 +31,7 @@ class BwRequest(
     }
 
     /** Bytes assigned to this request so far. (`assigned`) */
-    var assigned: Int = 0
+    public var assigned: Int = 0
         internal set
 
     /**
@@ -36,7 +39,7 @@ class BwRequest(
      * only partially filled. This guarantees progress at very low rate limits.
      * Starts at 20, matching libtorrent. (`ttl`)
      */
-    var ttl: Int = 20
+    public var ttl: Int = 20
         internal set
 
     /**
@@ -44,12 +47,12 @@ class BwRequest(
      * of 10 slots terminated by a null; a list of at most [MAX_BANDWIDTH_CHANNELS]
      * is the faithful equivalent.
      */
-    val channels: List<BandwidthChannel> get() = rationing
+    public val channels: List<BandwidthChannel> get() = rationing
 
     private val rationing = ArrayList<BandwidthChannel>(2)
 
     /** Let [channel] ration this request too. */
-    fun addChannel(channel: BandwidthChannel) {
+    public fun addChannel(channel: BandwidthChannel) {
         check(rationing.size < MAX_BANDWIDTH_CHANNELS) { "a request may belong to at most $MAX_BANDWIDTH_CHANNELS channels" }
         rationing.add(channel)
     }
@@ -65,7 +68,7 @@ class BwRequest(
      *   which have throttle 0, and channels with no competing priority);
      * - [ttl] decrements every call regardless.
      */
-    fun assignBandwidth(): Int {
+    public fun assignBandwidth(): Int {
         var quota = requestSize - assigned
         ttl--
         if (quota == 0) return quota
@@ -81,8 +84,8 @@ class BwRequest(
         return quota
     }
 
-    companion object {
+    public companion object {
         /** A consumer belongs to at most this many channels. (`max_bandwidth_channels`) */
-        const val MAX_BANDWIDTH_CHANNELS: Int = 10
+        public const val MAX_BANDWIDTH_CHANNELS: Int = 10
     }
 }

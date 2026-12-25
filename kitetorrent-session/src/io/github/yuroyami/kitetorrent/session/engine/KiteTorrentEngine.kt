@@ -193,16 +193,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * @param timeSource measures elapsed time for DHT and tracker expiry. Only tests need to pass one.
  */
-class KiteTorrentEngine(
+public class KiteTorrentEngine(
     scope: CoroutineScope,
-    val peerId: PeerId = generatePeerId(),
-    val listenPort: Int = 6881,
+    public val peerId: PeerId = generatePeerId(),
+    public val listenPort: Int = 6881,
     /** For `https` trackers and web seeds, and who closes it. Everything else works without. */
     https: HttpsClient? = null,
     private val enableDht: Boolean = false,
     private val enableUtp: Boolean = false,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    val settings: SettingsPack = SettingsPack(),
+    public val settings: SettingsPack = SettingsPack(),
     /**
      * The LAN default-gateway IPv4 literal (e.g. `"192.168.1.1"`) for NAT-PMP. KMP common code has
      * no portable route-table query, so the platform supplies it; null disables NAT-PMP.
@@ -238,7 +238,7 @@ class KiteTorrentEngine(
      * connections, and does not end those that are there.
      */
     @Volatile
-    var ipFilter: IpFilter = IpFilter()
+    public var ipFilter: IpFilter = IpFilter()
 
     /** The torrents in the order in which they were added, which is also their order in the queue. */
     private class Registry(val sessions: Map<Sha1Hash, TorrentSession> = emptyMap()) {
@@ -262,7 +262,7 @@ class KiteTorrentEngine(
      * torrent touches neither the disk nor the network.
      */
     @Volatile
-    var activeLimit: Int = -1
+    public var activeLimit: Int = -1
         set(value) {
             field = value
             queueSignal.trySend(Unit)
@@ -280,7 +280,7 @@ class KiteTorrentEngine(
 
     /** The actual TCP port we're listening on (resolved after [start]; equals [listenPort] unless it was 0). */
     @Volatile
-    var boundListenPort: Int = listenPort
+    public var boundListenPort: Int = listenPort
         private set
 
     // --- alert delivery (port of session_impl's alert_manager queue) ----------------
@@ -297,7 +297,7 @@ class KiteTorrentEngine(
     ).associateWith { AlertLimit(MAX_ALERTS_OF_STRANGERS, timeSource) }
 
     /** How many alerts were lost so far, because nobody took them with [popAlerts] in time or strangers caused too many. */
-    val droppedAlerts: Long get() = alertsDropped.value
+    public val droppedAlerts: Long get() = alertsDropped.value
 
     private val log = FailureLog()
 
@@ -305,7 +305,7 @@ class KiteTorrentEngine(
      * What has failed so far, for each [Area]: how often, and the last one. The keys of a map that is
      * here never change. See [Failure] for what may be in it.
      */
-    val failures: StateFlow<Map<Area, FailureRecord>> get() = log.all
+    public val failures: StateFlow<Map<Area, FailureRecord>> get() = log.all
 
     /** Why each of these does not work, or null if it does or was not tried. */
     @Volatile
@@ -375,7 +375,7 @@ class KiteTorrentEngine(
      * anonymous mode has no proxy. Null when all is well. Nothing is sent around the problem, and
      * [UdpErrorAlert] reports it as well.
      */
-    val proxyError: String? get() = proxyFailure?.message
+    public val proxyError: String? get() = proxyFailure?.message
 
     @Volatile
     private var proxyFailure: Failure? = null
@@ -406,7 +406,7 @@ class KiteTorrentEngine(
 
     /** The current external-IP majority winner, fed to DHT secure-id + self-connect suppression. */
     @Volatile
-    var externalIp: String? = null
+    public var externalIp: String? = null
         private set
 
     init {
@@ -446,7 +446,7 @@ class KiteTorrentEngine(
      *
      * @throws IllegalStateException if the engine is closed or its scope has ended.
      */
-    suspend fun start(): Unit = lifecycle.withLock {
+    public suspend fun start(): Unit = lifecycle.withLock {
         if (phase == EnginePhase.RUNNING) return
         check(phase != EnginePhase.CLOSED && job.isActive) { "the engine is closed" }
         try {
@@ -690,7 +690,7 @@ class KiteTorrentEngine(
      *
      * Open connections stay as they are, as in libtorrent.
      */
-    suspend fun setSocks5Proxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
+    public suspend fun setSocks5Proxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
         useProxy(ProxyType.SOCKS5, host, port, username, password)
     }
 
@@ -698,7 +698,7 @@ class KiteTorrentEngine(
      * Route all TCP connections through an HTTP CONNECT proxy (HTTP Basic auth when given). It
      * cannot carry UDP, so µTP, the DHT and UDP trackers stop.
      */
-    suspend fun setHttpProxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
+    public suspend fun setHttpProxy(host: String?, port: Int = 0, username: String? = null, password: String? = null) {
         useProxy(ProxyType.HTTP, host, port, username, password)
     }
 
@@ -706,7 +706,7 @@ class KiteTorrentEngine(
      * Route all TCP connections through a SOCKS4/4a proxy ([username] = SOCKS4 USERID). It cannot
      * carry UDP, so µTP, the DHT and UDP trackers stop.
      */
-    suspend fun setSocks4Proxy(host: String?, port: Int = 0, username: String? = null) {
+    public suspend fun setSocks4Proxy(host: String?, port: Int = 0, username: String? = null) {
         useProxy(ProxyType.SOCKS4, host, port, username, null)
     }
 
@@ -834,13 +834,13 @@ class KiteTorrentEngine(
     }
 
     /** Cap session-wide upload at [bytesPerSecond] (0 = unlimited). `upload_rate_limit`. */
-    fun setUploadRateLimit(bytesPerSecond: Int) {
+    public fun setUploadRateLimit(bytesPerSecond: Int) {
         settings.setInt(IntSetting.UPLOAD_RATE_LIMIT, bytesPerSecond)
         rateLimiter.setUploadLimit(bytesPerSecond)
     }
 
     /** Cap session-wide download at [bytesPerSecond] (0 = unlimited). `download_rate_limit`. */
-    fun setDownloadRateLimit(bytesPerSecond: Int) {
+    public fun setDownloadRateLimit(bytesPerSecond: Int) {
         settings.setInt(IntSetting.DOWNLOAD_RATE_LIMIT, bytesPerSecond)
         rateLimiter.setDownloadLimit(bytesPerSecond)
     }
@@ -850,7 +850,7 @@ class KiteTorrentEngine(
      * number of connections there are, nobody is disconnected, but no new one is made until enough
      * peers have left. The port of `session_impl::update_connections_limit`.
      */
-    fun setConnectionsLimit(limit: Int) {
+    public fun setConnectionsLimit(limit: Int) {
         settings.setInt(IntSetting.CONNECTIONS_LIMIT, limit)
         connections.limit = limit
     }
@@ -873,7 +873,7 @@ class KiteTorrentEngine(
      * @throws Exception if anonymous mode was switched off and the listen port is taken by now. All
      *   the settings are in force then, and the next call tries to listen again.
      */
-    suspend fun applySettings(pack: SettingsPack): List<Int> = lifecycle.withLock {
+    public suspend fun applySettings(pack: SettingsPack): List<Int> = lifecycle.withLock {
         applyNetworkSettings(pack)
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
@@ -883,7 +883,7 @@ class KiteTorrentEngine(
     }
 
     /** The settings in force that ask for something that this engine does not do, see [EngineSettings.ignoredIn]. */
-    val ignoredSettings: List<Int> get() = EngineSettings.ignoredIn(settings)
+    public val ignoredSettings: List<Int> get() = EngineSettings.ignoredIn(settings)
 
     private fun warnOfIgnored(names: List<Int>) {
         for (name in names) log.record(Area.SETTINGS, FailureKind.UNSUPPORTED, "${SettingsPack.nameForSetting(name).ifEmpty { name.toString() }} has no effect")
@@ -898,7 +898,7 @@ class KiteTorrentEngine(
      * nobody takes them, the oldest are lost, whatever they are about, and counted in [droppedAlerts]. So
      * are those that go over the limit for what strangers can cause, see [limits].
      */
-    fun postAlert(a: Alert) {
+    internal fun postAlert(a: Alert) {
         val mask = settings.getInt(IntSetting.ALERT_MASK)
         if ((a.category and mask) == 0) return // filtered out by alert_mask
         if (limits[a.type]?.allow() == false) return alertsDropped.update { it + 1 }
@@ -910,7 +910,7 @@ class KiteTorrentEngine(
      * Drain and return all buffered alerts, oldest first (the port of `session::pop_alerts`). The
      * queue is emptied; a fresh batch accumulates for the next call.
      */
-    fun popAlerts(): List<Alert> = buildList {
+    public fun popAlerts(): List<Alert> = buildList {
         while (size < ALERT_QUEUE_SIZE) add(alerts.poll() ?: break)
         alertsWaiting.update { it - size }
     }
@@ -919,7 +919,7 @@ class KiteTorrentEngine(
      * The alerts as they come, instead of [popAlerts]. Each alert goes to one taker only, so collect
      * this in one place. It ends when the engine is closed and the last alert was taken.
      */
-    val alertFlow: Flow<Alert> = flow {
+    public val alertFlow: Flow<Alert> = flow {
         while (true) {
             val alert = alerts.next() ?: break
             alertsWaiting.update { it - 1 }
@@ -933,12 +933,12 @@ class KiteTorrentEngine(
      * Pause every torrent (`session::pause`). Each torrent sends event=stopped and flushes. It is as if you
      * had paused each of them, so resume data that is saved after this says so too.
      */
-    suspend fun pauseSession() {
+    public suspend fun pauseSession() {
         coroutineScope { for (t in torrents()) launch { t.pause() } }
     }
 
     /** Resume every torrent (`session::resume`). One that is closed at that moment stays so. */
-    suspend fun resumeSession() {
+    public suspend fun resumeSession() {
         coroutineScope { for (t in torrents()) launch { log.quietly(Area.INTERNAL) { t.resume() } } }
     }
 
@@ -1084,7 +1084,7 @@ class KiteTorrentEngine(
      * Join the DHT via well-known router nodes (e.g. `router.bittorrent.com:6881`). Returns how many
      * of them have answered, which is 0 when the DHT is off. One is enough.
      */
-    suspend fun bootstrapDht(routers: List<HostPort>): Int {
+    public suspend fun bootstrapDht(routers: List<HostPort>): Int {
         val (answered, unknown) = (dht ?: return 0).bootstrap(routers)
         if (answered == 0 && routers.isNotEmpty()) {
             val failure =
@@ -1112,7 +1112,7 @@ class KiteTorrentEngine(
      * @throws IllegalArgumentException if the resume data belongs to another torrent.
      * @throws UnsupportedResumeException if the resume data asks for something that we cannot do.
      */
-    suspend fun addTorrent(spec: TorrentAddSpec): TorrentSession {
+    public suspend fun addTorrent(spec: TorrentAddSpec): TorrentSession {
         var isNew = false
         val session = try {
             if (spec.torrent.sslCertificate != null) throw TorrentException(LibtorrentError.REQUIRES_SSL_CONNECTION, "KiteTorrent has no TLS between peers")
@@ -1148,7 +1148,7 @@ class KiteTorrentEngine(
      * nothing else in it. If it is refused, because it is a duplicate, the engine is not running, or
      * [resume] is not acceptable, [disk] is still yours. Later exceptions come after it was closed.
      */
-    suspend fun addTorrent(
+    public suspend fun addTorrent(
         torrent: TorrentInfo,
         disk: DiskIo,
         resume: ResumeSnapshot? = null,
@@ -1233,7 +1233,7 @@ class KiteTorrentEngine(
      * [session] can still be asked for its last numbers after that. Everything that would change it
      * throws a [TorrentRemovedException].
      */
-    suspend fun removeTorrent(session: TorrentSession, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult {
+    public suspend fun removeTorrent(session: TorrentSession, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult {
         val infoHash = session.id.wire
         val notFound = RemoveTorrentResult.NotFound(session.id)
         return withContext(NonCancellable) {
@@ -1259,7 +1259,7 @@ class KiteTorrentEngine(
     }
 
     /** Remove the torrent [id], see the other [removeTorrent]. */
-    suspend fun removeTorrent(id: TorrentId, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult =
+    public suspend fun removeTorrent(id: TorrentId, options: RemoveTorrentOptions = RemoveTorrentOptions()): RemoveTorrentResult =
         // also one that somebody else is removing, because then this has to wait
         registryLock.withLock { listOfNotNull(registry.sessions[id.wire], leaving[id.wire]).firstOrNull { it.id == id } }
             ?.let { removeTorrent(it, options) } ?: RemoveTorrentResult.NotFound(id)
@@ -1361,7 +1361,7 @@ class KiteTorrentEngine(
      * @throws IllegalArgumentException if [magnet] has no info-hash.
      * @throws TorrentException if the metadata makes no usable torrent, or the torrent is there already.
      */
-    suspend fun addMagnet(
+    public suspend fun addMagnet(
         magnet: MagnetLink,
         peers: List<HostPort>,
         configure: (TorrentAddSpec) -> TorrentAddSpec = { it },
@@ -1487,7 +1487,7 @@ class KiteTorrentEngine(
      * @throws IllegalArgumentException if [magnet] has no info-hash.
      * @throws TorrentException if the metadata makes no usable torrent, or the torrent is there already.
      */
-    suspend fun addMagnet(
+    public suspend fun addMagnet(
         magnet: MagnetLink,
         configure: (TorrentAddSpec) -> TorrentAddSpec = { it },
         diskFactory: (TorrentInfo) -> DiskIo,
@@ -1510,7 +1510,7 @@ class KiteTorrentEngine(
      * duplicates, and what went wrong with single sources. This only throws when it is cancelled
      * or the engine is closed.
      */
-    suspend fun discoverPeers(
+    public suspend fun discoverPeers(
         infoHash: Sha1Hash,
         trackers: List<String> = emptyList(),
     ): DiscoveredPeers {
@@ -1608,7 +1608,7 @@ class KiteTorrentEngine(
      * @throws EngineException with [EngineException.Reason.NO_TRACKER] if none has answered. Its
      *   failures say why, one for each tracker.
      */
-    suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse {
+    public suspend fun scrape(infoHash: Sha1Hash, trackers: List<String>): ScrapeResponse {
         val attempt = Attempt(log)
         return onThisRoute { scrapeAny(infoHash, trackers, attempt) }
             ?: throw EngineException(EngineException.Reason.NO_TRACKER, attempt.failures)
@@ -1749,28 +1749,28 @@ class KiteTorrentEngine(
     }
 
     /** The torrent [id], or null if it is not here. */
-    fun torrentFor(id: TorrentId): TorrentSession? = registry.sessions[id.wire]?.takeIf { it.id == id && !it.isClosed }
+    public fun torrentFor(id: TorrentId): TorrentSession? = registry.sessions[id.wire]?.takeIf { it.id == id && !it.isClosed }
 
     /** The torrent with this v1 info-hash, which may be a hybrid one, or null if it is not here. */
-    fun torrentFor(infoHashV1: Sha1Hash): TorrentSession? = torrents().firstOrNull { it.id.v1 == infoHashV1 }
+    public fun torrentFor(infoHashV1: Sha1Hash): TorrentSession? = torrents().firstOrNull { it.id.v1 == infoHashV1 }
 
     /** The torrent with this v2 info-hash, which may be a hybrid one, or null if it is not here. */
-    fun torrentFor(infoHashV2: Sha256Hash): TorrentSession? = torrents().firstOrNull { it.id.v2 == infoHashV2 }
+    public fun torrentFor(infoHashV2: Sha256Hash): TorrentSession? = torrents().firstOrNull { it.id.v2 == infoHashV2 }
 
     /** All torrents, the paused ones too, in the order in which they were added. */
-    fun torrents(): List<TorrentSession> = registry.sessions.values.filter { !it.isClosed }
+    public fun torrents(): List<TorrentSession> = registry.sessions.values.filter { !it.isClosed }
 
     /** Connections currently held against `connections_limit` (observability/tests). */
-    suspend fun numConnections(): Int = connections.inUse()
+    public suspend fun numConnections(): Int = connections.inUse()
 
     /** Live µTP streams (0 when µTP is disabled). */
-    suspend fun numUtpStreams(): Int = utpManager?.numStreams() ?: 0
+    public suspend fun numUtpStreams(): Int = utpManager?.numStreams() ?: 0
 
     /**
      * What the engine is doing now, and which parts of it work. After [close] the phase is
      * [EnginePhase.CLOSED], everything else is off, and it stays that way.
      */
-    suspend fun status(): EngineStatus {
+    public suspend fun status(): EngineStatus {
         val isUp = phase == EnginePhase.RUNNING
         val sessions = torrents()
         val dhtStats = if (isUp) dht?.let { statsOf(it) } else null
@@ -1807,7 +1807,7 @@ class KiteTorrentEngine(
      * engine is closed, and [EnginePhase.CLOSED] is in the last one. Nothing is measured while nobody
      * collects this.
      */
-    fun statusUpdates(interval: Duration = 1.seconds): Flow<EngineStatus> = flow {
+    public fun statusUpdates(interval: Duration = 1.seconds): Flow<EngineStatus> = flow {
         while (true) {
             val now = status()
             emit(now)
@@ -1863,7 +1863,7 @@ class KiteTorrentEngine(
      * inline [io.github.yuroyami.kitetorrent.session.dht] `ip_voter`: the address with the
      * most votes wins.
      */
-    suspend fun voteExternalIp(address: String) {
+    internal suspend fun voteExternalIp(address: String) {
         if (address.isBlank()) return
         val winner = votesLock.withLock {
             ipVotes[address] = (ipVotes[address] ?: 0) + 1
@@ -2071,13 +2071,13 @@ class KiteTorrentEngine(
     }
 
     /** What uTP is doing, the packet sizes it has found out included. Null when it is not in use. */
-    suspend fun utpStats(): UtpStats? = utpManager?.stats()
+    public suspend fun utpStats(): UtpStats? = utpManager?.stats()
 
     /** Serialize live DHT routing state for the platform to persist; null when the DHT is off. */
-    suspend fun saveDhtState(): ByteArray? = dht?.serialize()
+    public suspend fun saveDhtState(): ByteArray? = dht?.serialize()
 
     /** Re-seed the DHT routing table from a [saveDhtState] blob; no-op when the DHT is off. */
-    suspend fun restoreDhtState(data: ByteArray) {
+    public suspend fun restoreDhtState(data: ByteArray) {
         dht?.restore(data)
     }
 
@@ -2091,7 +2091,7 @@ class KiteTorrentEngine(
      * Returns the state of the DHT for [restoreDhtState], or null when there is none. Calling this
      * again returns the same. Do not call it from a coroutine of the engine itself.
      */
-    suspend fun close(): ByteArray? {
+    public suspend fun close(): ByteArray? {
         // Whoever holds the lock may be waiting for a proxy that does not answer.
         closing = true
         routeJob?.cancel()
@@ -2109,7 +2109,7 @@ class KiteTorrentEngine(
      * End the engine at once and without a word to anyone, as when its scope is cancelled. The
      * sockets and the storage are closed as well, but this does not wait for it.
      */
-    fun cancel() {
+    public fun cancel() {
         job.cancel()
     }
 
@@ -2138,7 +2138,7 @@ class KiteTorrentEngine(
         alerts.close() // those that are in it can still be taken
     }
 
-    companion object {
+    public companion object {
         /** How long peers over µTP get to hear that we leave before the way out changes. */
         private const val GOODBYE_MS = 1_000L
         private const val SHORT_GOODBYE_MS = 200L
@@ -2168,7 +2168,7 @@ class KiteTorrentEngine(
         private const val MAX_PORT_TRIES = 10
 
         /** How many alerts are kept for [popAlerts], libtorrent's `alert_queue_size`. */
-        const val ALERT_QUEUE_SIZE = 4096
+        internal const val ALERT_QUEUE_SIZE = 4096
 
         /** How many alerts of one kind that strangers can cause are taken in a minute. */
         private const val MAX_ALERTS_OF_STRANGERS = 1000
@@ -2176,10 +2176,10 @@ class KiteTorrentEngine(
         private const val NAT_TEARDOWN_TIMEOUT_MS = 5_000L
 
         /** How often the engine drives [DhtNode.maintain] (libtorrent's ~6s node tick, scaled up). */
-        const val DHT_MAINTAIN_INTERVAL_MS = 60_000L
+        internal const val DHT_MAINTAIN_INTERVAL_MS = 60_000L
 
         /** DHT re-announce cadence in maintenance ticks (~15 min at [DHT_MAINTAIN_INTERVAL_MS]). */
-        const val DHT_REANNOUNCE_EVERY_TICKS = 15
+        internal const val DHT_REANNOUNCE_EVERY_TICKS = 15
     }
 }
 

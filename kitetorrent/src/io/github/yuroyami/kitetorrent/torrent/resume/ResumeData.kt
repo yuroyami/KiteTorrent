@@ -43,13 +43,13 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
  * of a torrent file. The last one is there in place of the `trees` of libtorrent, which take one
  * character for every node of a merkle tree. They are neither written nor read.
  */
-object ResumeData {
+public object ResumeData {
 
     /** The magic value of the `file-format` key. */
-    const val FILE_FORMAT: String = "libtorrent resume file"
+    public const val FILE_FORMAT: String = "libtorrent resume file"
 
     /** The `file-version` this writer emits (libtorrent's current value). */
-    const val FILE_VERSION: Long = 1
+    public const val FILE_VERSION: Long = 1
 
     /**
      * The version of what KiteTorrent puts into a file, in `snapshot_version`. Files without one are
@@ -58,7 +58,7 @@ object ResumeData {
      * neither do the limits on the rates, the trackers, the web seeds and the switches for the DHT, for
      * peer exchange and for the queue: nothing went by them.
      */
-    const val SNAPSHOT_VERSION: Long = 1
+    public const val SNAPSHOT_VERSION: Long = 1
 
     /** What libtorrent writes for no limit on the number of connections or uploads. */
     private const val UNLIMITED: Int = (1 shl 24) - 1
@@ -72,14 +72,14 @@ object ResumeData {
      * Serialise [snapshot] to fast-resume bytes: the port of `write_resume_data_buf`
      * (`bencode(write_resume_data(snapshot))`).
      */
-    fun write(snapshot: ResumeSnapshot): ByteArray = Bencode.encode(writeEntry(snapshot))
+    public fun write(snapshot: ResumeSnapshot): ByteArray = Bencode.encode(writeEntry(snapshot))
 
     /**
      * Build the resume-data [Entry] dictionary for [snapshot]: the port of
      * `write_resume_data(add_torrent_params const&)`. Throws [IllegalArgumentException] for what [read]
      * would refuse, so that it is noticed while the progress is not lost yet.
      */
-    fun writeEntry(snapshot: ResumeSnapshot): Entry {
+    public fun writeEntry(snapshot: ResumeSnapshot): Entry {
         problemOf(snapshot)?.let { throw IllegalArgumentException(it) }
         val ret = Entry.dict()
         val d = ret.dict()
@@ -242,7 +242,7 @@ object ResumeData {
      * That the data is plausible does not make it true. Whoever could have changed it can claim any
      * piece. If it comes from somewhere else, authenticate it first or have all pieces checked.
      */
-    fun read(buffer: ByteArray): ResumeSnapshot {
+    public fun read(buffer: ByteArray): ResumeSnapshot {
         val rd = Bdecode.decodePrefixOrNull(buffer, BdecodeLimits.RESUME)?.node
             ?: throw TorrentException(LibtorrentError.PARSE_FAILED)
         return readNode(rd)
@@ -252,7 +252,7 @@ object ResumeData {
      * Parse an already-decoded resume-data node: the port of
      * `read_resume_data(bdecode_node const&, ...)`.
      */
-    fun readNode(rd: BdecodeNode): ResumeSnapshot {
+    public fun readNode(rd: BdecodeNode): ResumeSnapshot {
         if (rd.type != BdecodeNode.Type.DICT) throw TorrentException(LibtorrentError.NOT_A_DICTIONARY)
 
         if (rd.dictFindStringValue("file-format") != FILE_FORMAT) {

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.bandwidth
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
+
 /**
  * The callback surface a bandwidth consumer exposes to a [BandwidthManager]:
  * pure-Kotlin port of libtorrent's `bandwidth_socket` (aux_/bandwidth_socket.hpp).
@@ -10,14 +12,15 @@ package io.github.yuroyami.kitetorrent.bandwidth
  * the consumer is shutting down. Keeping it abstract lets the limiter be tested in
  * isolation and ported without any I/O.
  */
-interface BandwidthSocket {
+@InternalKiteTorrentApi
+public interface BandwidthSocket {
     /**
      * Hands [amount] bytes of quota to this consumer on bandwidth [channel]
      * (upload or download). The manager calls this once the consumer's outstanding
      * request has been fully satisfied or has run out of time-to-live.
      */
-    fun assignBandwidth(channel: Int, amount: Int)
+    public fun assignBandwidth(channel: Int, amount: Int)
 
     /** True if the consumer is disconnecting; its quota will be reclaimed. */
-    fun isDisconnecting(): Boolean
+    public fun isDisconnecting(): Boolean
 }

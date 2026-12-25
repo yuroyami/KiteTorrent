@@ -27,7 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * libtorrent also shortens the timeout for a slow node and widens the search meanwhile. Here
  * every query has the same [timeoutMillis].
  */
-class DhtRpc(
+internal class DhtRpc(
     private val socket: DatagramTransport,
     /** Source of transaction ids. A test can pass a deterministic one. */
     private val random: SecureRandom = SystemRandom,
@@ -114,11 +114,11 @@ class DhtRpc(
  * the read side of `incoming_error`. Carries the numeric [code] (201 generic, 203
  * protocol, 204 method-unknown, …) and the human-readable [message].
  */
-class DhtProtocolException(
+internal class DhtProtocolException(
     /** KRPC error code from the `e` list. */
     val code: Int,
     message: String,
 ) : KiteTorrentException("DHT error $code: $message")
 
 /** Thrown by a [DhtNode] operation that was called after, or interrupted by, [DhtNode.close]. */
-class DhtClosedException : IllegalStateException("the DHT node is closed")
+internal class DhtClosedException : IllegalStateException("the DHT node is closed")

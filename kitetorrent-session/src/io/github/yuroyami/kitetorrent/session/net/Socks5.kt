@@ -1,25 +1,27 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import kotlinx.coroutines.CancellationException
 
 /** Raised when a proxy negotiation fails. */
-class ProxyException(message: String) : KiteTorrentException(message)
+internal class ProxyException(message: String) : KiteTorrentException(message)
 
 /** A proxy `connectTcp` tunnels outbound dials through. See [Socks5Config], [HttpProxyConfig]. */
-sealed interface ProxyConfig {
-    val host: String
-    val port: Int
-    val username: String?
-    val password: String?
+@InternalKiteTorrentApi
+public sealed interface ProxyConfig {
+    public val host: String
+    public val port: Int
+    public val username: String?
+    public val password: String?
 }
 
 /**
  * SOCKS5 proxy configuration (`settings_pack::proxy_*`). [username]/[password] enable the
  * RFC-1929 username/password auth method; leave them null for a no-auth proxy.
  */
-data class Socks5Config(
+internal data class Socks5Config(
     override val host: String,
     override val port: Int,
     override val username: String? = null,
@@ -30,7 +32,7 @@ data class Socks5Config(
  * HTTP CONNECT proxy configuration. [username]/[password] enable HTTP Basic
  * `Proxy-Authorization`; leave them null for an open proxy.
  */
-data class HttpProxyConfig(
+internal data class HttpProxyConfig(
     override val host: String,
     override val port: Int,
     override val username: String? = null,
@@ -41,7 +43,7 @@ data class HttpProxyConfig(
  * SOCKS4 / SOCKS4a proxy configuration. [username] becomes the SOCKS4 USERID; [password] is
  * unused (SOCKS4 has no password auth). Hostname targets use the SOCKS4a extension.
  */
-data class Socks4Config(
+internal data class Socks4Config(
     override val host: String,
     override val port: Int,
     override val username: String? = null,
@@ -188,7 +190,7 @@ internal suspend fun socks4Connect(
  * [wrap] and [unwrap] mirror the functions of those names in libtorrent's `udp_socket.cpp`: they
  * build and parse the `RSV[2] FRAG ATYP ADDR PORT DATA` framing. [UdpSocket] does the sending.
  */
-class Socks5UdpAssociation internal constructor(
+internal class Socks5UdpAssociation internal constructor(
     private val control: TcpConnection,
     /** Where the proxy told us to send wrapped datagrams. */
     val relayHost: String,
@@ -263,7 +265,7 @@ class Socks5UdpAssociation internal constructor(
 }
 
 /** The decoded origin and payload of an inbound SOCKS5-wrapped UDP datagram (see [Socks5UdpAssociation.unwrap]). */
-class Socks5UdpDatagram(val host: String, val port: Int, val payload: ByteArray)
+internal class Socks5UdpDatagram(val host: String, val port: Int, val payload: ByteArray)
 
 /**
  * Open a SOCKS5 UDP ASSOCIATE relay (RFC 1928 §7) over [control], a fresh connection to the proxy.

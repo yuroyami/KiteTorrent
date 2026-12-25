@@ -11,18 +11,18 @@ package io.github.yuroyami.kitetorrent.bencode
  * Keys sort by unsigned byte value, which is the order BEP 3 requires in an encoded
  * dictionary.
  */
-class BencodeKey private constructor(private val bytes: ByteArray) : Comparable<BencodeKey> {
+public class BencodeKey private constructor(private val bytes: ByteArray) : Comparable<BencodeKey> {
 
     private val hash = bytes.contentHashCode()
 
     /** Number of bytes in the key. */
-    val size: Int get() = bytes.size
+    public val size: Int get() = bytes.size
 
     /** The key decoded as UTF-8. This is lossy when the key is not valid UTF-8. */
-    val text: String get() = bytes.decodeToString()
+    public val text: String get() = bytes.decodeToString()
 
     /** A copy of the raw key bytes. */
-    fun toByteArray(): ByteArray = bytes.copyOf()
+    public fun toByteArray(): ByteArray = bytes.copyOf()
 
     /** The backing array itself, for the encoder. It must not be modified. */
     internal fun rawBytes(): ByteArray = bytes
@@ -47,12 +47,12 @@ class BencodeKey private constructor(private val bytes: ByteArray) : Comparable<
         if (bytes.all { it in 0x20..0x7e }) text
         else bytes.joinToString("", prefix = "0x") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
-    companion object {
+    public companion object {
         /** The key holding the UTF-8 bytes of [text]. */
-        fun of(text: String): BencodeKey = BencodeKey(text.encodeToByteArray())
+        public fun of(text: String): BencodeKey = BencodeKey(text.encodeToByteArray())
 
         /** The key holding a copy of [bytes]. */
-        fun of(bytes: ByteArray): BencodeKey = BencodeKey(bytes.copyOf())
+        public fun of(bytes: ByteArray): BencodeKey = BencodeKey(bytes.copyOf())
     }
 }
 
@@ -60,21 +60,21 @@ class BencodeKey private constructor(private val bytes: ByteArray) : Comparable<
  * The contents of an [Entry.Dict]: a mutable map keyed by [BencodeKey], with overloads
  * that take a [String] for the usual case of a text key.
  */
-class BencodeMap private constructor(
+public class BencodeMap private constructor(
     private val entriesByKey: MutableMap<BencodeKey, Entry>,
 ) : MutableMap<BencodeKey, Entry> by entriesByKey {
 
-    constructor() : this(LinkedHashMap())
+    public constructor() : this(LinkedHashMap())
 
-    operator fun get(key: String): Entry? = entriesByKey[BencodeKey.of(key)]
+    public operator fun get(key: String): Entry? = entriesByKey[BencodeKey.of(key)]
 
-    operator fun set(key: String, value: Entry) {
+    public operator fun set(key: String, value: Entry) {
         entriesByKey[BencodeKey.of(key)] = value
     }
 
-    operator fun contains(key: String): Boolean = entriesByKey.containsKey(BencodeKey.of(key))
+    public operator fun contains(key: String): Boolean = entriesByKey.containsKey(BencodeKey.of(key))
 
-    fun remove(key: String): Entry? = entriesByKey.remove(BencodeKey.of(key))
+    public fun remove(key: String): Entry? = entriesByKey.remove(BencodeKey.of(key))
 
     override fun equals(other: Any?): Boolean = entriesByKey == other
     override fun hashCode(): Int = entriesByKey.hashCode()

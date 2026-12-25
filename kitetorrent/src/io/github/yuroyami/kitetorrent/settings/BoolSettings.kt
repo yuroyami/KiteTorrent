@@ -14,210 +14,210 @@ import io.github.yuroyami.kitetorrent.frozen
  * named constant here, but they still occupy their index in
  * [BoolSettingDefaults.NAMES] / [BoolSettingDefaults.DEFAULTS].
  */
-object BoolSetting {
+public object BoolSetting {
     private const val B = SettingType.BOOL_TYPE_BASE
 
     /** Not used by the engine. Accept multiple connections from the same IP (not recommended). */
-    const val ALLOW_MULTIPLE_CONNECTIONS_PER_IP = B + 0
+    public const val ALLOW_MULTIPLE_CONNECTIONS_PER_IP: Int = B + 0
 
     /** Not used by the engine. Send `have` messages even to peers that already have the piece. */
-    const val SEND_REDUNDANT_HAVE = B + 2
+    public const val SEND_REDUNDANT_HAVE: Int = B + 2
 
     /** Not used by the engine. Use the DHT only as a fallback when all trackers fail. */
-    const val USE_DHT_AS_FALLBACK = B + 4
+    public const val USE_DHT_AS_FALLBACK: Int = B + 4
 
     /** Not used by the engine. Ignore UPnP responses from devices not on our subnet. */
-    const val UPNP_IGNORE_NONROUTERS = B + 5
+    public const val UPNP_IGNORE_NONROUTERS: Int = B + 5
 
     /** Not used by the engine. Restrict peers that fail hash checks to whole-piece downloads (parole). */
-    const val USE_PAROLE_MODE = B + 6
+    public const val USE_PAROLE_MODE: Int = B + 6
 
     /** Not used by the engine. Prefer seeding torrents when assigning active slots. */
-    const val AUTO_MANAGE_PREFER_SEEDS = B + 12
+    public const val AUTO_MANAGE_PREFER_SEEDS: Int = B + 12
 
     /** Not used by the engine. Exempt torrents with no payload transfer from the active-seeds/downloads limits. */
-    const val DONT_COUNT_SLOW_TORRENTS = B + 13
+    public const val DONT_COUNT_SLOW_TORRENTS: Int = B + 13
 
     /** Not used by the engine. Close connections where neither end has anything to gain. */
-    const val CLOSE_REDUNDANT_CONNECTIONS = B + 14
+    public const val CLOSE_REDUNDANT_CONNECTIONS: Int = B + 14
 
     /** Not used by the engine. Pick partial pieces before rarer pieces. */
-    const val PRIORITIZE_PARTIAL_PIECES = B + 15
+    public const val PRIORITIZE_PARTIAL_PIECES: Int = B + 15
 
     /** Not used by the engine. Drain estimated TCP/IP overhead from the rate limiters. */
-    const val RATE_LIMIT_IP_OVERHEAD = B + 16
+    public const val RATE_LIMIT_IP_OVERHEAD: Int = B + 16
 
     /** Not used by the engine. Announce to all trackers in a tier in parallel. */
-    const val ANNOUNCE_TO_ALL_TRACKERS = B + 17
+    public const val ANNOUNCE_TO_ALL_TRACKERS: Int = B + 17
 
     /** Not used by the engine. Announce to one tracker from every tier (uTorrent behaviour). */
-    const val ANNOUNCE_TO_ALL_TIERS = B + 18
+    public const val ANNOUNCE_TO_ALL_TIERS: Int = B + 18
 
     /** Not used by the engine. Try UDP trackers before HTTP trackers for the same host. */
-    const val PREFER_UDP_TRACKERS = B + 19
+    public const val PREFER_UDP_TRACKERS: Int = B + 19
 
     /** Not used by the engine. Assume all downloaded data is correct (testing only). */
-    const val DISABLE_HASH_CHECKS = B + 22
+    public const val DISABLE_HASH_CHECKS: Int = B + 22
 
     /** Not used by the engine. Allow i2p torrents to also use non-anonymous peer sources. */
-    const val ALLOW_I2P_MIXED = B + 23
+    public const val ALLOW_I2P_MIXED: Int = B + 23
 
     /** Not used by the engine. Pass `O_NOATIME` when opening files (Linux). */
-    const val NO_ATIME_STORAGE = B + 27
+    public const val NO_ATIME_STORAGE: Int = B + 27
 
     /** Not used by the engine. Start an auto-managed, paused torrent on an incoming connection. */
-    const val INCOMING_STARTS_QUEUED_TORRENTS = B + 28
+    public const val INCOMING_STARTS_QUEUED_TORRENTS: Int = B + 28
 
     /** Not used by the engine. Include redundant bytes in the `downloaded` figure reported to trackers. */
-    const val REPORT_TRUE_DOWNLOADED = B + 29
+    public const val REPORT_TRUE_DOWNLOADED: Int = B + 29
 
     /** Only request a block twice once every remaining piece has a request. */
-    const val STRICT_END_GAME_MODE = B + 30
+    public const val STRICT_END_GAME_MODE: Int = B + 30
 
     /** Call peers over uTP. The engine also has to be made with `enableUtp = true`. */
-    const val ENABLE_OUTGOING_UTP = B + 32
+    public const val ENABLE_OUTGOING_UTP: Int = B + 32
 
     /** Take calls over uTP. The engine also has to be made with `enableUtp = true`. */
-    const val ENABLE_INCOMING_UTP = B + 33
+    public const val ENABLE_INCOMING_UTP: Int = B + 33
 
     /** Call peers over TCP. */
-    const val ENABLE_OUTGOING_TCP = B + 34
+    public const val ENABLE_OUTGOING_TCP: Int = B + 34
 
     /** Take calls over TCP. */
-    const val ENABLE_INCOMING_TCP = B + 35
+    public const val ENABLE_INCOMING_TCP: Int = B + 35
 
     /** Not used by the engine. Skip full file checks when resume data is incomplete/missing. */
-    const val NO_RECHECK_INCOMPLETE_RESUME = B + 37
+    public const val NO_RECHECK_INCOMPLETE_RESUME: Int = B + 37
 
     /**
      * Hide who you are. Everything has to go through a proxy, nobody can connect to us, and trackers, web
      * seeds and peers are not told what client this is.
      */
-    const val ANONYMOUS_MODE = B + 38
+    public const val ANONYMOUS_MODE: Int = B + 38
 
     /** Not used by the engine. Report web-seed downloads to the tracker and in stats. */
-    const val REPORT_WEB_SEED_DOWNLOADS = B + 39
+    public const val REPORT_WEB_SEED_DOWNLOADS: Int = B + 39
 
     /** Not used by the engine. Have seeding/finished torrents make outgoing connections. */
-    const val SEEDING_OUTGOING_CONNECTIONS = B + 42
+    public const val SEEDING_OUTGOING_CONNECTIONS: Int = B + 42
 
     /** Not used by the engine. Refuse to connect to peers on privileged ports (< 1024). */
-    const val NO_CONNECT_PRIVILEGED_PORTS = B + 43
+    public const val NO_CONNECT_PRIVILEGED_PORTS: Int = B + 43
 
     /** Not used by the engine. Spread connection attempts over time when near the connection limit. */
-    const val SMOOTH_CONNECTS = B + 44
+    public const val SMOOTH_CONNECTS: Int = B + 44
 
     /** Not used by the engine. Send the user-agent on every web-seed request, not just the first. */
-    const val ALWAYS_SEND_USER_AGENT = B + 45
+    public const val ALWAYS_SEND_USER_AGENT: Int = B + 45
 
     /** Not used by the engine. Apply the IP filter to trackers as well as peers. */
-    const val APPLY_IP_FILTER_TO_TRACKERS = B + 46
+    public const val APPLY_IP_FILTER_TO_TRACKERS: Int = B + 46
 
     /** Not used by the engine. Ban web seeds that send bad data. */
-    const val BAN_WEB_SEEDS = B + 50
+    public const val BAN_WEB_SEEDS: Int = B + 50
 
     /** Not used by the engine. Advertise share-mode support to peers. */
-    const val SUPPORT_SHARE_MODE = B + 53
+    public const val SUPPORT_SHARE_MODE: Int = B + 53
 
     /** Not used by the engine. Send the number of redundant bytes to the tracker. */
-    const val REPORT_REDUNDANT_BYTES = B + 55
+    public const val REPORT_REDUNDANT_BYTES: Int = B + 55
 
     /** Not used by the engine. Fall back to an OS-chosen listen port (bind to 0) on failure. */
-    const val LISTEN_SYSTEM_PORT_FALLBACK = B + 56
+    public const val LISTEN_SYSTEM_PORT_FALLBACK: Int = B + 56
 
     /** Not used by the engine. Include `&supportcrypt=1` in HTTP tracker announces. */
-    const val ANNOUNCE_CRYPTO_SUPPORT = B + 58
+    public const val ANNOUNCE_CRYPTO_SUPPORT: Int = B + 58
 
     /** Ask the router over UPnP to map our port. */
-    const val ENABLE_UPNP = B + 59
+    public const val ENABLE_UPNP: Int = B + 59
 
     /**
      * Ask the router over NAT-PMP to map our port. It needs [StringSetting.NATPMP_GATEWAY] or the
      * `gateway` parameter of the engine.
      */
-    const val ENABLE_NATPMP = B + 60
+    public const val ENABLE_NATPMP: Int = B + 60
 
     /** Not used by the engine. Start/stop Local Service Discovery. */
-    const val ENABLE_LSD = B + 61
+    public const val ENABLE_LSD: Int = B + 61
 
     /** Take part in the DHT. The engine also has to be made with `enableDht = true`. */
-    const val ENABLE_DHT = B + 62
+    public const val ENABLE_DHT: Int = B + 62
 
     /** Encrypt everything, and not just the handshake, if a peer that calls us lets us choose. */
-    const val PREFER_RC4 = B + 63
+    public const val PREFER_RC4: Int = B + 63
 
     /** Leave it to the proxy to look up the names of hosts. */
-    const val PROXY_HOSTNAMES = B + 64
+    public const val PROXY_HOSTNAMES: Int = B + 64
 
     /** Connect to peers through the proxy. */
-    const val PROXY_PEER_CONNECTIONS = B + 65
+    public const val PROXY_PEER_CONNECTIONS: Int = B + 65
 
     /** Not used by the engine. Download high-availability torrents sequentially. */
-    const val AUTO_SEQUENTIAL = B + 66
+    public const val AUTO_SEQUENTIAL: Int = B + 66
 
     /** Connect to trackers and web seeds through the proxy. */
-    const val PROXY_TRACKER_CONNECTIONS = B + 67
+    public const val PROXY_TRACKER_CONNECTIONS: Int = B + 67
 
     /** Not used by the engine. Run the internal IP-route-change notifier. */
-    const val ENABLE_IP_NOTIFIER = B + 68
+    public const val ENABLE_IP_NOTIFIER: Int = B + 68
 
     /** Prefer BEP-42-verified node IDs in the DHT routing table. */
-    const val DHT_PREFER_VERIFIED_NODE_IDS = B + 69
+    public const val DHT_PREFER_VERIFIED_NODE_IDS: Int = B + 69
 
     /** Restrict DHT routing-table entries to one per close-CIDR IP. */
-    const val DHT_RESTRICT_ROUTING_IPS = B + 70
+    public const val DHT_RESTRICT_ROUTING_IPS: Int = B + 70
 
     /** Not used by the engine. Prevent DHT searches from adding very-close-CIDR IPs. */
-    const val DHT_RESTRICT_SEARCH_IPS = B + 71
+    public const val DHT_RESTRICT_SEARCH_IPS: Int = B + 71
 
     /** Make the first DHT buckets larger (128/64/32/16). */
-    const val DHT_EXTENDED_ROUTING_TABLE = B + 72
+    public const val DHT_EXTENDED_ROUTING_TABLE: Int = B + 72
 
     /** Not used by the engine. Keep `branch_factor` outstanding requests to the closest nodes. */
-    const val DHT_AGGRESSIVE_LOOKUPS = B + 73
+    public const val DHT_AGGRESSIVE_LOOKUPS: Int = B + 73
 
     /** Not used by the engine. Perform privacy-preserving (more expensive) DHT lookups. */
-    const val DHT_PRIVACY_LOOKUPS = B + 74
+    public const val DHT_PRIVACY_LOOKUPS: Int = B + 74
 
     /** Reject DHT queries from nodes whose IDs aren't derived from their IP. */
-    const val DHT_ENFORCE_NODE_ID = B + 75
+    public const val DHT_ENFORCE_NODE_ID: Int = B + 75
 
     /** Not used by the engine. Ignore DHT traffic from parts of the internet we wouldn't expect. */
-    const val DHT_IGNORE_DARK_INTERNET = B + 76
+    public const val DHT_IGNORE_DARK_INTERNET: Int = B + 76
 
     /** Run the DHT in read-only mode (ephemeral/low-power devices). */
-    const val DHT_READ_ONLY = B + 77
+    public const val DHT_READ_ONLY: Int = B + 77
 
     /** Not used by the engine. Create an affinity for downloading 4 MiB extents of adjacent pieces. */
-    const val PIECE_EXTENT_AFFINITY = B + 78
+    public const val PIECE_EXTENT_AFFINITY: Int = B + 78
 
     /** Not used by the engine. Validate HTTPS tracker/web-seed certificates against the system store. */
-    const val VALIDATE_HTTPS_TRACKERS = B + 79
+    public const val VALIDATE_HTTPS_TRACKERS: Int = B + 79
 
     /**
      * Contact only public addresses for the trackers and web seeds a torrent names, redirects
      * included, and drop peers that others place on this machine, on a link-local address or in
      * a multicast group. Turn it off to use a tracker on your own network.
      */
-    const val SSRF_MITIGATION = B + 80
+    public const val SSRF_MITIGATION: Int = B + 80
 
     /** Allow IDNA (internationalised) hostnames for trackers/web seeds. */
-    const val ALLOW_IDNA = B + 81
+    public const val ALLOW_IDNA: Int = B + 81
 
     /** Not used by the engine. Use `SetFileValidData()` to pre-allocate disk space (Windows, admin only). */
-    const val ENABLE_SET_FILE_VALID_DATA = B + 82
+    public const val ENABLE_SET_FILE_VALID_DATA: Int = B + 82
 
     /** Not used by the engine. Include the local endpoint in the SOCKS5 `UDP ASSOCIATE` command. */
-    const val SOCKS5_UDP_SEND_LOCAL_EP = B + 83
+    public const val SOCKS5_UDP_SEND_LOCAL_EP: Int = B + 83
 
     /** Not used by the engine. Send the target hostname in the HTTP-proxy `CONNECT` command. */
-    const val PROXY_SEND_HOST_IN_CONNECT = B + 84
+    public const val PROXY_SEND_HOST_IN_CONNECT: Int = B + 84
 
     /** Not used by the engine. Set the no-copy-on-write flag (`FS_NOCOW_FL`) on downloaded files (Linux). */
-    const val DISK_DISABLE_COPY_ON_WRITE = B + 85
+    public const val DISK_DISABLE_COPY_ON_WRITE: Int = B + 85
 
     /** Not used by the engine. Accept multiple connections from the same peer-id. */
-    const val ALLOW_MULTIPLE_CONNECTIONS_PER_PID = B + 86
+    public const val ALLOW_MULTIPLE_CONNECTIONS_PER_PID: Int = B + 86
 }
 
 /**
@@ -225,13 +225,13 @@ object BoolSetting {
  * the 14-bit index (`key and SettingType.INDEX_MASK`). Mirrors the `bool_settings`
  * array in `settings_pack.cpp` one-to-one, deprecated slots included.
  */
-object BoolSettingDefaults {
+public object BoolSettingDefaults {
     /**
      * Names used for bencoded serialisation, in index order. Deprecated slots keep an
      * empty name (matching `DEPRECATED_SET` under the default ABI), so they are never
      * looked up by name but still hold their index.
      */
-    val NAMES: List<String> = listOf(
+    public val NAMES: List<String> = listOf(
         "allow_multiple_connections_per_ip", // 0
         "",                                  // 1  deprecated ignore_limits_on_local_network
         "send_redundant_have",               // 2
@@ -325,7 +325,7 @@ object BoolSettingDefaults {
      * Default values in index order, matching `bool_settings` in `settings_pack.cpp`.
      * Deprecated slots keep the historical default the C++ table records for them.
      */
-    val DEFAULTS: List<Boolean> = booleanArrayOf(
+    public val DEFAULTS: List<Boolean> = booleanArrayOf(
         false, // 0  allow_multiple_connections_per_ip
         true,  // 1  ignore_limits_on_local_network (deprecated)
         true,  // 2  send_redundant_have
@@ -416,5 +416,5 @@ object BoolSettingDefaults {
     ).asList().frozen()
 
     /** Number of bool settings (= libtorrent's `num_bool_settings`). */
-    val COUNT: Int get() = DEFAULTS.size
+    public val COUNT: Int get() = DEFAULTS.size
 }

@@ -31,23 +31,23 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  * One owner at a time: it takes no lock, so calls must not overlap. In the session module that is
  * `DhtNode`, which uses it only on its own dispatcher, one call after the other.
  */
-class DhtStorage(
+public class DhtStorage(
     /** Cap on stored peers per torrent (`dht_max_peers`, default 2000). */
-    val maxPeersPerTorrent: Int = DEFAULT_MAX_PEERS,
+    public val maxPeersPerTorrent: Int = DEFAULT_MAX_PEERS,
     /** Cap on stored immutable + mutable items, each table (`dht_max_dht_items`, default 700). */
-    val maxItems: Int = DEFAULT_MAX_ITEMS,
+    public val maxItems: Int = DEFAULT_MAX_ITEMS,
     /** Cap on the number of distinct torrents tracked (`dht_max_torrents`, default 2000). */
-    val maxTorrents: Int = DEFAULT_MAX_TORRENTS,
+    public val maxTorrents: Int = DEFAULT_MAX_TORRENTS,
 ) {
 
     /** One announced peer: the port of the anonymous `peer_entry` in dht_storage.cpp. */
-    class PeerEntry(
+    public class PeerEntry(
         /** The peer's endpoint (address + port). */
-        val endpoint: Endpoint,
+        public val endpoint: Endpoint,
         /** The time in seconds the announce was last (re)heard; drives expiry. */
-        var added: Long,
+        public var added: Long,
         /** True if the peer announced itself as a seed (`a["seed"]`). */
-        var seed: Boolean,
+        public var seed: Boolean,
     )
 
     /** One tracked torrent: the port of the anonymous `torrent_entry`. */
@@ -74,19 +74,19 @@ class DhtStorage(
     // --- counters (port of dht_storage_counters) ---------------------------------
 
     /** Number of distinct torrents currently tracked. */
-    val torrentCount: Int get() = torrents.size
+    public val torrentCount: Int get() = torrents.size
 
     /** Total announced peers across all torrents. */
-    val peerCount: Int get() = torrents.values.sumOf { it.peers4.size + it.peers6.size }
+    public val peerCount: Int get() = torrents.values.sumOf { it.peers4.size + it.peers6.size }
 
     /** Number of stored immutable items. */
-    val immutableCount: Int get() = immutableTable.size
+    public val immutableCount: Int get() = immutableTable.size
 
     /** Number of stored mutable items. */
-    val mutableCount: Int get() = mutableTable.size
+    public val mutableCount: Int get() = mutableTable.size
 
     /** Every info-hash with at least one stored peer. */
-    fun infoHashes(): List<Sha1Hash> = torrents.keys.toList()
+    public fun infoHashes(): List<Sha1Hash> = torrents.keys.toList()
 
     // --- peers (announce_peer / get_peers) ---------------------------------------
 
@@ -98,7 +98,7 @@ class DhtStorage(
      *
      * @param now current time in seconds, used as the peer's `added` stamp.
      */
-    fun announcePeer(
+    public fun announcePeer(
         infoHash: Sha1Hash,
         endpoint: Endpoint,
         now: Long,
@@ -139,7 +139,7 @@ class DhtStorage(
      *   peers without mutating the store (call [tick] to actually purge).
      * @return a [PeersResult], or `null` if the info-hash is unknown.
      */
-    fun getPeers(
+    public fun getPeers(
         infoHash: Sha1Hash,
         wantV4: Boolean,
         now: Long,
@@ -160,7 +160,7 @@ class DhtStorage(
     }
 
     /** Result of [getPeers]: the selected peer endpoints plus the torrent name (if any). */
-    class PeersResult(val peers: List<Endpoint>, val name: String?)
+    public class PeersResult(public val peers: List<Endpoint>, public val name: String?)
 
     // --- immutable items (BEP-44) ------------------------------------------------
 
@@ -174,7 +174,7 @@ class DhtStorage(
      *
      * @param now current time in seconds (the item's last-seen stamp).
      */
-    fun putImmutableItem(item: ImmutableItem, now: Long) {
+    public fun putImmutableItem(item: ImmutableItem, now: Long) {
         val target = item.target
         val slot = immutableTable[target]
         if (slot != null) {
@@ -189,7 +189,7 @@ class DhtStorage(
      * Fetch a stored immutable item by [target], the port of `get_immutable_item`.
      * Returns null if absent.
      */
-    fun getImmutableItem(target: Sha1Hash): ImmutableItem? =
+    public fun getImmutableItem(target: Sha1Hash): ImmutableItem? =
         immutableTable[target]?.item as? ImmutableItem
 
     // --- mutable items (BEP-44) --------------------------------------------------
@@ -211,7 +211,7 @@ class DhtStorage(
      * @return true if the item was inserted or replaced; false if an equal/older
      *   sequence number left the stored item unchanged or the table was full.
      */
-    fun putMutableItem(item: MutableItem, now: Long): Boolean {
+    public fun putMutableItem(item: MutableItem, now: Long): Boolean {
         val target = item.target
         val slot = mutableTable[target]
         if (slot == null) {
@@ -233,7 +233,7 @@ class DhtStorage(
      * Fetch a stored mutable item by [target], the port of `get_mutable_item`.
      * Returns null if absent.
      */
-    fun getMutableItem(target: Sha1Hash): MutableItem? =
+    public fun getMutableItem(target: Sha1Hash): MutableItem? =
         mutableTable[target]?.item as? MutableItem
 
     /**
@@ -241,7 +241,7 @@ class DhtStorage(
      * of `get_mutable_item_seq`. The node layer uses this for the BEP-44 `cas` /
      * old-sequence checks before a put.
      */
-    fun getMutableItemSeq(target: Sha1Hash): Long? =
+    public fun getMutableItemSeq(target: Sha1Hash): Long? =
         (mutableTable[target]?.item as? MutableItem)?.seq
 
     // --- maintenance -------------------------------------------------------------
@@ -256,7 +256,7 @@ class DhtStorage(
      * @param itemLifetimeSeconds item lifetime; libtorrent clamps this to a minimum
      *   of 120 minutes, which we replicate.
      */
-    fun tick(now: Long, itemLifetimeSeconds: Long = DEFAULT_ITEM_LIFETIME_SECONDS) {
+    public fun tick(now: Long, itemLifetimeSeconds: Long = DEFAULT_ITEM_LIFETIME_SECONDS) {
         val peerCutoff = now - PEER_LIFETIME_SECONDS
         val torrentIter = torrents.entries.iterator()
         while (torrentIter.hasNext()) {
@@ -285,30 +285,30 @@ class DhtStorage(
         }
     }
 
-    companion object {
+    public companion object {
         /**
          * How long an announced peer is kept. libtorrent removes peers older than
          * `announce_interval * 3 / 2` where `announce_interval` is 30 minutes, i.e.
          * 45 minutes = 2700 seconds.
          */
-        const val PEER_LIFETIME_SECONDS: Long = 45L * 60L
+        public const val PEER_LIFETIME_SECONDS: Long = 45L * 60L
 
         /** Default per-torrent peer cap (`dht_max_peers`). */
-        const val DEFAULT_MAX_PEERS: Int = 2000
+        public const val DEFAULT_MAX_PEERS: Int = 2000
 
         /** Default peers returned per `get_peers` reply (`dht_max_peers_reply`). */
-        const val DEFAULT_MAX_PEERS_REPLY: Int = 100
+        public const val DEFAULT_MAX_PEERS_REPLY: Int = 100
 
         /** Default per-table item cap (`dht_max_dht_items`). */
-        const val DEFAULT_MAX_ITEMS: Int = 700
+        public const val DEFAULT_MAX_ITEMS: Int = 700
 
         /** Default tracked-torrent cap (`dht_max_torrents`). */
-        const val DEFAULT_MAX_TORRENTS: Int = 2000
+        public const val DEFAULT_MAX_TORRENTS: Int = 2000
 
         /** Minimum item lifetime libtorrent enforces: 120 minutes. */
-        const val MIN_ITEM_LIFETIME_SECONDS: Long = 120L * 60L
+        public const val MIN_ITEM_LIFETIME_SECONDS: Long = 120L * 60L
 
         /** Default item lifetime (`dht_item_lifetime`), 2 hours. */
-        const val DEFAULT_ITEM_LIFETIME_SECONDS: Long = MIN_ITEM_LIFETIME_SECONDS
+        public const val DEFAULT_ITEM_LIFETIME_SECONDS: Long = MIN_ITEM_LIFETIME_SECONDS
     }
 }

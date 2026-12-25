@@ -18,7 +18,7 @@ package io.github.yuroyami.kitetorrent.util
  * the original buffer), the Kotlin equivalents return [Pair]<String, String> of copies;
  * the splitting semantics are preserved byte-for-byte.
  */
-object StringUtil {
+internal object StringUtil {
 
     // ASCII control characters that libtorrent's is_space() treats as whitespace but
     // Kotlin has no escape for: form-feed (0x0C) and vertical-tab (0x0B).

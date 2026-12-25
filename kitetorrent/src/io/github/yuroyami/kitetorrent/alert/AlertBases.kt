@@ -15,10 +15,10 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * @property torrentId which torrent it is. Null only for a connection that
  *   nobody knows the torrent of, and for a scrape of one that the engine does not have.
  */
-abstract class TorrentAlert : Alert() {
+public abstract class TorrentAlert : Alert() {
 
-    abstract val torrentName: String?
-    abstract val torrentId: TorrentId?
+    public abstract val torrentName: String?
+    public abstract val torrentId: TorrentId?
 
     /**
      * The text `torrent_alert::message()` produces: the torrent name, or `" - "`
@@ -41,10 +41,10 @@ abstract class TorrentAlert : Alert() {
  * @property endpoint the peer's address and port, already formatted (e.g. `"1.2.3.4:6881"`).
  * @property client the identified client string for the peer id, if known.
  */
-abstract class PeerAlert : TorrentAlert() {
+public abstract class PeerAlert : TorrentAlert() {
 
-    abstract val endpoint: String
-    open val client: String get() = "Unknown"
+    public abstract val endpoint: String
+    public open val client: String get() = "Unknown"
 
     /** The text `peer_alert::message()` produces. Concrete subclasses append to this. */
     protected fun peerPrefix(): String =
@@ -65,10 +65,10 @@ abstract class PeerAlert : TorrentAlert() {
  * @property trackerUrl the whole tracker URL being announced to. Do not log it.
  * @property localEndpoint the local listen interface endpoint, already formatted.
  */
-abstract class TrackerAlert : TorrentAlert() {
+public abstract class TrackerAlert : TorrentAlert() {
 
-    abstract val trackerUrl: String
-    abstract val localEndpoint: String
+    public abstract val trackerUrl: String
+    public abstract val localEndpoint: String
 
     /** The text `tracker_alert::message()` produces. Concrete subclasses append to this. */
     protected fun trackerPrefix(): String =

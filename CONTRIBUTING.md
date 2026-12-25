@@ -102,6 +102,25 @@ Every setting is either said to work in `EngineSettings.kt`, is read by the engi
 python3 .github/scripts/settings.py
 ```
 
+The public API is what `kitetorrent/api/` and `kitetorrent-session/api/` record: one file for the JVM and
+Android, with the names of the parameters, and one for the other targets. This fails if the build says
+something else. If you mean the change, `--write` records it, and it is reviewed with the rest. The
+Apple targets are only compared on a Mac, and only there can the file for them be written:
+
+```bash
+python3 .github/scripts/api.py
+```
+
+`@ExperimentalKiteTorrentApi` is for parts that may still change without notice. What is public only
+because another module of ours needs it gets `@InternalKiteTorrentApi`, and is not recorded.
+
+[consumer/](consumer) uses the library like an app, from Kotlin on every target and from Java, and its
+tests run with the others. What must not compile is in `consumer/refused/`:
+
+```bash
+python3 .github/scripts/refused.py
+```
+
 ## Speed
 
 A change that is about speed needs numbers from before and after it. The benchmarks, how to compare

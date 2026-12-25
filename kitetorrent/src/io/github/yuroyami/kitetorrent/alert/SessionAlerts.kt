@@ -25,7 +25,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * @property socketType the listen socket kind `"TCP"`, or `"UDP"` for uTP and the DHT.
  * @property endpoint the formatted `address:port` (or `[address]:port` for IPv6).
  */
-data class ListenSucceededAlert(
+public data class ListenSucceededAlert(
     val address: String,
     val port: Int,
     val socketType: String = "TCP",
@@ -38,7 +38,7 @@ data class ListenSucceededAlert(
     override fun message(): String =
         "successfully listening on [" + socketType + "] " + endpoint
 
-    companion object { const val ALERT_TYPE: Int = 49 }
+    public companion object { public const val ALERT_TYPE: Int = 49 }
 }
 
 /**
@@ -56,7 +56,7 @@ data class ListenSucceededAlert(
  * @property errorMessage the system error description.
  * @property endpoint the formatted `address:port`.
  */
-data class ListenFailedAlert(
+public data class ListenFailedAlert(
     val listenInterface: String,
     val address: String,
     val port: Int,
@@ -73,14 +73,14 @@ data class ListenFailedAlert(
         "listening on " + endpoint + " (device: " + listenInterface + ") failed: [" +
             operation + "] [" + socketType + "] " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 48 }
+    public companion object { public const val ALERT_TYPE: Int = 48 }
 }
 
 /**
  * Posted when we have joined the DHT, because one of the routers has answered. If none has, there is a
  * [DhtErrorAlert]. Ported from `libtorrent::dht_bootstrap_alert` (alert_type 62).
  */
-class DhtBootstrapAlert : Alert() {
+public class DhtBootstrapAlert : Alert() {
     override val type: Int get() = ALERT_TYPE
     override val what: String get() = "dht_bootstrap"
     override val category: Int get() = AlertCategory.dht
@@ -90,7 +90,7 @@ class DhtBootstrapAlert : Alert() {
     override fun equals(other: Any?): Boolean = other is DhtBootstrapAlert
     override fun hashCode(): Int = ALERT_TYPE
 
-    companion object { const val ALERT_TYPE: Int = 62 }
+    public companion object { public const val ALERT_TYPE: Int = 62 }
 }
 
 /**
@@ -102,7 +102,7 @@ class DhtBootstrapAlert : Alert() {
  * @property operation what was going on: `bootstrap`, `get_peers` or `announce`.
  * @property torrentId the torrent that it was for, or null for `bootstrap`.
  */
-data class DhtErrorAlert(
+public data class DhtErrorAlert(
     val operation: String,
     val errorMessage: String,
     val torrentId: TorrentId? = null,
@@ -113,7 +113,7 @@ data class DhtErrorAlert(
 
     override fun message(): String = "DHT error [" + operation + "] " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 73 }
+    public companion object { public const val ALERT_TYPE: Int = 73 }
 }
 
 /**
@@ -126,7 +126,7 @@ data class DhtErrorAlert(
  * @property port the port of the peer.
  * @property infoHash the info-hash being announced.
  */
-data class DhtAnnounceAlert(
+public data class DhtAnnounceAlert(
     val ip: String,
     val port: Int,
     val infoHash: Sha1Hash,
@@ -138,7 +138,7 @@ data class DhtAnnounceAlert(
     override fun message(): String =
         "incoming dht announce: " + ip + ":" + port + " (" + infoHash.toHex() + ")"
 
-    companion object { const val ALERT_TYPE: Int = 55 }
+    public companion object { public const val ALERT_TYPE: Int = 55 }
 }
 
 /**
@@ -149,7 +149,7 @@ data class DhtAnnounceAlert(
  *
  * @property infoHash the info-hash being queried.
  */
-data class DhtGetPeersAlert(
+public data class DhtGetPeersAlert(
     val infoHash: Sha1Hash,
 ) : Alert() {
     override val type: Int get() = ALERT_TYPE
@@ -158,7 +158,7 @@ data class DhtGetPeersAlert(
 
     override fun message(): String = "incoming dht get_peers: " + infoHash.toHex()
 
-    companion object { const val ALERT_TYPE: Int = 56 }
+    public companion object { public const val ALERT_TYPE: Int = 56 }
 }
 
 /**
@@ -169,7 +169,7 @@ data class DhtGetPeersAlert(
  *
  * @property externalAddress the believed external IP address.
  */
-data class ExternalIpAlert(
+public data class ExternalIpAlert(
     val externalAddress: String,
 ) : Alert() {
     override val type: Int get() = ALERT_TYPE
@@ -178,7 +178,7 @@ data class ExternalIpAlert(
 
     override fun message(): String = "external IP received: " + externalAddress
 
-    companion object { const val ALERT_TYPE: Int = 47 }
+    public companion object { public const val ALERT_TYPE: Int = 47 }
 }
 
 /**
@@ -191,7 +191,7 @@ data class ExternalIpAlert(
  * @property operation the operation that failed (`operation_name`).
  * @property errorMessage the error description.
  */
-data class UdpErrorAlert(
+public data class UdpErrorAlert(
     val address: String,
     val operation: String,
     val errorMessage: String,
@@ -203,7 +203,7 @@ data class UdpErrorAlert(
     override fun message(): String =
         "UDP error: " + errorMessage + " from: " + address + " op: " + operation
 
-    companion object { const val ALERT_TYPE: Int = 46 }
+    public companion object { public const val ALERT_TYPE: Int = 46 }
 }
 
 /**
@@ -215,7 +215,7 @@ data class UdpErrorAlert(
  * @property endpoint the formatted address and port the connection came from.
  * @property socketType the socket kind the connection was accepted on.
  */
-data class IncomingConnectionAlert(
+public data class IncomingConnectionAlert(
     val endpoint: String,
     val socketType: String = "TCP",
 ) : Alert() {
@@ -226,7 +226,7 @@ data class IncomingConnectionAlert(
     override fun message(): String =
         "incoming connection from " + endpoint + " (" + socketType + ")"
 
-    companion object { const val ALERT_TYPE: Int = 66 }
+    public companion object { public const val ALERT_TYPE: Int = 66 }
 }
 
 /**
@@ -246,7 +246,7 @@ internal fun formatEndpoint(address: String, port: Int): String =
  *
  * @property transport the protocol that was used to ask.
  */
-data class PortmapErrorAlert(
+public data class PortmapErrorAlert(
     val transport: PortmapTransport,
     val errorMessage: String,
 ) : Alert() {
@@ -256,7 +256,7 @@ data class PortmapErrorAlert(
 
     override fun message(): String = "could not map port using " + transport.label + ": " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 50 }
+    public companion object { public const val ALERT_TYPE: Int = 50 }
 }
 
 /**
@@ -268,7 +268,7 @@ data class PortmapErrorAlert(
  * @property externalPort the port under which others reach us.
  * @property isTcp whether it is a TCP port. If not, it is a UDP port.
  */
-data class PortmapAlert(
+public data class PortmapAlert(
     val transport: PortmapTransport,
     val externalPort: Int,
     val isTcp: Boolean,
@@ -280,11 +280,11 @@ data class PortmapAlert(
     override fun message(): String =
         "successfully mapped port using " + transport.label + ". external port: " + (if (isTcp) "TCP" else "UDP") + "/" + externalPort
 
-    companion object { const val ALERT_TYPE: Int = 51 }
+    public companion object { public const val ALERT_TYPE: Int = 51 }
 }
 
 /** How a router is asked to map a port (`libtorrent::portmap_transport`). */
-enum class PortmapTransport(val label: String) {
+public enum class PortmapTransport(public val label: String) {
     NATPMP("NAT-PMP"),
     UPNP("UPnP"),
 }

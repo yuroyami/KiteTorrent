@@ -29,35 +29,35 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
  * ### Ownership
  * Once it is in a [RoutingTable] it belongs to that, and so to the owner of the table.
  */
-class NodeEntry {
+public class NodeEntry {
 
     /** The node's 160-bit id. Defaults to all-zeroes (`node_id{nullptr}`). */
-    var id: Sha1Hash
+    public var id: Sha1Hash
 
     /** The endpoint host literal (IPv4 dotted-quad or IPv6 colon-hex), as given. */
-    val host: String
+    public val host: String
 
     /** The endpoint UDP port. */
-    val port: Int
+    public val port: Int
 
     /**
      * The numeric form of [host], or `null` if [host] was not a parseable IP
      * literal. The routing table treats un-parseable hosts as having no IP
      * identity (they can't be verified and don't participate in IP de-dup).
      */
-    val addr: PeerAddress?
+    public val addr: PeerAddress?
 
     /** Smoothed round-trip time in ms; `0xffff` (= [RTT_UNKNOWN]) means unknown. */
-    var rtt: Int
+    public var rtt: Int
 
     /**
      * Consecutive failures. `0xff` (= [NOT_PINGED]) is the special "we have not
      * pinged this node yet" sentinel; otherwise it counts timeouts in a row.
      */
-    var timeoutCount: Int
+    public var timeoutCount: Int
 
     /** `true` if the node id is BEP-42-valid for its IP (`verify_id`). */
-    var verified: Boolean
+    public var verified: Boolean
 
     /**
      * Full constructor: port of
@@ -67,7 +67,7 @@ class NodeEntry {
      *   endpoint; if so [timeoutCount] starts at 0 (confirmed), otherwise at the
      *   [NOT_PINGED] sentinel.
      */
-    constructor(
+    public constructor(
         id: Sha1Hash,
         host: String,
         port: Int,
@@ -89,7 +89,7 @@ class NodeEntry {
      * `explicit node_entry(udp::endpoint const& ep)`. Such an entry is
      * "not pinged" and "not verified".
      */
-    constructor(host: String, port: Int) : this(Sha1Hash.ZERO, host, port)
+    public constructor(host: String, port: Int) : this(Sha1Hash.ZERO, host, port)
 
     /**
      * Update the smoothed [rtt] with a fresh sample. Port of
@@ -100,35 +100,35 @@ class NodeEntry {
      * else rtt = rtt * 2 / 3 + new_rtt / 3;
      * ```
      */
-    fun updateRtt(newRtt: Int) {
+    public fun updateRtt(newRtt: Int) {
         if (newRtt == RTT_UNKNOWN) return
         require(newRtt in 0..0xffff) { "rtt out of range: $newRtt" }
         rtt = if (rtt == RTT_UNKNOWN) newRtt else rtt * 2 / 3 + newRtt / 3
     }
 
     /** `true` once we've ever pinged this node (`timeout_count != 0xff`). */
-    fun pinged(): Boolean = timeoutCount != NOT_PINGED
+    public fun pinged(): Boolean = timeoutCount != NOT_PINGED
 
     /** Mark the node as pinged if it wasn't already (`set_pinged`). */
-    fun setPinged() {
+    public fun setPinged() {
         if (timeoutCount == NOT_PINGED) timeoutCount = 0
     }
 
     /** Record a timed-out request (`timed_out`): bump the fail counter, capped. */
-    fun timedOut() {
+    public fun timedOut() {
         if (pinged() && timeoutCount < 0xfe) timeoutCount++
     }
 
     /** Number of consecutive failures, or 0 if never pinged (`fail_count`). */
-    fun failCount(): Int = if (pinged()) timeoutCount else 0
+    public fun failCount(): Int = if (pinged()) timeoutCount else 0
 
     /** Reset the fail counter to 0 if the node has been pinged (`reset_fail_count`). */
-    fun resetFailCount() {
+    public fun resetFailCount() {
         if (pinged()) timeoutCount = 0
     }
 
     /** `true` if the node has been pinged and has zero failures (`confirmed`). */
-    fun confirmed(): Boolean = timeoutCount == 0
+    public fun confirmed(): Boolean = timeoutCount == 0
 
     /**
      * "Smaller is better" ordering from `bool operator<(node_entry const&)`:
@@ -140,7 +140,7 @@ class NodeEntry {
      * strictly better than [other]. Used by the replacement-selection logic in
      * [RoutingTable].
      */
-    fun isBetterThan(other: NodeEntry): Boolean {
+    public fun isBetterThan(other: NodeEntry): Boolean {
         // tuple compare on (!verified, rtt). !verified == false (0) is "better".
         val lv = if (verified) 0 else 1
         val rv = if (other.verified) 0 else 1
@@ -149,18 +149,18 @@ class NodeEntry {
     }
 
     /** Endpoints match iff both host and port are equal (used by `find_node(ep)`). */
-    fun sameEndpoint(otherHost: String, otherPort: Int): Boolean =
+    public fun sameEndpoint(otherHost: String, otherPort: Int): Boolean =
         host == otherHost && port == otherPort
 
     override fun toString(): String =
         "NodeEntry(id=${id.toHex()}, $host:$port, rtt=$rtt, fail=${failCount()}, " +
             "pinged=${pinged()}, verified=$verified)"
 
-    companion object {
+    public companion object {
         /** `rtt` sentinel meaning "round-trip time unknown" (`0xffff`). */
-        const val RTT_UNKNOWN: Int = 0xffff
+        public const val RTT_UNKNOWN: Int = 0xffff
 
         /** `timeout_count` sentinel meaning "never pinged" (`0xff`). */
-        const val NOT_PINGED: Int = 0xff
+        public const val NOT_PINGED: Int = 0xff
     }
 }

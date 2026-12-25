@@ -40,7 +40,7 @@ import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
  *
  * Output hex digits are lowercase, matching libtorrent's `aux::hex_chars`.
  */
-object UrlEscape {
+public object UrlEscape {
 
     private const val HEX = "0123456789abcdef"
 
@@ -64,24 +64,24 @@ object UrlEscape {
      * so non-ASCII characters round-trip correctly through [unescape] when its result
      * is decoded back from UTF-8.
      */
-    fun escape(s: String): String = escapeString(s.encodeToByteArray())
+    public fun escape(s: String): String = escapeString(s.encodeToByteArray())
 
     /**
      * Percent-encode arbitrary raw [bytes] (libtorrent `escape_string` over a
      * `char const*`). This is the form used for binary values such as the 20-byte
      * info-hash or peer-id in a tracker announce query.
      */
-    fun escapeString(bytes: ByteArray): String =
+    public fun escapeString(bytes: ByteArray): String =
         escapeImpl(bytes, OFFSET_ESCAPE_STRING)
 
     /**
      * Percent-encode the path text [s] (libtorrent `escape_path`). Same as [escape]
      * but `/` is preserved.
      */
-    fun escapePath(s: String): String = escapePathBytes(s.encodeToByteArray())
+    public fun escapePath(s: String): String = escapePathBytes(s.encodeToByteArray())
 
     /** Percent-encode raw [bytes] as a path (libtorrent `escape_path`); `/` preserved. */
-    fun escapePathBytes(bytes: ByteArray): String =
+    public fun escapePathBytes(bytes: ByteArray): String =
         escapeImpl(bytes, OFFSET_ESCAPE_PATH)
 
     private fun escapeImpl(bytes: ByteArray, offset: Int): String {
@@ -105,10 +105,10 @@ object UrlEscape {
      * have to be percent-encoded in a URL: libtorrent `need_encoding`. `%`, `+` and
      * the reserved set do *not* count as needing encoding.
      */
-    fun needsEncoding(s: String): Boolean = needsEncoding(s.encodeToByteArray())
+    public fun needsEncoding(s: String): Boolean = needsEncoding(s.encodeToByteArray())
 
     /** Byte-array form of [needsEncoding] (libtorrent `need_encoding`). */
-    fun needsEncoding(bytes: ByteArray): Boolean {
+    public fun needsEncoding(bytes: ByteArray): Boolean {
         for (b in bytes) {
             val v = b.toInt() and 0xff
             if (v == 0 || !isInTableFrom(v, OFFSET_NEED_ENCODING)) return true
@@ -119,9 +119,9 @@ object UrlEscape {
     /**
      * What [unescape] made of a string: the [bytes] up to the first escape that is none, and where that is.
      */
-    class Unescaped internal constructor(val bytes: ByteArray, val errorAt: Int?) {
+    public class Unescaped internal constructor(public val bytes: ByteArray, public val errorAt: Int?) {
         /** All of the string as text, or null if something in it was wrong. What came before that means nothing. */
-        fun textOrNull(): String? = if (errorAt == null) bytes.decodeToString() else null
+        public fun textOrNull(): String? = if (errorAt == null) bytes.decodeToString() else null
     }
 
     /**
@@ -129,7 +129,7 @@ object UrlEscape {
      * with that number, and everything else stands for its own UTF-8 bytes. A `%` without two hex digits
      * after it ends the decoding, and [Unescaped.errorAt] is its index.
      */
-    fun unescape(s: String): Unescaped {
+    public fun unescape(s: String): Unescaped {
         val out = ByteArrayBuilder(s.length)
         var i = 0
         while (i < s.length) {

@@ -263,16 +263,16 @@ internal class RangeFilter(private val keyWidth: Int) {
  * inclusive big-endian keys (4/16 bytes for an IP, 2 for a port) and [flags] the
  * access flags ([IpFilter.BLOCKED] or 0).
  */
-class IpRange internal constructor(
+public class IpRange internal constructor(
     private val from: ByteArray,
     private val to: ByteArray,
-    val flags: Int,
+    public val flags: Int,
 ) {
     /** The first key, as a copy. */
-    val first: ByteArray get() = from.copyOf()
+    public val first: ByteArray get() = from.copyOf()
 
     /** The last key, as a copy. */
-    val last: ByteArray get() = to.copyOf()
+    public val last: ByteArray get() = to.copyOf()
 
     override fun equals(other: Any?): Boolean =
         other is IpRange &&

@@ -13,7 +13,7 @@ package io.github.yuroyami.kitetorrent.session.net
  * The numeric value lives in the high nibble of the first header byte
  * (`type_ver = (type << 4) | version`).
  */
-enum class UtpType(val code: Int) {
+internal enum class UtpType(val code: Int) {
     /** Normal data payload. */
     ST_DATA(0),
     /** No more data will be sent; graceful shutdown. */
@@ -42,7 +42,7 @@ enum class UtpType(val code: Int) {
  *
  * (2 is intentionally skipped, because a deprecated extension already uses that number.)
  */
-object UtpExtension {
+internal object UtpExtension {
     const val NONE = 0
     const val SACK = 1
     const val CLOSE_REASON = 3
@@ -52,7 +52,7 @@ object UtpExtension {
 }
 
 /** The uTP protocol version this codec speaks (always 1, per BEP-29). */
-const val UTP_VERSION = 1
+internal const val UTP_VERSION = 1
 
 /**
  * The fixed uTP header size: 20 bytes. Matches `sizeof(utp_header)` in libtorrent
@@ -74,7 +74,7 @@ const val UTP_VERSION = 1
  * +---------------+---------------+---------------+---------------+
  * ```
  */
-const val UTP_HEADER_SIZE = 20
+internal const val UTP_HEADER_SIZE = 20
 
 /**
  * A parsed/parseable uTP header: the faithful Kotlin analogue of libtorrent's
@@ -88,7 +88,7 @@ const val UTP_HEADER_SIZE = 20
  * `Long` so the unsigned range survives. Producing the on-wire bytes only ever
  * uses the low 16/32 bits, so over-large values truncate exactly as the C++ does.
  */
-data class UtpHeader(
+internal data class UtpHeader(
     val type: UtpType,
     val version: Int = UTP_VERSION,
     /** First extension chain id (0 == none). See [UtpExtension]. */
@@ -167,7 +167,7 @@ data class UtpHeader(
  * in place inside `incoming_packet()`), but a value object keeps the Kotlin parser
  * pure and trivially testable.
  */
-class UtpPacket(
+internal class UtpPacket(
     val header: UtpHeader,
     /** Raw SACK bitmask bytes, or `null` if no SACK extension was present. */
     val sack: ByteArray?,
@@ -185,7 +185,7 @@ class UtpPacket(
  * This core only ever emits one extension, followed by `next_ext = 0`: a SACK, or [padding] bytes
  * that mean nothing. They make a packet larger without putting more into it.
  */
-fun buildUtpPacket(
+internal fun buildUtpPacket(
     header: UtpHeader,
     payload: ByteArray = EMPTY_BYTES,
     sack: ByteArray? = null,
@@ -229,7 +229,7 @@ fun buildUtpPacket(
  * Only [UtpExtension.SACK] is captured; other extensions (e.g. close_reason) are
  * skipped over, exactly as libtorrent skips bodies it doesn't act on here.
  */
-fun parseUtpPacket(buf: ByteArray, offset: Int = 0, length: Int = buf.size - offset): UtpPacket? {
+internal fun parseUtpPacket(buf: ByteArray, offset: Int = 0, length: Int = buf.size - offset): UtpPacket? {
     if (length < UTP_HEADER_SIZE) return null
     val header = UtpHeader.decode(buf, offset) ?: return null
     val end = offset + length

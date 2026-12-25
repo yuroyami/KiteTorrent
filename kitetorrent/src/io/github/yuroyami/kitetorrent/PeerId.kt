@@ -5,7 +5,7 @@ import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 
 /** The length of a peer id in bytes. */
-const val PEER_ID_SIZE: Int = PeerId.SIZE
+public const val PEER_ID_SIZE: Int = PeerId.SIZE
 
 /**
  * The URL-safe printable character set libtorrent uses to fill the random tail
@@ -60,7 +60,7 @@ private fun urlRandom(dest: ByteArray, fromIndex: Int, random: SecureRandom) {
  * @param random the source for the tail. Defaults to [SystemRandom];
  *        a test passes its own [SecureRandom] for reproducible ids.
  */
-fun generatePeerId(
+public fun generatePeerId(
     fingerprint: String = defaultFingerprint(),
     random: SecureRandom = SystemRandom,
 ): PeerId {
@@ -92,7 +92,7 @@ fun generatePeerId(
  *
  * @throws IllegalArgumentException if [randomTail] is not the required length.
  */
-fun generatePeerId(fingerprint: String, randomTail: ByteArray): PeerId {
+public fun generatePeerId(fingerprint: String, randomTail: ByteArray): PeerId {
     val out = ByteArray(PEER_ID_SIZE)
 
     val printBytes = fingerprint.encodeToByteArray()

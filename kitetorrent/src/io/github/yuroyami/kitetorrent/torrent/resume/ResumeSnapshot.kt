@@ -42,12 +42,12 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
  * @property unsupported what the file asks for that KiteTorrent cannot do, by the names in the file.
  *   An engine refuses such a snapshot, unless it is told to go on without that. It is not written.
  */
-class ResumeSnapshot(
-    val torrent: TorrentInfo? = null,
-    val infoHashV1: Sha1Hash? = torrent?.infoHashV1,
-    val infoHashV2: Sha256Hash? = torrent?.infoHashV2,
-    val name: String = torrent?.name.orEmpty(),
-    val savePath: String = "",
+public class ResumeSnapshot(
+    public val torrent: TorrentInfo? = null,
+    public val infoHashV1: Sha1Hash? = torrent?.infoHashV1,
+    public val infoHashV2: Sha256Hash? = torrent?.infoHashV2,
+    public val name: String = torrent?.name.orEmpty(),
+    public val savePath: String = "",
     trackers: List<List<String>>? = null,
     webSeeds: List<String>? = null,
     dhtNodes: List<HostPort> = emptyList(),
@@ -59,28 +59,28 @@ class ResumeSnapshot(
     unfinishedPieces: Map<Int, Bitfield> = emptyMap(),
     renamedFiles: Map<Int, String> = emptyMap(),
     fileFingerprints: List<String> = emptyList(),
-    val options: TorrentRuntimeOptions = TorrentRuntimeOptions(),
-    val isPaused: Boolean = false,
-    val history: TorrentHistory = TorrentHistory(),
-    val completeSent: Boolean = false,
-    val trackerKey: Int = 0,
+    public val options: TorrentRuntimeOptions = TorrentRuntimeOptions(),
+    public val isPaused: Boolean = false,
+    public val history: TorrentHistory = TorrentHistory(),
+    public val completeSent: Boolean = false,
+    public val trackerKey: Int = 0,
     unsupported: List<String> = emptyList(),
 ) {
-    val trackers: List<List<String>>? = trackers?.map { it.frozen() }?.frozen()
-    val webSeeds: List<String>? = webSeeds?.frozen()
-    val dhtNodes: List<HostPort> = dhtNodes.frozen()
-    val peers: List<Endpoint> = peers.frozen()
-    val bannedPeers: List<Endpoint> = bannedPeers.frozen()
-    val filePriorities: List<Int> = filePriorities.frozen()
-    val piecePriorities: List<Int> = piecePriorities.frozen()
-    val havePieces: Bitfield = havePieces.frozen()
-    val unfinishedPieces: Map<Int, Bitfield> = unfinishedPieces.mapValues { it.value.frozen() }.frozen()
-    val renamedFiles: Map<Int, String> = renamedFiles.frozen()
-    val fileFingerprints: List<String> = fileFingerprints.frozen()
-    val unsupported: List<String> = unsupported.frozen()
+    public val trackers: List<List<String>>? = trackers?.map { it.frozen() }?.frozen()
+    public val webSeeds: List<String>? = webSeeds?.frozen()
+    public val dhtNodes: List<HostPort> = dhtNodes.frozen()
+    public val peers: List<Endpoint> = peers.frozen()
+    public val bannedPeers: List<Endpoint> = bannedPeers.frozen()
+    public val filePriorities: List<Int> = filePriorities.frozen()
+    public val piecePriorities: List<Int> = piecePriorities.frozen()
+    public val havePieces: Bitfield = havePieces.frozen()
+    public val unfinishedPieces: Map<Int, Bitfield> = unfinishedPieces.mapValues { it.value.frozen() }.frozen()
+    public val renamedFiles: Map<Int, String> = renamedFiles.frozen()
+    public val fileFingerprints: List<String> = fileFingerprints.frozen()
+    public val unsupported: List<String> = unsupported.frozen()
 
     /** The same with some of it replaced. */
-    fun copy(
+    public fun copy(
         torrent: TorrentInfo? = this.torrent,
         infoHashV1: Sha1Hash? = this.infoHashV1,
         infoHashV2: Sha256Hash? = this.infoHashV2,
@@ -135,7 +135,7 @@ class ResumeSnapshot(
  * @property seeds how many the trackers said have all of it, or [UNKNOWN].
  * @property leechers how many the trackers said are still downloading, or [UNKNOWN].
  */
-data class TorrentHistory(
+public data class TorrentHistory(
     val totalUploaded: Long = 0,
     val totalDownloaded: Long = 0,
     val activeSeconds: Int = 0,
@@ -149,7 +149,7 @@ data class TorrentHistory(
     val seeds: Int = UNKNOWN,
     val leechers: Int = UNKNOWN,
 ) {
-    companion object {
-        const val UNKNOWN: Int = -1
+    public companion object {
+        public const val UNKNOWN: Int = -1
     }
 }

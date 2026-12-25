@@ -1,0 +1,808 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, iosX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.yuroyami:kitetorrent-session>
+final enum class io.github.yuroyami.kitetorrent.session.disk/StorageMode : kotlin/Enum<io.github.yuroyami.kitetorrent.session.disk/StorageMode> { // io.github.yuroyami.kitetorrent.session.disk/StorageMode|null[0]
+    enum entry ALLOCATE // io.github.yuroyami.kitetorrent.session.disk/StorageMode.ALLOCATE|null[0]
+    enum entry SPARSE // io.github.yuroyami.kitetorrent.session.disk/StorageMode.SPARSE|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.disk/StorageMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.disk/StorageMode> // io.github.yuroyami.kitetorrent.session.disk/StorageMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.disk/StorageMode // io.github.yuroyami.kitetorrent.session.disk/StorageMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.disk/StorageMode> // io.github.yuroyami.kitetorrent.session.disk/StorageMode.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/Area : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/Area> { // io.github.yuroyami.kitetorrent.session.engine/Area|null[0]
+    enum entry ACCEPT // io.github.yuroyami.kitetorrent.session.engine/Area.ACCEPT|null[0]
+    enum entry DHT // io.github.yuroyami.kitetorrent.session.engine/Area.DHT|null[0]
+    enum entry INBOUND // io.github.yuroyami.kitetorrent.session.engine/Area.INBOUND|null[0]
+    enum entry INTERNAL // io.github.yuroyami.kitetorrent.session.engine/Area.INTERNAL|null[0]
+    enum entry LISTEN // io.github.yuroyami.kitetorrent.session.engine/Area.LISTEN|null[0]
+    enum entry METADATA // io.github.yuroyami.kitetorrent.session.engine/Area.METADATA|null[0]
+    enum entry PEER // io.github.yuroyami.kitetorrent.session.engine/Area.PEER|null[0]
+    enum entry PEER_CONNECT // io.github.yuroyami.kitetorrent.session.engine/Area.PEER_CONNECT|null[0]
+    enum entry PEER_HANDSHAKE // io.github.yuroyami.kitetorrent.session.engine/Area.PEER_HANDSHAKE|null[0]
+    enum entry PORT_MAPPING // io.github.yuroyami.kitetorrent.session.engine/Area.PORT_MAPPING|null[0]
+    enum entry PROXY // io.github.yuroyami.kitetorrent.session.engine/Area.PROXY|null[0]
+    enum entry SCRAPE // io.github.yuroyami.kitetorrent.session.engine/Area.SCRAPE|null[0]
+    enum entry SETTINGS // io.github.yuroyami.kitetorrent.session.engine/Area.SETTINGS|null[0]
+    enum entry STORAGE // io.github.yuroyami.kitetorrent.session.engine/Area.STORAGE|null[0]
+    enum entry TRACKER // io.github.yuroyami.kitetorrent.session.engine/Area.TRACKER|null[0]
+    enum entry WEB_SEED // io.github.yuroyami.kitetorrent.session.engine/Area.WEB_SEED|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/Area.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/Area> // io.github.yuroyami.kitetorrent.session.engine/Area.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/Area // io.github.yuroyami.kitetorrent.session.engine/Area.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/Area> // io.github.yuroyami.kitetorrent.session.engine/Area.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/EnginePhase : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/EnginePhase> { // io.github.yuroyami.kitetorrent.session.engine/EnginePhase|null[0]
+    enum entry CLOSED // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.CLOSED|null[0]
+    enum entry NEW // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.NEW|null[0]
+    enum entry RUNNING // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.RUNNING|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/EnginePhase> // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/EnginePhase // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/EnginePhase> // io.github.yuroyami.kitetorrent.session.engine/EnginePhase.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/FailureKind : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/FailureKind> { // io.github.yuroyami.kitetorrent.session.engine/FailureKind|null[0]
+    enum entry BLOCKED // io.github.yuroyami.kitetorrent.session.engine/FailureKind.BLOCKED|null[0]
+    enum entry INVALID // io.github.yuroyami.kitetorrent.session.engine/FailureKind.INVALID|null[0]
+    enum entry NAME_LOOKUP // io.github.yuroyami.kitetorrent.session.engine/FailureKind.NAME_LOOKUP|null[0]
+    enum entry NETWORK // io.github.yuroyami.kitetorrent.session.engine/FailureKind.NETWORK|null[0]
+    enum entry OTHER // io.github.yuroyami.kitetorrent.session.engine/FailureKind.OTHER|null[0]
+    enum entry PROTOCOL // io.github.yuroyami.kitetorrent.session.engine/FailureKind.PROTOCOL|null[0]
+    enum entry PROXY // io.github.yuroyami.kitetorrent.session.engine/FailureKind.PROXY|null[0]
+    enum entry REFUSED // io.github.yuroyami.kitetorrent.session.engine/FailureKind.REFUSED|null[0]
+    enum entry STORAGE // io.github.yuroyami.kitetorrent.session.engine/FailureKind.STORAGE|null[0]
+    enum entry TIMEOUT // io.github.yuroyami.kitetorrent.session.engine/FailureKind.TIMEOUT|null[0]
+    enum entry TLS // io.github.yuroyami.kitetorrent.session.engine/FailureKind.TLS|null[0]
+    enum entry UNSUPPORTED // io.github.yuroyami.kitetorrent.session.engine/FailureKind.UNSUPPORTED|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/FailureKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/FailureKind> // io.github.yuroyami.kitetorrent.session.engine/FailureKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/FailureKind // io.github.yuroyami.kitetorrent.session.engine/FailureKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/FailureKind> // io.github.yuroyami.kitetorrent.session.engine/FailureKind.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/IfPresent : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/IfPresent> { // io.github.yuroyami.kitetorrent.session.engine/IfPresent|null[0]
+    enum entry FAIL // io.github.yuroyami.kitetorrent.session.engine/IfPresent.FAIL|null[0]
+    enum entry RETURN_EXISTING // io.github.yuroyami.kitetorrent.session.engine/IfPresent.RETURN_EXISTING|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/IfPresent.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/IfPresent> // io.github.yuroyami.kitetorrent.session.engine/IfPresent.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/IfPresent // io.github.yuroyami.kitetorrent.session.engine/IfPresent.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/IfPresent> // io.github.yuroyami.kitetorrent.session.engine/IfPresent.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/PartState : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/PartState> { // io.github.yuroyami.kitetorrent.session.engine/PartState|null[0]
+    enum entry FAILED // io.github.yuroyami.kitetorrent.session.engine/PartState.FAILED|null[0]
+    enum entry OFF // io.github.yuroyami.kitetorrent.session.engine/PartState.OFF|null[0]
+    enum entry WAITING // io.github.yuroyami.kitetorrent.session.engine/PartState.WAITING|null[0]
+    enum entry WORKING // io.github.yuroyami.kitetorrent.session.engine/PartState.WORKING|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/PartState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/PartState> // io.github.yuroyami.kitetorrent.session.engine/PartState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/PartState // io.github.yuroyami.kitetorrent.session.engine/PartState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/PartState> // io.github.yuroyami.kitetorrent.session.engine/PartState.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/ResumeCheck : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/ResumeCheck> { // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck|null[0]
+    enum entry CHANGED_FILES // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.CHANGED_FILES|null[0]
+    enum entry EVERYTHING // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.EVERYTHING|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/ResumeCheck> // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/ResumeCheck // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/ResumeCheck> // io.github.yuroyami.kitetorrent.session.engine/ResumeCheck.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/Route : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/Route> { // io.github.yuroyami.kitetorrent.session.engine/Route|null[0]
+    enum entry BLOCKED // io.github.yuroyami.kitetorrent.session.engine/Route.BLOCKED|null[0]
+    enum entry DIRECT // io.github.yuroyami.kitetorrent.session.engine/Route.DIRECT|null[0]
+    enum entry PROXY // io.github.yuroyami.kitetorrent.session.engine/Route.PROXY|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/Route.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/Route> // io.github.yuroyami.kitetorrent.session.engine/Route.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/Route // io.github.yuroyami.kitetorrent.session.engine/Route.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/Route> // io.github.yuroyami.kitetorrent.session.engine/Route.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/SettingSupport : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/SettingSupport> { // io.github.yuroyami.kitetorrent.session.engine/SettingSupport|null[0]
+    enum entry AT_START // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.AT_START|null[0]
+    enum entry LIVE // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.LIVE|null[0]
+    enum entry NEW_TORRENTS // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.NEW_TORRENTS|null[0]
+    enum entry NONE // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.NONE|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/SettingSupport> // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/SettingSupport // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/SettingSupport> // io.github.yuroyami.kitetorrent.session.engine/SettingSupport.values|values#static(){}[0]
+}
+
+final enum class io.github.yuroyami.kitetorrent.session.engine/TorrentState : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/TorrentState> { // io.github.yuroyami.kitetorrent.session.engine/TorrentState|null[0]
+    enum entry CHECKING // io.github.yuroyami.kitetorrent.session.engine/TorrentState.CHECKING|null[0]
+    enum entry CLOSED // io.github.yuroyami.kitetorrent.session.engine/TorrentState.CLOSED|null[0]
+    enum entry DOWNLOADING // io.github.yuroyami.kitetorrent.session.engine/TorrentState.DOWNLOADING|null[0]
+    enum entry FINISHED // io.github.yuroyami.kitetorrent.session.engine/TorrentState.FINISHED|null[0]
+    enum entry PAUSED // io.github.yuroyami.kitetorrent.session.engine/TorrentState.PAUSED|null[0]
+    enum entry SEEDING // io.github.yuroyami.kitetorrent.session.engine/TorrentState.SEEDING|null[0]
+
+    final val entries // io.github.yuroyami.kitetorrent.session.engine/TorrentState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/TorrentState> // io.github.yuroyami.kitetorrent.session.engine/TorrentState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun toAlertState(): io.github.yuroyami.kitetorrent.alert/AlertTorrentState? // io.github.yuroyami.kitetorrent.session.engine/TorrentState.toAlertState|toAlertState(){}[0]
+    final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/TorrentState // io.github.yuroyami.kitetorrent.session.engine/TorrentState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/TorrentState> // io.github.yuroyami.kitetorrent.session.engine/TorrentState.values|values#static(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitetorrent.session.engine/TorrentState.Companion|null[0]
+        final fun of(io.github.yuroyami.kitetorrent.alert/AlertTorrentState): io.github.yuroyami.kitetorrent.session.engine/TorrentState // io.github.yuroyami.kitetorrent.session.engine/TorrentState.Companion.of|of(io.github.yuroyami.kitetorrent.alert.AlertTorrentState){}[0]
+    }
+}
+
+abstract interface io.github.yuroyami.kitetorrent.session.disk/DiskIo { // io.github.yuroyami.kitetorrent.session.disk/DiskIo|null[0]
+    abstract suspend fun checkExistingFiles(): kotlin/BooleanArray // io.github.yuroyami.kitetorrent.session.disk/DiskIo.checkExistingFiles|checkExistingFiles(){}[0]
+    abstract suspend fun close() // io.github.yuroyami.kitetorrent.session.disk/DiskIo.close|close(){}[0]
+    abstract suspend fun flush() // io.github.yuroyami.kitetorrent.session.disk/DiskIo.flush|flush(){}[0]
+    abstract suspend fun hashPiece(kotlin/Int): io.github.yuroyami.kitetorrent.session.disk/PieceHashes // io.github.yuroyami.kitetorrent.session.disk/DiskIo.hashPiece|hashPiece(kotlin.Int){}[0]
+    abstract suspend fun read(kotlin/Int, kotlin/Int, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitetorrent.session.disk/DiskIo.read|read(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun write(kotlin/Int, kotlin/Int, kotlin/ByteArray) // io.github.yuroyami.kitetorrent.session.disk/DiskIo.write|write(kotlin.Int;kotlin.Int;kotlin.ByteArray){}[0]
+    open suspend fun fingerprints(): kotlin.collections/List<kotlin/String>? // io.github.yuroyami.kitetorrent.session.disk/DiskIo.fingerprints|fingerprints(){}[0]
+    open suspend fun move(kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/DiskIo.move|move(kotlin.String){}[0]
+    open suspend fun openFiles(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/DiskIo.openFiles|openFiles(){}[0]
+    open suspend fun rename(kotlin/Int, kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/DiskIo.rename|rename(kotlin.Int;kotlin.String){}[0]
+    open suspend fun renamedFiles(): kotlin.collections/Map<kotlin/Int, kotlin/String> // io.github.yuroyami.kitetorrent.session.disk/DiskIo.renamedFiles|renamedFiles(){}[0]
+    open suspend fun restoreNames(kotlin.collections/Map<kotlin/Int, kotlin/String>) // io.github.yuroyami.kitetorrent.session.disk/DiskIo.restoreNames|restoreNames(kotlin.collections.Map<kotlin.Int,kotlin.String>){}[0]
+    open suspend fun setFilePriorities(kotlin/IntArray) // io.github.yuroyami.kitetorrent.session.disk/DiskIo.setFilePriorities|setFilePriorities(kotlin.IntArray){}[0]
+}
+
+sealed interface io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult { // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult|null[0]
+    abstract val id // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.id|{}id[0]
+        abstract fun <get-id>(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.id.<get-id>|<get-id>(){}[0]
+
+    final class NotFound : io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult { // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound|null[0]
+        constructor <init>(io.github.yuroyami.kitetorrent/TorrentId) // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.<init>|<init>(io.github.yuroyami.kitetorrent.TorrentId){}[0]
+
+        final val id // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.id|{}id[0]
+            final fun <get-id>(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.id.<get-id>|<get-id>(){}[0]
+
+        final fun component1(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.component1|component1(){}[0]
+        final fun copy(io.github.yuroyami.kitetorrent/TorrentId = ...): io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.copy|copy(io.github.yuroyami.kitetorrent.TorrentId){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.NotFound.toString|toString(){}[0]
+    }
+
+    final class Removed : io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult { // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed|null[0]
+        constructor <init>(io.github.yuroyami.kitetorrent/TorrentId, io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot?, kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure>) // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.<init>|<init>(io.github.yuroyami.kitetorrent.TorrentId;io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot?;kotlin.collections.List<io.github.yuroyami.kitetorrent.session.engine.Failure>){}[0]
+
+        final val failures // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.failures|{}failures[0]
+            final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.failures.<get-failures>|<get-failures>(){}[0]
+        final val id // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.id|{}id[0]
+            final fun <get-id>(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.id.<get-id>|<get-id>(){}[0]
+        final val resumeData // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.resumeData|{}resumeData[0]
+            final fun <get-resumeData>(): io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.resumeData.<get-resumeData>|<get-resumeData>(){}[0]
+
+        final fun component1(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.component1|component1(){}[0]
+        final fun component2(): io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.component2|component2(){}[0]
+        final fun component3(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.component3|component3(){}[0]
+        final fun copy(io.github.yuroyami.kitetorrent/TorrentId = ..., io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> = ...): io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.copy|copy(io.github.yuroyami.kitetorrent.TorrentId;io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot?;kotlin.collections.List<io.github.yuroyami.kitetorrent.session.engine.Failure>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult.Removed.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent|null[0]
+    final class AlertPosted : io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted|null[0]
+        constructor <init>(io.github.yuroyami.kitetorrent.alert/Alert) // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.<init>|<init>(io.github.yuroyami.kitetorrent.alert.Alert){}[0]
+
+        final val alert // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.alert|{}alert[0]
+            final fun <get-alert>(): io.github.yuroyami.kitetorrent.alert/Alert // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.alert.<get-alert>|<get-alert>(){}[0]
+
+        final fun component1(): io.github.yuroyami.kitetorrent.alert/Alert // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.component1|component1(){}[0]
+        final fun copy(io.github.yuroyami.kitetorrent.alert/Alert = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.copy|copy(io.github.yuroyami.kitetorrent.alert.Alert){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.AlertPosted.toString|toString(){}[0]
+    }
+
+    final class Missed : io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed|null[0]
+        constructor <init>(kotlin/Long) // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.<init>|<init>(kotlin.Long){}[0]
+
+        final val count // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.count|{}count[0]
+            final fun <get-count>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.count.<get-count>|<get-count>(){}[0]
+
+        final fun component1(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.component1|component1(){}[0]
+        final fun copy(kotlin/Long = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.copy|copy(kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.Missed.toString|toString(){}[0]
+    }
+
+    final class PieceVerified : io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified|null[0]
+        constructor <init>(kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.<init>|<init>(kotlin.Int){}[0]
+
+        final val piece // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.piece|{}piece[0]
+            final fun <get-piece>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.piece.<get-piece>|<get-piece>(){}[0]
+
+        final fun component1(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.component1|component1(){}[0]
+        final fun copy(kotlin/Int = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.copy|copy(kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.PieceVerified.toString|toString(){}[0]
+    }
+
+    final class StateChanged : io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged|null[0]
+        constructor <init>(io.github.yuroyami.kitetorrent.session.engine/TorrentState) // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.<init>|<init>(io.github.yuroyami.kitetorrent.session.engine.TorrentState){}[0]
+
+        final val state // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.state|{}state[0]
+            final fun <get-state>(): io.github.yuroyami.kitetorrent.session.engine/TorrentState // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.state.<get-state>|<get-state>(){}[0]
+
+        final fun component1(): io.github.yuroyami.kitetorrent.session.engine/TorrentState // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.component1|component1(){}[0]
+        final fun copy(io.github.yuroyami.kitetorrent.session.engine/TorrentState = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.copy|copy(io.github.yuroyami.kitetorrent.session.engine.TorrentState){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.StateChanged.toString|toString(){}[0]
+    }
+
+    final object ResumeDataChanged : io.github.yuroyami.kitetorrent.session.engine/TorrentEvent { // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.ResumeDataChanged|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.ResumeDataChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.ResumeDataChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentEvent.ResumeDataChanged.toString|toString(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitetorrent.session.dht/DhtStats { // io.github.yuroyami.kitetorrent.session.dht/DhtStats|null[0]
+    final val answered // io.github.yuroyami.kitetorrent.session.dht/DhtStats.answered|{}answered[0]
+        final fun <get-answered>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.answered.<get-answered>|<get-answered>(){}[0]
+    final val badDatagrams // io.github.yuroyami.kitetorrent.session.dht/DhtStats.badDatagrams|{}badDatagrams[0]
+        final fun <get-badDatagrams>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.badDatagrams.<get-badDatagrams>|<get-badDatagrams>(){}[0]
+    final val nodes // io.github.yuroyami.kitetorrent.session.dht/DhtStats.nodes|{}nodes[0]
+        final fun <get-nodes>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.dht/DhtStats.nodes.<get-nodes>|<get-nodes>(){}[0]
+    final val pendingQueries // io.github.yuroyami.kitetorrent.session.dht/DhtStats.pendingQueries|{}pendingQueries[0]
+        final fun <get-pendingQueries>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.dht/DhtStats.pendingQueries.<get-pendingQueries>|<get-pendingQueries>(){}[0]
+    final val unanswered // io.github.yuroyami.kitetorrent.session.dht/DhtStats.unanswered|{}unanswered[0]
+        final fun <get-unanswered>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.unanswered.<get-unanswered>|<get-unanswered>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitetorrent.session.dht/DhtStats.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.session.dht/DhtStats.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.component4|component4(){}[0]
+    final fun component5(): kotlin/Long // io.github.yuroyami.kitetorrent.session.dht/DhtStats.component5|component5(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.dht/DhtStats.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.dht/DhtStats.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.dht/DhtStats.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/BlockRequest { // io.github.yuroyami.kitetorrent.session.disk/BlockRequest|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val length // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.length|{}length[0]
+        final fun <get-length>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.length.<get-length>|<get-length>(){}[0]
+    final val offset // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.offset|{}offset[0]
+        final fun <get-offset>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.offset.<get-offset>|<get-offset>(){}[0]
+    final val piece // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.piece|{}piece[0]
+        final fun <get-piece>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.piece.<get-piece>|<get-piece>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitetorrent.session.disk/BlockRequest // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.disk/BlockRequest.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/FileDiskIo : io.github.yuroyami.kitetorrent.session.disk/DiskIo { // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.torrent/FileStorage, kotlin/String, kotlinx.coroutines/CoroutineDispatcher = ..., io.github.yuroyami.kitetorrent.session.disk/StorageMode = ..., kotlin/Int = ...) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.<init>|<init>(io.github.yuroyami.kitetorrent.torrent.FileStorage;kotlin.String;kotlinx.coroutines.CoroutineDispatcher;io.github.yuroyami.kitetorrent.session.disk.StorageMode;kotlin.Int){}[0]
+
+    final suspend fun checkExistingFiles(): kotlin/BooleanArray // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.checkExistingFiles|checkExistingFiles(){}[0]
+    final suspend fun close() // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.close|close(){}[0]
+    final suspend fun fingerprints(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.fingerprints|fingerprints(){}[0]
+    final suspend fun flush() // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.flush|flush(){}[0]
+    final suspend fun hashPiece(kotlin/Int): io.github.yuroyami.kitetorrent.session.disk/PieceHashes // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.hashPiece|hashPiece(kotlin.Int){}[0]
+    final suspend fun move(kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.move|move(kotlin.String){}[0]
+    final suspend fun openFiles(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.openFiles|openFiles(){}[0]
+    final suspend fun read(kotlin/Int, kotlin/Int, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.read|read(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final suspend fun rename(kotlin/Int, kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.rename|rename(kotlin.Int;kotlin.String){}[0]
+    final suspend fun renamedFiles(): kotlin.collections/Map<kotlin/Int, kotlin/String> // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.renamedFiles|renamedFiles(){}[0]
+    final suspend fun restoreNames(kotlin.collections/Map<kotlin/Int, kotlin/String>) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.restoreNames|restoreNames(kotlin.collections.Map<kotlin.Int,kotlin.String>){}[0]
+    final suspend fun setFilePriorities(kotlin/IntArray) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.setFilePriorities|setFilePriorities(kotlin.IntArray){}[0]
+    final suspend fun write(kotlin/Int, kotlin/Int, kotlin/ByteArray) // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.write|write(kotlin.Int;kotlin.Int;kotlin.ByteArray){}[0]
+
+    final object Companion // io.github.yuroyami.kitetorrent.session.disk/FileDiskIo.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo : io.github.yuroyami.kitetorrent.session.disk/DiskIo { // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.torrent/FileStorage) // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.<init>|<init>(io.github.yuroyami.kitetorrent.torrent.FileStorage){}[0]
+
+    final var savePath // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.savePath|{}savePath[0]
+        final fun <get-savePath>(): kotlin/String // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.savePath.<get-savePath>|<get-savePath>(){}[0]
+
+    final suspend fun checkExistingFiles(): kotlin/BooleanArray // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.checkExistingFiles|checkExistingFiles(){}[0]
+    final suspend fun close() // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.close|close(){}[0]
+    final suspend fun fileName(kotlin/Int): kotlin/String // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.fileName|fileName(kotlin.Int){}[0]
+    final suspend fun flush() // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.flush|flush(){}[0]
+    final suspend fun hashPiece(kotlin/Int): io.github.yuroyami.kitetorrent.session.disk/PieceHashes // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.hashPiece|hashPiece(kotlin.Int){}[0]
+    final suspend fun move(kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.move|move(kotlin.String){}[0]
+    final suspend fun read(kotlin/Int, kotlin/Int, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.read|read(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final suspend fun rename(kotlin/Int, kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.rename|rename(kotlin.Int;kotlin.String){}[0]
+    final suspend fun renamedFiles(): kotlin.collections/Map<kotlin/Int, kotlin/String> // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.renamedFiles|renamedFiles(){}[0]
+    final suspend fun snapshot(): kotlin/ByteArray // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.snapshot|snapshot(){}[0]
+    final suspend fun write(kotlin/Int, kotlin/Int, kotlin/ByteArray) // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.write|write(kotlin.Int;kotlin.Int;kotlin.ByteArray){}[0]
+
+    final object Companion // io.github.yuroyami.kitetorrent.session.disk/InMemoryDiskIo.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/MissingDataException : kotlin/Exception { // io.github.yuroyami.kitetorrent.session.disk/MissingDataException|null[0]
+    constructor <init>(kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/MissingDataException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/PieceHashes { // io.github.yuroyami.kitetorrent.session.disk/PieceHashes|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent/Sha1Hash?, kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash>) // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.<init>|<init>(io.github.yuroyami.kitetorrent.Sha1Hash?;kotlin.collections.List<io.github.yuroyami.kitetorrent.Sha256Hash>){}[0]
+
+    final val v1 // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.v1|{}v1[0]
+        final fun <get-v1>(): io.github.yuroyami.kitetorrent/Sha1Hash? // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.v1.<get-v1>|<get-v1>(){}[0]
+    final val v2Leaves // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.v2Leaves|{}v2Leaves[0]
+        final fun <get-v2Leaves>(): kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash> // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.v2Leaves.<get-v2Leaves>|<get-v2Leaves>(){}[0]
+
+    final fun component1(): io.github.yuroyami.kitetorrent/Sha1Hash? // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash> // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.component2|component2(){}[0]
+    final fun copy(io.github.yuroyami.kitetorrent/Sha1Hash? = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash> = ...): io.github.yuroyami.kitetorrent.session.disk/PieceHashes // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.copy|copy(io.github.yuroyami.kitetorrent.Sha1Hash?;kotlin.collections.List<io.github.yuroyami.kitetorrent.Sha256Hash>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.disk/PieceHashes.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.disk/StorageCollisionException : kotlinx.io/IOException { // io.github.yuroyami.kitetorrent.session.disk/StorageCollisionException|null[0]
+    constructor <init>(kotlin/String) // io.github.yuroyami.kitetorrent.session.disk/StorageCollisionException.<init>|<init>(kotlin.String){}[0]
+
+    final val path // io.github.yuroyami.kitetorrent.session.disk/StorageCollisionException.path|{}path[0]
+        final fun <get-path>(): kotlin/String // io.github.yuroyami.kitetorrent.session.disk/StorageCollisionException.path.<get-path>|<get-path>(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers { // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers|null[0]
+    final val failures // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.failures|{}failures[0]
+        final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.failures.<get-failures>|<get-failures>(){}[0]
+    final val peers // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.peers|{}peers[0]
+        final fun <get-peers>(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.peers.<get-peers>|<get-peers>(){}[0]
+
+    final fun component1(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.component2|component2(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/EngineException : io.github.yuroyami.kitetorrent/KiteTorrentException { // io.github.yuroyami.kitetorrent.session.engine/EngineException|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason, kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> = ...) // io.github.yuroyami.kitetorrent.session.engine/EngineException.<init>|<init>(io.github.yuroyami.kitetorrent.session.engine.EngineException.Reason;kotlin.collections.List<io.github.yuroyami.kitetorrent.session.engine.Failure>){}[0]
+
+    final val failures // io.github.yuroyami.kitetorrent.session.engine/EngineException.failures|{}failures[0]
+        final fun <get-failures>(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/Failure> // io.github.yuroyami.kitetorrent.session.engine/EngineException.failures.<get-failures>|<get-failures>(){}[0]
+    final val reason // io.github.yuroyami.kitetorrent.session.engine/EngineException.reason|{}reason[0]
+        final fun <get-reason>(): io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason // io.github.yuroyami.kitetorrent.session.engine/EngineException.reason.<get-reason>|<get-reason>(){}[0]
+
+    final enum class Reason : kotlin/Enum<io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason> { // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason|null[0]
+        enum entry NO_METADATA // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.NO_METADATA|null[0]
+        enum entry NO_PEERS // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.NO_PEERS|null[0]
+        enum entry NO_TRACKER // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.NO_TRACKER|null[0]
+
+        final val entries // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason> // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason> // io.github.yuroyami.kitetorrent.session.engine/EngineException.Reason.values|values#static(){}[0]
+    }
+
+    final object Companion // io.github.yuroyami.kitetorrent.session.engine/EngineException.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/EngineStatus { // io.github.yuroyami.kitetorrent.session.engine/EngineStatus|null[0]
+    final val alertsDropped // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.alertsDropped|{}alertsDropped[0]
+        final fun <get-alertsDropped>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.alertsDropped.<get-alertsDropped>|<get-alertsDropped>(){}[0]
+    final val alertsWaiting // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.alertsWaiting|{}alertsWaiting[0]
+        final fun <get-alertsWaiting>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.alertsWaiting.<get-alertsWaiting>|<get-alertsWaiting>(){}[0]
+    final val blocksRequested // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.blocksRequested|{}blocksRequested[0]
+        final fun <get-blocksRequested>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.blocksRequested.<get-blocksRequested>|<get-blocksRequested>(){}[0]
+    final val connections // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.connections|{}connections[0]
+        final fun <get-connections>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.connections.<get-connections>|<get-connections>(){}[0]
+    final val dht // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dht|{}dht[0]
+        final fun <get-dht>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dht.<get-dht>|<get-dht>(){}[0]
+    final val dhtStats // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dhtStats|{}dhtStats[0]
+        final fun <get-dhtStats>(): io.github.yuroyami.kitetorrent.session.dht/DhtStats? // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dhtStats.<get-dhtStats>|<get-dhtStats>(){}[0]
+    final val dialing // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dialing|{}dialing[0]
+        final fun <get-dialing>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.dialing.<get-dialing>|<get-dialing>(){}[0]
+    final val downloadsWaiting // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.downloadsWaiting|{}downloadsWaiting[0]
+        final fun <get-downloadsWaiting>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.downloadsWaiting.<get-downloadsWaiting>|<get-downloadsWaiting>(){}[0]
+    final val failures // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.failures|{}failures[0]
+        final fun <get-failures>(): kotlin.collections/Map<io.github.yuroyami.kitetorrent.session.engine/Area, io.github.yuroyami.kitetorrent.session.engine/FailureRecord> // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.failures.<get-failures>|<get-failures>(){}[0]
+    final val https // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.https|{}https[0]
+        final fun <get-https>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.https.<get-https>|<get-https>(){}[0]
+    final val inboundHandshakes // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.inboundHandshakes|{}inboundHandshakes[0]
+        final fun <get-inboundHandshakes>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.inboundHandshakes.<get-inboundHandshakes>|<get-inboundHandshakes>(){}[0]
+    final val natPmp // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.natPmp|{}natPmp[0]
+        final fun <get-natPmp>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.natPmp.<get-natPmp>|<get-natPmp>(){}[0]
+    final val openFiles // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.openFiles|{}openFiles[0]
+        final fun <get-openFiles>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.openFiles.<get-openFiles>|<get-openFiles>(){}[0]
+    final val openSockets // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.openSockets|{}openSockets[0]
+        final fun <get-openSockets>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.openSockets.<get-openSockets>|<get-openSockets>(){}[0]
+    final val peerRoute // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.peerRoute|{}peerRoute[0]
+        final fun <get-peerRoute>(): io.github.yuroyami.kitetorrent.session.engine/Route // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.peerRoute.<get-peerRoute>|<get-peerRoute>(){}[0]
+    final val phase // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.phase|{}phase[0]
+        final fun <get-phase>(): io.github.yuroyami.kitetorrent.session.engine/EnginePhase // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.phase.<get-phase>|<get-phase>(){}[0]
+    final val tcp // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.tcp|{}tcp[0]
+        final fun <get-tcp>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.tcp.<get-tcp>|<get-tcp>(){}[0]
+    final val torrents // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.torrents|{}torrents[0]
+        final fun <get-torrents>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.torrents.<get-torrents>|<get-torrents>(){}[0]
+    final val trackerRoute // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.trackerRoute|{}trackerRoute[0]
+        final fun <get-trackerRoute>(): io.github.yuroyami.kitetorrent.session.engine/Route // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.trackerRoute.<get-trackerRoute>|<get-trackerRoute>(){}[0]
+    final val udp // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.udp|{}udp[0]
+        final fun <get-udp>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.udp.<get-udp>|<get-udp>(){}[0]
+    final val uploadsWaiting // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.uploadsWaiting|{}uploadsWaiting[0]
+        final fun <get-uploadsWaiting>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.uploadsWaiting.<get-uploadsWaiting>|<get-uploadsWaiting>(){}[0]
+    final val upnp // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.upnp|{}upnp[0]
+        final fun <get-upnp>(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.upnp.<get-upnp>|<get-upnp>(){}[0]
+    final val utp // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.utp|{}utp[0]
+        final fun <get-utp>(): io.github.yuroyami.kitetorrent.session.net/UtpStats? // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.utp.<get-utp>|<get-utp>(){}[0]
+
+    final fun component1(): io.github.yuroyami.kitetorrent.session.engine/EnginePhase // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component1|component1(){}[0]
+    final fun component10(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component10|component10(){}[0]
+    final fun component11(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component11|component11(){}[0]
+    final fun component12(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component12|component12(){}[0]
+    final fun component13(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component13|component13(){}[0]
+    final fun component14(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component14|component14(){}[0]
+    final fun component15(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component15|component15(){}[0]
+    final fun component16(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component16|component16(){}[0]
+    final fun component17(): io.github.yuroyami.kitetorrent.session.net/UtpStats? // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component17|component17(){}[0]
+    final fun component18(): io.github.yuroyami.kitetorrent.session.dht/DhtStats? // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component18|component18(){}[0]
+    final fun component19(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component19|component19(){}[0]
+    final fun component2(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component2|component2(){}[0]
+    final fun component20(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component20|component20(){}[0]
+    final fun component21(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component21|component21(){}[0]
+    final fun component22(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component22|component22(){}[0]
+    final fun component23(): kotlin.collections/Map<io.github.yuroyami.kitetorrent.session.engine/Area, io.github.yuroyami.kitetorrent.session.engine/FailureRecord> // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component23|component23(){}[0]
+    final fun component3(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component3|component3(){}[0]
+    final fun component4(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component4|component4(){}[0]
+    final fun component5(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component5|component5(){}[0]
+    final fun component6(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component6|component6(){}[0]
+    final fun component7(): io.github.yuroyami.kitetorrent.session.engine/PartStatus // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component7|component7(){}[0]
+    final fun component8(): io.github.yuroyami.kitetorrent.session.engine/Route // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component8|component8(){}[0]
+    final fun component9(): io.github.yuroyami.kitetorrent.session.engine/Route // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.component9|component9(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/EngineStatus.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/Failure { // io.github.yuroyami.kitetorrent.session.engine/Failure|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.session.engine/Area, io.github.yuroyami.kitetorrent.session.engine/FailureKind, kotlin/String?, kotlin/String) // io.github.yuroyami.kitetorrent.session.engine/Failure.<init>|<init>(io.github.yuroyami.kitetorrent.session.engine.Area;io.github.yuroyami.kitetorrent.session.engine.FailureKind;kotlin.String?;kotlin.String){}[0]
+
+    final val area // io.github.yuroyami.kitetorrent.session.engine/Failure.area|{}area[0]
+        final fun <get-area>(): io.github.yuroyami.kitetorrent.session.engine/Area // io.github.yuroyami.kitetorrent.session.engine/Failure.area.<get-area>|<get-area>(){}[0]
+    final val endpoint // io.github.yuroyami.kitetorrent.session.engine/Failure.endpoint|{}endpoint[0]
+        final fun <get-endpoint>(): kotlin/String? // io.github.yuroyami.kitetorrent.session.engine/Failure.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+    final val kind // io.github.yuroyami.kitetorrent.session.engine/Failure.kind|{}kind[0]
+        final fun <get-kind>(): io.github.yuroyami.kitetorrent.session.engine/FailureKind // io.github.yuroyami.kitetorrent.session.engine/Failure.kind.<get-kind>|<get-kind>(){}[0]
+    final val message // io.github.yuroyami.kitetorrent.session.engine/Failure.message|{}message[0]
+        final fun <get-message>(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/Failure.message.<get-message>|<get-message>(){}[0]
+
+    final fun component1(): io.github.yuroyami.kitetorrent.session.engine/Area // io.github.yuroyami.kitetorrent.session.engine/Failure.component1|component1(){}[0]
+    final fun component2(): io.github.yuroyami.kitetorrent.session.engine/FailureKind // io.github.yuroyami.kitetorrent.session.engine/Failure.component2|component2(){}[0]
+    final fun component3(): kotlin/String? // io.github.yuroyami.kitetorrent.session.engine/Failure.component3|component3(){}[0]
+    final fun component4(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/Failure.component4|component4(){}[0]
+    final fun copy(io.github.yuroyami.kitetorrent.session.engine/Area = ..., io.github.yuroyami.kitetorrent.session.engine/FailureKind = ..., kotlin/String? = ..., kotlin/String = ...): io.github.yuroyami.kitetorrent.session.engine/Failure // io.github.yuroyami.kitetorrent.session.engine/Failure.copy|copy(io.github.yuroyami.kitetorrent.session.engine.Area;io.github.yuroyami.kitetorrent.session.engine.FailureKind;kotlin.String?;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/Failure.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/Failure.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/Failure.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/FailureRecord { // io.github.yuroyami.kitetorrent.session.engine/FailureRecord|null[0]
+    final val count // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.count|{}count[0]
+        final fun <get-count>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.count.<get-count>|<get-count>(){}[0]
+    final val last // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.last|{}last[0]
+        final fun <get-last>(): io.github.yuroyami.kitetorrent.session.engine/Failure // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.last.<get-last>|<get-last>(){}[0]
+
+    final fun component1(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.component1|component1(){}[0]
+    final fun component2(): io.github.yuroyami.kitetorrent.session.engine/Failure // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.component2|component2(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/FailureRecord.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/HttpsClient { // io.github.yuroyami.kitetorrent.session.engine/HttpsClient|null[0]
+    final object Companion { // io.github.yuroyami.kitetorrent.session.engine/HttpsClient.Companion|null[0]
+        final fun borrowed(io.ktor.client/HttpClient, kotlin/Boolean = ...): io.github.yuroyami.kitetorrent.session.engine/HttpsClient // io.github.yuroyami.kitetorrent.session.engine/HttpsClient.Companion.borrowed|borrowed(io.ktor.client.HttpClient;kotlin.Boolean){}[0]
+        final fun default(): io.github.yuroyami.kitetorrent.session.engine/HttpsClient // io.github.yuroyami.kitetorrent.session.engine/HttpsClient.Companion.default|default(){}[0]
+        final fun owned(io.ktor.client/HttpClient, kotlin/Boolean = ...): io.github.yuroyami.kitetorrent.session.engine/HttpsClient // io.github.yuroyami.kitetorrent.session.engine/HttpsClient.Companion.owned|owned(io.ktor.client.HttpClient;kotlin.Boolean){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine { // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine|null[0]
+    constructor <init>(kotlinx.coroutines/CoroutineScope, io.github.yuroyami.kitetorrent/PeerId = ..., kotlin/Int = ..., io.github.yuroyami.kitetorrent.session.engine/HttpsClient? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.time/TimeSource = ..., io.github.yuroyami.kitetorrent.settings/SettingsPack = ..., kotlin/String? = ...) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.<init>|<init>(kotlinx.coroutines.CoroutineScope;io.github.yuroyami.kitetorrent.PeerId;kotlin.Int;io.github.yuroyami.kitetorrent.session.engine.HttpsClient?;kotlin.Boolean;kotlin.Boolean;kotlin.time.TimeSource;io.github.yuroyami.kitetorrent.settings.SettingsPack;kotlin.String?){}[0]
+
+    final val alertFlow // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.alertFlow|{}alertFlow[0]
+        final fun <get-alertFlow>(): kotlinx.coroutines.flow/Flow<io.github.yuroyami.kitetorrent.alert/Alert> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.alertFlow.<get-alertFlow>|<get-alertFlow>(){}[0]
+    final val droppedAlerts // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.droppedAlerts|{}droppedAlerts[0]
+        final fun <get-droppedAlerts>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.droppedAlerts.<get-droppedAlerts>|<get-droppedAlerts>(){}[0]
+    final val failures // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.failures|{}failures[0]
+        final fun <get-failures>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/Map<io.github.yuroyami.kitetorrent.session.engine/Area, io.github.yuroyami.kitetorrent.session.engine/FailureRecord>> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.failures.<get-failures>|<get-failures>(){}[0]
+    final val ignoredSettings // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.ignoredSettings|{}ignoredSettings[0]
+        final fun <get-ignoredSettings>(): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.ignoredSettings.<get-ignoredSettings>|<get-ignoredSettings>(){}[0]
+    final val listenPort // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.listenPort|{}listenPort[0]
+        final fun <get-listenPort>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.listenPort.<get-listenPort>|<get-listenPort>(){}[0]
+    final val peerId // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.peerId|{}peerId[0]
+        final fun <get-peerId>(): io.github.yuroyami.kitetorrent/PeerId // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.peerId.<get-peerId>|<get-peerId>(){}[0]
+    final val proxyError // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.proxyError|{}proxyError[0]
+        final fun <get-proxyError>(): kotlin/String? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.proxyError.<get-proxyError>|<get-proxyError>(){}[0]
+    final val settings // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.settings|{}settings[0]
+        final fun <get-settings>(): io.github.yuroyami.kitetorrent.settings/SettingsPack // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.settings.<get-settings>|<get-settings>(){}[0]
+
+    final var activeLimit // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.activeLimit|{}activeLimit[0]
+        final fun <get-activeLimit>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.activeLimit.<get-activeLimit>|<get-activeLimit>(){}[0]
+        final fun <set-activeLimit>(kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.activeLimit.<set-activeLimit>|<set-activeLimit>(kotlin.Int){}[0]
+    final var boundListenPort // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.boundListenPort|{}boundListenPort[0]
+        final fun <get-boundListenPort>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.boundListenPort.<get-boundListenPort>|<get-boundListenPort>(){}[0]
+    final var externalIp // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.externalIp|{}externalIp[0]
+        final fun <get-externalIp>(): kotlin/String? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.externalIp.<get-externalIp>|<get-externalIp>(){}[0]
+    final var ipFilter // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.ipFilter|{}ipFilter[0]
+        final fun <get-ipFilter>(): io.github.yuroyami.kitetorrent.peer/IpFilter // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.ipFilter.<get-ipFilter>|<get-ipFilter>(){}[0]
+        final fun <set-ipFilter>(io.github.yuroyami.kitetorrent.peer/IpFilter) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.ipFilter.<set-ipFilter>|<set-ipFilter>(io.github.yuroyami.kitetorrent.peer.IpFilter){}[0]
+
+    final fun cancel() // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.cancel|cancel(){}[0]
+    final fun popAlerts(): kotlin.collections/List<io.github.yuroyami.kitetorrent.alert/Alert> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.popAlerts|popAlerts(){}[0]
+    final fun setConnectionsLimit(kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setConnectionsLimit|setConnectionsLimit(kotlin.Int){}[0]
+    final fun setDownloadRateLimit(kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setDownloadRateLimit|setDownloadRateLimit(kotlin.Int){}[0]
+    final fun setUploadRateLimit(kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setUploadRateLimit|setUploadRateLimit(kotlin.Int){}[0]
+    final fun statusUpdates(kotlin.time/Duration = ...): kotlinx.coroutines.flow/Flow<io.github.yuroyami.kitetorrent.session.engine/EngineStatus> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.statusUpdates|statusUpdates(kotlin.time.Duration){}[0]
+    final fun torrentFor(io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent.session.engine/TorrentSession? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.torrentFor|torrentFor(io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
+    final fun torrentFor(io.github.yuroyami.kitetorrent/Sha256Hash): io.github.yuroyami.kitetorrent.session.engine/TorrentSession? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.torrentFor|torrentFor(io.github.yuroyami.kitetorrent.Sha256Hash){}[0]
+    final fun torrentFor(io.github.yuroyami.kitetorrent/TorrentId): io.github.yuroyami.kitetorrent.session.engine/TorrentSession? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.torrentFor|torrentFor(io.github.yuroyami.kitetorrent.TorrentId){}[0]
+    final fun torrents(): kotlin.collections/List<io.github.yuroyami.kitetorrent.session.engine/TorrentSession> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.torrents|torrents(){}[0]
+    final suspend fun addMagnet(io.github.yuroyami.kitetorrent.torrent/MagnetLink, kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort>, kotlin/Function1<io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec, io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec> = ..., kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo>): io.github.yuroyami.kitetorrent.session.engine/TorrentSession // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.addMagnet|addMagnet(io.github.yuroyami.kitetorrent.torrent.MagnetLink;kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>;kotlin.Function1<io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec,io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec>;kotlin.Function1<io.github.yuroyami.kitetorrent.torrent.TorrentInfo,io.github.yuroyami.kitetorrent.session.disk.DiskIo>){}[0]
+    final suspend fun addMagnet(io.github.yuroyami.kitetorrent.torrent/MagnetLink, kotlin/Function1<io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec, io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec> = ..., kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo>): io.github.yuroyami.kitetorrent.session.engine/TorrentSession // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.addMagnet|addMagnet(io.github.yuroyami.kitetorrent.torrent.MagnetLink;kotlin.Function1<io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec,io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec>;kotlin.Function1<io.github.yuroyami.kitetorrent.torrent.TorrentInfo,io.github.yuroyami.kitetorrent.session.disk.DiskIo>){}[0]
+    final suspend fun addTorrent(io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec): io.github.yuroyami.kitetorrent.session.engine/TorrentSession // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.addTorrent|addTorrent(io.github.yuroyami.kitetorrent.session.engine.TorrentAddSpec){}[0]
+    final suspend fun addTorrent(io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo, io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? = ..., io.github.yuroyami.kitetorrent.session.engine/ResumeCheck = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentSession // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.addTorrent|addTorrent(io.github.yuroyami.kitetorrent.torrent.TorrentInfo;io.github.yuroyami.kitetorrent.session.disk.DiskIo;io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot?;io.github.yuroyami.kitetorrent.session.engine.ResumeCheck){}[0]
+    final suspend fun applySettings(io.github.yuroyami.kitetorrent.settings/SettingsPack): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.applySettings|applySettings(io.github.yuroyami.kitetorrent.settings.SettingsPack){}[0]
+    final suspend fun bootstrapDht(kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort>): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.bootstrapDht|bootstrapDht(kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>){}[0]
+    final suspend fun close(): kotlin/ByteArray? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.close|close(){}[0]
+    final suspend fun discoverPeers(io.github.yuroyami.kitetorrent/Sha1Hash, kotlin.collections/List<kotlin/String> = ...): io.github.yuroyami.kitetorrent.session.engine/DiscoveredPeers // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.discoverPeers|discoverPeers(io.github.yuroyami.kitetorrent.Sha1Hash;kotlin.collections.List<kotlin.String>){}[0]
+    final suspend fun numConnections(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.numConnections|numConnections(){}[0]
+    final suspend fun numUtpStreams(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.numUtpStreams|numUtpStreams(){}[0]
+    final suspend fun pauseSession() // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.pauseSession|pauseSession(){}[0]
+    final suspend fun removeTorrent(io.github.yuroyami.kitetorrent.session.engine/TorrentSession, io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions = ...): io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.removeTorrent|removeTorrent(io.github.yuroyami.kitetorrent.session.engine.TorrentSession;io.github.yuroyami.kitetorrent.session.engine.RemoveTorrentOptions){}[0]
+    final suspend fun removeTorrent(io.github.yuroyami.kitetorrent/TorrentId, io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions = ...): io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentResult // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.removeTorrent|removeTorrent(io.github.yuroyami.kitetorrent.TorrentId;io.github.yuroyami.kitetorrent.session.engine.RemoveTorrentOptions){}[0]
+    final suspend fun restoreDhtState(kotlin/ByteArray) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.restoreDhtState|restoreDhtState(kotlin.ByteArray){}[0]
+    final suspend fun resumeSession() // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.resumeSession|resumeSession(){}[0]
+    final suspend fun saveDhtState(): kotlin/ByteArray? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.saveDhtState|saveDhtState(){}[0]
+    final suspend fun scrape(io.github.yuroyami.kitetorrent/Sha1Hash, kotlin.collections/List<kotlin/String>): io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.scrape|scrape(io.github.yuroyami.kitetorrent.Sha1Hash;kotlin.collections.List<kotlin.String>){}[0]
+    final suspend fun setHttpProxy(kotlin/String?, kotlin/Int = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setHttpProxy|setHttpProxy(kotlin.String?;kotlin.Int;kotlin.String?;kotlin.String?){}[0]
+    final suspend fun setSocks4Proxy(kotlin/String?, kotlin/Int = ..., kotlin/String? = ...) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setSocks4Proxy|setSocks4Proxy(kotlin.String?;kotlin.Int;kotlin.String?){}[0]
+    final suspend fun setSocks5Proxy(kotlin/String?, kotlin/Int = ..., kotlin/String? = ..., kotlin/String? = ...) // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.setSocks5Proxy|setSocks5Proxy(kotlin.String?;kotlin.Int;kotlin.String?;kotlin.String?){}[0]
+    final suspend fun start() // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.start|start(){}[0]
+    final suspend fun status(): io.github.yuroyami.kitetorrent.session.engine/EngineStatus // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.status|status(){}[0]
+    final suspend fun utpStats(): io.github.yuroyami.kitetorrent.session.net/UtpStats? // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.utpStats|utpStats(){}[0]
+
+    final object Companion // io.github.yuroyami.kitetorrent.session.engine/KiteTorrentEngine.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/PartStatus { // io.github.yuroyami.kitetorrent.session.engine/PartStatus|null[0]
+    final val failure // io.github.yuroyami.kitetorrent.session.engine/PartStatus.failure|{}failure[0]
+        final fun <get-failure>(): io.github.yuroyami.kitetorrent.session.engine/Failure? // io.github.yuroyami.kitetorrent.session.engine/PartStatus.failure.<get-failure>|<get-failure>(){}[0]
+    final val state // io.github.yuroyami.kitetorrent.session.engine/PartStatus.state|{}state[0]
+        final fun <get-state>(): io.github.yuroyami.kitetorrent.session.engine/PartState // io.github.yuroyami.kitetorrent.session.engine/PartStatus.state.<get-state>|<get-state>(){}[0]
+
+    final fun component1(): io.github.yuroyami.kitetorrent.session.engine/PartState // io.github.yuroyami.kitetorrent.session.engine/PartStatus.component1|component1(){}[0]
+    final fun component2(): io.github.yuroyami.kitetorrent.session.engine/Failure? // io.github.yuroyami.kitetorrent.session.engine/PartStatus.component2|component2(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/PartStatus.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/PartStatus.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/PartStatus.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions { // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.<init>|<init>(kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val saveResumeData // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.saveResumeData|{}saveResumeData[0]
+        final fun <get-saveResumeData>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.saveResumeData.<get-saveResumeData>|<get-saveResumeData>(){}[0]
+    final val tellTrackers // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.tellTrackers|{}tellTrackers[0]
+        final fun <get-tellTrackers>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.tellTrackers.<get-tellTrackers>|<get-tellTrackers>(){}[0]
+
+    final fun component1(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.component1|component1(){}[0]
+    final fun component2(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.component2|component2(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.copy|copy(kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/RemoveTorrentOptions.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec { // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent.torrent/TorrentInfo, kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo>, io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? = ..., io.github.yuroyami.kitetorrent.session.engine/ResumeCheck = ..., io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions? = ..., kotlin/Boolean? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/String>>? = ..., kotlin.collections/List<kotlin/String>? = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> = ..., kotlin.collections/List<kotlin/Int>? = ..., kotlin.collections/Map<kotlin/Int, kotlin/String>? = ..., io.github.yuroyami.kitetorrent.session.engine/IfPresent = ...) // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.<init>|<init>(io.github.yuroyami.kitetorrent.torrent.TorrentInfo;kotlin.Function1<io.github.yuroyami.kitetorrent.torrent.TorrentInfo,io.github.yuroyami.kitetorrent.session.disk.DiskIo>;io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot?;io.github.yuroyami.kitetorrent.session.engine.ResumeCheck;io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions?;kotlin.Boolean?;kotlin.collections.List<kotlin.collections.List<kotlin.String>>?;kotlin.collections.List<kotlin.String>?;kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>;kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>;kotlin.collections.List<kotlin.Int>?;kotlin.collections.Map<kotlin.Int,kotlin.String>?;io.github.yuroyami.kitetorrent.session.engine.IfPresent){}[0]
+
+    final val dhtNodes // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.dhtNodes|{}dhtNodes[0]
+        final fun <get-dhtNodes>(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.dhtNodes.<get-dhtNodes>|<get-dhtNodes>(){}[0]
+    final val filePriorities // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.filePriorities|{}filePriorities[0]
+        final fun <get-filePriorities>(): kotlin.collections/List<kotlin/Int>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.filePriorities.<get-filePriorities>|<get-filePriorities>(){}[0]
+    final val ifPresent // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.ifPresent|{}ifPresent[0]
+        final fun <get-ifPresent>(): io.github.yuroyami.kitetorrent.session.engine/IfPresent // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.ifPresent.<get-ifPresent>|<get-ifPresent>(){}[0]
+    final val isPaused // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.isPaused|{}isPaused[0]
+        final fun <get-isPaused>(): kotlin/Boolean? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.isPaused.<get-isPaused>|<get-isPaused>(){}[0]
+    final val options // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.options|{}options[0]
+        final fun <get-options>(): io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.options.<get-options>|<get-options>(){}[0]
+    final val peers // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.peers|{}peers[0]
+        final fun <get-peers>(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.peers.<get-peers>|<get-peers>(){}[0]
+    final val renamedFiles // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.renamedFiles|{}renamedFiles[0]
+        final fun <get-renamedFiles>(): kotlin.collections/Map<kotlin/Int, kotlin/String>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.renamedFiles.<get-renamedFiles>|<get-renamedFiles>(){}[0]
+    final val resume // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.resume|{}resume[0]
+        final fun <get-resume>(): io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.resume.<get-resume>|<get-resume>(){}[0]
+    final val resumeCheck // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.resumeCheck|{}resumeCheck[0]
+        final fun <get-resumeCheck>(): io.github.yuroyami.kitetorrent.session.engine/ResumeCheck // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.resumeCheck.<get-resumeCheck>|<get-resumeCheck>(){}[0]
+    final val storage // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.storage|{}storage[0]
+        final fun <get-storage>(): kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.storage.<get-storage>|<get-storage>(){}[0]
+    final val torrent // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.torrent|{}torrent[0]
+        final fun <get-torrent>(): io.github.yuroyami.kitetorrent.torrent/TorrentInfo // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.torrent.<get-torrent>|<get-torrent>(){}[0]
+    final val trackers // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.trackers|{}trackers[0]
+        final fun <get-trackers>(): kotlin.collections/List<kotlin.collections/List<kotlin/String>>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.trackers.<get-trackers>|<get-trackers>(){}[0]
+    final val webSeeds // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.webSeeds|{}webSeeds[0]
+        final fun <get-webSeeds>(): kotlin.collections/List<kotlin/String>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.webSeeds.<get-webSeeds>|<get-webSeeds>(){}[0]
+
+    final fun component1(): io.github.yuroyami.kitetorrent.torrent/TorrentInfo // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component1|component1(){}[0]
+    final fun component10(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component10|component10(){}[0]
+    final fun component11(): kotlin.collections/List<kotlin/Int>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component11|component11(){}[0]
+    final fun component12(): kotlin.collections/Map<kotlin/Int, kotlin/String>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component12|component12(){}[0]
+    final fun component13(): io.github.yuroyami.kitetorrent.session.engine/IfPresent // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component13|component13(){}[0]
+    final fun component2(): kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component2|component2(){}[0]
+    final fun component3(): io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component3|component3(){}[0]
+    final fun component4(): io.github.yuroyami.kitetorrent.session.engine/ResumeCheck // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component4|component4(){}[0]
+    final fun component5(): io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component6|component6(){}[0]
+    final fun component7(): kotlin.collections/List<kotlin.collections/List<kotlin/String>>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component7|component7(){}[0]
+    final fun component8(): kotlin.collections/List<kotlin/String>? // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component8|component8(){}[0]
+    final fun component9(): kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.component9|component9(){}[0]
+    final fun copy(io.github.yuroyami.kitetorrent.torrent/TorrentInfo = ..., kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentInfo, io.github.yuroyami.kitetorrent.session.disk/DiskIo> = ..., io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot? = ..., io.github.yuroyami.kitetorrent.session.engine/ResumeCheck = ..., io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions? = ..., kotlin/Boolean? = ..., kotlin.collections/List<kotlin.collections/List<kotlin/String>>? = ..., kotlin.collections/List<kotlin/String>? = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> = ..., kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort> = ..., kotlin.collections/List<kotlin/Int>? = ..., kotlin.collections/Map<kotlin/Int, kotlin/String>? = ..., io.github.yuroyami.kitetorrent.session.engine/IfPresent = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.copy|copy(io.github.yuroyami.kitetorrent.torrent.TorrentInfo;kotlin.Function1<io.github.yuroyami.kitetorrent.torrent.TorrentInfo,io.github.yuroyami.kitetorrent.session.disk.DiskIo>;io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot?;io.github.yuroyami.kitetorrent.session.engine.ResumeCheck;io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions?;kotlin.Boolean?;kotlin.collections.List<kotlin.collections.List<kotlin.String>>?;kotlin.collections.List<kotlin.String>?;kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>;kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>;kotlin.collections.List<kotlin.Int>?;kotlin.collections.Map<kotlin.Int,kotlin.String>?;io.github.yuroyami.kitetorrent.session.engine.IfPresent){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.engine/TorrentAddSpec.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/TorrentObserver : kotlin/AutoCloseable { // io.github.yuroyami.kitetorrent.session.engine/TorrentObserver|null[0]
+    final val events // io.github.yuroyami.kitetorrent.session.engine/TorrentObserver.events|{}events[0]
+        final fun <get-events>(): kotlinx.coroutines.flow/Flow<io.github.yuroyami.kitetorrent.session.engine/TorrentEvent> // io.github.yuroyami.kitetorrent.session.engine/TorrentObserver.events.<get-events>|<get-events>(){}[0]
+
+    final fun close() // io.github.yuroyami.kitetorrent.session.engine/TorrentObserver.close|close(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/TorrentRemovedException : kotlin/IllegalStateException { // io.github.yuroyami.kitetorrent.session.engine/TorrentRemovedException|null[0]
+    constructor <init>(io.github.yuroyami.kitetorrent/TorrentId) // io.github.yuroyami.kitetorrent.session.engine/TorrentRemovedException.<init>|<init>(io.github.yuroyami.kitetorrent.TorrentId){}[0]
+
+    final val id // io.github.yuroyami.kitetorrent.session.engine/TorrentRemovedException.id|{}id[0]
+        final fun <get-id>(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/TorrentRemovedException.id.<get-id>|<get-id>(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/TorrentSession { // io.github.yuroyami.kitetorrent.session.engine/TorrentSession|null[0]
+    final val bytesDownloaded // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.bytesDownloaded|{}bytesDownloaded[0]
+        final fun <get-bytesDownloaded>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.bytesDownloaded.<get-bytesDownloaded>|<get-bytesDownloaded>(){}[0]
+    final val bytesUploaded // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.bytesUploaded|{}bytesUploaded[0]
+        final fun <get-bytesUploaded>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.bytesUploaded.<get-bytesUploaded>|<get-bytesUploaded>(){}[0]
+    final val events // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.events|{}events[0]
+        final fun <get-events>(): kotlinx.coroutines.flow/Flow<io.github.yuroyami.kitetorrent.session.engine/TorrentEvent> // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.events.<get-events>|<get-events>(){}[0]
+    final val have // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.have|{}have[0]
+        final fun <get-have>(): io.github.yuroyami.kitetorrent/Bitfield // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.have.<get-have>|<get-have>(){}[0]
+    final val id // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.id|{}id[0]
+        final fun <get-id>(): io.github.yuroyami.kitetorrent/TorrentId // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.id.<get-id>|<get-id>(){}[0]
+    final val listenPort // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.listenPort|{}listenPort[0]
+        final fun <get-listenPort>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.listenPort.<get-listenPort>|<get-listenPort>(){}[0]
+    final val options // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.options|{}options[0]
+        final fun <get-options>(): io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.options.<get-options>|<get-options>(){}[0]
+    final val state // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.state|{}state[0]
+        final fun <get-state>(): io.github.yuroyami.kitetorrent.session.engine/TorrentState // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.state.<get-state>|<get-state>(){}[0]
+    final val states // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.states|{}states[0]
+        final fun <get-states>(): kotlinx.coroutines.flow/StateFlow<io.github.yuroyami.kitetorrent.session.engine/TorrentState> // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.states.<get-states>|<get-states>(){}[0]
+    final val torrent // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.torrent|{}torrent[0]
+        final fun <get-torrent>(): io.github.yuroyami.kitetorrent.torrent/TorrentInfo // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.torrent.<get-torrent>|<get-torrent>(){}[0]
+
+    final var peerId // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.peerId|{}peerId[0]
+        final fun <get-peerId>(): io.github.yuroyami.kitetorrent/PeerId // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.peerId.<get-peerId>|<get-peerId>(){}[0]
+    final var storageError // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.storageError|{}storageError[0]
+        final fun <get-storageError>(): kotlin/String? // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.storageError.<get-storageError>|<get-storageError>(){}[0]
+
+    final fun cancel() // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.cancel|cancel(){}[0]
+    final fun connect(kotlin.collections/List<io.github.yuroyami.kitetorrent/HostPort>) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.connect|connect(kotlin.collections.List<io.github.yuroyami.kitetorrent.HostPort>){}[0]
+    final fun observe(kotlin/Int = ...): io.github.yuroyami.kitetorrent.session.engine/TorrentObserver // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.observe|observe(kotlin.Int){}[0]
+    final fun updateOptions(kotlin/Function1<io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions, io.github.yuroyami.kitetorrent.torrent/TorrentRuntimeOptions>) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.updateOptions|updateOptions(kotlin.Function1<io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions,io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions>){}[0]
+    final suspend fun applyResumeData(io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot, io.github.yuroyami.kitetorrent.session.engine/ResumeCheck = ...) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.applyResumeData|applyResumeData(io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot;io.github.yuroyami.kitetorrent.session.engine.ResumeCheck){}[0]
+    final suspend fun close() // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.close|close(){}[0]
+    final suspend fun history(): io.github.yuroyami.kitetorrent.torrent.resume/TorrentHistory // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.history|history(){}[0]
+    final suspend fun inEndgame(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.inEndgame|inEndgame(){}[0]
+    final suspend fun isFinished(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.isFinished|isFinished(){}[0]
+    final suspend fun isSeeding(): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.isSeeding|isSeeding(){}[0]
+    final suspend fun moveStorage(kotlin/String) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.moveStorage|moveStorage(kotlin.String){}[0]
+    final suspend fun numHave(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.numHave|numHave(){}[0]
+    final suspend fun numPeers(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.numPeers|numPeers(){}[0]
+    final suspend fun numRequested(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.numRequested|numRequested(){}[0]
+    final suspend fun numSnubbedPeers(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.numSnubbedPeers|numSnubbedPeers(){}[0]
+    final suspend fun numUnchoked(): kotlin/Int // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.numUnchoked|numUnchoked(){}[0]
+    final suspend fun pause() // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.pause|pause(){}[0]
+    final suspend fun pieceAvailability(): kotlin/IntArray // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.pieceAvailability|pieceAvailability(){}[0]
+    final suspend fun progress(): kotlin/Float // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.progress|progress(){}[0]
+    final suspend fun recheck(kotlin/Boolean = ...) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.recheck|recheck(kotlin.Boolean){}[0]
+    final suspend fun renameFile(kotlin/Int, kotlin/String) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.renameFile|renameFile(kotlin.Int;kotlin.String){}[0]
+    final suspend fun renamedFiles(): kotlin.collections/Map<kotlin/Int, kotlin/String> // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.renamedFiles|renamedFiles(){}[0]
+    final suspend fun resume() // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.resume|resume(){}[0]
+    final suspend fun saveResumeData(kotlin/String? = ...): io.github.yuroyami.kitetorrent.torrent.resume/ResumeSnapshot // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.saveResumeData|saveResumeData(kotlin.String?){}[0]
+    final suspend fun setFilePriorities(kotlin/IntArray) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.setFilePriorities|setFilePriorities(kotlin.IntArray){}[0]
+    final suspend fun setFilePriority(kotlin/Int, kotlin/Int) // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.setFilePriority|setFilePriority(kotlin.Int;kotlin.Int){}[0]
+    final suspend fun setPiecePriority(kotlin/Int, kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.setPiecePriority|setPiecePriority(kotlin.Int;kotlin.Int){}[0]
+    final suspend fun start() // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.start|start(){}[0]
+
+    final object Companion // io.github.yuroyami.kitetorrent.session.engine/TorrentSession.Companion|null[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.engine/UnsupportedResumeException : kotlin/IllegalArgumentException { // io.github.yuroyami.kitetorrent.session.engine/UnsupportedResumeException|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/String>) // io.github.yuroyami.kitetorrent.session.engine/UnsupportedResumeException.<init>|<init>(kotlin.collections.List<kotlin.String>){}[0]
+
+    final val features // io.github.yuroyami.kitetorrent.session.engine/UnsupportedResumeException.features|{}features[0]
+        final fun <get-features>(): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kitetorrent.session.engine/UnsupportedResumeException.features.<get-features>|<get-features>(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.net/UtpStats { // io.github.yuroyami.kitetorrent.session.net/UtpStats|null[0]
+    final val bufferedBytes // io.github.yuroyami.kitetorrent.session.net/UtpStats.bufferedBytes|{}bufferedBytes[0]
+        final fun <get-bufferedBytes>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.net/UtpStats.bufferedBytes.<get-bufferedBytes>|<get-bufferedBytes>(){}[0]
+    final val halfOpen // io.github.yuroyami.kitetorrent.session.net/UtpStats.halfOpen|{}halfOpen[0]
+        final fun <get-halfOpen>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.halfOpen.<get-halfOpen>|<get-halfOpen>(){}[0]
+    final val largestPacket // io.github.yuroyami.kitetorrent.session.net/UtpStats.largestPacket|{}largestPacket[0]
+        final fun <get-largestPacket>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.largestPacket.<get-largestPacket>|<get-largestPacket>(){}[0]
+    final val reorderedBytes // io.github.yuroyami.kitetorrent.session.net/UtpStats.reorderedBytes|{}reorderedBytes[0]
+        final fun <get-reorderedBytes>(): kotlin/Long // io.github.yuroyami.kitetorrent.session.net/UtpStats.reorderedBytes.<get-reorderedBytes>|<get-reorderedBytes>(){}[0]
+    final val smallestPacket // io.github.yuroyami.kitetorrent.session.net/UtpStats.smallestPacket|{}smallestPacket[0]
+        final fun <get-smallestPacket>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.smallestPacket.<get-smallestPacket>|<get-smallestPacket>(){}[0]
+    final val streams // io.github.yuroyami.kitetorrent.session.net/UtpStats.streams|{}streams[0]
+        final fun <get-streams>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.streams.<get-streams>|<get-streams>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.component4|component4(){}[0]
+    final fun component5(): kotlin/Long // io.github.yuroyami.kitetorrent.session.net/UtpStats.component5|component5(){}[0]
+    final fun component6(): kotlin/Long // io.github.yuroyami.kitetorrent.session.net/UtpStats.component6|component6(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.net/UtpStats.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.net/UtpStats.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.net/UtpStats.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse { // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val completed // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.completed|{}completed[0]
+        final fun <get-completed>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.completed.<get-completed>|<get-completed>(){}[0]
+    final val leechers // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.leechers|{}leechers[0]
+        final fun <get-leechers>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.leechers.<get-leechers>|<get-leechers>(){}[0]
+    final val seeders // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.seeders|{}seeders[0]
+        final fun <get-seeders>(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.seeders.<get-seeders>|<get-seeders>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.session.tracker/ScrapeResponse.toString|toString(){}[0]
+}
+
+final object io.github.yuroyami.kitetorrent.session.engine/EngineSettings { // io.github.yuroyami.kitetorrent.session.engine/EngineSettings|null[0]
+    final fun ignoredIn(io.github.yuroyami.kitetorrent.settings/SettingsPack): kotlin.collections/List<kotlin/Int> // io.github.yuroyami.kitetorrent.session.engine/EngineSettings.ignoredIn|ignoredIn(io.github.yuroyami.kitetorrent.settings.SettingsPack){}[0]
+    final fun supportOf(kotlin/Int): io.github.yuroyami.kitetorrent.session.engine/SettingSupport // io.github.yuroyami.kitetorrent.session.engine/EngineSettings.supportOf|supportOf(kotlin.Int){}[0]
+}

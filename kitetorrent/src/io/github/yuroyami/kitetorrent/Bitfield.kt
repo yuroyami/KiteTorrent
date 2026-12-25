@@ -14,15 +14,15 @@ package io.github.yuroyami.kitetorrent
  * One owner at a time: it takes no lock, so calls must not overlap. In the session module each one
  * belongs to a torrent or to one of its peers, and what an application gets is a copy.
  */
-class Bitfield private constructor(
+public class Bitfield private constructor(
     private var bits: Int,
     private var buf: ByteArray,
     private val isFrozen: Boolean = false,
 ) {
-    constructor() : this(0, EMPTY)
+    public constructor() : this(0, EMPTY)
 
     /** A bitfield of [bits] length, all zero (or all [value] if given). */
-    constructor(bits: Int, value: Boolean = false) : this(0, EMPTY) {
+    public constructor(bits: Int, value: Boolean = false) : this(0, EMPTY) {
         resize(bits, value)
     }
 
@@ -30,50 +30,50 @@ class Bitfield private constructor(
      * This one for whoever may only read it. To change it throws an [IllegalStateException], and [copy]
      * makes one that can be changed.
      */
-    fun frozen(): Bitfield = if (isFrozen) this else Bitfield(bits, data(), isFrozen = true)
+    public fun frozen(): Bitfield = if (isFrozen) this else Bitfield(bits, data(), isFrozen = true)
 
     /** Another one with the same bits, which can be changed. */
-    fun copy(): Bitfield = Bitfield(bits, data())
+    public fun copy(): Bitfield = Bitfield(bits, data())
 
     private fun checkNotFrozen() = check(!isFrozen) { "this bitfield cannot be changed, but a copy of it can" }
 
     /** Number of bits in the bitfield. */
-    fun size(): Int = bits
+    public fun size(): Int = bits
 
     /** True if the bitfield has zero length. */
-    fun isEmpty(): Boolean = bits == 0
+    public fun isEmpty(): Boolean = bits == 0
 
     /** Number of bytes backing the bits. */
-    fun numBytes(): Int = (bits + 7) / 8
+    public fun numBytes(): Int = (bits + 7) / 8
 
     /** The backing bytes, ready to drop into a wire `bitfield` message. */
-    fun data(): ByteArray = if (bits == 0) EMPTY else buf.copyOf(numBytes())
+    public fun data(): ByteArray = if (bits == 0) EMPTY else buf.copyOf(numBytes())
 
-    operator fun get(index: Int): Boolean = getBit(index)
+    public operator fun get(index: Int): Boolean = getBit(index)
 
-    fun getBit(index: Int): Boolean {
+    public fun getBit(index: Int): Boolean {
         require(index in 0 until bits) { "bit index $index out of range [0,$bits)" }
         return (buf[index ushr 3].toInt() and (0x80 ushr (index and 7))) != 0
     }
 
-    fun setBit(index: Int) {
+    public fun setBit(index: Int) {
         checkNotFrozen()
         require(index in 0 until bits) { "bit index $index out of range [0,$bits)" }
         buf[index ushr 3] = (buf[index ushr 3].toInt() or (0x80 ushr (index and 7))).toByte()
     }
 
-    fun clearBit(index: Int) {
+    public fun clearBit(index: Int) {
         checkNotFrozen()
         require(index in 0 until bits) { "bit index $index out of range [0,$bits)" }
         buf[index ushr 3] = (buf[index ushr 3].toInt() and (0x80 ushr (index and 7)).inv()).toByte()
     }
 
-    fun setBit(index: Int, value: Boolean) {
+    public fun setBit(index: Int, value: Boolean) {
         if (value) setBit(index) else clearBit(index)
     }
 
     /** Number of bits set to 1. */
-    fun count(): Int {
+    public fun count(): Int {
         var c = 0
         val n = numBytes()
         for (i in 0 until n) c += (buf[i].toInt() and 0xff).countOneBits()
@@ -81,10 +81,10 @@ class Bitfield private constructor(
     }
 
     /** True if every bit is 1. */
-    fun allSet(): Boolean = bits != 0 && count() == bits
+    public fun allSet(): Boolean = bits != 0 && count() == bits
 
     /** True if no bit is 1. */
-    fun noneSet(): Boolean {
+    public fun noneSet(): Boolean {
         val n = numBytes()
         for (i in 0 until n) if (buf[i].toInt() != 0) return false
         return true
@@ -125,19 +125,19 @@ class Bitfield private constructor(
     }
 
     /** Index of the first set (1) bit, or -1 if none. */
-    fun findFirstSet(): Int {
+    public fun findFirstSet(): Int {
         for (i in 0 until bits) if (getBit(i)) return i
         return -1
     }
 
     /** Index of the last cleared (0) bit, or -1 if every bit is set. */
-    fun findLastClear(): Int {
+    public fun findLastClear(): Int {
         for (i in bits - 1 downTo 0) if (!getBit(i)) return i
         return -1
     }
 
     /** Set every bit to 1 (trailing bits in the final byte are left clear). */
-    fun setAll() {
+    public fun setAll() {
         checkNotFrozen()
         if (bits == 0) return
         buf.fill(0xFF.toByte(), 0, numBytes())
@@ -145,21 +145,21 @@ class Bitfield private constructor(
     }
 
     /** Set every bit to 0. */
-    fun clearAll() {
+    public fun clearAll() {
         checkNotFrozen()
         if (bits == 0) return
         buf.fill(0, 0, numBytes())
     }
 
     /** Drop all bits, making the bitfield empty. */
-    fun clear() {
+    public fun clear() {
         checkNotFrozen()
         bits = 0
         buf = EMPTY
     }
 
     /** Resize to [newBits] length; bits added on growth take [value]. */
-    fun resize(newBits: Int, value: Boolean = false) {
+    public fun resize(newBits: Int, value: Boolean = false) {
         checkNotFrozen()
         require(newBits >= 0)
         if (newBits == 0) { clear(); return }
@@ -187,7 +187,7 @@ class Bitfield private constructor(
     }
 
     /** Copy [bitCount] bits from [bytes] (rounded up to whole bytes). */
-    fun assign(bytes: ByteArray, bitCount: Int) {
+    public fun assign(bytes: ByteArray, bitCount: Int) {
         resize(bitCount)
         if (bitCount > 0) {
             bytes.copyInto(buf, 0, 0, (bitCount + 7) / 8)
@@ -218,11 +218,11 @@ class Bitfield private constructor(
         for (i in 0 until bits) append(if (getBit(i)) '1' else '0')
     }
 
-    companion object {
+    public companion object {
         private val EMPTY = ByteArray(0)
 
         /** Build a bitfield from raw wire bytes carrying [bitCount] bits. */
-        fun fromBytes(bytes: ByteArray, bitCount: Int): Bitfield {
+        public fun fromBytes(bytes: ByteArray, bitCount: Int): Bitfield {
             val bf = Bitfield()
             bf.assign(bytes, bitCount)
             return bf

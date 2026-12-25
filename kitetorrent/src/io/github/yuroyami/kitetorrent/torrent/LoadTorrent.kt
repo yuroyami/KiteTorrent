@@ -11,27 +11,27 @@ import io.github.yuroyami.kitetorrent.frozen
  * adds it to an engine. An engine takes them from the [torrent] by itself, unless its add
  * specification says something else.
  */
-class LoadedTorrent internal constructor(
+public class LoadedTorrent internal constructor(
     /** The parsed torrent metadata. */
-    val torrent: TorrentInfo,
+    public val torrent: TorrentInfo,
     /** Flat list of announce URLs (all tiers), in tier order. */
-    val trackers: List<String>,
+    public val trackers: List<String>,
     /** Tier index for each entry of [trackers], aligned 1:1. */
-    val trackerTiers: List<Int>,
+    public val trackerTiers: List<Int>,
     /** BEP 19 web seeds (`url-list`). */
-    val urlSeeds: List<String>,
+    public val urlSeeds: List<String>,
     /** DHT bootstrap nodes (`nodes`): host/port pairs. */
-    val dhtNodes: List<HostPort>,
+    public val dhtNodes: List<HostPort>,
 ) {
     /** v1 info-hash (SHA-1), or null for a pure-v2 torrent. */
-    val infoHashV1: Sha1Hash? get() = torrent.infoHashV1
+    public val infoHashV1: Sha1Hash? get() = torrent.infoHashV1
     /** v2 info-hash (SHA-256), or null for a v1-only torrent. */
-    val infoHashV2: Sha256Hash? get() = torrent.infoHashV2
+    public val infoHashV2: Sha256Hash? get() = torrent.infoHashV2
     /** Convenience pair of (v1, v2) info-hashes, mirroring `info_hashes_t`. */
-    val infoHashes: Pair<Sha1Hash?, Sha256Hash?> get() = torrent.infoHashV1 to torrent.infoHashV2
+    public val infoHashes: Pair<Sha1Hash?, Sha256Hash?> get() = torrent.infoHashV1 to torrent.infoHashV2
 
     /** The torrent's display name (`name` from the info dict). */
-    val name: String get() = torrent.name
+    public val name: String get() = torrent.name
 }
 
 /**
@@ -55,7 +55,7 @@ class LoadedTorrent internal constructor(
  * than reaching into private state; the [MerkleTree] / [Merkle] types already provide the
  * root computation when that verification step is wired up later.
  */
-object LoadTorrent {
+internal object LoadTorrent {
 
     /**
      * Parse a `.torrent` file from its raw bencoded [buffer] into a [TorrentInfo].

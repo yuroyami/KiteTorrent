@@ -34,35 +34,35 @@ import io.github.yuroyami.kitetorrent.frozen
  * describes the same files twice, and both have to agree. Everything else throws a
  * [TorrentException] or a [io.github.yuroyami.kitetorrent.bencode.BdecodeException].
  */
-class TorrentInfo private constructor(
+public class TorrentInfo private constructor(
     /** The files and piece geometry. */
-    val storage: FileStorage,
+    public val storage: FileStorage,
     /** v1 info-hash (SHA-1 of the info dict), or null for a pure-v2 torrent. */
-    val infoHashV1: Sha1Hash?,
+    public val infoHashV1: Sha1Hash?,
     /** v2 info-hash (SHA-256 of the info dict), or null for a v1-only torrent. */
-    val infoHashV2: Sha256Hash?,
+    public val infoHashV2: Sha256Hash?,
     /** Concatenated 20-byte v1 piece hashes, or null if absent (pure v2). */
     private val piecesBlob: ByteArray?,
     /** Bencode `meta version` (2 for v2/hybrid, 1 for classic v1). */
-    val metaVersion: Int,
+    public val metaVersion: Int,
     /** True if the torrent is marked private (no DHT/PEX). */
-    val isPrivate: Boolean,
+    public val isPrivate: Boolean,
     /** Tracker tiers (BEP 12 announce-list); each inner list is a tier. */
-    val trackers: List<List<String>>,
+    public val trackers: List<List<String>>,
     /** BEP 19 web seeds (`url-list`). */
-    val webSeeds: List<String>,
+    public val webSeeds: List<String>,
     /** DHT bootstrap nodes (`nodes`): host/port pairs. */
-    val dhtNodes: List<HostPort>,
-    val comment: String?,
-    val createdBy: String?,
+    public val dhtNodes: List<HostPort>,
+    public val comment: String?,
+    public val createdBy: String?,
     /** Creation time as a Unix timestamp (seconds), or null. */
-    val creationDate: Long?,
+    public val creationDate: Long?,
     /**
      * The `ssl-cert` of an SSL torrent (PEM), or null for any other. The peers of such a torrent only talk
      * to each other over TLS, with certificates that this one has signed. The engine cannot do that and
      * refuses the torrent.
      */
-    val sslCertificate: String?,
+    public val sslCertificate: String?,
     /** The exact bytes of the `info` dictionary, see [infoBytes]. */
     private val info: ByteArray,
     /** The `piece layers` of BEP 52: for the root of a file the hashes of its pieces, one after the other. All are checked. */
@@ -72,33 +72,33 @@ class TorrentInfo private constructor(
      * The exact bytes of the `info` dictionary. This is the info-hash preimage, and what `ut_metadata`
      * serves to magnet peers. It is a copy, and can be large.
      */
-    val infoBytes: ByteArray get() = info.copyOf()
+    public val infoBytes: ByteArray get() = info.copyOf()
 
     /** The size of [infoBytes]. */
-    val infoSize: Int get() = info.size
+    public val infoSize: Int get() = info.size
 
     /** A copy of [length] of the [infoBytes], beginning at [offset]. */
-    fun infoBytes(offset: Int, length: Int): ByteArray {
+    public fun infoBytes(offset: Int, length: Int): ByteArray {
         if (offset < 0 || length < 0 || length > info.size - offset) throw IndexOutOfBoundsException("$length bytes at $offset of ${info.size}")
         return info.copyOfRange(offset, offset + length)
     }
 
-    val name: String get() = storage.name
-    val pieceLength: Int get() = storage.pieceLength
-    val numPieces: Int get() = storage.numPieces
-    val totalSize: Long get() = storage.totalSize
-    val files: List<FileEntry> get() = storage.files
-    val numFiles: Int get() = storage.numFiles
+    public val name: String get() = storage.name
+    public val pieceLength: Int get() = storage.pieceLength
+    public val numPieces: Int get() = storage.numPieces
+    public val totalSize: Long get() = storage.totalSize
+    public val files: List<FileEntry> get() = storage.files
+    public val numFiles: Int get() = storage.numFiles
 
     /** Which torrent this is. */
-    val id: TorrentId = TorrentId(infoHashV1, infoHashV2)
+    public val id: TorrentId = TorrentId(infoHashV1, infoHashV2)
 
-    val isV1: Boolean get() = infoHashV1 != null
-    val isV2: Boolean get() = infoHashV2 != null
-    val isHybrid: Boolean get() = isV1 && isV2
+    public val isV1: Boolean get() = infoHashV1 != null
+    public val isV2: Boolean get() = infoHashV2 != null
+    public val isHybrid: Boolean get() = isV1 && isV2
 
     /** The v1 SHA-1 hash for piece [index], sliced from the `pieces` blob. */
-    fun pieceHashV1(index: Int): Sha1Hash? {
+    public fun pieceHashV1(index: Int): Sha1Hash? {
         val blob = piecesBlob ?: return null
         return if (index in 0 until numPieces) Sha1Hash.of(blob, index * Sha1Hash.SIZE) else null
     }
@@ -108,7 +108,7 @@ class TorrentInfo private constructor(
      * `piece layers`, or it is the root of the file if that has only one piece. Null if this is not a
      * v2 torrent, for a pad file, and if the piece layers are missing (see [hasPieceLayers]).
      */
-    fun pieceHashV2(index: Int): Sha256Hash? {
+    public fun pieceHashV2(index: Int): Sha256Hash? {
         if (!isV2 || index !in 0 until numPieces) return null
         val file = storage.fileForPiece(index)
         val root = files[file].piecesRoot ?: return null
@@ -118,7 +118,7 @@ class TorrentInfo private constructor(
     }
 
     /** The v2 hashes of all pieces of file [index], or null if it has only one piece or they are missing. */
-    fun pieceLayer(index: Int): List<Sha256Hash>? {
+    public fun pieceLayer(index: Int): List<Sha256Hash>? {
         val layer = pieceLayers[files[index].piecesRoot ?: return null] ?: return null
         return List(layer.size / Sha256Hash.SIZE) { Sha256Hash.of(layer, it * Sha256Hash.SIZE) }
     }
@@ -127,14 +127,14 @@ class TorrentInfo private constructor(
      * True if all v2 piece hashes are here, which is always so for a torrent file. Peers send only the
      * info dictionary for a magnet link, and it does not have them.
      */
-    val hasPieceLayers: Boolean = files.indices.all { !needsLayer(storage, it) || files[it].piecesRoot in pieceLayers }
+    public val hasPieceLayers: Boolean = files.indices.all { !needsLayer(storage, it) || files[it].piecesRoot in pieceLayers }
 
     /**
      * The same torrent with the piece hashes [layers], which has the index of a file as the key. They
      * may come from anywhere: those that do not lead to the root of their file throw an
      * [IllegalArgumentException].
      */
-    fun withPieceLayers(layers: Map<Int, List<Sha256Hash>>): TorrentInfo {
+    public fun withPieceLayers(layers: Map<Int, List<Sha256Hash>>): TorrentInfo {
         val all = HashMap(pieceLayers)
         for ((file, layer) in layers) {
             require(file in files.indices && needsLayer(storage, file)) { "file $file has no piece layer" }
@@ -161,41 +161,41 @@ class TorrentInfo private constructor(
      * v1 hash when present, otherwise the v2 SHA-256 truncated to 20 bytes, exactly as
      * libtorrent forms the handshake hash for a v2-only torrent.
      */
-    fun wireInfoHash(): Sha1Hash = id.wire
+    public fun wireInfoHash(): Sha1Hash = id.wire
 
     /**
      * The canonical info-hash hex for display/lookups: the v2 hash when present
      * (it's the stronger identity), otherwise the v1 hash.
      */
-    fun infoHashHex(): String = (infoHashV2 ?: infoHashV1)?.toHex() ?: ""
+    public fun infoHashHex(): String = (infoHashV2 ?: infoHashV1)?.toHex() ?: ""
 
     /**
      * The announce tiers (BEP-12), preserved: each inner list is one tier, tried in order.
      * This is the same backing data as [trackers]; exposed under the libtorrent-aligned name
      * to make the tier structure explicit and to discourage flattening at parse time.
      */
-    val announceTiers: List<List<String>> get() = trackers
+    public val announceTiers: List<List<String>> get() = trackers
 
     /** A flat list of every tracker URL across all tiers (back-compat convenience). */
-    fun allTrackers(): List<String> = trackers.flatten()
+    public fun allTrackers(): List<String> = trackers.flatten()
 
     override fun toString(): String =
         "TorrentInfo(name=$name, files=$numFiles, size=$totalSize, pieces=$numPieces, " +
             "v1=${infoHashV1?.toHex()}, v2=${infoHashV2?.toHex()})"
 
-    companion object {
+    public companion object {
         /** Parse a `.torrent` file from its raw bencoded bytes. */
-        fun parse(torrentFileBytes: ByteArray): TorrentInfo =
+        public fun parse(torrentFileBytes: ByteArray): TorrentInfo =
             fromRoot(Bdecode.decodePrefix(torrentFileBytes, BdecodeLimits.METAINFO).node)
 
         /** Build from an already-decoded root torrent dictionary. */
-        fun fromRoot(root: BdecodeNode): TorrentInfo = build(root, needsPieceLayers = true)
+        public fun fromRoot(root: BdecodeNode): TorrentInfo = build(root, needsPieceLayers = true)
 
         /**
          * Build from nothing but the bencoded info dictionary, as peers send it for a magnet link. For a
          * v2 torrent the piece layers may be missing then, see [hasPieceLayers].
          */
-        fun fromInfoDict(infoBytes: ByteArray, trackers: List<List<String>> = emptyList()): TorrentInfo {
+        public fun fromInfoDict(infoBytes: ByteArray, trackers: List<List<String>> = emptyList()): TorrentInfo {
             val root = Entry.dict()
             root["info"] = Entry.Preformatted(infoBytes)
             if (trackers.isNotEmpty()) {

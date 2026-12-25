@@ -28,7 +28,7 @@ import kotlin.concurrent.atomics.update
  * too, and nothing that they set is lost.
  */
 @OptIn(ExperimentalAtomicApi::class)
-class SettingsPack {
+public class SettingsPack {
 
     private val stringsRef = AtomicReference<Map<Int, String>>(emptyMap())
     private val strings: Map<Int, String> get() = stringsRef.load()
@@ -42,7 +42,7 @@ class SettingsPack {
     // ---- string accessors ------------------------------------------------------
 
     /** Override the string setting [name] (a [StringSetting] key). No-op if [name] isn't a string key. */
-    fun setString(name: Int, value: String) {
+    public fun setString(name: Int, value: String) {
         if (!SettingType.isString(name)) return
         stringsRef.update { it + (name to value) }
     }
@@ -51,7 +51,7 @@ class SettingsPack {
      * The current value of string setting [name]: the override if set, otherwise the
      * libtorrent default (which may be the empty string if the default is "no value").
      */
-    fun getString(name: Int): String {
+    public fun getString(name: Int): String {
         if (!SettingType.isString(name)) return ""
         strings[name]?.let { return it }
         val idx = SettingType.index(name)
@@ -63,13 +63,13 @@ class SettingsPack {
     // ---- int accessors ---------------------------------------------------------
 
     /** Override the int setting [name] (an [IntSetting] key). No-op if [name] isn't an int key. */
-    fun setInt(name: Int, value: Int) {
+    public fun setInt(name: Int, value: Int) {
         if (!SettingType.isInt(name)) return
         intsRef.update { it + (name to value) }
     }
 
     /** The current value of int setting [name]: the override if set, otherwise the default. */
-    fun getInt(name: Int): Int {
+    public fun getInt(name: Int): Int {
         if (!SettingType.isInt(name)) return 0
         ints[name]?.let { return it }
         val idx = SettingType.index(name)
@@ -79,13 +79,13 @@ class SettingsPack {
     // ---- bool accessors --------------------------------------------------------
 
     /** Override the bool setting [name] (a [BoolSetting] key). No-op if [name] isn't a bool key. */
-    fun setBool(name: Int, value: Boolean) {
+    public fun setBool(name: Int, value: Boolean) {
         if (!SettingType.isBool(name)) return
         boolsRef.update { it + (name to value) }
     }
 
     /** The current value of bool setting [name]: the override if set, otherwise the default. */
-    fun getBool(name: Int): Boolean {
+    public fun getBool(name: Int): Boolean {
         if (!SettingType.isBool(name)) return false
         bools[name]?.let { return it }
         val idx = SettingType.index(name)
@@ -95,7 +95,7 @@ class SettingsPack {
     // ---- pack management (port of has_val / clear) -----------------------------
 
     /** True if [name] has an explicit override in this pack (port of `settings_pack::has_val`). */
-    fun hasVal(name: Int): Boolean = when {
+    public fun hasVal(name: Int): Boolean = when {
         SettingType.isString(name) -> strings.containsKey(name)
         SettingType.isInt(name) -> ints.containsKey(name)
         SettingType.isBool(name) -> bools.containsKey(name)
@@ -103,14 +103,14 @@ class SettingsPack {
     }
 
     /** Remove all overrides (port of `settings_pack::clear()`). */
-    fun clear() {
+    public fun clear() {
         stringsRef.store(emptyMap())
         intsRef.store(emptyMap())
         boolsRef.store(emptyMap())
     }
 
     /** Remove the override for a single setting [name] (port of `settings_pack::clear(int)`). */
-    fun clear(name: Int) {
+    public fun clear(name: Int) {
         when {
             SettingType.isString(name) -> stringsRef.update { it - name }
             SettingType.isInt(name) -> intsRef.update { it - name }
@@ -119,7 +119,7 @@ class SettingsPack {
     }
 
     /** Total number of overrides currently held. */
-    val size: Int get() = strings.size + ints.size + bools.size
+    public val size: Int get() = strings.size + ints.size + bools.size
 
     /**
      * Visit every override in this pack (port of `settings_pack::for_each`). The
@@ -128,11 +128,11 @@ class SettingsPack {
      * The keys come in numeric order, so all strings are first, then the ints, then the bools. The order
      * is the same on every platform, whatever they were set in.
      */
-    fun forEach(action: (name: Int, value: Any) -> Unit) {
+    public fun forEach(action: (name: Int, value: Any) -> Unit) {
         for (values in listOf(strings, ints, bools)) for (name in values.keys.sorted()) action(name, values.getValue(name))
     }
 
-    companion object {
+    public companion object {
         /**
          * A [SettingsPack] with every setting set to its libtorrent default value.
          * The port of the free function `default_settings()` in `settings_pack.cpp`.
@@ -140,7 +140,7 @@ class SettingsPack {
          * Like the C++ version, string settings whose default is "no value"
          * (`nullptr`) are *not* added to the pack.
          */
-        fun defaults(): SettingsPack {
+        public fun defaults(): SettingsPack {
             val pack = SettingsPack()
             for (i in StringSettingDefaults.DEFAULTS.indices) {
                 val d = StringSettingDefaults.DEFAULTS[i] ?: continue
@@ -160,7 +160,7 @@ class SettingsPack {
          * name is unknown. The port of `setting_by_name()` (`settings_pack.cpp`),
          * including the `"peer_tos"` backwards-compatibility alias for `peer_dscp`.
          */
-        fun settingByName(name: String): Int {
+        public fun settingByName(name: String): Int {
             for (k in StringSettingDefaults.NAMES.indices) {
                 if (StringSettingDefaults.NAMES[k].isNotEmpty() && StringSettingDefaults.NAMES[k] == name)
                     return SettingType.STRING_TYPE_BASE + k
@@ -182,7 +182,7 @@ class SettingsPack {
          * if the key is out of range. The port of `name_for_setting()`
          * (`settings_pack.cpp`).
          */
-        fun nameForSetting(name: Int): String {
+        public fun nameForSetting(name: Int): String {
             val idx = SettingType.index(name)
             return when {
                 SettingType.isString(name) ->
@@ -203,38 +203,38 @@ class SettingsPack {
  * key lives in. Every value here is identical to the corresponding constant in
  * [StringSetting] / [IntSetting] / [BoolSetting]; this object adds no new settings.
  */
-object Settings {
+public object Settings {
     // strings
-    const val USER_AGENT = StringSetting.USER_AGENT
-    const val PEER_FINGERPRINT = StringSetting.PEER_FINGERPRINT
-    const val LISTEN_INTERFACES = StringSetting.LISTEN_INTERFACES
-    const val DHT_BOOTSTRAP_NODES = StringSetting.DHT_BOOTSTRAP_NODES
-    const val PROXY_HOSTNAME = StringSetting.PROXY_HOSTNAME
+    public const val USER_AGENT: Int = StringSetting.USER_AGENT
+    public const val PEER_FINGERPRINT: Int = StringSetting.PEER_FINGERPRINT
+    public const val LISTEN_INTERFACES: Int = StringSetting.LISTEN_INTERFACES
+    public const val DHT_BOOTSTRAP_NODES: Int = StringSetting.DHT_BOOTSTRAP_NODES
+    public const val PROXY_HOSTNAME: Int = StringSetting.PROXY_HOSTNAME
 
     // ints
-    const val CONNECTIONS_LIMIT = IntSetting.CONNECTIONS_LIMIT
-    const val UNCHOKE_SLOTS_LIMIT = IntSetting.UNCHOKE_SLOTS_LIMIT
-    const val UPLOAD_RATE_LIMIT = IntSetting.UPLOAD_RATE_LIMIT
-    const val DOWNLOAD_RATE_LIMIT = IntSetting.DOWNLOAD_RATE_LIMIT
-    const val PEER_TIMEOUT = IntSetting.PEER_TIMEOUT
-    const val CHOKING_ALGORITHM = IntSetting.CHOKING_ALGORITHM
-    const val SEED_CHOKING_ALGORITHM = IntSetting.SEED_CHOKING_ALGORITHM
-    const val DISK_IO_WRITE_MODE = IntSetting.DISK_IO_WRITE_MODE
-    const val DISK_IO_READ_MODE = IntSetting.DISK_IO_READ_MODE
-    const val DISK_WRITE_MODE = IntSetting.DISK_WRITE_MODE
-    const val MIXED_MODE_ALGORITHM = IntSetting.MIXED_MODE_ALGORITHM
-    const val OUT_ENC_POLICY = IntSetting.OUT_ENC_POLICY
-    const val IN_ENC_POLICY = IntSetting.IN_ENC_POLICY
-    const val ALLOWED_ENC_LEVEL = IntSetting.ALLOWED_ENC_LEVEL
-    const val PROXY_TYPE = IntSetting.PROXY_TYPE
-    const val PROXY_PORT = IntSetting.PROXY_PORT
-    const val I2P_PORT = IntSetting.I2P_PORT
-    const val ALERT_MASK = IntSetting.ALERT_MASK
+    public const val CONNECTIONS_LIMIT: Int = IntSetting.CONNECTIONS_LIMIT
+    public const val UNCHOKE_SLOTS_LIMIT: Int = IntSetting.UNCHOKE_SLOTS_LIMIT
+    public const val UPLOAD_RATE_LIMIT: Int = IntSetting.UPLOAD_RATE_LIMIT
+    public const val DOWNLOAD_RATE_LIMIT: Int = IntSetting.DOWNLOAD_RATE_LIMIT
+    public const val PEER_TIMEOUT: Int = IntSetting.PEER_TIMEOUT
+    public const val CHOKING_ALGORITHM: Int = IntSetting.CHOKING_ALGORITHM
+    public const val SEED_CHOKING_ALGORITHM: Int = IntSetting.SEED_CHOKING_ALGORITHM
+    public const val DISK_IO_WRITE_MODE: Int = IntSetting.DISK_IO_WRITE_MODE
+    public const val DISK_IO_READ_MODE: Int = IntSetting.DISK_IO_READ_MODE
+    public const val DISK_WRITE_MODE: Int = IntSetting.DISK_WRITE_MODE
+    public const val MIXED_MODE_ALGORITHM: Int = IntSetting.MIXED_MODE_ALGORITHM
+    public const val OUT_ENC_POLICY: Int = IntSetting.OUT_ENC_POLICY
+    public const val IN_ENC_POLICY: Int = IntSetting.IN_ENC_POLICY
+    public const val ALLOWED_ENC_LEVEL: Int = IntSetting.ALLOWED_ENC_LEVEL
+    public const val PROXY_TYPE: Int = IntSetting.PROXY_TYPE
+    public const val PROXY_PORT: Int = IntSetting.PROXY_PORT
+    public const val I2P_PORT: Int = IntSetting.I2P_PORT
+    public const val ALERT_MASK: Int = IntSetting.ALERT_MASK
 
     // bools
-    const val ENABLE_DHT = BoolSetting.ENABLE_DHT
-    const val ENABLE_LSD = BoolSetting.ENABLE_LSD
-    const val ENABLE_UPNP = BoolSetting.ENABLE_UPNP
-    const val ENABLE_NATPMP = BoolSetting.ENABLE_NATPMP
-    const val ANONYMOUS_MODE = BoolSetting.ANONYMOUS_MODE
+    public const val ENABLE_DHT: Int = BoolSetting.ENABLE_DHT
+    public const val ENABLE_LSD: Int = BoolSetting.ENABLE_LSD
+    public const val ENABLE_UPNP: Int = BoolSetting.ENABLE_UPNP
+    public const val ENABLE_NATPMP: Int = BoolSetting.ENABLE_NATPMP
+    public const val ANONYMOUS_MODE: Int = BoolSetting.ANONYMOUS_MODE
 }

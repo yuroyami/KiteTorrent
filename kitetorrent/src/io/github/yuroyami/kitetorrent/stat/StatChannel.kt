@@ -1,5 +1,7 @@
 package io.github.yuroyami.kitetorrent.stat
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
+
 /**
  * Tracks the throughput of a single byte stream: pure-Kotlin port of libtorrent's
  * `stat_channel` (stat.hpp, stat.cpp).
@@ -18,7 +20,8 @@ package io.github.yuroyami.kitetorrent.stat
  * ### Ownership
  * It belongs to its [Stat].
  */
-class StatChannel {
+@ExperimentalKiteTorrentApi
+public class StatChannel {
 
     /** 64-bit running total of all bytes counted. (`m_total_counter`) */
     private var totalCounter: Long = 0L
@@ -30,7 +33,7 @@ class StatChannel {
     private var fiveSecAverage: Int = 0
 
     /** Counts [count] freshly transferred bytes into this channel. Must be >= 0. */
-    fun add(count: Int) {
+    public fun add(count: Int) {
         require(count >= 0) { "stat add count must be non-negative, was $count" }
         accumulate(count.toLong())
     }
@@ -40,7 +43,7 @@ class StatChannel {
      * `stat_channel::operator+=`. Note libtorrent adds the source's [counter] to
      * both this counter and this total (it does **not** add the source total).
      */
-    operator fun plusAssign(s: StatChannel) {
+    public operator fun plusAssign(s: StatChannel) {
         accumulate(s.counter)
     }
 
@@ -61,7 +64,7 @@ class StatChannel {
      * counter       = 0
      * ```
      */
-    fun secondTick(tickIntervalMs: Int) {
+    public fun secondTick(tickIntervalMs: Int) {
         require(tickIntervalMs > 0) { "tick interval must be positive, was $tickIntervalMs" }
         val sample = minOf(counter, Long.MAX_VALUE / 1000L) * 1000L / tickIntervalMs
         fiveSecAverage = (fiveSecAverage.toLong() * 4L / 5L + sample / 5L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -69,29 +72,29 @@ class StatChannel {
     }
 
     /** The smoothed transfer rate in bytes/second. (`rate()`) */
-    fun rate(): Int = fiveSecAverage
+    public fun rate(): Int = fiveSecAverage
 
     /** Alias for [rate]; libtorrent keeps `low_pass_rate()` as a synonym. */
-    fun lowPassRate(): Int = fiveSecAverage
+    public fun lowPassRate(): Int = fiveSecAverage
 
     /** All-time total bytes counted. (`total()`) */
-    fun total(): Long = totalCounter
+    public fun total(): Long = totalCounter
 
     /** Bytes counted during the current (not-yet-ticked) interval. (`counter()`) */
-    fun counter(): Int = counter.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    public fun counter(): Int = counter.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /**
      * Adjusts [total] by [c] without touching the per-tick counter or rate. Used to
      * seed a fresh connection's stats with bytes from earlier sessions, so [c] must
      * not be negative. (`offset()`)
      */
-    fun offset(c: Long) {
+    public fun offset(c: Long) {
         require(c >= 0) { "stat offset must be non-negative, was $c" }
         totalCounter = saturatingAdd(totalCounter, c)
     }
 
     /** Resets all three numbers to zero. (`clear()`) */
-    fun clear() {
+    public fun clear() {
         counter = 0
         fiveSecAverage = 0
         totalCounter = 0

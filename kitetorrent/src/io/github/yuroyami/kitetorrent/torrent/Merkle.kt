@@ -31,16 +31,16 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher256
  * to on-disk storage layout lives elsewhere; see [MerkleTree] for the in-memory
  * tree container.
  */
-object Merkle {
+public object Merkle {
 
     /** Size of a SHA-256 merkle node, in bytes. */
-    const val HASH_SIZE: Int = Sha256Hash.SIZE
+    public const val HASH_SIZE: Int = Sha256Hash.SIZE
 
     /**
      * The most leaves a tree can have. One more layer, and the index of a node would not fit in an
      * `Int`. With blocks of 16 KiB this is a file of 16 TiB.
      */
-    const val MAX_LEAFS: Int = 1 shl 30
+    public const val MAX_LEAFS: Int = 1 shl 30
 
     private fun requirePowerOfTwo(leafs: Int) =
         require(leafs in 1..MAX_LEAFS && leafs and (leafs - 1) == 0) { "the number of leaves must be a power of two up to $MAX_LEAFS, was $leafs" }
@@ -49,7 +49,7 @@ object Merkle {
      * Index of the first node in `layer`, counting the root as layer 0.
      * `(1 << layer) - 1`. From `merkle_layer_start`.
      */
-    fun layerStart(layer: Int): Int {
+    public fun layerStart(layer: Int): Int {
         require(layer >= 0) { "layer must be >= 0, was $layer" }
         require(layer < 31) { "layer $layer out of int range" }
         return (1 shl layer) - 1
@@ -59,7 +59,7 @@ object Merkle {
      * Flat node index given a `layer` and an `offset` from the start of that
      * layer. From `merkle_to_flat_index`.
      */
-    fun toFlatIndex(layer: Int, offset: Int): Int {
+    public fun toFlatIndex(layer: Int, offset: Int): Int {
         require(layer >= 0) { "layer must be >= 0, was $layer" }
         require(layer < 31) { "layer $layer out of int range" }
         require(offset in 0 until (1 shl layer)) { "layer $layer has no node $offset" }
@@ -70,7 +70,7 @@ object Merkle {
      * Parent node index of `treeNode`. Node 0 (the root) has no parent.
      * `(treeNode - 1) / 2`. From `merkle_get_parent`.
      */
-    fun getParent(treeNode: Int): Int {
+    public fun getParent(treeNode: Int): Int {
         require(treeNode > 0) { "node 0 has no parent" }
         return (treeNode - 1) / 2
     }
@@ -80,7 +80,7 @@ object Merkle {
      * sibling (so the sibling is to the left, `-1`); odd nodes sit to the left
      * (sibling to the right, `+1`). From `merkle_get_sibling`.
      */
-    fun getSibling(treeNode: Int): Int {
+    public fun getSibling(treeNode: Int): Int {
         require(treeNode > 0) { "node 0 has no sibling" }
         return treeNode + (if (treeNode and 1 != 0) 1 else -1)
     }
@@ -89,14 +89,14 @@ object Merkle {
      * Index of `treeNode`'s first (left) child, `2*treeNode + 1`.
      * From `merkle_get_first_child`.
      */
-    fun getFirstChild(treeNode: Int): Int = getFirstChild(treeNode, 1)
+    public fun getFirstChild(treeNode: Int): Int = getFirstChild(treeNode, 1)
 
     /**
      * Index of the first descendant of `treeNode` exactly `depth` layers below
      * it, `((treeNode + 1) << depth) - 1`. From the two-argument
      * `merkle_get_first_child`.
      */
-    fun getFirstChild(treeNode: Int, depth: Int): Int {
+    public fun getFirstChild(treeNode: Int, depth: Int): Int {
         require(treeNode >= 0 && depth in 0..30) { "node $treeNode has no descendants $depth layers below it" }
         val child = ((treeNode + 1L) shl depth) - 1
         require(child <= Int.MAX_VALUE) { "node $treeNode has no descendants $depth layers below it" }
@@ -107,7 +107,7 @@ object Merkle {
      * Number of nodes in a tree with `leafs` leaves (which must be a power of
      * two): `2*leafs - 1`. From `merkle_num_nodes`.
      */
-    fun numNodes(leafs: Int): Int {
+    public fun numNodes(leafs: Int): Int {
         requirePowerOfTwo(leafs)
         // (leafs << 1) - 1, expressed so it never needs the extra top bit.
         return ((leafs - 1) shl 1) + 1
@@ -117,7 +117,7 @@ object Merkle {
      * Index of the first leaf in a tree with `numLeafs` leaves (a power of two):
      * `numLeafs - 1`. From `merkle_first_leaf`.
      */
-    fun firstLeaf(numLeafs: Int): Int {
+    public fun firstLeaf(numLeafs: Int): Int {
         requirePowerOfTwo(numLeafs)
         return numLeafs - 1
     }
@@ -126,7 +126,7 @@ object Merkle {
      * Given a number of `blocks`, the number of leaves the tree needs, rounded
      * up to the next power of two. There can be at most [MAX_LEAFS]. From `merkle_num_leafs`.
      */
-    fun numLeafs(blocks: Int): Int {
+    public fun numLeafs(blocks: Int): Int {
         require(blocks in 1..MAX_LEAFS) { "blocks must be from 1 to $MAX_LEAFS, was $blocks" }
         return 1 shl (32 - (blocks - 1).countLeadingZeroBits())
     }
@@ -136,7 +136,7 @@ object Merkle {
      * counting the root: a single root hash is 0 layers, 2 leaves is 1, etc.
      * From `merkle_num_layers`.
      */
-    fun numLayers(leaves: Int): Int {
+    public fun numLayers(leaves: Int): Int {
         requirePowerOfTwo(leaves)
         return leaves.countTrailingZeroBits()
     }
@@ -145,7 +145,7 @@ object Merkle {
      * Layer that flat node `idx` falls into, with the root as layer 0.
      * From `merkle_get_layer`.
      */
-    fun getLayer(idx: Int): Int {
+    public fun getLayer(idx: Int): Int {
         require(idx >= 0) { "idx must be >= 0, was $idx" }
         return 63 - (idx + 1L).countLeadingZeroBits()
     }
@@ -154,7 +154,7 @@ object Merkle {
      * Offset of flat node `idx` within its own layer.
      * From `merkle_get_layer_offset`.
      */
-    fun getLayerOffset(idx: Int): Int = idx - ((1 shl getLayer(idx)) - 1)
+    public fun getLayerOffset(idx: Int): Int = idx - ((1 shl getLayer(idx)) - 1)
 
     /**
      * The pad hash for a tree level that holds `pieces` real nodes, given the
@@ -162,7 +162,7 @@ object Merkle {
      * leaf pad) and folds it up (`pad = SHA-256(pad || pad)`) once per level
      * until the level width reaches `blocks`. From `merkle_pad`.
      */
-    fun pad(blocks: Int, pieces: Int): Sha256Hash {
+    public fun pad(blocks: Int, pieces: Int): Sha256Hash {
         require(pieces in 1..blocks && blocks <= MAX_LEAFS) { "a layer cannot have $pieces of $blocks nodes" }
         var ret = Sha256Hash.ZERO
         var p = pieces
@@ -176,13 +176,13 @@ object Merkle {
     /**
      * Computes `SHA-256(left || right)`, one interior merkle node.
      */
-    fun hashPair(left: Sha256Hash, right: Sha256Hash): Sha256Hash =
+    public fun hashPair(left: Sha256Hash, right: Sha256Hash): Sha256Hash =
         Hasher256().update(left.bytes).update(right.bytes).final()
 
     /**
      * True if `parent == SHA-256(left || right)`. From `merkle_validate_node`.
      */
-    fun validateNode(left: Sha256Hash, right: Sha256Hash, parent: Sha256Hash): Boolean =
+    public fun validateNode(left: Sha256Hash, right: Sha256Hash, parent: Sha256Hash): Boolean =
         hashPair(left, right) == parent
 
     /**
@@ -196,7 +196,7 @@ object Merkle {
      *   i.e. an all-zero 32-byte node). For the piece layer libtorrent uses
      *   [pad] to derive this; at the block layer it is the all-zero hash.
      */
-    fun merkleRoot(leaves: List<Sha256Hash>, padHash: Sha256Hash = Sha256Hash.ZERO): Sha256Hash {
+    public fun merkleRoot(leaves: List<Sha256Hash>, padHash: Sha256Hash = Sha256Hash.ZERO): Sha256Hash {
         require(leaves.isNotEmpty()) { "need at least one leaf to compute a root" }
         val numLeafs = numLeafs(leaves.size)
         return rootScratch(leaves, numLeafs, padHash)
@@ -216,7 +216,7 @@ object Merkle {
      * @param numLeafs the padded leaf count (a power of two, `>= leaves.size`).
      * @param pad the pad hash for the bottom level.
      */
-    fun rootScratch(leaves: List<Sha256Hash>, numLeafs: Int, pad: Sha256Hash): Sha256Hash {
+    public fun rootScratch(leaves: List<Sha256Hash>, numLeafs: Int, pad: Sha256Hash): Sha256Hash {
         requirePowerOfTwo(numLeafs)
         require(leaves.size in 1..numLeafs) { "$numLeafs leaves are needed, or fewer that are padded, but there are ${leaves.size}" }
 
@@ -263,7 +263,7 @@ object Merkle {
      * @param blockLeaves the file's per-16-KiB-block SHA-256 hashes, in order.
      *   Must be non-empty.
      */
-    fun fileRoot(blockLeaves: List<Sha256Hash>): Sha256Hash =
+    public fun fileRoot(blockLeaves: List<Sha256Hash>): Sha256Hash =
         merkleRoot(blockLeaves, Sha256Hash.ZERO)
 
     /**
@@ -271,7 +271,7 @@ object Merkle {
      * `proofLayers` uncle hashes fold up to, plus the [subtreeRoot] (the root of
      * just the base-hash subtree, i.e. the node the uncle hashes prove).
      */
-    data class ProofRoot(val subtreeRoot: Sha256Hash, val root: Sha256Hash)
+    public data class ProofRoot(val subtreeRoot: Sha256Hash, val root: Sha256Hash)
 
     /**
      * Folds a run of base-layer hashes into their subtree root, then walks the
@@ -298,7 +298,7 @@ object Merkle {
      *   *is* the whole tree.
      * @param padHash the pad hash for the base layer (default `SHA-256(0)`).
      */
-    fun computeProofRoot(
+    public fun computeProofRoot(
         baseHashes: List<Sha256Hash>,
         startIndex: Int,
         proofLayers: List<Sha256Hash>,
@@ -348,7 +348,7 @@ object Merkle {
      *   spans the whole tree.
      * @param padHash pad hash for the base layer (default the all-zero block pad).
      */
-    fun verifyProof(
+    public fun verifyProof(
         piecesRoot: Sha256Hash,
         baseHashes: List<Sha256Hash>,
         startIndex: Int,

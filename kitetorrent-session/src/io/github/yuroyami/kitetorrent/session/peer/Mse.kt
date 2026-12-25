@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Raised when the MSE/PE handshake fails (bad VC, unknown torrent, sync not found, …). */
-class MseException(message: String) : KiteTorrentException(message)
+internal class MseException(message: String) : KiteTorrentException(message)
 
 /**
  * A [ByteStream] that transparently RC4-encrypts writes and decrypts reads for an
@@ -26,7 +26,7 @@ class MseException(message: String) : KiteTorrentException(message)
  * ### Ownership
  * One reader and one writer at a time, which need not be the same.
  */
-class MseByteStream(private val raw: ByteStream, private val enc: MseEncryption) : ByteStream {
+internal class MseByteStream(private val raw: ByteStream, private val enc: MseEncryption) : ByteStream {
     private val writeLock = Mutex()
     private val readLock = Mutex()
 
@@ -47,7 +47,7 @@ class MseByteStream(private val raw: ByteStream, private val enc: MseEncryption)
  * ### Ownership
  * One reader and one writer at a time, which need not be the same.
  */
-class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream) : ByteStream {
+internal class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream) : ByteStream {
     private val pre = prefix
     private var pos = 0
 
@@ -85,7 +85,7 @@ class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream) : ByteS
  * interoperable. Other clients do put their handshake in IA, so when accepting we hand
  * those bytes on as the first ones of the returned stream.
  */
-object Mse {
+internal object Mse {
 
     /** Max padding (PadA/PadB/PadC/PadD) length, per the spec. */
     const val MAX_PAD = 512

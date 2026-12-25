@@ -10,5 +10,5 @@ package io.github.yuroyami.kitetorrent.session.net
  * not rely on interface enumeration (it is used by libtorrent mainly for desktop/server
  * multi-homing and UPnP LAN-address discovery).
  */
-actual fun enumerateLocalInterfaces(): List<LocalInterface> =
+internal actual fun enumerateLocalInterfaces(): List<LocalInterface> =
     listOf(LocalInterface(name = "lo0", address = "127.0.0.1", isLoopback = true, isIpv4 = true))

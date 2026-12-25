@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import kotlin.random.Random
 
 /**
@@ -19,42 +20,43 @@ import kotlin.random.Random
  *  - [erased] collects every [TorrentPeer] removed during the call, so the caller
  *    can drop any dangling references (in libtorrent, e.g. the piece picker).
  */
-class PeerListContext {
+@InternalKiteTorrentApi
+public class PeerListContext {
     /** True if the torrent has finished downloading (affects seed handling). */
-    var isFinished: Boolean = false
+    public var isFinished: Boolean = false
 
     /** Whether multiple connections to the same IP (different ports) are allowed. */
-    var allowMultipleConnectionsPerIp: Boolean = false
+    public var allowMultipleConnectionsPerIp: Boolean = false
 
     /** Output: set by [PeerList.addPeer]. True iff the peer was newly added. */
-    var firstTimeSeen: Boolean = false
+    public var firstTimeSeen: Boolean = false
 
     /** Maximum number of peers to keep in the list before weeding. 0 = unlimited. */
-    var maxPeerlistSize: Int = 1000
+    public var maxPeerlistSize: Int = 1000
 
     /** Minimum seconds between reconnect attempts to the same peer. */
-    var minReconnectTime: Int = 60
+    public var minReconnectTime: Int = 60
 
     /** Diagnostic counter: how many peer-list slots were scanned this call. */
-    var loopCounter: Int = 0
+    public var loopCounter: Int = 0
 
     /** Our external IP, for BEP 40 peer ranking. */
-    var ip: ExternalIp = ExternalIp.UNKNOWN
+    public var ip: ExternalIp = ExternalIp.UNKNOWN
 
     /** The port to pair with our external IP when ranking (our listen port). */
-    var port: Int = 0
+    public var port: Int = 0
 
     /** Failcount at or above which a peer is no longer a connect candidate. */
-    var maxFailcount: Int = 3
+    public var maxFailcount: Int = 3
 
     /**
      * Output: every [TorrentPeer] removed from the list during the call. The
      * caller should clear references to these and then [clearErased].
      */
-    val erased: MutableList<TorrentPeer> = ArrayList()
+    public val erased: MutableList<TorrentPeer> = ArrayList()
 
     /** Clear the [erased] output list before reusing this state. */
-    fun clearErased() {
+    public fun clearErased() {
         erased.clear()
     }
 }
@@ -94,7 +96,7 @@ class PeerListContext {
  * libtorrent's `peer_list` is `single_threaded`; so is this. It is not safe for
  * concurrent use and assumes a single owning torrent task.
  */
-class PeerList {
+public class PeerList {
 
     /**
      * The peers, kept sorted by [PeerAddress] ascending (IPv4 before IPv6, then
@@ -127,29 +129,29 @@ class PeerList {
     private val random: Random
 
     /** @param random RNG used for weeding; inject a seeded one for deterministic tests. */
-    constructor(random: Random = Random.Default) {
+    public constructor(random: Random = Random.Default) {
         this.random = random
     }
 
     // ---- simple observers ---------------------------------------------------
 
     /** Number of peers in the list (`peer_list::num_peers`). */
-    fun numPeers(): Int = peers.size
+    public fun numPeers(): Int = peers.size
 
     /** Number of known seeds (`peer_list::num_seeds`). */
-    fun numSeeds(): Int = seedCount
+    public fun numSeeds(): Int = seedCount
 
     /** Number of current connect candidates (`peer_list::num_connect_candidates`). */
-    fun numConnectCandidates(): Int = connectCandidateCount
+    public fun numConnectCandidates(): Int = connectCandidateCount
 
     /** A copy of the peers, in stored (address-sorted) order. */
-    fun peers(): List<TorrentPeer> = peers.toList()
+    public fun peers(): List<TorrentPeer> = peers.toList()
 
     /** True if [p] is in this list (`peer_list::has_peer`). */
-    fun hasPeer(p: TorrentPeer): Boolean = peers.contains(p)
+    public fun hasPeer(p: TorrentPeer): Boolean = peers.contains(p)
 
     /** Drop all peers and reset all counters (`peer_list::clear`). */
-    fun clear() {
+    public fun clear() {
         for (p in peers) p.listed = false
         peers.clear()
         candidateCache.clear()
@@ -166,7 +168,7 @@ class PeerList {
      * already connected, banned, a web seed, not connectable, a seed while we are
      * finished, has failed too many times, or is no longer in the list. Everything else is a candidate.
      */
-    fun isConnectCandidate(p: TorrentPeer): Boolean {
+    public fun isConnectCandidate(p: TorrentPeer): Boolean {
         if (!p.listed ||
             p.connected ||
             p.banned ||
@@ -209,7 +211,7 @@ class PeerList {
      * @param pexFlags optional [PexFlags] hints (seed/utp/holepunch/…).
      * @param state torrent context; [PeerListContext.firstTimeSeen] is written.
      */
-    fun addPeer(
+    public fun addPeer(
         host: String,
         port: Int,
         source: Int,
@@ -343,7 +345,7 @@ class PeerList {
      * true otherwise. Marks the peer connectable and folds in [src]. A [port] nobody
      * can listen on is ignored.
      */
-    fun updatePeerPort(p: TorrentPeer, port: Int, src: Int, state: PeerListContext): Boolean {
+    public fun updatePeerPort(p: TorrentPeer, port: Int, src: Int, state: PeerListContext): Boolean {
         if (p.port == port || port !in USABLE_PORTS) return true
 
         if (state.allowMultipleConnectionsPerIp) {
@@ -377,7 +379,7 @@ class PeerList {
      * the connect-candidate count and can never become a candidate again. Returns
      * true (upstream always reports the ban as applied).
      */
-    fun banPeer(p: TorrentPeer): Boolean {
+    public fun banPeer(p: TorrentPeer): Boolean {
         changing(p) { p.banned = true }
         return true
     }
@@ -389,7 +391,7 @@ class PeerList {
      * hint (we will soon learn the truth) and removes the peer from the candidate
      * count; clearing it may make the peer a candidate again.
      */
-    fun setConnected(p: TorrentPeer, connected: Boolean) {
+    public fun setConnected(p: TorrentPeer, connected: Boolean) {
         if (p.connected == connected) return
         changing(p) {
             p.connected = connected
@@ -409,7 +411,7 @@ class PeerList {
      * @param fastReconnect if true, [lastConnected] is left untouched (mirrors
      *   `!c.fast_reconnect()`).
      */
-    fun onConnectionClosed(
+    public fun onConnectionClosed(
         p: TorrentPeer,
         sessionTime: Int,
         failed: Boolean,
@@ -434,7 +436,7 @@ class PeerList {
      * `peer_list::inc_failcount`. Updates the candidate count if this pushes the
      * peer past [maxFailcount].
      */
-    fun incFailcount(p: TorrentPeer) {
+    public fun incFailcount(p: TorrentPeer) {
         if (p.failcount == 31) return
         changing(p) { p.failcount++ }
     }
@@ -443,7 +445,7 @@ class PeerList {
      * Set [p]'s failcount to [f] (0 to 31), the port of `peer_list::set_failcount`. It adjusts
      * the candidate count in whichever direction the change implies.
      */
-    fun setFailcount(p: TorrentPeer, f: Int) {
+    public fun setFailcount(p: TorrentPeer, f: Int) {
         require(f in 0..31) { "failcount must be in 0..31, was $f" }
         changing(p) { p.failcount = f }
     }
@@ -453,7 +455,7 @@ class PeerList {
      * connect-candidate count (a seed is not a candidate when we're finished) and
      * the [numSeeds] tally.
      */
-    fun setSeed(p: TorrentPeer, s: Boolean) {
+    public fun setSeed(p: TorrentPeer, s: Boolean) {
         if (p.seed == s) return
         changing(p) { p.seed = s }
 
@@ -462,7 +464,7 @@ class PeerList {
     }
 
     /** Clear every cached peer rank, the port of `peer_list::clear_peer_prio`. */
-    fun clearPeerPrio() {
+    public fun clearPeerPrio() {
         for (p in peers) p.peerRank = 0
     }
 
@@ -473,7 +475,7 @@ class PeerList {
      * of `peer_list::erase_peer(torrent_peer*)`. The removed peer is appended to
      * [PeerListContext.erased]. No-op if [p] is not present.
      */
-    fun erasePeer(p: TorrentPeer, state: PeerListContext) {
+    public fun erasePeer(p: TorrentPeer, state: PeerListContext) {
         val index = peers.indexOf(p)
         if (index < 0) return
         erasePeerAt(index, state)
@@ -570,7 +572,7 @@ class PeerList {
      * state flips or the failcount threshold changes, since both alter which
      * peers count.
      */
-    fun recalculateConnectCandidates(state: PeerListContext) {
+    public fun recalculateConnectCandidates(state: PeerListContext) {
         connectCandidateCount = 0
         finished = state.isFinished
         maxFailcount = state.maxFailcount
@@ -578,7 +580,7 @@ class PeerList {
     }
 
     /** Re-evaluate the candidate count if [PeerListContext.maxFailcount] changed. */
-    fun setMaxFailcount(state: PeerListContext) {
+    public fun setMaxFailcount(state: PeerListContext) {
         if (state.maxFailcount == maxFailcount) return
         recalculateConnectCandidates(state)
     }
@@ -699,7 +701,7 @@ class PeerList {
      *
      * @param sessionTime current session time (seconds) for reconnect back-off.
      */
-    fun connectOnePeer(sessionTime: Int, state: PeerListContext): TorrentPeer? {
+    public fun connectOnePeer(sessionTime: Int, state: PeerListContext): TorrentPeer? {
         if (finished != state.isFinished) recalculateConnectCandidates(state)
 
         // drop cache entries that are no longer candidates
@@ -731,7 +733,7 @@ class PeerList {
      *  5. higher [sourceRank] wins (tracker > LSD > DHT > PEX);
      *  6. higher BEP 40 [TorrentPeer.rank] wins (compared unsigned).
      */
-    fun comparePeer(
+    public fun comparePeer(
         lhs: TorrentPeer,
         rhs: TorrentPeer,
         external: ExternalIp,
@@ -769,7 +771,7 @@ class PeerList {
      *  3. a non-[connectable] peer is dropped first;
      *  4. lower [trustPoints] is dropped first.
      */
-    fun comparePeerErase(lhs: TorrentPeer, rhs: TorrentPeer): Boolean {
+    public fun comparePeerErase(lhs: TorrentPeer, rhs: TorrentPeer): Boolean {
         if (lhs.failcount != rhs.failcount) return lhs.failcount > rhs.failcount
 
         val lhsResume = lhs.source == PeerSource.RESUME_DATA

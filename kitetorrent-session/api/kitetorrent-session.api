@@ -1,0 +1,695 @@
+public final class io/github/yuroyami/kitetorrent/session/dht/DhtStats {
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()J
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getAnswered ()J
+	public final fun getBadDatagrams ()J
+	public final fun getNodes ()I
+	public final fun getPendingQueries ()I
+	public final fun getUnanswered ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/BlockRequest {
+	public fun <init> (III)V // piece, offset, length
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun copy (III)Lio/github/yuroyami/kitetorrent/session/disk/BlockRequest; // piece?, offset?, length?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/disk/BlockRequest;IIIILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/disk/BlockRequest;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getLength ()I
+	public final fun getOffset ()I
+	public final fun getPiece ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kitetorrent/session/disk/DiskIo {
+	public abstract fun checkExistingFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun fingerprints (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun flush (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun hashPiece (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece
+	public fun move (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // newSavePath
+	public fun openFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun read (IIILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, length
+	public fun rename (ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex, newName
+	public fun renamedFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun restoreNames (Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // names
+	public fun setFilePriorities ([ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // priorities
+	public abstract fun write (II[BLkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, data
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/DiskIo$DefaultImpls {
+	public static fun fingerprints (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun move (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun openFiles (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun rename (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun renamedFiles (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun restoreNames (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun setFilePriorities (Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;[ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/FileDiskIo : io/github/yuroyami/kitetorrent/session/disk/DiskIo {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/disk/FileDiskIo$Companion;
+	public fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;I)V // storage, basePath, dispatcher?, storageMode?, maxOpenFiles?
+	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;Ljava/lang/String;Lkotlinx/coroutines/CoroutineDispatcher;Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun checkExistingFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun fingerprints (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun flush (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun hashPiece (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece
+	public fun move (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // newSavePath
+	public fun openFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun read (IIILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, length
+	public fun rename (ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex, newName
+	public fun renamedFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun restoreNames (Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // names
+	public fun setFilePriorities ([ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // priorities
+	public fun write (II[BLkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, data
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/FileDiskIo$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/InMemoryDiskIo : io/github/yuroyami/kitetorrent/session/disk/DiskIo {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/disk/InMemoryDiskIo$Companion;
+	public fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;)V // storage
+	public fun checkExistingFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun fileName (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex
+	public fun fingerprints (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun flush (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getSavePath ()Ljava/lang/String;
+	public fun hashPiece (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece
+	public fun move (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // newSavePath
+	public fun openFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun read (IIILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, length
+	public fun rename (ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex, newName
+	public fun renamedFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun restoreNames (Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun setFilePriorities ([ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun snapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun write (II[BLkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, data
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/InMemoryDiskIo$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/MissingDataException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V // message
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/PieceHashes {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;)V // v1, v2Leaves
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/Sha1Hash;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;)Lio/github/yuroyami/kitetorrent/session/disk/PieceHashes; // v1?, v2Leaves?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/disk/PieceHashes;Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/disk/PieceHashes;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getV1 ()Lio/github/yuroyami/kitetorrent/Sha1Hash;
+	public final fun getV2Leaves ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/StorageCollisionException : java/io/IOException {
+	public fun <init> (Ljava/lang/String;)V // path
+	public final fun getPath ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/disk/StorageMode : java/lang/Enum {
+	public static final field ALLOCATE Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;
+	public static final field SPARSE Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/disk/StorageMode;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/Area : java/lang/Enum {
+	public static final field ACCEPT Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field DHT Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field INBOUND Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field INTERNAL Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field LISTEN Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field METADATA Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field PEER Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field PEER_CONNECT Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field PEER_HANDSHAKE Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field PORT_MAPPING Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field PROXY Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field SCRAPE Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field SETTINGS Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field STORAGE Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field TRACKER Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static final field WEB_SEED Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/Area;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/DiscoveredPeers {
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getFailures ()Ljava/util/List;
+	public final fun getPeers ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EngineException : io/github/yuroyami/kitetorrent/KiteTorrentException {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Companion;
+	public fun <init> (Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;Ljava/util/List;)V // reason, failures?
+	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFailures ()Ljava/util/List;
+	public final fun getReason ()Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EngineException$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EngineException$Reason : java/lang/Enum {
+	public static final field NO_METADATA Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+	public static final field NO_PEERS Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+	public static final field NO_TRACKER Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/EngineException$Reason;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EnginePhase : java/lang/Enum {
+	public static final field CLOSED Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public static final field NEW Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public static final field RUNNING Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EngineSettings {
+	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/session/engine/EngineSettings;
+	public final fun ignoredIn (Lio/github/yuroyami/kitetorrent/settings/SettingsPack;)Ljava/util/List; // pack
+	public final fun supportOf (I)Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport; // name
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/EngineStatus {
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public final fun component10 ()I
+	public final fun component11 ()I
+	public final fun component12 ()I
+	public final fun component13 ()I
+	public final fun component14 ()I
+	public final fun component15 ()I
+	public final fun component16 ()I
+	public final fun component17 ()Lio/github/yuroyami/kitetorrent/session/net/UtpStats;
+	public final fun component18 ()Lio/github/yuroyami/kitetorrent/session/dht/DhtStats;
+	public final fun component19 ()I
+	public final fun component2 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component20 ()I
+	public final fun component21 ()I
+	public final fun component22 ()J
+	public final fun component23 ()Ljava/util/Map;
+	public final fun component3 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component4 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component5 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component6 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component7 ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun component8 ()Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public final fun component9 ()Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getAlertsDropped ()J
+	public final fun getAlertsWaiting ()I
+	public final fun getBlocksRequested ()I
+	public final fun getConnections ()I
+	public final fun getDht ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getDhtStats ()Lio/github/yuroyami/kitetorrent/session/dht/DhtStats;
+	public final fun getDialing ()I
+	public final fun getDownloadsWaiting ()I
+	public final fun getFailures ()Ljava/util/Map;
+	public final fun getHttps ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getInboundHandshakes ()I
+	public final fun getNatPmp ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getOpenFiles ()I
+	public final fun getOpenSockets ()I
+	public final fun getPeerRoute ()Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public final fun getPhase ()Lio/github/yuroyami/kitetorrent/session/engine/EnginePhase;
+	public final fun getTcp ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getTorrents ()I
+	public final fun getTrackerRoute ()Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public final fun getUdp ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getUploadsWaiting ()I
+	public final fun getUpnp ()Lio/github/yuroyami/kitetorrent/session/engine/PartStatus;
+	public final fun getUtp ()Lio/github/yuroyami/kitetorrent/session/net/UtpStats;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/Failure {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/session/engine/Area;Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;Ljava/lang/String;Ljava/lang/String;)V // area, kind, endpoint, message
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public final fun component2 ()Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/session/engine/Area;Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/Failure; // area?, kind?, endpoint?, message?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/Failure;Lio/github/yuroyami/kitetorrent/session/engine/Area;Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/Failure;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getArea ()Lio/github/yuroyami/kitetorrent/session/engine/Area;
+	public final fun getEndpoint ()Ljava/lang/String;
+	public final fun getKind ()Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public final fun getMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/FailureKind : java/lang/Enum {
+	public static final field BLOCKED Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field INVALID Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field NAME_LOOKUP Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field NETWORK Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field OTHER Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field PROTOCOL Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field PROXY Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field REFUSED Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field STORAGE Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field TIMEOUT Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field TLS Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static final field UNSUPPORTED Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/FailureKind;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/FailureRecord {
+	public final fun component1 ()J
+	public final fun component2 ()Lio/github/yuroyami/kitetorrent/session/engine/Failure;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getCount ()J
+	public final fun getLast ()Lio/github/yuroyami/kitetorrent/session/engine/Failure;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/HttpsClient {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient$Companion;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/HttpsClient$Companion {
+	public final fun borrowed (Lio/ktor/client/HttpClient;Z)Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient; // client, goesThroughProxy?
+	public static synthetic fun borrowed$default (Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient$Companion;Lio/ktor/client/HttpClient;ZILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient;
+	public final fun default ()Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient;
+	public final fun owned (Lio/ktor/client/HttpClient;Z)Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient; // client, goesThroughProxy?
+	public static synthetic fun owned$default (Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient$Companion;Lio/ktor/client/HttpClient;ZILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/HttpsClient;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/IfPresent : java/lang/Enum {
+	public static final field FAIL Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+	public static final field RETURN_EXISTING Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine$Companion;
+	public fun <init> (Lkotlinx/coroutines/CoroutineScope;Lio/github/yuroyami/kitetorrent/PeerId;ILio/github/yuroyami/kitetorrent/session/engine/HttpsClient;ZZLkotlin/time/TimeSource;Lio/github/yuroyami/kitetorrent/settings/SettingsPack;Ljava/lang/String;)V // scope, peerId?, listenPort?, https?, enableDht?, enableUtp?, timeSource?, settings?, gateway?
+	public synthetic fun <init> (Lkotlinx/coroutines/CoroutineScope;Lio/github/yuroyami/kitetorrent/PeerId;ILio/github/yuroyami/kitetorrent/session/engine/HttpsClient;ZZLkotlin/time/TimeSource;Lio/github/yuroyami/kitetorrent/settings/SettingsPack;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun addMagnet (Lio/github/yuroyami/kitetorrent/torrent/MagnetLink;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // magnet, peers, configure?, diskFactory
+	public final fun addMagnet (Lio/github/yuroyami/kitetorrent/torrent/MagnetLink;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // magnet, configure?, diskFactory
+	public static synthetic fun addMagnet$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/torrent/MagnetLink;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun addMagnet$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/torrent/MagnetLink;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun addTorrent (Lio/github/yuroyami/kitetorrent/session/engine/TorrentAddSpec;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // spec
+	public final fun addTorrent (Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // torrent, disk, resume?, resumeCheck?
+	public static synthetic fun addTorrent$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lio/github/yuroyami/kitetorrent/session/disk/DiskIo;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun applySettings (Lio/github/yuroyami/kitetorrent/settings/SettingsPack;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // pack
+	public final fun bootstrapDht (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // routers
+	public final fun cancel ()V
+	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun discoverPeers (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // infoHash, trackers?
+	public static synthetic fun discoverPeers$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun getActiveLimit ()I
+	public final fun getAlertFlow ()Lkotlinx/coroutines/flow/Flow;
+	public final fun getBoundListenPort ()I
+	public final fun getDroppedAlerts ()J
+	public final fun getExternalIp ()Ljava/lang/String;
+	public final fun getFailures ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getIgnoredSettings ()Ljava/util/List;
+	public final fun getIpFilter ()Lio/github/yuroyami/kitetorrent/peer/IpFilter;
+	public final fun getListenPort ()I
+	public final fun getPeerId ()Lio/github/yuroyami/kitetorrent/PeerId;
+	public final fun getProxyError ()Ljava/lang/String;
+	public final fun getSettings ()Lio/github/yuroyami/kitetorrent/settings/SettingsPack;
+	public final fun numConnections (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun numUtpStreams (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pauseSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun popAlerts ()Ljava/util/List;
+	public final fun removeTorrent (Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // id, options?
+	public final fun removeTorrent (Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // session, options?
+	public static synthetic fun removeTorrent$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun removeTorrent$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun restoreDhtState ([BLkotlin/coroutines/Continuation;)Ljava/lang/Object; // data
+	public final fun resumeSession (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveDhtState (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun scrape (Lio/github/yuroyami/kitetorrent/Sha1Hash;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // infoHash, trackers
+	public final fun setActiveLimit (I)V
+	public final fun setConnectionsLimit (I)V // limit
+	public final fun setDownloadRateLimit (I)V // bytesPerSecond
+	public final fun setHttpProxy (Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // host, port?, username?, password?
+	public static synthetic fun setHttpProxy$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun setIpFilter (Lio/github/yuroyami/kitetorrent/peer/IpFilter;)V
+	public final fun setSocks4Proxy (Ljava/lang/String;ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // host, port?, username?
+	public static synthetic fun setSocks4Proxy$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Ljava/lang/String;ILjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun setSocks5Proxy (Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // host, port?, username?, password?
+	public static synthetic fun setSocks5Proxy$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun setUploadRateLimit (I)V // bytesPerSecond
+	public final fun start (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun status (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun statusUpdates-LRDsOJo (J)Lkotlinx/coroutines/flow/Flow; // interval?
+	public static synthetic fun statusUpdates-LRDsOJo$default (Lio/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine;JILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun torrentFor (Lio/github/yuroyami/kitetorrent/Sha1Hash;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession; // infoHashV1
+	public final fun torrentFor (Lio/github/yuroyami/kitetorrent/Sha256Hash;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession; // infoHashV2
+	public final fun torrentFor (Lio/github/yuroyami/kitetorrent/TorrentId;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession; // id
+	public final fun torrents ()Ljava/util/List;
+	public final fun utpStats (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/KiteTorrentEngine$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/PartState : java/lang/Enum {
+	public static final field FAILED Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public static final field OFF Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public static final field WAITING Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public static final field WORKING Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/PartStatus {
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public final fun component2 ()Lio/github/yuroyami/kitetorrent/session/engine/Failure;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getFailure ()Lio/github/yuroyami/kitetorrent/session/engine/Failure;
+	public final fun getState ()Lio/github/yuroyami/kitetorrent/session/engine/PartState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions {
+	public fun <init> ()V
+	public fun <init> (ZZ)V // tellTrackers?, saveResumeData?
+	public synthetic fun <init> (ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun copy (ZZ)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions; // tellTrackers?, saveResumeData?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;ZZILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentOptions;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getSaveResumeData ()Z
+	public final fun getTellTrackers ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult {
+	public abstract fun getId ()Lio/github/yuroyami/kitetorrent/TorrentId;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$NotFound : io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/TorrentId;)V // id
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/TorrentId;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/TorrentId;)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$NotFound; // id?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$NotFound;Lio/github/yuroyami/kitetorrent/TorrentId;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$NotFound;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public fun getId ()Lio/github/yuroyami/kitetorrent/TorrentId;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$Removed : io/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Ljava/util/List;)V // id, resumeData, failures
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/TorrentId;
+	public final fun component2 ()Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Ljava/util/List;)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$Removed; // id?, resumeData?, failures?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$Removed;Lio/github/yuroyami/kitetorrent/TorrentId;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/RemoveTorrentResult$Removed;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getFailures ()Ljava/util/List;
+	public fun getId ()Lio/github/yuroyami/kitetorrent/TorrentId;
+	public final fun getResumeData ()Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/ResumeCheck : java/lang/Enum {
+	public static final field CHANGED_FILES Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+	public static final field EVERYTHING Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/Route : java/lang/Enum {
+	public static final field BLOCKED Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public static final field DIRECT Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public static final field PROXY Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/Route;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/Route;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/SettingSupport : java/lang/Enum {
+	public static final field AT_START Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+	public static final field LIVE Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+	public static final field NEW_TORRENTS Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+	public static final field NONE Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/SettingSupport;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentAddSpec {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;Ljava/lang/Boolean;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;)V // torrent, storage, resume?, resumeCheck?, options?, isPaused?, trackers?, webSeeds?, dhtNodes?, peers?, filePriorities?, renamedFiles?, ifPresent?
+	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;Ljava/lang/Boolean;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;
+	public final fun component10 ()Ljava/util/List;
+	public final fun component11 ()Ljava/util/List;
+	public final fun component12 ()Ljava/util/Map;
+	public final fun component13 ()Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+	public final fun component2 ()Lkotlin/jvm/functions/Function1;
+	public final fun component3 ()Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;
+	public final fun component4 ()Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+	public final fun component5 ()Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;
+	public final fun component6 ()Ljava/lang/Boolean;
+	public final fun component7 ()Ljava/util/List;
+	public final fun component8 ()Ljava/util/List;
+	public final fun component9 ()Ljava/util/List;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;Ljava/lang/Boolean;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentAddSpec; // torrent?, storage?, resume?, resumeCheck?, options?, isPaused?, trackers?, webSeeds?, dhtNodes?, peers?, filePriorities?, renamedFiles?, ifPresent?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentAddSpec;Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;Lkotlin/jvm/functions/Function1;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;Ljava/lang/Boolean;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentAddSpec;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getDhtNodes ()Ljava/util/List;
+	public final fun getFilePriorities ()Ljava/util/List;
+	public final fun getIfPresent ()Lio/github/yuroyami/kitetorrent/session/engine/IfPresent;
+	public final fun getOptions ()Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;
+	public final fun getPeers ()Ljava/util/List;
+	public final fun getRenamedFiles ()Ljava/util/Map;
+	public final fun getResume ()Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;
+	public final fun getResumeCheck ()Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;
+	public final fun getStorage ()Lkotlin/jvm/functions/Function1;
+	public final fun getTorrent ()Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;
+	public final fun getTrackers ()Ljava/util/List;
+	public final fun getWebSeeds ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isPaused ()Ljava/lang/Boolean;
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent$AlertPosted : io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/alert/Alert;)V // alert
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/alert/Alert;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/alert/Alert;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$AlertPosted; // alert?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$AlertPosted;Lio/github/yuroyami/kitetorrent/alert/Alert;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$AlertPosted;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getAlert ()Lio/github/yuroyami/kitetorrent/alert/Alert;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent$Missed : io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+	public fun <init> (J)V // count
+	public final fun component1 ()J
+	public final fun copy (J)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$Missed; // count?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$Missed;JILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$Missed;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getCount ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent$PieceVerified : io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+	public fun <init> (I)V // piece
+	public final fun component1 ()I
+	public final fun copy (I)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$PieceVerified; // piece?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$PieceVerified;IILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$PieceVerified;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getPiece ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent$ResumeDataChanged : io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+	public static final field INSTANCE Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$ResumeDataChanged;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentEvent$StateChanged : io/github/yuroyami/kitetorrent/session/engine/TorrentEvent {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;)V // state
+	public final fun component1 ()Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public final fun copy (Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$StateChanged; // state?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$StateChanged;Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;ILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentEvent$StateChanged;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getState ()Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentObserver : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun getEvents ()Lkotlinx/coroutines/flow/Flow;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentRemovedException : java/lang/IllegalStateException {
+	public fun <init> (Lio/github/yuroyami/kitetorrent/TorrentId;)V // id
+	public final fun getId ()Lio/github/yuroyami/kitetorrent/TorrentId;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentSession {
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession$Companion;
+	public final fun applyResumeData (Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // atp, check?
+	public static synthetic fun applyResumeData$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;Lio/github/yuroyami/kitetorrent/torrent/resume/ResumeSnapshot;Lio/github/yuroyami/kitetorrent/session/engine/ResumeCheck;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun cancel ()V
+	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun connect (Ljava/util/List;)V // peers
+	public final fun getBytesDownloaded ()J
+	public final fun getBytesUploaded ()J
+	public final fun getEvents ()Lkotlinx/coroutines/flow/Flow;
+	public final fun getHave ()Lio/github/yuroyami/kitetorrent/Bitfield;
+	public final fun getId ()Lio/github/yuroyami/kitetorrent/TorrentId;
+	public final fun getListenPort ()I
+	public final fun getOptions ()Lio/github/yuroyami/kitetorrent/torrent/TorrentRuntimeOptions;
+	public final fun getPeerId ()Lio/github/yuroyami/kitetorrent/PeerId;
+	public final fun getState ()Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public final fun getStates ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getStorageError ()Ljava/lang/String;
+	public final fun getTorrent ()Lio/github/yuroyami/kitetorrent/torrent/TorrentInfo;
+	public final fun history (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inEndgame (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun isFinished (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun isSeeding (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moveStorage (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // newSavePath
+	public final fun numHave (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun numPeers (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun numRequested (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun numSnubbedPeers (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun numUnchoked (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun observe (I)Lio/github/yuroyami/kitetorrent/session/engine/TorrentObserver; // capacity?
+	public static synthetic fun observe$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;IILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentObserver;
+	public final fun pause (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pieceAvailability (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun progress (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun recheck (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object; // full?
+	public static synthetic fun recheck$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun renameFile (ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex, newName
+	public final fun renamedFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun resume (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveResumeData (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // savePath?
+	public static synthetic fun saveResumeData$default (Lio/github/yuroyami/kitetorrent/session/engine/TorrentSession;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun setFilePriorities ([ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // priorities
+	public final fun setFilePriority (IILkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex, priority
+	public final fun setPiecePriority (IILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, priority
+	public final fun start (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun updateOptions (Lkotlin/jvm/functions/Function1;)V // change
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentSession$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentState : java/lang/Enum {
+	public static final field CHECKING Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static final field CLOSED Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static final field Companion Lio/github/yuroyami/kitetorrent/session/engine/TorrentState$Companion;
+	public static final field DOWNLOADING Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static final field FINISHED Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static final field PAUSED Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static final field SEEDING Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun toAlertState ()Lio/github/yuroyami/kitetorrent/alert/AlertTorrentState;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+	public static fun values ()[Lio/github/yuroyami/kitetorrent/session/engine/TorrentState;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/TorrentState$Companion {
+	public final fun of (Lio/github/yuroyami/kitetorrent/alert/AlertTorrentState;)Lio/github/yuroyami/kitetorrent/session/engine/TorrentState; // state
+}
+
+public final class io/github/yuroyami/kitetorrent/session/engine/UnsupportedResumeException : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/util/List;)V // features
+	public final fun getFeatures ()Ljava/util/List;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/net/UtpSocketManager$Companion {
+	public final fun isUtp ([B)Z // data
+}
+
+public final class io/github/yuroyami/kitetorrent/session/net/UtpStats {
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()J
+	public final fun component6 ()J
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getBufferedBytes ()J
+	public final fun getHalfOpen ()I
+	public final fun getLargestPacket ()I
+	public final fun getReorderedBytes ()J
+	public final fun getSmallestPacket ()I
+	public final fun getStreams ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kitetorrent/session/net/UtpStream$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/tracker/AnnounceResponse$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/tracker/HttpTracker$Companion {
+}
+
+public final class io/github/yuroyami/kitetorrent/session/tracker/ScrapeResponse {
+	public fun <init> (III)V // seeders, completed, leechers
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun copy (III)Lio/github/yuroyami/kitetorrent/session/tracker/ScrapeResponse; // seeders?, completed?, leechers?
+	public static synthetic fun copy$default (Lio/github/yuroyami/kitetorrent/session/tracker/ScrapeResponse;IIIILjava/lang/Object;)Lio/github/yuroyami/kitetorrent/session/tracker/ScrapeResponse;
+	public fun equals (Ljava/lang/Object;)Z // other
+	public final fun getCompleted ()I
+	public final fun getLeechers ()I
+	public final fun getSeeders ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

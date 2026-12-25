@@ -42,7 +42,7 @@ import io.github.yuroyami.kitetorrent.crypto.nextBytes
  * One owner at a time: it takes no lock, so calls must not overlap. That is [DhtNode], on
  * its own dispatcher.
  */
-class DhtTokens(random: SecureRandom = SystemRandom) {
+internal class DhtTokens(random: SecureRandom = SystemRandom) {
 
     /**
      * The two rolling secrets: `m_secret[0]` (current) and `m_secret[1]` (previous).

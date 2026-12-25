@@ -45,7 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Threading. Run [receiveLoop] in one coroutine. The `send*` functions may be called from
  * any number of them: each message goes out in one piece, see [Outbox].
  */
-class PeerConnection(
+internal class PeerConnection(
     private val conn: ByteStream,
     private val infoHash: Sha1Hash,
     private val ourPeerId: PeerId,
@@ -607,7 +607,7 @@ class PeerConnection(
  * negotiates through them decoded for convenience. Mirrors what libtorrent stashes in
  * `set_pid()` + `m_reserved_bits` after a successful handshake.
  */
-class HandshakeResult(
+internal class HandshakeResult(
     /** The remote peer's 20-byte id. */
     val peerId: PeerId,
     /** The raw 8 reserved bytes as they arrived. */
@@ -625,14 +625,14 @@ class HandshakeResult(
  * BitTorrent or offers the wrong info-hash. libtorrent turns the same conditions into
  * an `errors::invalid_info_hash` disconnect.
  */
-class HandshakeException(message: String) : KiteTorrentException(message)
+internal class HandshakeException(message: String) : KiteTorrentException(message)
 
 /**
  * Thrown by [PeerConnection.receiveLoop] when a peer violates the wire protocol
  * (for example with a wrong-sized bitfield). These match the family
  * of `peer_error` disconnects in libtorrent. The connection must be closed.
  */
-open class ProtocolException(message: String) : PeerWireException(message)
+internal open class ProtocolException(message: String) : PeerWireException(message)
 
 /** Nothing can be sent, because the connection has ended. Nobody broke a rule. */
-class DisconnectedException(message: String, override val cause: Throwable? = null) : ProtocolException(message)
+internal class DisconnectedException(message: String, override val cause: Throwable? = null) : ProtocolException(message)

@@ -13,24 +13,24 @@ package io.github.yuroyami.kitetorrent.torrent
  *
  * It says nothing about links that lie on the disk already. Whoever opens the file has to look for them.
  */
-class RelativePath private constructor(private val value: String) {
-    val parts: List<String> get() = value.split('/')
+public class RelativePath private constructor(private val value: String) {
+    public val parts: List<String> get() = value.split('/')
 
     override fun toString(): String = value
     override fun equals(other: Any?): Boolean = other is RelativePath && value == other.value
     override fun hashCode(): Int = value.hashCode()
 
-    companion object {
+    public companion object {
         /** Throws [IllegalArgumentException] if [path] is not one. */
-        fun of(path: String): RelativePath {
+        public fun of(path: String): RelativePath {
             problemOf(path)?.let { throw IllegalArgumentException(it) }
             return RelativePath(path)
         }
 
-        fun ofOrNull(path: String): RelativePath? = if (problemOf(path) == null) RelativePath(path) else null
+        public fun ofOrNull(path: String): RelativePath? = if (problemOf(path) == null) RelativePath(path) else null
 
         /** No system has longer paths, and a torrent repeats the name of a directory for every file in it. */
-        const val MAX_LENGTH: Int = 4096
+        public const val MAX_LENGTH: Int = 4096
 
         /** What is wrong with [path], or null. */
         internal fun problemOf(path: String): String? {

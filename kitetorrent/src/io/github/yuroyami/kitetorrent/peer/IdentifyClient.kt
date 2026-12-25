@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.peer
 
+import io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.util.StringUtil
 
@@ -53,7 +54,8 @@ import io.github.yuroyami.kitetorrent.util.StringUtil
  * @property tag     build/tag version (libtorrent's `tag_version`); `0` and not
  *                   rendered for Shadow / Mainline styles.
  */
-data class ClientInfo(
+@ExperimentalKiteTorrentApi
+public data class ClientInfo(
     val name: String,
     val code: String,
     val style: ClientStyle,
@@ -66,14 +68,15 @@ data class ClientInfo(
      * The libtorrent `lookup()` display string: `"<name> <major>.<minor>.<revision>"`
      * with an optional `".<tag>"` suffix when [tag] is non-zero.
      */
-    fun displayString(): String {
+    public fun displayString(): String {
         val base = "$name $major.$minor.$revision"
         return if (tag != 0) "$base.$tag" else base
     }
 }
 
 /** Which peer-id encoding a [ClientInfo] was decoded from. */
-enum class ClientStyle { AZUREUS, SHADOW, MAINLINE }
+@ExperimentalKiteTorrentApi
+public enum class ClientStyle { AZUREUS, SHADOW, MAINLINE }
 
 /**
  * Map a 20-byte peer-id to a human-readable client name and version: the port of
@@ -93,7 +96,8 @@ enum class ClientStyle { AZUREUS, SHADOW, MAINLINE }
  * @return a display string; never `null` (unrecognised ids fall through to
  *         `"Generic"` or `"Unknown [...]"`).
  */
-fun identifyClient(peerId: PeerId): String = IdentifyClient.identify(peerId)
+@ExperimentalKiteTorrentApi
+public fun identifyClient(peerId: PeerId): String = IdentifyClient.identify(peerId)
 
 /**
  * Structured peer-id fingerprint extraction: the port of libtorrent's
@@ -104,7 +108,8 @@ fun identifyClient(peerId: PeerId): String = IdentifyClient.identify(peerId)
  * @param peerId the 20-byte peer-id.
  * @return a [ClientInfo] for a recognised style, or `null`.
  */
-fun parseClientInfo(peerId: PeerId): ClientInfo? = IdentifyClient.parse(peerId)
+@ExperimentalKiteTorrentApi
+public fun parseClientInfo(peerId: PeerId): ClientInfo? = IdentifyClient.parse(peerId)
 
 /**
  * Implementation namespace for peer-id identification. Mirrors the anonymous

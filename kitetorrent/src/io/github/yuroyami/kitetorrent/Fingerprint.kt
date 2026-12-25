@@ -26,7 +26,7 @@ package io.github.yuroyami.kitetorrent
  */
 
 /** KiteTorrent's two-character client tag, stamped into generated peer-ids. */
-const val DEFAULT_CLIENT_TAG: String = "KT"
+internal const val DEFAULT_CLIENT_TAG: String = "KT"
 
 /**
  * Encode a single version component as one fingerprint character. This is the port
@@ -41,7 +41,8 @@ const val DEFAULT_CLIENT_TAG: String = "KT"
  * `'Z'` into `'['` and beyond. We reproduce that behaviour rather than clamping,
  * but the version slots are small in practice.
  */
-fun versionToChar(v: Int): Char {
+@ExperimentalKiteTorrentApi
+public fun versionToChar(v: Int): Char {
     require(v >= 0) { "fingerprint version component must be >= 0, was $v" }
     return if (v < 10) ('0' + v) else ('A' + (v - 10))
 }
@@ -62,7 +63,7 @@ fun versionToChar(v: Int): Char {
  * @param tag      build/tag version, slot 6. Defaults to 0.
  * @return the `"-XXmmtt-"` style 8-character prefix.
  */
-fun generateFingerprint(
+public fun generateFingerprint(
     clientTag: String,
     major: Int,
     minor: Int = 0,
@@ -99,5 +100,5 @@ fun generateFingerprint(
  * Kept as a single source of truth so peer-id generation and any settings layer
  * agree on the prefix.
  */
-fun defaultFingerprint(): String =
+public fun defaultFingerprint(): String =
     generateFingerprint(DEFAULT_CLIENT_TAG, Version.MAJOR, Version.MINOR, Version.TINY)

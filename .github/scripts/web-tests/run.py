@@ -20,7 +20,7 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
-MODULES = ("kitetorrent",)
+MODULES = ("kitetorrent", "consumer")
 PLATFORMS = ("js",)
 ARTIFACTS = ROOT / "build/artifacts/CompiledWebArtifact"
 CACHE = Path.home() / ("Library/Caches/JetBrains/Kotlin" if sys.platform == "darwin" else ".cache/JetBrains/Kotlin")

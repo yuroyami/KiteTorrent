@@ -30,7 +30,7 @@ import io.github.yuroyami.kitetorrent.KiteTorrentException
  * @property message the human-readable description, matching libtorrent's
  *   `libtorrent_category().message(code)`. May be empty for reserved/unused slots.
  */
-enum class LibtorrentError(val code: Int, val message: String) {
+public enum class LibtorrentError(public val code: Int, public val message: String) {
     /** Not an error */
     NO_ERROR(0, "no error"),
 
@@ -893,19 +893,19 @@ enum class LibtorrentError(val code: Int, val message: String) {
     TORRENT_INVALID_PAD_FILE(218, "a file in the v2 metadata has the pad attribute set"),
     ;
 
-    companion object {
+    public companion object {
         /**
          * Every entry indexed by its [code]. Because the libtorrent codes form a
          * contiguous range `0 .. error_code_max - 1`, this is a dense lookup table:
          * `entries[c].code == c` for all `c in 0 until ENTRY_COUNT`.
          */
-        val entries: List<LibtorrentError> = enumValues<LibtorrentError>().sortedBy { it.code }
+        public val entries: List<LibtorrentError> = enumValues<LibtorrentError>().sortedBy { it.code }
 
         /**
          * The number of distinct error codes, mirroring libtorrent's
          * `errors::error_code_max` (the sentinel just past the last valid code).
          */
-        const val ENTRY_COUNT: Int = 219
+        public const val ENTRY_COUNT: Int = 219
 
         /**
          * Resolve a raw integer error value to its [LibtorrentError], or `null`
@@ -913,14 +913,14 @@ enum class LibtorrentError(val code: Int, val message: String) {
          * `libtorrent_error_category::message()`, which returns "Unknown error"
          * for out-of-range values.
          */
-        fun fromCodeOrNull(code: Int): LibtorrentError? =
+        public fun fromCodeOrNull(code: Int): LibtorrentError? =
             if (code in 0 until ENTRY_COUNT) entries[code] else null
 
         /**
          * Resolve a raw integer error value to its [LibtorrentError], throwing
          * [IllegalArgumentException] when [code] is out of range.
          */
-        fun fromCode(code: Int): LibtorrentError =
+        public fun fromCode(code: Int): LibtorrentError =
             fromCodeOrNull(code)
                 ?: throw IllegalArgumentException("unknown libtorrent error code: $code")
 
@@ -929,7 +929,7 @@ enum class LibtorrentError(val code: Int, val message: String) {
          * `libtorrent_category().message(ev)`: returns "Unknown error" for any
          * value outside `0 until ENTRY_COUNT`.
          */
-        fun messageOf(code: Int): String =
+        public fun messageOf(code: Int): String =
             fromCodeOrNull(code)?.message ?: "Unknown error"
     }
 }
@@ -943,5 +943,5 @@ enum class LibtorrentError(val code: Int, val message: String) {
  * @property error the underlying libtorrent error code that triggered this exception.
  * @param detail what exactly was wrong. It is added to the message.
  */
-class TorrentException(val error: LibtorrentError, detail: String? = null) :
+public class TorrentException(public val error: LibtorrentError, detail: String? = null) :
     KiteTorrentException(if (detail == null) error.message else "${error.message}: $detail")

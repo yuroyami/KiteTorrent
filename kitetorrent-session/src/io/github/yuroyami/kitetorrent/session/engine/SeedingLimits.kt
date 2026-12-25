@@ -9,7 +9,7 @@ import kotlin.math.max
  * exhaustively unit-testable; [io.github.yuroyami.kitetorrent.session.engine.TorrentSession]
  * consults it on its maintenance tick and pauses when it returns true.
  */
-object SeedingLimits {
+internal object SeedingLimits {
 
     /** Sentinel for "no limit" in both the per-mille ratio and the seconds-valued time limit. */
     const val UNLIMITED = 0

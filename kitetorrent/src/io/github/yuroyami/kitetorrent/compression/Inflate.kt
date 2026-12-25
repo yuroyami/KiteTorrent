@@ -34,7 +34,7 @@ package io.github.yuroyami.kitetorrent.compression
  * This object is stateless and thread-safe; all mutable inflate state lives in
  * the private [State] created per call.
  */
-object Inflate {
+internal object Inflate {
 
     // Maximums fixed by the deflate format (puff.cpp #defines).
     private const val MAXBITS = 15        // maximum bits in a code

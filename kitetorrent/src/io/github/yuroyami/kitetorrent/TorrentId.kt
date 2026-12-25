@@ -7,7 +7,7 @@ package io.github.yuroyami.kitetorrent
  * @property v1 the SHA-1 info-hash, or null if the torrent is v2 only.
  * @property v2 the SHA-256 info-hash, or null if the torrent is v1 only. A hybrid torrent has both.
  */
-data class TorrentId(val v1: Sha1Hash?, val v2: Sha256Hash?) {
+public data class TorrentId(val v1: Sha1Hash?, val v2: Sha256Hash?) {
     init {
         require(v1 != null || v2 != null) { "a torrent has at least one info-hash" }
     }

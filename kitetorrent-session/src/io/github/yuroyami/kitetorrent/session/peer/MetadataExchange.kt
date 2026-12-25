@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * know the piece count until the metadata arrives. [PeerConnection] tolerates an
  * unknown-size bitfield in that mode.
  */
-class MetadataExchange(
+internal class MetadataExchange(
     private val pc: PeerConnection,
     /**
      * The info-hash the received metadata must verify against. A 20-byte digest is treated as a

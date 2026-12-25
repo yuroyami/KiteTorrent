@@ -5,7 +5,7 @@ package io.github.yuroyami.kitetorrent.alert
  * `libtorrent::protocol_version` (include/libtorrent/info_hash.hpp). libtorrent
  * renders it as the literal `"v1"` or `"v2"` inside several tracker `message()`s.
  */
-enum class ProtocolVersion(val label: String) {
+public enum class ProtocolVersion(public val label: String) {
     /** BitTorrent v1 (SHA-1 info-hash). */
     V1("v1"),
 
@@ -20,7 +20,7 @@ enum class ProtocolVersion(val label: String) {
  * @property code the number in the packet of a UDP tracker (BEP 15).
  * @property label the text in `event=` for an HTTP tracker, and in the messages of alerts.
  */
-enum class TrackerEvent(val code: Int, val label: String) {
+public enum class TrackerEvent(public val code: Int, public val label: String) {
     /** One of the announces in between. An HTTP announce does not mention it. */
     NONE(0, "none"),
 
@@ -42,7 +42,7 @@ enum class TrackerEvent(val code: Int, val label: String) {
  * `libtorrent::peer_connect_alert::direction_t`. Rendered as `"incoming"` /
  * `"outgoing"` by `peer_connect_alert::message()`.
  */
-enum class PeerConnectDirection(val label: String) {
+public enum class PeerConnectDirection(public val label: String) {
     /** An accepted incoming connection. */
     IN("incoming"),
 
@@ -64,7 +64,7 @@ enum class PeerConnectDirection(val label: String) {
  * Here a torrent is never "paused" or "closed", because libtorrent keeps that apart. The state that a
  * session shows is another type, `TorrentState`, which has `toAlertState()`.
  */
-enum class AlertTorrentState(val label: String) {
+public enum class AlertTorrentState(public val label: String) {
     /** Queued for checking (legacy slot, value 0). */
     CHECKING_QUEUED("checking (q)"),
 
@@ -94,7 +94,7 @@ enum class AlertTorrentState(val label: String) {
  * Why we do not talk to an address, ported from `libtorrent::peer_blocked_alert::reason_t`. The others that
  * libtorrent has are about settings that have no effect here.
  */
-enum class PeerBlockReason(val label: String) {
+public enum class PeerBlockReason(public val label: String) {
     /** The application has blocked it. */
     IP_FILTER("ip_filter"),
 

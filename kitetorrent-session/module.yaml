@@ -10,11 +10,12 @@ product:
     - iosX64
 
 dependencies:
+  # The public API names types of the exported ones, so whoever uses it has to see them.
   - //kitetorrent: exported
-  - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.coroutines.core: exported
+  - $libs.ktor.client.core: exported
+  - $libs.kotlinx.io.core: exported
   - $libs.ktor.network
-  - $libs.ktor.client.core
-  - $libs.kotlinx.io.core
 
 dependencies@jvm:
   - $libs.ktor.client.cio
@@ -28,7 +29,9 @@ repositories:
 settings:
   kotlin:
     version: 2.5.0
-    optIns: [ kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi, kotlinx.coroutines.ExperimentalCoroutinesApi ]
+    # Everything public says so, and says its type. api/ records it, see CONTRIBUTING.md.
+    freeCompilerArgs: [ -Xexplicit-api=strict ]
+    optIns: [ io.github.yuroyami.kitetorrent.ExperimentalKiteTorrentApi, io.github.yuroyami.kitetorrent.InternalKiteTorrentApi, kotlin.RequiresOptIn, kotlin.experimental.ExperimentalNativeApi, kotlinx.coroutines.ExperimentalCoroutinesApi ]
   jvm:
     jdk:
       version: 25
@@ -88,6 +91,10 @@ settings@iosSimulatorArm64:
 settings@iosX64:
   kotlin:
     freeCompilerArgs: [ -module-name=io.github.yuroyami:kitetorrent-session, -Xshort-module-name=kitetorrent-session ]
+
+test-settings:
+  kotlin:
+    freeCompilerArgs: [ -Xexplicit-api=disable ]
 
 # Tests compile into their own klib, which needs a different name. The test blocks name the
 # same platforms as the blocks above, so the toolchain applies them last.

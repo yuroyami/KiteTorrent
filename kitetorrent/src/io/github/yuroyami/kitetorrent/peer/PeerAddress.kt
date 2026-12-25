@@ -20,23 +20,23 @@ package io.github.yuroyami.kitetorrent.peer
  * @property bytes the address in network byte order: 4 bytes for IPv4, 16 for
  *   IPv6. It is copied.
  */
-class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<PeerAddress> {
+public class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<PeerAddress> {
 
     /** The address in network byte order, 4 bytes for IPv4 or 16 for IPv6. This is a copy. */
-    val bytes: ByteArray get() = raw.copyOf()
+    public val bytes: ByteArray get() = raw.copyOf()
 
     /** True if this is an IPv4 (4-byte) address. */
-    val isV4: Boolean get() = raw.size == 4
+    public val isV4: Boolean get() = raw.size == 4
 
     /** True if this is an IPv6 (16-byte) address. */
-    val isV6: Boolean get() = raw.size == 16
+    public val isV6: Boolean get() = raw.size == 16
 
     /**
      * True for the "unspecified" / any address (`0.0.0.0` or `::`). This is the
      * analogue of comparing against a default-constructed `address`. libtorrent's
      * `add_peer` ignores such endpoints.
      */
-    val isUnspecified: Boolean get() = isAllZero(0, raw.size)
+    public val isUnspecified: Boolean get() = isAllZero(0, raw.size)
 
     /**
      * True for an IPv6 link-local address (`fe80::/10`): the port of
@@ -44,7 +44,7 @@ class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<
      * `peer_list::add_peer` because they require a scope/interface to be usable.
      * Always false for IPv4.
      */
-    val isV6LinkLocal: Boolean
+    public val isV6LinkLocal: Boolean
         get() = isV6 &&
             (raw[0].toInt() and 0xFF) == 0xFE &&
             (raw[1].toInt() and 0xC0) == 0x80
@@ -59,7 +59,7 @@ class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<
      * IPv6: loopback, link-local, (deprecated) site-local, the two multicast
      * link/site-local prefixes, and unique-local `fc00::/7`.
      */
-    val isLocal: Boolean
+    public val isLocal: Boolean
         get() {
             if (isV4) {
                 val ip = ((raw[0].toLong() and 0xFF) shl 24) or
@@ -117,9 +117,9 @@ class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<
     /** The address as text, which [parseOrNull] reads again: `1.2.3.4`, or `2001:db8::1` without brackets. */
     override fun toString(): String = if (isV4) v4Literal(raw) else v6Literal(raw)
 
-    companion object {
+    public companion object {
         /** The address in [bytes], 4 for IPv4 or 16 for IPv6, in network byte order. They are copied. */
-        fun of(bytes: ByteArray): PeerAddress {
+        public fun of(bytes: ByteArray): PeerAddress {
             require(bytes.size == 4 || bytes.size == 16) { "an address has 4 or 16 bytes, not ${bytes.size}" }
             return PeerAddress(bytes.copyOf())
         }
@@ -180,7 +180,7 @@ class PeerAddress private constructor(internal val raw: ByteArray) : Comparable<
          * optional `::` compression and an optional trailing dotted-quad
          * (IPv4-mapped form).
          */
-        fun parseOrNull(host: String): PeerAddress? {
+        public fun parseOrNull(host: String): PeerAddress? {
             if (host.isEmpty()) return null
             // IPv6 literals always contain a ':'; IPv4 never does.
             return if (host.indexOf(':') >= 0) parseV6(host) else parseV4(host)

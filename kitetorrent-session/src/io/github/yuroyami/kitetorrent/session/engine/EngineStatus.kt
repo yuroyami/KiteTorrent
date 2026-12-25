@@ -5,10 +5,10 @@ import io.github.yuroyami.kitetorrent.session.dht.DhtStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStats
 
 /** Where an engine is in its life. It goes through these in this order, and [CLOSED] is the end. */
-enum class EnginePhase { NEW, RUNNING, CLOSED }
+public enum class EnginePhase { NEW, RUNNING, CLOSED }
 
 /** How one part of the engine is doing. */
-enum class PartState {
+public enum class PartState {
     /** It was not asked for, or the settings rule it out. */
     OFF,
 
@@ -21,10 +21,11 @@ enum class PartState {
 }
 
 /** @property failure what is wrong, when [state] is [PartState.FAILED]. */
-data class PartStatus(val state: PartState, val failure: Failure? = null)
+@ConsistentCopyVisibility
+public data class PartStatus internal constructor(val state: PartState, val failure: Failure? = null)
 
 /** The way that some traffic takes. */
-enum class Route {
+public enum class Route {
     DIRECT,
     PROXY,
 
@@ -60,7 +61,8 @@ enum class Route {
  * @property alertsDropped alerts that were lost because nobody took them in time.
  * @property failures what has failed since the start of the engine.
  */
-data class EngineStatus(
+@ConsistentCopyVisibility
+public data class EngineStatus internal constructor(
     val phase: EnginePhase,
     val tcp: PartStatus,
     val udp: PartStatus,
@@ -92,4 +94,5 @@ data class EngineStatus(
  * @property failures what went wrong with single trackers or the DHT, at most
  *   [EngineException.MAX_FAILURES] of them.
  */
-data class DiscoveredPeers(val peers: List<HostPort>, val failures: List<Failure>)
+@ConsistentCopyVisibility
+public data class DiscoveredPeers internal constructor(val peers: List<HostPort>, val failures: List<Failure>)

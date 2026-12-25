@@ -8,16 +8,16 @@ package io.github.yuroyami.kitetorrent.crypto
  * cannot be handed the general-purpose generator by accident. Production code uses [SystemRandom].
  * A test that needs fixed values implements this interface itself.
  */
-interface SecureRandom {
+public interface SecureRandom {
     /** Overwrite every byte of [dest]. */
-    fun nextBytes(dest: ByteArray)
+    public fun nextBytes(dest: ByteArray)
 }
 
 /**
  * The operating system's cryptographic generator: `java.security.SecureRandom` on the JVM and
  * Android, `arc4random_buf` on Apple and Web Crypto on JavaScript.
  */
-object SystemRandom : SecureRandom {
+public object SystemRandom : SecureRandom {
     override fun nextBytes(dest: ByteArray) {
         if (dest.isNotEmpty()) fillSystemRandom(dest)
     }
@@ -27,17 +27,17 @@ object SystemRandom : SecureRandom {
 internal expect fun fillSystemRandom(dest: ByteArray)
 
 /** [size] fresh bytes. */
-fun SecureRandom.nextBytes(size: Int): ByteArray = ByteArray(size).also { nextBytes(it) }
+public fun SecureRandom.nextBytes(size: Int): ByteArray = ByteArray(size).also { nextBytes(it) }
 
 /** A uniform value over the whole [Int] range. */
-fun SecureRandom.nextInt(): Int {
+public fun SecureRandom.nextInt(): Int {
     val b = nextBytes(4)
     return (b[0].toInt() shl 24) or ((b[1].toInt() and 0xff) shl 16) or
         ((b[2].toInt() and 0xff) shl 8) or (b[3].toInt() and 0xff)
 }
 
 /** A uniform value in `0 until bound`. Values that would skew the result are drawn again. */
-fun SecureRandom.nextInt(bound: Int): Int {
+public fun SecureRandom.nextInt(bound: Int): Int {
     require(bound > 0) { "bound must be positive, was $bound" }
     while (true) {
         val bits = nextInt() ushr 1

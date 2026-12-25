@@ -23,7 +23,7 @@ package io.github.yuroyami.kitetorrent.torrent
  * @property seedTimeLimitSeconds pause the finished torrent after this time. 0 is no limit. The time
  *   in earlier runs counts, if there is resume data of them.
  */
-data class TorrentRuntimeOptions(
+public data class TorrentRuntimeOptions(
     val maxConnections: Int? = null,
     val maxUploads: Int? = null,
     val uploadLimit: Int = 0,
@@ -43,7 +43,7 @@ data class TorrentRuntimeOptions(
         require(shareRatioLimit >= 0 && seedTimeLimitSeconds >= 0) { "a limit for seeding cannot be negative" }
     }
 
-    companion object {
-        const val NO_LIMIT: Int = -1
+    public companion object {
+        public const val NO_LIMIT: Int = -1
     }
 }

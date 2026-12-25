@@ -7,7 +7,7 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 
 /** What a [KiteTorrentEngine] makes of a setting. */
-enum class SettingSupport {
+public enum class SettingSupport {
     /** It has an effect at once, or the next time that it matters. */
     LIVE,
 
@@ -26,7 +26,7 @@ enum class SettingSupport {
  * libtorrent, and the engine does not do all that libtorrent does. The page `docs/settings.md` is made
  * from this file by `.github/scripts/settings.py`, which also checks it.
  */
-object EngineSettings {
+public object EngineSettings {
     private val live = setOf(
         IntSetting.ALERT_MASK,
         BoolSetting.ANONYMOUS_MODE,
@@ -118,7 +118,7 @@ object EngineSettings {
     )
 
     /** What becomes of the setting [name], which is a key like those in [IntSetting]. */
-    fun supportOf(name: Int): SettingSupport = when (name) {
+    public fun supportOf(name: Int): SettingSupport = when (name) {
         in live -> SettingSupport.LIVE
         in newTorrents -> SettingSupport.NEW_TORRENTS
         in atStart -> SettingSupport.AT_START
@@ -129,7 +129,7 @@ object EngineSettings {
      * The settings in [pack] that ask for something that the engine does not do, in numeric order. One
      * that is set to what happens anyway is not among them.
      */
-    fun ignoredIn(pack: SettingsPack): List<Int> = buildList {
+    public fun ignoredIn(pack: SettingsPack): List<Int> = buildList {
         pack.forEach { name, value ->
             if (supportOf(name) == SettingSupport.NONE && value != (instead[name] ?: defaultOf(name))) add(name)
         }

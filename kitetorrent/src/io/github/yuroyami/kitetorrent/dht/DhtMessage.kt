@@ -45,28 +45,28 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  * A message is on its way from or to the wire, so its arrays are not copied: whoever makes it does not
  * change them any more, and neither does whoever gets it.
  */
-sealed class DhtMessage {
+public sealed class DhtMessage {
 
     /** The transaction id (`t`): opaque bytes the response echoes back from the query. */
-    abstract val transactionId: ByteArray
+    public abstract val transactionId: ByteArray
 
     /** The single character carried in `y`: 'q', 'r' or 'e'. */
-    abstract val messageType: Char
+    public abstract val messageType: Char
 
     /**
      * A KRPC **query** (`y == "q"`): `{t, y:"q", q:<name>, a:{id, …}}`. The concrete
      * argument payload is one of the nested [Args] types.
      */
-    class Query(
+    public class Query(
         override val transactionId: ByteArray,
         /** The query name carried in `q` ("ping", "find_node", …). */
-        val query: String,
+        public val query: String,
         /** The sender's node id: `a["id"]`. */
-        val nodeId: Sha1Hash,
+        public val nodeId: Sha1Hash,
         /** The typed `a` payload. */
-        val args: Args,
+        public val args: Args,
         /** BEP-43 read-only flag `ro` (top-level, optional). */
-        val readOnly: Boolean = false,
+        public val readOnly: Boolean = false,
     ) : DhtMessage() {
         override val messageType: Char get() = 'q'
     }
@@ -77,14 +77,14 @@ sealed class DhtMessage {
      * fields this model does not break out (`p`, `ip`, scrape bloom filters, …)
      * remain accessible.
      */
-    class Response(
+    public class Response(
         override val transactionId: ByteArray,
         /** The responder's node id: `r["id"]`. */
-        val nodeId: Sha1Hash,
+        public val nodeId: Sha1Hash,
         /** The typed `r` payload. */
-        val reply: Reply,
+        public val reply: Reply,
         /** The raw `r` dict node, for fields not lifted into [reply]; null when built locally. */
-        val raw: BdecodeNode? = null,
+        public val raw: BdecodeNode? = null,
     ) : DhtMessage() {
         override val messageType: Char get() = 'r'
     }
@@ -93,12 +93,12 @@ sealed class DhtMessage {
      * A KRPC **error** (`y == "e"`): `{t, y:"e", e:[code, message]}`, built by
      * libtorrent's `incoming_error`.
      */
-    class ErrorMessage(
+    public class ErrorMessage(
         override val transactionId: ByteArray,
         /** Numeric error code (201 generic, 203 protocol, 205 message-too-big, …). */
-        val code: Int,
+        public val code: Int,
         /** Human-readable error message. */
-        val message: String,
+        public val message: String,
     ) : DhtMessage() {
         override val messageType: Char get() = 'e'
     }
@@ -109,21 +109,21 @@ sealed class DhtMessage {
      * The typed contents of a query's `a` dictionary, minus the always-present
      * `id`. Each subtype corresponds to one BEP-5/44/51 query.
      */
-    sealed class Args {
+    public sealed class Args {
         /** `ping`: no arguments beyond `id`. */
-        object Ping : Args()
+        public object Ping : Args()
 
         /** `find_node {target}`: BEP-5. */
-        class FindNode(val target: Sha1Hash) : Args()
+        public class FindNode(public val target: Sha1Hash) : Args()
 
         /**
          * `get_peers {info_hash}`: BEP-5. [noseed]/[scrape] are libtorrent's optional
          * extension flags (`a["noseed"]`, `a["scrape"]`).
          */
-        class GetPeers(
-            val infoHash: Sha1Hash,
-            val noseed: Boolean = false,
-            val scrape: Boolean = false,
+        public class GetPeers(
+            public val infoHash: Sha1Hash,
+            public val noseed: Boolean = false,
+            public val scrape: Boolean = false,
         ) : Args()
 
         /**
@@ -131,17 +131,17 @@ sealed class DhtMessage {
          * When [impliedPort] is set the responder uses the UDP source port instead of
          * [port] (`a["implied_port"] = 1`), and then [port] may be 0.
          */
-        class AnnouncePeer(
-            val infoHash: Sha1Hash,
-            val port: Int,
-            val token: ByteArray,
-            val impliedPort: Boolean = false,
-            val seed: Boolean = false,
-            val name: String? = null,
+        public class AnnouncePeer(
+            public val infoHash: Sha1Hash,
+            public val port: Int,
+            public val token: ByteArray,
+            public val impliedPort: Boolean = false,
+            public val seed: Boolean = false,
+            public val name: String? = null,
         ) : Args()
 
         /** `get {target, seq?}`: BEP-44. [seq] limits the reply to newer mutable items. */
-        class Get(val target: Sha1Hash, val seq: Long? = null) : Args()
+        public class Get(public val target: Sha1Hash, public val seq: Long? = null) : Args()
 
         /**
          * `put {token, v, [k, sig, seq, salt, cas]}`: BEP-44. [item] is the value to
@@ -153,39 +153,39 @@ sealed class DhtMessage {
          * its signature, because the write token is cheaper to check first. Call
          * [MutableItem.verify] before trusting one.
          */
-        class Put(
-            val token: ByteArray,
-            val item: DhtItem,
-            val cas: Long? = null,
+        public class Put(
+            public val token: ByteArray,
+            public val item: DhtItem,
+            public val cas: Long? = null,
         ) : Args()
 
         /**
          * `sample_infohashes {target, num?}`: BEP-51. [num] is a limit some clients send; the
          * specification leaves the sample size to the responder.
          */
-        class SampleInfohashes(val target: Sha1Hash, val num: Int? = null) : Args()
+        public class SampleInfohashes(public val target: Sha1Hash, public val num: Int? = null) : Args()
 
         /**
          * A query that names a method this node does not know, or whose arguments break a
          * rule. [code] and [reason] are the KRPC error to answer with.
          */
-        class Invalid(val code: Int, val reason: String) : Args()
+        public class Invalid(public val code: Int, public val reason: String) : Args()
     }
 
     // --- response payloads -------------------------------------------------------
 
     /** The typed contents of a response's `r` dictionary, minus the always-present `id`. */
-    sealed class Reply {
+    public sealed class Reply {
         /** A bare response carrying only `id`: what `ping` (and `announce_peer`) reply with. */
-        object Pong : Reply()
+        public object Pong : Reply()
 
         /**
          * `find_node` / generic node reply: `r{nodes, nodes6}`. The compact node
          * lists are decoded into [nodes] (from `nodes`) and [nodes6] (from `nodes6`).
          */
-        class Nodes(
-            val nodes: List<CompactNode> = emptyList(),
-            val nodes6: List<CompactNode> = emptyList(),
+        public class Nodes(
+            public val nodes: List<CompactNode> = emptyList(),
+            public val nodes6: List<CompactNode> = emptyList(),
         ) : Reply()
 
         /**
@@ -193,11 +193,11 @@ sealed class DhtMessage {
          * peer endpoints from the `values` list. [token] is the opaque write token to
          * present on a subsequent `announce_peer`.
          */
-        class Peers(
-            val token: ByteArray?,
-            val values: List<Endpoint> = emptyList(),
-            val nodes: List<CompactNode> = emptyList(),
-            val nodes6: List<CompactNode> = emptyList(),
+        public class Peers(
+            public val token: ByteArray?,
+            public val values: List<Endpoint> = emptyList(),
+            public val nodes: List<CompactNode> = emptyList(),
+            public val nodes6: List<CompactNode> = emptyList(),
         ) : Reply()
 
         /**
@@ -205,13 +205,13 @@ sealed class DhtMessage {
          * the responder has the item it includes [value]. Otherwise the reply carries only the
          * token and closer nodes.
          */
-        class Item(
-            val token: ByteArray?,
-            val value: ReceivedValue? = null,
-            val nodes: List<CompactNode> = emptyList(),
-            val nodes6: List<CompactNode> = emptyList(),
+        public class Item(
+            public val token: ByteArray?,
+            public val value: ReceivedValue? = null,
+            public val nodes: List<CompactNode> = emptyList(),
+            public val nodes6: List<CompactNode> = emptyList(),
             /** The `seq` the responder claims to hold, present even when it withheld the value. */
-            val seq: Long? = null,
+            public val seq: Long? = null,
         ) : Reply()
 
         /**
@@ -219,12 +219,12 @@ sealed class DhtMessage {
          * [num] is how many info-hashes the responder stores and [interval] how many seconds
          * to wait before asking it again.
          */
-        class Samples(
-            val infoHashes: List<Sha1Hash>,
-            val num: Long,
-            val interval: Long,
-            val nodes: List<CompactNode> = emptyList(),
-            val nodes6: List<CompactNode> = emptyList(),
+        public class Samples(
+            public val infoHashes: List<Sha1Hash>,
+            public val num: Long,
+            public val interval: Long,
+            public val nodes: List<CompactNode> = emptyList(),
+            public val nodes6: List<CompactNode> = emptyList(),
         ) : Reply()
     }
 
@@ -234,45 +234,45 @@ sealed class DhtMessage {
      * target that was asked for, and a mutable one was signed over a salt that the reply
      * leaves out. So the requester supplies what it knows and gets an item only if it checks out.
      */
-    class ReceivedValue internal constructor(
+    public class ReceivedValue internal constructor(
         private val value: BdecodeNode,
         private val publicKey: ByteArray?,
         private val signature: ByteArray?,
         private val seq: Long?,
     ) {
         /** The immutable item stored under [target], or null if this value is not that item. */
-        fun immutable(target: Sha1Hash): ImmutableItem? =
+        public fun immutable(target: Sha1Hash): ImmutableItem? =
             ImmutableItem.of(value).takeIf { it.target == target }
 
         /** The item signed by [publicKey] under [salt], or null if this value is not that item. */
-        fun mutable(publicKey: ByteArray, salt: ByteArray = DhtItems.EMPTY): MutableItem? {
+        public fun mutable(publicKey: ByteArray, salt: ByteArray = DhtItems.EMPTY): MutableItem? {
             if (seq == null || signature == null) return null
             if (this.publicKey == null || !this.publicKey.contentEquals(publicKey)) return null
             return MutableItem.received(value, publicKey, seq, signature, salt)
         }
     }
 
-    companion object {
+    public companion object {
         /** Default KRPC error code used by `incoming_error` (protocol error). */
-        const val ERROR_PROTOCOL = 203
+        public const val ERROR_PROTOCOL: Int = 203
 
         /** The query names a method the node does not implement. */
-        const val ERROR_METHOD_UNKNOWN = 204
+        public const val ERROR_METHOD_UNKNOWN: Int = 204
 
         /** A `put` value longer than [DhtKeySizes.MAX_VALUE_LEN] (BEP-44). */
-        const val ERROR_VALUE_TOO_BIG = 205
+        public const val ERROR_VALUE_TOO_BIG: Int = 205
 
         /** A `put` whose signature does not verify (BEP-44). */
-        const val ERROR_INVALID_SIGNATURE = 206
+        public const val ERROR_INVALID_SIGNATURE: Int = 206
 
         /** A `put` salt longer than [DhtKeySizes.MAX_SALT_LEN] (BEP-44). */
-        const val ERROR_SALT_TOO_BIG = 207
+        public const val ERROR_SALT_TOO_BIG: Int = 207
 
         /** A `put` whose `cas` does not match the stored sequence number (BEP-44). */
-        const val ERROR_CAS_MISMATCH = 301
+        public const val ERROR_CAS_MISMATCH: Int = 301
 
         /** A `put` older than the stored item (BEP-44). */
-        const val ERROR_OLD_SEQUENCE = 302
+        public const val ERROR_OLD_SEQUENCE: Int = 302
 
         // --- query builders ------------------------------------------------------
 
@@ -280,7 +280,7 @@ sealed class DhtMessage {
          * Build a `ping` query: `{t, y:"q", q:"ping", a:{id}}`. Mirrors the
          * `e["q"]="ping"` branch of `node::send_single_refresh`.
          */
-        fun buildPingQuery(transactionId: ByteArray, nodeId: Sha1Hash): Entry =
+        public fun buildPingQuery(transactionId: ByteArray, nodeId: Sha1Hash): Entry =
             queryEnvelope(transactionId, "ping", nodeId)
 
         /**
@@ -288,7 +288,7 @@ sealed class DhtMessage {
          * `refresh`/`bootstrap`; the argument layout matches `incoming_request`'s
          * `find_node` schema.)
          */
-        fun buildFindNodeQuery(transactionId: ByteArray, nodeId: Sha1Hash, target: Sha1Hash): Entry =
+        public fun buildFindNodeQuery(transactionId: ByteArray, nodeId: Sha1Hash, target: Sha1Hash): Entry =
             queryEnvelope(transactionId, "find_node", nodeId) { a ->
                 a["target"] = Entry.of(target.toByteArray())
             }
@@ -297,7 +297,7 @@ sealed class DhtMessage {
          * Build a `get_peers` query: `a{id, info_hash, noseed?}`. Port of
          * `get_peers::invoke`: `a["info_hash"]=…; if (noseed) a["noseed"]=1`.
          */
-        fun buildGetPeersQuery(
+        public fun buildGetPeersQuery(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             infoHash: Sha1Hash,
@@ -314,7 +314,7 @@ sealed class DhtMessage {
          * implied_port?, seed?, n?}`. Port of the `e["q"]="announce_peer"` assembly
          * in `node::announce`'s callback.
          */
-        fun buildAnnouncePeerQuery(
+        public fun buildAnnouncePeerQuery(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             infoHash: Sha1Hash,
@@ -337,7 +337,7 @@ sealed class DhtMessage {
          * Build a `get` query: `a{id, target, seq?}`. Port of `get_item::invoke`
          * (`a["target"]=target`); [seq] is the optional BEP-44 read filter.
          */
-        fun buildGetQuery(
+        public fun buildGetQuery(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             target: Sha1Hash,
@@ -357,7 +357,7 @@ sealed class DhtMessage {
          * bytes are byte-identical to what was signed. Re-encoding could reorder
          * dict keys and break the signature.
          */
-        fun buildPutQuery(
+        public fun buildPutQuery(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             token: ByteArray,
@@ -378,7 +378,7 @@ sealed class DhtMessage {
         }
 
         /** Build a `sample_infohashes` query: `a{id, target}` (BEP-51). */
-        fun buildSampleInfohashesQuery(
+        public fun buildSampleInfohashesQuery(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             target: Sha1Hash,
@@ -389,7 +389,7 @@ sealed class DhtMessage {
         }
 
         /** Build a [Query] model directly into its bencoded [Entry] envelope. */
-        fun build(query: Query): Entry = when (val a = query.args) {
+        public fun build(query: Query): Entry = when (val a = query.args) {
             Args.Ping -> buildPingQuery(query.transactionId, query.nodeId)
             is Args.FindNode -> buildFindNodeQuery(query.transactionId, query.nodeId, a.target)
             is Args.GetPeers ->
@@ -414,7 +414,7 @@ sealed class DhtMessage {
          * what `ping`/`announce_peer` reply with (`incoming_request` adds nothing
          * beyond `t` and `id`).
          */
-        fun buildPingResponse(transactionId: ByteArray, nodeId: Sha1Hash): Entry =
+        public fun buildPingResponse(transactionId: ByteArray, nodeId: Sha1Hash): Entry =
             responseEnvelope(transactionId, nodeId)
 
         /**
@@ -422,7 +422,7 @@ sealed class DhtMessage {
          * `write_nodes_entries`, which writes the compact list under the protocol's
          * `nodes`/`nodes6` key.
          */
-        fun buildNodesResponse(
+        public fun buildNodesResponse(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             nodes: List<CompactNode> = emptyList(),
@@ -436,7 +436,7 @@ sealed class DhtMessage {
          * Port of `lookup_peers` + `write_nodes_entries`: the `values` list holds one
          * compact endpoint string per peer.
          */
-        fun buildPeersResponse(
+        public fun buildPeersResponse(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             token: ByteArray?,
@@ -463,7 +463,7 @@ sealed class DhtMessage {
          * @param includeValue for a mutable item, whether to include `v`/`sig`/`k`
          *   (libtorrent withholds them when the requester's `seq` is already current).
          */
-        fun buildItemResponse(
+        public fun buildItemResponse(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             token: ByteArray?,
@@ -494,7 +494,7 @@ sealed class DhtMessage {
          * Build an error response: `{t, y:"e", e:[code, message]}`. Direct port of
          * `incoming_error(entry&, char const*, int)`.
          */
-        fun buildError(
+        public fun buildError(
             transactionId: ByteArray,
             message: String,
             code: Int = ERROR_PROTOCOL,
@@ -513,7 +513,7 @@ sealed class DhtMessage {
          * Build a `sample_infohashes` response: `r{id, interval, num, samples, token?, nodes?,
          * nodes6?}` (BEP-51). [num] is the total stored, which can exceed the sample.
          */
-        fun buildSamplesResponse(
+        public fun buildSamplesResponse(
             transactionId: ByteArray,
             nodeId: Sha1Hash,
             infoHashes: List<Sha1Hash>,
@@ -585,7 +585,7 @@ sealed class DhtMessage {
          * side effects it returns the structured message. A query with an unknown name or with bad
          * arguments parses into [Args.Invalid], which carries the error to answer with.
          */
-        fun parse(node: BdecodeNode): DhtMessage? {
+        public fun parse(node: BdecodeNode): DhtMessage? {
             if (node.type != BdecodeNode.Type.DICT) return null
             val t = node.dictFindString("t")
             if (!t.isValid) return null

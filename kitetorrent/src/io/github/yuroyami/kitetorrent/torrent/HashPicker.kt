@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.torrent
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.protocol.HashRequestRules
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
@@ -27,7 +28,8 @@ import io.github.yuroyami.kitetorrent.protocol.PeerMessage
  *   only one piece can be left out, because their root is the hash of that. A file whose piece hashes
  *   are in its tree already is never asked for.
  */
-class HashPicker(
+@InternalKiteTorrentApi
+public class HashPicker(
     private val info: TorrentInfo,
     private val trees: Map<Int, MerkleTree>,
 ) {
@@ -81,13 +83,13 @@ class HashPicker(
     private val left = HashMap<Int, Int>().also { for (bucket in buckets) it[bucket.file] = (it[bucket.file] ?: 0) + 1 }
 
     /** True if all hashes are here. */
-    val isDone: Boolean get() = buckets.isEmpty()
+    public val isDone: Boolean get() = buckets.isEmpty()
 
     /** True if some hashes of [file] are still missing. */
-    fun isMissing(file: Int): Boolean = file in left
+    public fun isMissing(file: Int): Boolean = file in left
 
     /** True if the hash of [piece] is still missing, so that the piece cannot be checked. */
-    fun needHashes(piece: Int): Boolean {
+    public fun needHashes(piece: Int): Boolean {
         val file = storage.fileForPiece(piece)
         val tree = trees[file] ?: return false
         return tree.pieceHash(piece - storage.firstPieceOf(file)) == null
@@ -98,7 +100,7 @@ class HashPicker(
      * milliseconds. [isWanted] says for a piece if the peer has it and we want it. A peer that does not
      * have a piece may not have the hashes either.
      */
-    fun pick(peer: Any, now: Long, isWanted: (piece: Int) -> Boolean): PeerMessage.HashRequest? {
+    public fun pick(peer: Any, now: Long, isWanted: (piece: Int) -> Boolean): PeerMessage.HashRequest? {
         if ((byPeer[peer]?.size ?: 0) >= MAX_REQUESTS_PER_PEER) return null
         // The one that was asked for least, and of those the first. There can be a bucket for each of many files.
         var best: Bucket? = null
@@ -123,7 +125,7 @@ class HashPicker(
         return false
     }
 
-    enum class Result {
+    public enum class Result {
         /** The hashes are right, and now they are in the tree. */
         ACCEPTED,
 
@@ -135,7 +137,7 @@ class HashPicker(
     }
 
     /** Takes the reply of [peer] at [now] to a request. Nothing changes in the tree unless it is right. */
-    fun onHashes(peer: Any, msg: PeerMessage.Hashes, now: Long): Result {
+    public fun onHashes(peer: Any, msg: PeerMessage.Hashes, now: Long): Result {
         val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return Result.UNEXPECTED
         val hashes = msg.hashes.map { if (it.size == Merkle.HASH_SIZE) Sha256Hash.of(it) else Sha256Hash.ZERO }
         if (!isRight(bucket, msg, hashes)) {
@@ -173,26 +175,26 @@ class HashPicker(
     }
 
     /** The hashes of a file came from somewhere else, and are in its tree. */
-    fun onFileKnown(file: Int) {
+    public fun onFileKnown(file: Int) {
         if (file in left) for (bucket in buckets.filter { it.file == file }) remove(bucket)
     }
 
     /** [peer] says at [now] that it will not answer this request. False if it was not asked. */
-    fun onHashReject(peer: Any, msg: PeerMessage.HashReject, now: Long): Boolean {
+    public fun onHashReject(peer: Any, msg: PeerMessage.HashReject, now: Long): Boolean {
         val bucket = answered(peer, msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers) ?: return false
         failed(bucket, peer, now)
         return true
     }
 
     /** The connection to [peer] has ended, or a request could not be sent to it. */
-    fun onPeerGone(peer: Any) {
+    public fun onPeerGone(peer: Any) {
         byPeer.remove(peer)?.forEach { it.asked.remove(peer) }
         for (bucket in buckets) bucket.failures.remove(peer)
         failuresOf.remove(peer)
     }
 
     /** Gives up the requests that have waited for more than [TIMEOUT_MS]. */
-    fun expire(now: Long) {
+    public fun expire(now: Long) {
         val late = byPeer.flatMap { (peer, buckets) -> buckets.filter { now - it.asked.getValue(peer) >= TIMEOUT_MS }.map { it to peer } }
         for ((bucket, peer) in late) failed(bucket, peer, now)
     }
@@ -207,7 +209,7 @@ class HashPicker(
     private val failuresOf = HashMap<Any, Int>()
 
     /** How often [peer] has not given what it was asked for. Whoever has the fewest should be asked first. */
-    fun failuresOf(peer: Any): Int = failuresOf[peer] ?: 0
+    public fun failuresOf(peer: Any): Int = failuresOf[peer] ?: 0
 
     /** The bucket that [peer] was asked for with exactly this request. */
     private fun answered(peer: Any, root: ByteArray, base: Int, index: Int, length: Int, proofLayers: Int): Bucket? =
@@ -216,22 +218,22 @@ class HashPicker(
                 it.request.proofLayers == proofLayers && it.request.piecesRoot.contentEquals(root)
         }
 
-    companion object {
+    public companion object {
         /** How many hashes one request asks for, unless the file has fewer pieces. Other clients use the same. */
-        const val BUCKET_SIZE: Int = 512
+        public const val BUCKET_SIZE: Int = 512
 
         /** How long a peer may take to answer. */
-        const val TIMEOUT_MS: Long = 10_000
+        public const val TIMEOUT_MS: Long = 10_000
 
         /** How long to wait for one peer before another one is asked for the same. */
-        const val ANOTHER_AFTER_MS: Long = 3_000
+        public const val ANOTHER_AFTER_MS: Long = 3_000
 
         /** How long to wait before a peer that has failed is asked for the same again. This doubles every time. */
-        const val RETRY_AFTER_MS: Long = 3_000
+        public const val RETRY_AFTER_MS: Long = 3_000
 
         /** Up to a bit more than three minutes. */
         private const val MAX_DOUBLINGS = 6
 
-        const val MAX_REQUESTS_PER_PEER: Int = 4
+        public const val MAX_REQUESTS_PER_PEER: Int = 4
     }
 }

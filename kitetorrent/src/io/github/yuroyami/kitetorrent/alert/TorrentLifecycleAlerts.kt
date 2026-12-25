@@ -14,7 +14,7 @@ import io.github.yuroyami.kitetorrent.TorrentId
  * can have been the application, the queue, a seeding limit or an error. A torrent that is added as a paused
  * one gets none. Ported from `libtorrent::torrent_paused_alert` (alert_type 39).
  */
-data class TorrentPausedAlert(
+public data class TorrentPausedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -24,13 +24,13 @@ data class TorrentPausedAlert(
 
     override fun message(): String = torrentPrefix() + " paused"
 
-    companion object { const val ALERT_TYPE: Int = 39 }
+    public companion object { public const val ALERT_TYPE: Int = 39 }
 }
 
 /**
  * Posted when a paused torrent goes on. Ported from `libtorrent::torrent_resumed_alert` (alert_type 40).
  */
-data class TorrentResumedAlert(
+public data class TorrentResumedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -40,14 +40,14 @@ data class TorrentResumedAlert(
 
     override fun message(): String = torrentPrefix() + " resumed"
 
-    companion object { const val ALERT_TYPE: Int = 40 }
+    public companion object { public const val ALERT_TYPE: Int = 40 }
 }
 
 /**
  * Posted when a check of the files has come to its end, also if resume data has left nothing to look at. One
  * that a pause has cut short does not count. Ported from `libtorrent::torrent_checked_alert` (alert_type 41).
  */
-data class TorrentCheckedAlert(
+public data class TorrentCheckedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
 ) : TorrentAlert() {
@@ -57,7 +57,7 @@ data class TorrentCheckedAlert(
 
     override fun message(): String = torrentPrefix() + " checked"
 
-    companion object { const val ALERT_TYPE: Int = 41 }
+    public companion object { public const val ALERT_TYPE: Int = 41 }
 }
 
 /**
@@ -69,7 +69,7 @@ data class TorrentCheckedAlert(
  * @property newPath the path the storage was moved to.
  * @property oldPath the path the storage was moved from. It is empty if nobody has told the torrent.
  */
-data class StorageMovedAlert(
+public data class StorageMovedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val newPath: String,
@@ -82,7 +82,7 @@ data class StorageMovedAlert(
     override fun message(): String =
         torrentPrefix() + " moved storage from \"" + oldPath + "\" to: \"" + newPath + "\""
 
-    companion object { const val ALERT_TYPE: Int = 33 }
+    public companion object { public const val ALERT_TYPE: Int = 33 }
 }
 
 /**
@@ -95,7 +95,7 @@ data class StorageMovedAlert(
  * @property filePath the first file that it is about, or empty if that is not known.
  * @property errorMessage the error description.
  */
-data class StorageMovedFailedAlert(
+public data class StorageMovedFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val operation: String,
@@ -109,7 +109,7 @@ data class StorageMovedFailedAlert(
     override fun message(): String =
         torrentPrefix() + " storage move failed. " + operation + " (" + filePath + "): " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 34 }
+    public companion object { public const val ALERT_TYPE: Int = 34 }
 }
 
 /**
@@ -122,7 +122,7 @@ data class StorageMovedFailedAlert(
  * @property newName the new file name.
  * @property oldName the previous file name.
  */
-data class FileRenamedAlert(
+public data class FileRenamedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val index: Int,
@@ -136,7 +136,7 @@ data class FileRenamedAlert(
     override fun message(): String =
         torrentPrefix() + ": file " + index + " renamed from \"" + oldName + "\" to \"" + newName + "\""
 
-    companion object { const val ALERT_TYPE: Int = 7 }
+    public companion object { public const val ALERT_TYPE: Int = 7 }
 }
 
 /**
@@ -148,7 +148,7 @@ data class FileRenamedAlert(
  * @property index the index of the file that was to be renamed.
  * @property errorMessage the filesystem error description.
  */
-data class FileRenameFailedAlert(
+public data class FileRenameFailedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val index: Int,
@@ -161,7 +161,7 @@ data class FileRenameFailedAlert(
     override fun message(): String =
         torrentPrefix() + ": failed to rename file " + index + ": " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 8 }
+    public companion object { public const val ALERT_TYPE: Int = 8 }
 }
 
 /**
@@ -175,7 +175,7 @@ data class FileRenameFailedAlert(
  * @property filePath the first file that it is about, or empty if that is not known.
  * @property errorMessage the description of why the resume file was rejected.
  */
-data class FastresumeRejectedAlert(
+public data class FastresumeRejectedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val operation: String,
@@ -189,7 +189,7 @@ data class FastresumeRejectedAlert(
     override fun message(): String =
         torrentPrefix() + " fast resume rejected. " + operation + "(" + filePath + "): " + errorMessage
 
-    companion object { const val ALERT_TYPE: Int = 53 }
+    public companion object { public const val ALERT_TYPE: Int = 53 }
 }
 
 /**
@@ -203,7 +203,7 @@ data class FastresumeRejectedAlert(
  * @property serverUrl the web-seed URL the error is associated with. It can hold a secret.
  * @property errorMessage the error description (possibly from the server).
  */
-data class UrlSeedAlert(
+public data class UrlSeedAlert(
     override val torrentName: String?,
     override val torrentId: TorrentId?,
     val serverUrl: String,
@@ -218,5 +218,5 @@ data class UrlSeedAlert(
 
     override fun toString(): String = message()
 
-    companion object { const val ALERT_TYPE: Int = 42 }
+    public companion object { public const val ALERT_TYPE: Int = 42 }
 }

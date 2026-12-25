@@ -1,9 +1,11 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.InternalKiteTorrentApi
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,7 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.concurrent.Volatile
 
 /**
  * How much strangers can make a [UtpSocketManager] keep. A SYN costs its sender nothing, and the
@@ -33,12 +34,13 @@ import kotlin.concurrent.Volatile
  * @property accepted all accepted streams, those above included.
  * @property acceptedPerHost the same for one address.
  */
-class UtpLimits(
-    val halfOpen: Int = 128,
-    val halfOpenPerHost: Int = 8,
-    val halfOpenMillis: Long = 5_000,
-    val accepted: Int = 1024,
-    val acceptedPerHost: Int = 64,
+@InternalKiteTorrentApi
+public class UtpLimits(
+    public val halfOpen: Int = 128,
+    public val halfOpenPerHost: Int = 8,
+    public val halfOpenMillis: Long = 5_000,
+    public val accepted: Int = 1024,
+    public val acceptedPerHost: Int = 64,
 )
 
 /**
@@ -52,7 +54,8 @@ class UtpLimits(
  * @property bufferedBytes what has arrived and nobody has read yet, over all streams.
  * @property reorderedBytes what has arrived too early, and waits for a packet that is missing.
  */
-data class UtpStats(
+@ConsistentCopyVisibility
+public data class UtpStats internal constructor(
     val streams: Int,
     val halfOpen: Int,
     val smallestPacket: Int,
@@ -79,7 +82,8 @@ data class UtpStats(
  * About the ids: whoever connects sends on `I` and receives on `I-1`, which its SYN names. The
  * other side then sends on `I-1` and receives on `I`.
  */
-class UtpSocketManager(
+@InternalKiteTorrentApi
+public class UtpSocketManager(
     private val socket: DatagramTransport,
     scope: CoroutineScope,
     private val limits: UtpLimits = UtpLimits(),
@@ -108,7 +112,7 @@ class UtpSocketManager(
     private val otherInbox = Channel<UdpPacket>(OTHER_INBOX_SIZE, BufferOverflow.DROP_OLDEST) { onOverflow?.invoke() }
 
     /** Called for each datagram for [dhtTransport] that is dropped because there are too many. */
-    @Volatile var onOverflow: (() -> Unit)? = null
+    @Volatile public var onOverflow: (() -> Unit)? = null
 
     @Volatile private var hasOtherReader = false
 
@@ -116,18 +120,18 @@ class UtpSocketManager(
      * Called in a coroutine of its own for each accepted connection, when its peer has answered.
      * The engine then reads the BitTorrent handshake and finds the torrent, as for TCP.
      */
-    var onIncomingConnection: (suspend (UtpStream) -> Unit)? = null
+    public var onIncomingConnection: (suspend (UtpStream) -> Unit)? = null
 
     /** Says whether new peers may call us now. If not, they hear nothing, as if there were no µTP here. */
     internal var acceptsIncoming: () -> Boolean = { true }
 
     /** The local UDP port. */
-    val localPort: Int get() = socket.localPort
+    public val localPort: Int get() = socket.localPort
 
     /** The number of streams, those that are being opened or closed included. */
-    suspend fun numStreams(): Int = lock.withLock { streams.size }
+    public suspend fun numStreams(): Int = lock.withLock { streams.size }
 
-    suspend fun stats(): UtpStats {
+    public suspend fun stats(): UtpStats {
         val (all, open) = lock.withLock { streams.values.toList() to halfOpen.size }
         val sizes = all.map { it.currentMss() }
         val held = all.map { it.heldBytes() }
@@ -138,7 +142,7 @@ class UtpSocketManager(
     }
 
     /** Start to receive. */
-    fun start(): Job {
+    public fun start(): Job {
         work.launch {
             while (isActive) {
                 delay(SWEEP_INTERVAL_MS)
@@ -160,7 +164,7 @@ class UtpSocketManager(
     }
 
     /** Open a uTP connection to [host]:[port], and wait until the peer has answered. */
-    suspend fun connect(host: String, port: Int): UtpStream {
+    public suspend fun connect(host: String, port: Int): UtpStream {
         // The answer carries an address, and that is what it is matched by.
         val address = socket.resolve(host) ?: throw OutboundBlockedException("uTP needs the address of the peer, not its name")
         var stream: UtpStream? = null
@@ -189,7 +193,7 @@ class UtpSocketManager(
      * Close [stream]. It stays reachable for its peer until that has acknowledged the end, or does
      * not answer. This does not wait for it.
      */
-    suspend fun disconnect(stream: UtpStream) {
+    public suspend fun disconnect(stream: UtpStream) {
         if (work.isActive) work.launch { closeAndForget(stream, UtpStream.CLOSE_LINGER_MS) } else closeAndForget(stream, 0)
     }
 
@@ -221,7 +225,7 @@ class UtpSocketManager(
      * A [DatagramTransport] with everything on the socket that is not uTP, for the DHT. Closing it
      * does nothing, because the socket is shared.
      */
-    fun dhtTransport(): DatagramTransport {
+    public fun dhtTransport(): DatagramTransport {
         hasOtherReader = true
         return object : DatagramTransport {
             override val localPort: Int get() = socket.localPort
@@ -233,7 +237,7 @@ class UtpSocketManager(
     }
 
     /** Close all streams, wait up to [lingerMs] for their peers, end everything here and close the socket. */
-    suspend fun close(lingerMs: Long = UtpStream.CLOSE_LINGER_MS) = withContext(NonCancellable) {
+    public suspend fun close(lingerMs: Long = UtpStream.CLOSE_LINGER_MS): Unit = withContext(NonCancellable) {
         val open = lock.withLock { streams.values.toList() }
         coroutineScope { for (stream in open) launch { stream.close(lingerMs) } }
         jobs.cancelAndJoin()
@@ -246,7 +250,7 @@ class UtpSocketManager(
     }
 
     /** End everything at once, without telling the peers, and close the socket. */
-    fun cancel() {
+    public fun cancel() {
         jobs.cancel()
         socket.close()
     }
@@ -392,7 +396,7 @@ class UtpSocketManager(
         if (streams[route] === stream) forgetLocked(route)
     }
 
-    companion object {
+    public companion object {
         private const val OTHER_INBOX_SIZE = 512
         private const val SWEEP_INTERVAL_MS = 1_000L
         private const val MAX_RESETS_PER_SWEEP = 200
@@ -404,7 +408,7 @@ class UtpSocketManager(
          * known type nibble. A DHT/bencode datagram starts with `'d'` (0x64 →
          * version 4) and always fails this check. `session_impl` sniffs the same way.
          */
-        fun isUtp(data: ByteArray): Boolean {
+        public fun isUtp(data: ByteArray): Boolean {
             if (data.size < UTP_HEADER_SIZE) return false
             val b0 = data[0].toInt() and 0xFF
             return (b0 and 0x0F) == UTP_VERSION && (b0 ushr 4) <= 4

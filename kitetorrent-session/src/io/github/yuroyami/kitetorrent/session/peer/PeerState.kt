@@ -29,7 +29,7 @@ import kotlin.concurrent.Volatile
  * The four flags can be read from any thread. The rest belongs to the coroutine that receives the
  * messages of this connection.
  */
-class PeerState(
+internal class PeerState(
     /** Number of pieces in the torrent; sizes [theirBitfield]. */
     val numPieces: Int,
 ) {
