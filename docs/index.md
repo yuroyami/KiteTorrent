@@ -93,7 +93,7 @@ For `https://` trackers and web seeds you also need a ktor client engine: `ktor-
 
 ## What works today
 
-KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** More than **1,200 tests** run on the JVM, and all of them pass. They include loopback integration tests over real sockets:
+KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** **[What works](status.md)** lists each capability with the tests that show it. Among them are tests with whole engines over real sockets:
 
 - a TCP download from a seeder
 - two engines exchanging a torrent, in plaintext, with MSE forced, and again entirely over µTP
@@ -102,7 +102,7 @@ KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** More 
 - the proxy suite
 - adversarial runs against a scripted peer that withholds blocks
 
-No workflow runs these tests. `.github/workflows/` builds the docs only.
+The workflow that runs the tests on every push [cannot start](about.md#current-limits) at the moment.
 
 **Pure core (`:kitetorrent`):**
 
@@ -124,7 +124,7 @@ No workflow runs these tests. `.github/workflows/` builds the docs only.
 - **Rate limiting.** Session-wide and per-torrent upload/download caps, enforced on the send path and by how much peers are asked for.
 - **Discovery.** HTTP and UDP trackers, a live DHT node, web seeds (BEP-19: plain HTTP servers that host the same files), and UPnP plus NAT-PMP port mapping.
 
-See **[About and status](about.md)** for the known defects and the current limits.
+See **[About](about.md)** for the current limits.
 
 ## Guides
 
@@ -137,10 +137,11 @@ See **[About and status](about.md)** for the known defects and the current limit
 | **[Core toolkit](core-toolkit.md)** | Bencode, hashing, `TorrentInfo`, `CreateTorrent` from the pure core. |
 | **[Engine settings](engine-settings.md)** | `SettingsPack`, rate limits, connection caps, proxies. |
 | **[Recipes](recipes.md)** | Copy-paste patterns for common tasks. |
+| **[What works](status.md)** | Each capability, and the tests that show it. |
 | **[Platform support](platforms.md)** | What runs where, and why the session module skips the browser. |
 
 ## Status
 
-KiteTorrent is pre-1.0 and actively developed. Downloading, seeding and magnet links all work end-to-end. Correctness is anchored to published reference data: FIPS vectors for hashing, RFC 8032 for ed25519, real torrents whose info-hashes are cross-checked against an independent implementation, and BEP golden bytes. The known defects and the current limits are listed in **[About and status](about.md)**: there is no threaded disk cache, the alert catalogue has 51 classes, µTP does no path-MTU probing, and `FileDiskIo` cannot report data already on disk.
+KiteTorrent is pre-1.0 and actively developed. Downloading, seeding and magnet links all work end-to-end. Correctness is anchored to published reference data: FIPS vectors for hashing, RFC 8032 for ed25519, real torrents whose info-hashes are cross-checked against an independent implementation, and BEP golden bytes. The current limits are listed in **[About](about.md)**.
 
 This is an independent reimplementation, distributed under BSD-3-Clause. It is not affiliated with or endorsed by the libtorrent project.

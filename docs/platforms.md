@@ -41,7 +41,7 @@ A target in the first table compiles and is published. That is not the same as p
 | **iOS** | written, but the project has not run them since they were last changed | written: two engines that exchange a torrent, files, a full disk. Not run either. | `consumer/` compiles |
 | **Kotlin/JS** | all of the core, in Node and Chrome | none, there are none | the tests in `consumer/`, in Node |
 
-So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). A device lab does not exist, and no tests run by themselves when the code changes.
+So Kotlin/JVM is where most is known. If something does not work on a device, please [open an issue](https://github.com/yuroyami/KiteTorrent/issues). There is no device lab, and the workflow that runs the tests when the code changes [cannot start](about.md#current-limits) at the moment.
 
 [Android and iOS apps](mobile.md) says what an app has to bring: permissions, places for files, and what happens in the background.
 
@@ -245,5 +245,6 @@ If you only parse torrents or build them (no peers), depend on `kitetorrent` alo
 - [Magnets](magnets.md): fetch metadata from a magnet link, then download
 - [Core toolkit](core-toolkit.md): parsing, hashing, and bencoding without the engine
 - [Android and iOS apps](mobile.md): permissions, storage and the background
-- [About and status](about.md): what works today, and the known defects
+- [What works](status.md): each capability, and the tests that show it
+- [About](about.md): the current limits
 - [API reference](https://yuroyami.github.io/KiteTorrent/api/)

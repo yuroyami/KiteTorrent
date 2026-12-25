@@ -37,6 +37,9 @@ jobs:
       - run: python3 .github/scripts/licenses.py
       - run: python3 .github/scripts/alerts.py
       - run: python3 .github/scripts/settings.py
+      - run: python3 .github/scripts/status.py self-test
+      - run: python3 .github/scripts/status.py
+      - run: python3 .github/scripts/evidence.py self-test
       - run: python3 .github/scripts/release.py self-test
       - run: python3 .github/scripts/release.py
       - run: python3 .github/scripts/benchmark.py self-test
@@ -50,16 +53,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: ./kotlin test -p jvm
+      - run: python3 .github/scripts/evidence.py jvm -- ./kotlin test -p jvm
       - run: ./kotlin build -p jvm
       - run: python3 .github/scripts/refused.py
       - run: python3 .github/scripts/samples.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: jvm-reports
-          path: build/reports
-          retention-days: 30
+          name: evidence-jvm
+          path: build/evidence
+          retention-days: 90
 
   coverage:
     name: What the tests reach
@@ -102,6 +105,21 @@ jobs:
           path: build/fuzz
           retention-days: 30
 
+  status:
+    name: What docs/status.md names has passed
+    needs: [jvm, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: evidence-*
+          path: build/evidence
+      - run: python3 .github/scripts/status.py --evidence build/evidence/evidence-jvm build/evidence/evidence-android
+
   format:
     name: Format
     runs-on: ubuntu-24.04
@@ -137,7 +155,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: python3 .github/scripts/web-tests/run.py --target node --target browser
+      - run: python3 .github/scripts/evidence.py js -- python3 .github/scripts/web-tests/run.py --target node --target browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-js
+          path: build/evidence
+          retention-days: 90
 
   android:
     name: Android and the recorded API
@@ -148,16 +172,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: ./kotlin test -p android
+      - run: python3 .github/scripts/evidence.py android -- ./kotlin test -p android
       - run: ./kotlin build -p android
       - run: python3 .github/scripts/api.py self-test
       - run: python3 .github/scripts/api.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android-reports
-          path: build/reports
-          retention-days: 30
+          name: evidence-android
+          path: build/evidence
+          retention-days: 90
 
   ios:
     name: iOS simulator
@@ -168,15 +192,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - run: ./kotlin test -p iosSimulatorArm64
+      - run: python3 .github/scripts/evidence.py ios -- ./kotlin test -p iosSimulatorArm64
       - run: ./kotlin build -p iosArm64 -p iosSimulatorArm64 -p iosX64
       - run: python3 .github/scripts/apple_frameworks.py --build-type release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-reports
-          path: build/reports
-          retention-days: 30
+          name: evidence-ios
+          path: build/evidence
+          retention-days: 90
 
   publication:
     name: Publication, and an app that uses it

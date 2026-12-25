@@ -1,0 +1,42 @@
+name: Something does not work
+description: A crash, a wrong result, a download that stops
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This is public. Leave out torrent files, magnet links, names, hashes and addresses: they say what somebody
+        downloads. Describe the torrent instead, for example its size, how many files it has, and whether it is v1 or v2.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: Code that shows it is best. Which settings did you change?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Where
+      multiple: true
+      options: [Kotlin/JVM, Android, iOS device, iOS simulator, Kotlin/JS]
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What it says
+      description: The exception, or what `status()`, `events` and `alertFlow` say. Take out names and addresses.
+      render: text

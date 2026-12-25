@@ -1,0 +1,19 @@
+name: Something is missing
+description: What you want to do and cannot
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you want to do
+      description: Say what it is for, and not only which function you want.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do now instead
+  - type: input
+    id: bep
+    attributes:
+      label: Is there a BEP for it, or does libtorrent have it

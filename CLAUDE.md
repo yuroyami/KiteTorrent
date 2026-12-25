@@ -15,7 +15,7 @@ Things that cost someone time already.
 
 - Everything under `build/` is ignored and overwritten by the next task. A number
   read from a generated report today may be gone tomorrow, so never cite one as
-  durable evidence. See #85.
+  durable evidence. `evidence.py` keeps the reports of one run with a manifest.
 - `libtorrent-ref/` is untracked. Only compare against the archive that
   [PROVENANCE.md](PROVENANCE.md) names, and check it with `licenses.py --upstream`.
   Comparisons from before that cannot be reproduced.

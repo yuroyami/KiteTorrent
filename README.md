@@ -30,9 +30,9 @@ codec, the piece picker, the DHT data structures. Its only dependency is
 a DHT node. It adds coroutines, `ktor-network` and `kotlinx-io`. There is no
 stdlib-only way to open a socket, so the core does not have one.
 
-Downloads, seeding and magnet links all work end to end between two real engines over
-real sockets. One default fails silently, with no exception, no alert and no log entry.
-Read [Limits](#limits) before you build against it.
+Downloads, seeding and magnet links work end to end between two engines over real
+sockets. [What works](docs/status.md) lists every capability with the tests that show it,
+and [Limits](#limits) has what you should know before you build against it.
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
@@ -229,12 +229,12 @@ code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you w
 - There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
 - Nothing has been run on a phone lately. [Platform support](docs/platforms.md#how-each-target-is-tested)
   says what is tested where.
-- Nothing is published to Maven Central, and no CI runs the tests.
+- Nothing is published to Maven Central, and CI [cannot start](#testing) at the moment.
 
 ## Testing
 
-More than 1,200 tests run on the JVM, about half of them in each module. All of them pass.
-The suite of the core also runs on Kotlin/JS.
+The tests of both modules run on the JVM and, as far as a build machine can, on Android. Those of the
+core also run on Kotlin/JS. [What works](docs/status.md) names the tests for each capability.
 
 The suites check their results against published reference data: FIPS vectors for
 SHA-1/256/512, RFC 8032 for ed25519, real `.torrent` files whose info-hashes are
@@ -246,18 +246,9 @@ ut_pex and the UDP tracker.
 ./kotlin test -m kitetorrent-session -p jvm    # engine suite incl. the loopback runs
 ```
 
-The loopback tests run over real sockets:
-
-| Test | What it exercises |
-| --- | --- |
-| `LoopbackDownloadTest` | a TCP download from a seeder |
-| `TwoEngineExchangeTest` | two engines exchanging a torrent, in plaintext and with MSE forced |
-| `UtpEngineExchangeTest` | the same exchange entirely over µTP |
-| `MagnetEndToEndTest` | a `ut_metadata` fetch and a full magnet download |
-| `V2ExchangeTest` | a v2-only torrent |
-| `Wave5RobustnessTest`, `Wave6RobustnessTest` | a scripted peer that withholds blocks |
-| `RateLimiterTest` | rate limiting |
-| the proxy suite | SOCKS4, SOCKS5 and HTTP CONNECT |
+The second suite has the tests in which whole engines exchange torrents over real sockets on this
+machine: over TCP and µTP, encrypted, through proxies, from magnet links and with peers that misbehave.
+Parsers and state machines are fuzzed as well. [CONTRIBUTING.md](CONTRIBUTING.md#the-gate) has the rest.
 
 [ci.yml](.github/workflows/ci.yml) runs these and all other tests on push, but the account cannot start
 any workflow at the moment.

@@ -15,7 +15,7 @@ The core never pretends to do something it cannot. See [Platform support](platfo
 
 ## Current status
 
-KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** More than **1,200 tests** run on the JVM, about half of them in each module, and all of them pass. The suite includes loopback integration tests over real sockets:
+KiteTorrent is **pre-1.0** and actively developed. It **downloads, seeds, and starts from magnet links, end-to-end.** **[What works](status.md)** lists each capability with the tests that show it. Some of them run whole engines over real sockets:
 
 - A TCP download from a seeder
 - Two KiteTorrent engines exchanging a torrent, in plaintext and with MSE forced, then doing it again entirely over µTP
@@ -35,19 +35,14 @@ Correctness is checked against published reference data:
 !!! note "What end-to-end means here"
     Two engines, started cold, can hand a torrent to each other over real sockets and verify every piece against its hash. That holds for both TCP and µTP, and for both `.torrent` and magnet starts. These are local runs. The workflow that runs the test suites on push cannot start at the moment.
 
-## Known defects
-
-These ship today and fail silently. If you are building against KiteTorrent, read this section first.
-
-- **`progress()` counts pieces, not bytes.** The last piece of a torrent is usually smaller than the others, and counts the same.
-
 ## Current limits
 
-These are not defects. They are gaps you may hit, and work that is planned:
+What you should know before you build against it. [Platform support](platforms.md#what-libtorrent-has-and-kitetorrent-does-not) has the features that are missing altogether.
 
 - **No threaded disk cache.** `DiskIo` is a suspending interface and `FileDiskIo` writes straight through to the file handle. There is no batching and no write-back cache.
 - **Fewer alerts than libtorrent.** [All that there are](alerts.md) are sent, but libtorrent has more.
-- **CI does not run.** There are workflows for all targets, but the account cannot start any at the moment.
+- **CI does not run.** There are workflows for all targets, but the account cannot start any at the moment. So there is no public record of a test run yet, and what these pages say comes from runs on the machines of those who work on it.
+- **`progress()` counts pieces, not bytes.** The last piece of a torrent is usually smaller than the others, and counts the same.
 
 ## Reporting bugs
 
@@ -57,7 +52,7 @@ If somebody else could use the problem against a user, [report it in private](ht
 
 ## Contributing
 
-Contributions are welcome. Check the [GitHub repository](https://github.com/yuroyami/KiteTorrent) for open issues. Test additions and protocol fixes are especially valuable. The [API reference](https://yuroyami.github.io/KiteTorrent/api/) is the place to confirm a signature before you build against it.
+Contributions are welcome. [CONTRIBUTING.md](https://github.com/yuroyami/KiteTorrent/blob/main/CONTRIBUTING.md) says how to build, test and propose a change, and [MAINTAINERS.md](https://github.com/yuroyami/KiteTorrent/blob/main/MAINTAINERS.md) who decides. The [API reference](https://yuroyami.github.io/KiteTorrent/api/) is the place to confirm a signature before you build against it.
 
 ## License and credits
 

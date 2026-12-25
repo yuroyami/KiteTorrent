@@ -3,6 +3,27 @@
 Open work lives in [GitHub Issues](https://github.com/yuroyami/KiteTorrent/issues).
 Every issue says how to reproduce the problem and how to prove it is fixed.
 
+[MAINTAINERS.md](MAINTAINERS.md) says who decides, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we treat each
+other. A vulnerability goes to [SECURITY.md](SECURITY.md) and never into an issue.
+
+## Your first change
+
+1. Fork and clone the repository. You need nothing else for the JVM: `./kotlin` downloads the compiler and the JDK.
+2. Run the core tests, which take a minute or two:
+
+    ```bash
+    ./kotlin test -m kitetorrent -p jvm
+    ```
+
+3. Pick an issue. Those with the label `good first issue` need no knowledge of the rest. Say in it that you work on
+   it. For something that has no issue yet and changes how the library behaves, open one first.
+4. Make the change with a test, run [the gate](#the-gate), and open a pull request. The template asks for what a
+   reviewer needs. CI runs the rest, once it can start again, and the maintainer reviews it.
+
+A review looks at whether the change does what the issue asks, what happens with hostile input, whether a test
+would notice if it broke, and whether the documentation still says what is true. If you used an AI tool, say so,
+and only send what you understand and have run.
+
 ## Ground rules
 
 - One change, one issue. Reference it in the commit as `Fixes #123`.
@@ -208,6 +229,22 @@ python3 .github/scripts/api.py self-test
 python3 .github/scripts/release.py self-test
 ```
 
+## What the documentation claims
+
+`docs/status.md` lists what works and which tests show it. A script writes it from `.github/scripts/status.txt`. A
+new capability gets a line there. Without a test, the page says *Untested*:
+
+```bash
+python3 .github/scripts/status.py
+```
+
+Do not write numbers of tests or results into the documentation. This runs a command and keeps its reports in
+`build/evidence/`, with the commit, the machine, the times and the hashes. CI runs the tests that way:
+
+```bash
+python3 .github/scripts/evidence.py jvm -- ./kotlin test -p jvm
+```
+
 ## Changelog and releases
 
 A change that a user can notice adds a line to [CHANGELOG.md](CHANGELOG.md) in the same commit. If a line
@@ -248,6 +285,15 @@ python3 .github/scripts/vulnerabilities.py
 
 `docs/requirements.txt` is made from `requirements.in`, which says how. The `kotlin` script has the version and
 the hash of the toolchain, and `./kotlin update` changes both. Workflows name an action by its commit.
+
+## Taking something from libtorrent
+
+[PROVENANCE.md](PROVENANCE.md) names the one version that we follow. When libtorrent releases another one, the
+maintainer reads its changelog and opens an issue for each fix that matters here, above all for what a stranger can
+trigger. Nothing is taken over just because it is newer.
+
+Read the C++ code for the behavior, and write Kotlin. Name the file and its authors in the first lines, take over its
+tests or their cases, and say in a comment where we do something else and why. The review compares both.
 
 ## Speed
 

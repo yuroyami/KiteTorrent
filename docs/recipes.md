@@ -1,6 +1,6 @@
 # Recipes
 
-Short, working solutions to common KiteTorrent tasks. Each snippet is copy-pasteable and uses only real APIs from KiteTorrent 0.0.1-SNAPSHOT.
+Short, working solutions to common KiteTorrent tasks. A script compiles each snippet against the library. They are pieces and not whole programs: `engine`, `scope` and `torrent` are yours, as [Getting started](getting-started.md) makes them.
 
 !!! note "Two modules"
     Parsing a `.torrent`, reading metadata, and bencoding live in the pure-core `:kitetorrent` artifact. Anything that touches the network or disk (the engine, sessions, `FileDiskIo`) lives in `:kitetorrent-session`. The recipes below say which one they need. See [Engine & settings](engine-settings.md) for the split.

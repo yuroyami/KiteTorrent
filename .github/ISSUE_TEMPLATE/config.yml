@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A vulnerability
+    url: https://github.com/yuroyami/KiteTorrent/security/advisories/new
+    about: If somebody could use it against a user, please report it in private.
+  - name: The guides
+    url: https://yuroyami.github.io/KiteTorrent/
+    about: How to download, seed and set things up, and what does not work.

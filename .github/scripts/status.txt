@@ -1,0 +1,40 @@
+# What KiteTorrent can do, and what shows it. status.py makes docs/status.md from this and says how to write it.
+# capability | file with the code | test classes | against hostile input: test classes, or fuzz:target | what is missing
+
+## The core
+Bencoding | bencode/Bdecode.kt | BencodeTest, BencodeKeyTest | fuzz:bdecode, BdecodeLimitsTest |
+SHA-1, SHA-256 and SHA-512 | crypto/Sha1.kt | CoreFoundationTest, Sha512Test | CryptoBudgetTest | Not hardened: the time it takes is not promised to say nothing.
+Ed25519, RC4 and Diffie-Hellman | crypto/Ed25519.kt | Ed25519Test, Rc4Test, DiffieHellmanTest | CryptoBudgetTest | Not hardened: RC4 reads a table at places that depend on the key.
+Torrent files, v1, v2 and hybrid | torrent/TorrentInfo.kt | TorrentInfoTest, TorrentInfoV2Test | fuzz:torrent, MetainfoRulesTest, RelativePathTest |
+Making torrents | torrent/CreateTorrent.kt | CreateTorrentTest | |
+Magnet links | torrent/MagnetUri.kt | MagnetUriTest | fuzz:magnet |
+Resume data | torrent/resume/ResumeData.kt | ResumeDataTest, FastResumeTest, ResumeAutosaveTest | fuzz:resume, ResumeRulesTest | Data without the sizes and times of the files leads to a full check.
+gzip | compression/Gzip.kt | CompressionTest | fuzz:gzip |
+IP filter | peer/IpFilter.kt | IpFilterTest, IpFilterEnforcementTest | |
+
+## Exchange with peers
+Peer messages and the handshake | protocol/PeerMessage.kt | PeerMessageTest, PeerConnectionTest, LoopbackDownloadTest | fuzz:peer-message, fuzz:peer-connection, HostilePeerMessageTest, HostileRequestTest |
+Download and upload | session/engine/TorrentSession.kt | TwoEngineExchangeTest, LoopbackDownloadTest, MaxUploadsTest | CorruptPeerTest, InboundFloodTest, Wave5RobustnessTest, Wave6RobustnessTest |
+Choice of pieces, end game | picker/PiecePicker.kt | PiecePickerTest, PiecePickerOptionsTest, PickOrderTest | fuzz:picker |
+Super seeding | session/engine/TorrentSession.kt | SuperSeedTest | |
+v2 torrents and their hashes | torrent/HashPicker.kt | HashPickerTest, V2HashesTest, V2ExchangeTest | HashRequestFuzzTest, MerkleLimitsTest |
+Metadata from peers | extensions/UtMetadata.kt | UtMetadataTest, MagnetMetadataTest, MagnetEndToEndTest | fuzz:extension, HostileExtensionTest |
+Peer exchange | extensions/UtPex.kt | UtPexTest, PexExchangeTest | fuzz:extension, HostileExtensionTest |
+TCP and µTP | session/net/UtpStream.kt | UtpStreamTest, UtpEngineExchangeTest, TcpServerTest | fuzz:utp-packet, fuzz:utp-stream, UtpManagerTest | Not tried with other clients over the Internet.
+Encryption of the connection | session/peer/Mse.kt | MseCryptoTest, MseHandshakeTest, TwoEngineExchangeTest | fuzz:encryption | It hides the protocol from a glance. It is no protection from anybody who tries.
+Rate limits | session/engine/RateLimiter.kt | BandwidthTest, RateLimiterTest | |
+
+## Finding peers
+HTTP and UDP trackers | session/tracker/HttpTrackerCodec.kt | UdpTrackerCodecTest, TrackerSocketTest, ScrapeTest | fuzz:http-tracker, fuzz:udp-tracker, fuzz:http-answer |
+DHT | session/dht/DhtNode.kt | DhtMessageTest, RoutingTableTest, DhtNodeTest, DhtTraversalTest | fuzz:dht, HostileDhtMessageTest | Tested in a small network of its own, and not in the public one.
+Web seeds | session/peer/WebSeed.kt | WebSeedTest, WebSeedDownloadTest | fuzz:http-answer, fuzz:url |
+Port mapping with UPnP and NAT-PMP | session/net/Upnp.kt | NatPmpTest, UpnpDiscoveryTest, UpnpGatewayTest | fuzz:gateway | Tested with a made-up router, and with no real one.
+
+## Around it
+Proxies: SOCKS4, SOCKS5 and HTTP | session/net/Socks5.kt | Socks4Test, Socks5Test, Socks5UdpTest, HttpProxyTest, HttpTrackerProxyTest | fuzz:proxy, ProxyHandshakeTest |
+Anonymous mode and rules for addresses | session/net/Outbound.kt | OutboundTest, PrivacyTest | fuzz:url, SecretSourcesTest |
+Files on disk | session/disk/FileDiskIo.kt | FileDiskIoTest, FilesOnDiskTest, FileAccessTest | FileDiskIoRulesTest, StorageFailureTest, FullDiskTest | Writes go straight to the file. There is no cache.
+Files in a folder that the user picked, on Android | session/disk/DocumentDiskIo.android.kt | DocumentDiskIoTest | | Not run on a device.
+Queue and seeding limits | session/engine/KiteTorrentEngine.kt | QueueManagementTest, SeedingLimitsTest, SeedTimeLimitTest | |
+Events, alerts and states | session/engine/Failures.kt | TorrentEventsTest, AlertsTest, TorrentStateTest, FailureReportsTest | AlertLimitTest |
+Settings while it runs | session/engine/KiteTorrentEngine.kt | EngineSettingsTest, SwitchesTest, NetworkSettingsTest | | Not every setting has an effect. The list says which.

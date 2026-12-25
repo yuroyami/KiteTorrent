@@ -2,7 +2,7 @@
 
 Learn how to add the dependency, create the engine, and run your first download with KiteTorrent: a pure-Kotlin BitTorrent stack for Kotlin Multiplatform.
 
-This walkthrough goes from an empty project to a working download from both a `.torrent` file and a magnet link. Every snippet compiles against the published API.
+This walkthrough goes from an empty project to a working download from both a `.torrent` file and a magnet link. A script compiles every snippet on these pages against the library, except for build files and what only Android or iOS has. A snippet may use a name from the step before it, such as `engine`, `torrent` or `scope`.
 
 ## Step 1: Add the dependencies
 
@@ -176,7 +176,7 @@ Once it returns, the same `TorrentSession` API applies: collect `events`, and as
 
 The data goes wherever you pointed `FileDiskIo`. With `FileDiskIo(torrent.storage, "/downloads")`, a single-file torrent named `ubuntu.iso` lands at `/downloads/ubuntu.iso`; a multi-file torrent lands under `/downloads/<torrent-name>/...`, following the layout in `torrent.storage`. Files are sparse by default, so an unfinished download does not reserve its full size in advance.
 
-To verify the library on your machine, run the test suites. More than 1,200 tests run on the JVM, including loopback integration tests that download between two real engines over real sockets.
+To verify the library on your machine, run the test suites. They include tests that download between two engines over real sockets. [What works](status.md) names the tests for each capability.
 
 ```bash
 ./kotlin test -m kitetorrent -p jvm          # pure-core suite (parsing, hashing, picker, DHT data)

@@ -16,6 +16,10 @@ This is not final. The next version is to be published in the kar format, with t
 | `SIGNING_KEY_ID`, `SIGNING_KEY_PASSPHRASE` | |
 | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` | the two parts of the token |
 
+## Who
+
+[MAINTAINERS.md](MAINTAINERS.md) says who may release, and what to do if that person is gone.
+
 ## Each time
 
 1. See that no confirmed vulnerability is open, and that CI is green for `main`.
@@ -39,7 +43,7 @@ This is not final. The next version is to be published in the kar format, with t
     ```
 
 6. The workflow tests the commit again. Approve its job `upload`. It checks the tag, signs, checks the artifacts and uploads them.
-7. In the portal, look at the deployment and compare it with `manifest.json` of the draft on GitHub. Then publish both.
+7. In the portal, look at the deployment and compare it with `manifest.json` of the draft on GitHub. `evidence.tar.gz` of the draft has the results of all tests for this commit. Then publish both.
 8. Begin the next version: `release.py --set 0.1.1-SNAPSHOT`, commit, push.
 
 It fails if the tag and the version differ, if the version is a snapshot, if there is no key, or if a signature, a checksum, a license or a field of a POM is missing. Two runs from one commit and one folder give the same bytes, except for the signatures. `stage.py FOLDER --compare OTHER` shows that.
