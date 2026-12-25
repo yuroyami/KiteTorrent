@@ -13,6 +13,6 @@ public object Version {
     public const val MINOR: Int = 0
     public const val TINY: Int = 1
 
-    /** KiteTorrent's own version string. */
-    public const val VERSION: String = "0.0.1"
+    /** KiteTorrent's own version, as its artifacts have it. `release.py` keeps it the same. */
+    public const val VERSION: String = "0.0.1-SNAPSHOT"
 }

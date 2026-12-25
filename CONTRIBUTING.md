@@ -121,6 +121,35 @@ tests run with the others. What must not compile is in `consumer/refused/`:
 python3 .github/scripts/refused.py
 ```
 
+## Changelog and releases
+
+A change that a user can notice adds a line to [CHANGELOG.md](CHANGELOG.md) in the same commit. If a line
+goes from the recorded API, it belongs under *Breaking*, with what to write instead.
+[docs/compatibility.md](docs/compatibility.md) has the rules.
+
+The version stands in `library.module-template.yaml`. This checks that everything that repeats it agrees,
+and that the version suits what changed since the last tag:
+
+```bash
+python3 .github/scripts/release.py
+```
+
+To release, set the version, publish to `~/.m2` and check that too, commit, and add the tag:
+
+```bash
+python3 .github/scripts/release.py --set 0.1.0
+```
+
+```bash
+./kotlin publish mavenLocal -m kitetorrent-session --transitive
+```
+
+```bash
+python3 .github/scripts/release.py --tag v0.1.0 --published ~/.m2/repository
+```
+
+Then `--set 0.1.1-SNAPSHOT` begins the next one.
+
 ## Speed
 
 A change that is about speed needs numbers from before and after it. The benchmarks, how to compare

@@ -104,6 +104,9 @@ kotlin {
 }
 ```
 
+Before the first release anything can change. [CHANGELOG.md](CHANGELOG.md) says what did, and
+[docs/compatibility.md](docs/compatibility.md) what later versions may break.
+
 `mavenLocal()` has to be in your `repositories { }` block. KiteTorrent builds with
 the Kotlin Toolchain (`./kotlin`), which downloads its own JDK. Android steps need
 the Android SDK in `ANDROID_HOME`.

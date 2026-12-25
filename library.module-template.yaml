@@ -1,0 +1,7 @@
+# What both published modules have in common. The version of the library stands here and nowhere else:
+# `python3 .github/scripts/release.py --set 0.1.0` changes it and all that repeats it.
+settings:
+  publishing:
+    enabled: true
+    group: io.github.yuroyami
+    version: 0.0.1-SNAPSHOT

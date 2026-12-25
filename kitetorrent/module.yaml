@@ -16,6 +16,9 @@ repositories:
     publish: true
     resolve: false
 
+apply:
+  - ../library.module-template.yaml
+
 settings:
   kotlin:
     version: 2.5.0
@@ -34,9 +37,6 @@ settings:
       minorApiLevel: 2
     minSdk: 21
   publishing:
-    enabled: true
-    group: io.github.yuroyami
-    version: 0.0.1-SNAPSHOT
     pom:
       name: KiteTorrent
       description: >-

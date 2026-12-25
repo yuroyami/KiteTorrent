@@ -99,5 +99,6 @@ nav:
       - Every setting: settings.md
       - Alerts: alerts.md
       - Platform support: platforms.md
+      - Versions and compatibility: compatibility.md
       - About and status: about.md
       - API reference ▸: https://yuroyami.github.io/KiteTorrent/api/
