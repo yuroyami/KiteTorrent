@@ -159,6 +159,10 @@ def emulator(level):
     tools = home / "cmdline-tools/latest/bin"
     run(tools / "sdkmanager", "emulator", "platform-tools", image, input="y\n" * 20)
     name = f"kitetorrent-{level}"
+    # Without this, avdmanager and the emulator do not agree on the folder if XDG_CONFIG_HOME is set.
+    folder = ROOT / "build/avd"
+    folder.mkdir(parents=True, exist_ok=True)
+    os.environ["ANDROID_AVD_HOME"] = str(folder)
     run(tools / "avdmanager", "create", "avd", "--force", "--name", name, "--package", image, input="no\n")
     with (ROOT / "build/emulator.txt").open("w") as log:
         running = subprocess.Popen([home / "emulator/emulator", "-avd", name, "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-wipe-data", "-memory", "3072",
