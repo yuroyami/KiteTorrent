@@ -1,0 +1,62 @@
+name: Benchmarks
+
+# Started by hand, before a release and around a change that is about speed. Each report is one file for
+# benchmark/baselines, see benchmark/README.md.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KOTLIN_CLI_NO_WELCOME_BANNER: 1
+
+jobs:
+  measure:
+    name: ${{ matrix.on }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - on: linux
+            machine: ubuntu-24.04
+            cache: all
+            targets: --target jvm --target node --sizes
+          - on: android
+            machine: ubuntu-24.04
+            cache: android
+            targets: --target android --emulator 37.2
+          - on: ios
+            machine: macos-26
+            cache: ios
+            targets: --target ios --sizes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          for: ${{ matrix.cache }}
+      - name: Let everybody use KVM
+        if: matrix.on == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Link the frameworks, to know their size
+        if: matrix.on == 'ios'
+        run: |
+          ./kotlin build -p iosArm64 -p iosSimulatorArm64 -p iosX64
+          python3 .github/scripts/apple_frameworks.py --build-type release --no-xcframework
+      - run: python3 .github/scripts/benchmark.py run $TARGETS --out "build/$NAME.json"
+        env:
+          NAME: ${{ matrix.on }}
+          TARGETS: ${{ matrix.targets }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmarks-${{ matrix.on }}
+          path: build/${{ matrix.on }}.json
+          retention-days: 90

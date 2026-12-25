@@ -2,7 +2,7 @@
 
 Three modules, none of which is published:
 
-- `benchmark-core`: the harness and the benchmarks of the core. It depends on nothing else, so the same code runs on the JVM, in Node and on an Apple simulator.
+- `benchmark-core`: the harness and the benchmarks of the core. It depends on nothing else, so the same code runs on the JVM, in Node, on Android and on an Apple simulator.
 - `benchmark-jvm`: adds the disk, the transports, whole downloads, and a torrent under load.
 - `benchmark-js`: runs `benchmark-core` in Node.
 
@@ -22,11 +22,21 @@ python3 .github/scripts/benchmark.py run --target jvm --target node --sizes --ou
 
 Each target runs three times, in a process of its own (`--rounds`). What the runtime makes of the code differs from one process to the next, and one process alone looks more certain than it is.
 
-On an Apple simulator the tests of `benchmark-core` run each benchmark briefly and print the result:
+The benchmarks of the core on an Android device that `adb` sees, or on an emulator that the script starts:
 
 ```bash
-./kotlin test -p iosSimulatorArm64 -m benchmark-core
+python3 .github/scripts/benchmark.py run --target android --emulator 37.2 --out android.json
 ```
+
+And on a Mac, as an optimized program in the newest iPhone simulator:
+
+```bash
+python3 .github/scripts/benchmark.py run --target ios --out ios.json
+```
+
+An emulator and a simulator are no phones. Their numbers show what a change does, and not how fast a phone is. Neither can count what is allocated.
+
+The workflow *Benchmarks* makes three reports on machines of GitHub: `linux`, `android` and `ios`. Start it in the *Actions* tab. The files are the artifacts of the run.
 
 ## Read them
 

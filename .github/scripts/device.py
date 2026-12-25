@@ -74,10 +74,10 @@ def compile_kotlin(source, classpath, out):
         "-cp", os.pathsep.join(map(str, classpath)), "-d", out, source)
 
 
-def r8(what, android, out, environment, oldest, inputs, *options):
+def r8(what, android, out, environment, oldest, inputs, *options, mode="--debug"):
     listed = out.with_suffix(".txt")
     listed.write_text("\n".join(map(str, inputs)))
-    run(java(), "-cp", newest("build-tools", "[0-9]*") / "lib/d8.jar", f"com.android.tools.r8.{what}", "--debug", "--min-api", oldest, "--lib", android,
+    run(java(), "-cp", newest("build-tools", "[0-9]*") / "lib/d8.jar", f"com.android.tools.r8.{what}", mode, "--min-api", oldest, "--lib", android,
         *options, "--output", out, f"@{listed}", env=environment)
 
 

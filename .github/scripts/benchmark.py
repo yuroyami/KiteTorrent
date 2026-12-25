@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Run the benchmarks, and compare the result with an earlier one. See benchmark/README.md.
 
-    benchmark.py run --out new.json [--target jvm] [--target node] [--sizes] [--filter picker] [--ms 1000] [--rounds 3]
+    benchmark.py run --out new.json [--target jvm] [--target node] [--target android] [--target ios] [--sizes] [--filter picker] [--ms 1000] [--rounds 3]
     benchmark.py compare benchmark/baselines/<file>.json new.json [--partial]
     benchmark.py self-test
+
+The target android needs a device or an emulator that adb sees, or --emulator LEVEL to start one. ios needs a Mac, and runs in
+the newest simulator. Both run the benchmarks of the core, and cannot count what is allocated.
 """
 import argparse
+import contextlib
 import copy
 import gzip
 import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -31,6 +36,8 @@ TIME = 1.35  # and only if the samples of both runs do not overlap
 TAIL = 2.0
 WAITS = ("session/lock-wait/",)
 SIZE = 1.05
+PACKAGE = "io.github.yuroyami.kitetorrent.benchmark"
+CORE_ONLY = f"{PACKAGE}.CoreOnly"
 # These run on many threads, and what they allocate depends on who gets to run when.
 LOOSE = ("swarm/", "transport/", "session/download/", "http/")
 LOOSE_ALLOCATED = 1.5
@@ -58,11 +65,80 @@ def run_node(env):
         raise RuntimeError("the linked program is not where it was expected")
     entry = max(entries, key=lambda p: p.stat().st_mtime)
     result = subprocess.run([web.node(), str(entry)], cwd=ROOT, text=True, check=True, stdout=subprocess.PIPE, env=env)
-    lines = [line for line in result.stdout.splitlines() if line.startswith("{")]
     version = subprocess.run([web.node(), "--version"], text=True, capture_output=True).stdout.strip()
     return {"environment": {"runtime": f"node {version}", "os": platform.system(), "arch": platform.machine(),
                             "cpu": cpu(), "cores": str(os.cpu_count())},
-            "results": [json.loads(line) for line in lines]}
+            "results": results(result.stdout)}
+
+
+def results(said):
+    return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
+
+
+def pack_android(directory):
+    """The benchmarks of the core as code for Android, on the device that adb sees."""
+    import compiler
+    import device
+    kotlin("build", "-m", "benchmark-core", "-p", "jvm")
+    kotlin("build", "-m", "kitetorrent", "-p", "android")
+    compiled = ROOT / "build/artifacts/CompiledJvmArtifact"
+    classes = [one for name in ("benchmark-corejvm", "kitetorrentandroiddebug") for one in sorted((compiled / name / "kotlin-output").rglob("*.class"))]
+    version = compiler.kotlin_version()
+    stdlib = compiler.repository(f"org/jetbrains/kotlin/kotlin-stdlib/{version}/kotlin-stdlib-{version}.jar")
+    level = int(device.adb("shell", "getprop", "ro.build.version.sdk"))
+    jar = directory / "benchmarks.jar"
+    device.r8("D8", device.newest("platforms", "android-*") / "android.jar", jar, os.environ, str(min(level, 35)), [*classes, stdlib], mode="--release")
+    device.adb("push", jar, "/data/local/tmp/kitetorrent-benchmarks.jar")
+
+
+def run_android(env):
+    import device
+    settings = " ".join(f"{name}={shlex.quote(env[name])}" for name in ("KITE_MS", "KITE_FILTER"))
+    said = device.adb("shell", f"{settings} CLASSPATH=/data/local/tmp/kitetorrent-benchmarks.jar app_process /system/bin {CORE_ONLY}")
+
+    def property_(name):
+        return device.adb("shell", "getprop", name).strip()
+    return {"environment": {"runtime": f"Android {property_('ro.build.version.release')}, API level {property_('ro.build.version.sdk')}", "os": "Android",
+                            "arch": property_("ro.product.cpu.abi"), "cpu": f"{property_('ro.product.model')} on {cpu()}",
+                            "cores": device.adb("shell", "grep", "-c", "^processor", "/proc/cpuinfo").strip()},
+            "results": results(said)}
+
+
+def link_ios(directory):
+    """A program with the benchmarks of the core, optimized as a release is. The toolchain would only make one for the tests, which is not."""
+    import apple_frameworks as apple
+    kotlin("build", "-m", "benchmark-core", "-p", "iosSimulatorArm64")
+    libraries = [arg for klib in apple.dependency_klibs("benchmark-core", "iosSimulatorArm64").values() for arg in ("-library", klib)]
+    program = directory / "benchmarks"
+    apple.run(apple.konanc(apple.kotlin_version()), "-produce", "program", "-target", "ios_simulator_arm64", "-opt", "-e", f"{PACKAGE}.coreOnly", "-o", program,
+              f"-Xinclude={apple.module_klib('benchmark-core', 'iosSimulatorArm64')}", *libraries)
+    return program.with_suffix(".kexe")
+
+
+def run_ios(env, program, phone):
+    said = subprocess.run(["xcrun", "simctl", "spawn", phone, str(program)], text=True, check=True, stdout=subprocess.PIPE,
+                          env={**env, **{f"SIMCTL_CHILD_{name}": env[name] for name in ("KITE_MS", "KITE_FILTER")}}).stdout
+    chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], text=True, capture_output=True).stdout.strip()
+    runtime = subprocess.run(["xcrun", "simctl", "getenv", phone, "SIMULATOR_RUNTIME_VERSION"], text=True, capture_output=True).stdout.strip()
+    return {"environment": {"runtime": f"iOS {runtime} simulator", "os": "iOS", "arch": "arm64", "cpu": chip, "cores": str(os.cpu_count())}, "results": results(said)}
+
+
+@contextlib.contextmanager
+def runner(target, env, directory, emulator):
+    """What runs the benchmarks of [target] once."""
+    if target == "jvm":
+        yield lambda: run_jvm(env, directory)
+    elif target == "node":
+        yield lambda: run_node(env)
+    elif target == "android":
+        import device
+        with device.emulator(emulator) if emulator else contextlib.nullcontext():
+            pack_android(directory)
+            yield lambda: run_android(env)
+    else:
+        import ios_sample
+        program, phone = link_ios(directory), ios_sample.device()
+        yield lambda: run_ios(env, program, phone)
 
 
 def cpu():
@@ -109,10 +185,9 @@ def sizes():
         jars = [p for p in (ROOT / f"build/tasks/_{module}_jarJvm").glob("*.jar")]
         for jar in jars:
             found[f"{module}/jvm.jar"] = jar.stat().st_size
-        for framework in ROOT.glob(f"build/apple/**/{module}*.framework"):
-            binary = framework / framework.stem
-            if binary.exists():
-                found[f"{module}/{framework.parent.name}.framework"] = binary.stat().st_size
+        # from apple_frameworks.py --build-type release
+        for framework in (ROOT / module / "build/bin").glob("*/releaseFramework/*.framework"):
+            found[f"{module}/{framework.parents[1].name}.framework"] = (framework / framework.stem).stat().st_size
     for program in (ROOT / "build/artifacts/CompiledWebArtifact").glob("benchmark-js*/kotlin-output"):
         # only what an application uses ends up in there, so this is what the benchmarks need of the core
         data = b"".join(p.read_bytes() for p in sorted((program / "kotlin_io_github_yuroyami_kitetorrent").rglob("*.mjs")))
@@ -133,7 +208,8 @@ def do_run(args):
         link_js()
     with tempfile.TemporaryDirectory() as directory:
         for target in targets:
-            rounds = [run_jvm(env, Path(directory)) if target == "jvm" else run_node(env) for _ in range(args.rounds)]
+            with runner(target, env, Path(directory), args.emulator) as once:
+                rounds = [once() for _ in range(args.rounds)]
             if not rounds[0]["results"]:
                 raise RuntimeError(f"no benchmark of {target} ran")
             report["runs"][target] = merge(rounds)
@@ -294,7 +370,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("--out", required=True)
-    run.add_argument("--target", action="append", choices=["jvm", "node"])
+    run.add_argument("--target", action="append", choices=["jvm", "node", "android", "ios"])
+    run.add_argument("--emulator", metavar="LEVEL", help="the API level of the emulator to start for android, such as 37.2")
     run.add_argument("--filter", default="")
     run.add_argument("--ms", type=int, default=1000)
     run.add_argument("--rounds", type=int, default=3, help="how many processes to run one after the other")
