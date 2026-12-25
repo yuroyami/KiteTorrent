@@ -125,8 +125,8 @@ internal class UtpModel private constructor(private val scope: CoroutineScope) {
     private fun takes(number: Int, payload: ByteArray, isFin: Boolean) {
         if (isFin) {
             if (fin >= 0 && fin != number) return
+            if (number < whole) return
             if (number == whole) isOver = true
-            if (number <= whole) return
             fin = number
             taken.tailMap(number, false).clear()
         }

@@ -52,6 +52,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - On Android, closing the engine could end the whole app with a `ClosedSelectorException`.
 - On Android 5 and 6 the network could stop for good when a connection was closed at the wrong moment. `ktor-client-cio` still can, see [docs/mobile.md](docs/mobile.md#android).
 - Moving or renaming files before a torrent starts knows the names that files were given in an earlier run, and priorities that are set before the start stay.
+- After the end of a uTP stream, a peer could still fill its buffer of 64 KiB.
 - Web seeds of one torrent take turns. The first ones could keep the others from ever being asked.
 - `saveResumeData` could look at the files of a torrent that had just been closed.
 - An address such as `http://[::1]x80/` from a tracker or a redirect is refused. It was read as port 80, or ended in an exception.

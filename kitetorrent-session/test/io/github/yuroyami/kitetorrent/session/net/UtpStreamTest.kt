@@ -91,6 +91,20 @@ class UtpStreamTest {
         peer.nextAck(n + 1)
     }
 
+    /** Some peers give the finish the number of the last packet before it. */
+    @Test
+    fun nothingCountsAfterAFinishWithTheNumberOfTheLastPacket() = test { stream, peer ->
+        val n = peer.seq
+        peer.data(bytes(1), seq = n)
+        peer.data(bytes(9), seq = n + 2)
+        peer.send(UtpType.ST_FIN, seq = n)
+        peer.data(bytes(9), seq = n + 1)
+        peer.data(bytes(9), seq = n + 3)
+        assertContentEquals(bytes(1), stream.readExactly(1))
+        assertFailsWith<UtpEofException> { stream.readExactly(1) }
+        assertEquals(0 to 0, stream.heldBytes())
+    }
+
     // ---- limits on what is kept -----------------------------------------------------
 
     @Test

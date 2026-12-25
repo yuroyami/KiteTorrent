@@ -510,8 +510,8 @@ public class UtpStream(
             if (eofSeqNr >= 0 && eofSeqNr != seq) return
             // some give the FIN the number of the last packet before it
             if (ahead == 0) remoteFinished = true
-            if (ahead !in 1..MAX_REORDER_PACKETS) return
-            eofSeqNr = seq
+            if (ahead !in 0..MAX_REORDER_PACKETS) return
+            eofSeqNr = seq // nobody reads what comes after it
             for (late in reorder.keys.filter { seqLessWrap(seq, it) }) reorderBytes -= reorder.remove(late)!!.size
         }
         if (ahead !in 1..MAX_REORDER_PACKETS || (eofSeqNr >= 0 && seqLessWrap(eofSeqNr, seq))) return
