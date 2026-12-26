@@ -502,6 +502,21 @@ class PrivacyTest {
     }
 
     @Test
+    fun aTorrentThatWasThereBeforeTheDhtIsSearchedForOnceItKnowsANode() = engineTest { scope ->
+        UdpSink.dhtNode().use { node ->
+            val engine = engine(scope, dht = true) // one tick takes a minute
+            engine.start()
+            val torrent = testTorrent(data)
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            fun asked() = node.received.any { "get_peers" in String(it.data, Charsets.ISO_8859_1) }
+            assertTrue(!asked())
+            engine.bootstrapDht(listOf(HostPort("127.0.0.1", node.port)))
+            until("a search") { asked() }
+            engine.close()
+        }
+    }
+
+    @Test
     fun aPrivateTorrentFromAMagnetLinkUsesOnlyThePeersOfItsTrackers() = engineTest { scope ->
         val torrent = testTorrent(data, private = true)
         val seeder = engine(scope)

@@ -15,6 +15,7 @@ import io.github.yuroyami.kitetorrent.dht.generateId
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.SeededRandom
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,6 +155,69 @@ class DhtNodeTest {
         val later = node(scope, 61)
         later.restore(me.serialize())
         assertEquals(before, later.routingTable.size())
+    }
+
+    // ---- silent nodes (#154), saved nodes (#168) ----------------------------------------------
+
+    /** Node [n] answers a search with the nodes [names], and with a peer if it [hasPeer]. */
+    private suspend fun CoroutineScope.guide(n: Int, vararg names: Int, hasPeer: Boolean = false) = responder(n) { q, _ ->
+        val nodes = names.map { CompactNode(id(it), Endpoint.of(FakeNetwork.address(it), FakeNetwork.PORT)!!) }
+        val peers = if (hasPeer) listOf(Endpoint.of("20.9.9.9", 9)!!) else emptyList()
+        if (q.args is DhtMessage.Args.GetPeers) DhtMessage.buildPeersResponse(q.transactionId, id(n), byteArrayOf(1), peers, nodes, emptyList())
+        else DhtMessage.buildNodesResponse(q.transactionId, id(n), nodes, emptyList())
+    }
+
+    @Test
+    fun silent_nodes_do_not_hold_up_a_search() = dhtTest { scope ->
+        // 10 to 15 are never there, and only 20 has a peer
+        guide(2, 10, 11, 12, 13, 14, 15, 20)
+        guide(20, hasPeer = true)
+        val me = node(scope, 1)
+        me.introduce(FakeNetwork.address(2), FakeNetwork.PORT)
+        val first = CompletableDeferred<List<Endpoint>>()
+        val search = async { me.getPeers(hash) { first.complete(it) } }
+        // two rounds of silence at most, where each used to take 15 seconds
+        assertEquals("20.9.9.9", withTimeout(8_000) { first.await() }.single().address.toString())
+        search.cancel()
+        coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun an_announce_uses_the_tokens_of_the_search_before() = dhtTest { scope ->
+        val nodes = swarm(scope)
+        val found = nodes[6].getPeers(hash)
+        val other = nodes[6].stats().answered
+        assertEquals(DhtNode.K_BUCKET, nodes[6].announce(hash, 7002, found.closestWithTokens))
+        assertEquals(other + DhtNode.K_BUCKET, nodes[6].stats().answered)
+    }
+
+    @Test
+    fun a_silent_router_does_not_hold_up_the_bootstrap() = dhtTest { scope ->
+        guide(2, 3)
+        guide(3)
+        val me = node(scope, 1)
+        assertEquals(1 to 0, withTimeout(8_000) { me.meet(2, 99) })
+        assertTrue(me.knowsNodes.value)
+        coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun all_saved_nodes_are_asked_after_a_restart() = dhtTest { scope ->
+        // more than fit into a bucket, and only the first one is still there
+        val list = Entry.list()
+        for (n in 2..60) list.items.add(Entry.dict().also {
+            it["id"] = Entry.of(id(n).toByteArray())
+            it["ep"] = Entry.of(Endpoint.of(FakeNetwork.address(n), FakeNetwork.PORT)!!.encode())
+        })
+        val saved = Bencode.encode(Entry.dict().also { it["nodes"] = list })
+        guide(2, hasPeer = true)
+        val me = node(scope, 1, queryTimeoutMillis = 100)
+        me.restore(saved)
+        val again = node(scope, 61)
+        again.restore(me.serialize()) // saving it before the first search loses none
+        assertEquals(1, me.getPeers(hash).peers.size)
+        assertEquals(59, Bdecode.decode(again.serialize()).dictFindList("nodes").listSize())
+        coroutineContext.cancelChildren()
     }
 
     @Test

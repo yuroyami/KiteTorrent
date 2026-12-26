@@ -35,15 +35,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * by running everything on a dispatcher limited to one worker. It owns neither the socket nor
  * the receive loop.
  *
- * libtorrent also shortens the timeout for a slow node and widens the search meanwhile. Here
- * every query has the same [timeoutMillis].
+ * Every query has the same [timeoutMillis]. That a lookup asks others while a node is slow is up to
+ * `DhtNode.traverse`.
  */
 internal class DhtRpc(
     private val socket: DatagramTransport,
     /** Source of transaction ids. A test can pass a deterministic one. */
     private val random: SecureRandom = SystemRandom,
     /** Per-query reply timeout in ms. Default 15 000, libtorrent's `rpc_manager` `timeout`. */
-    private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
     /**
      * A query waiting for its reply. [host] is null when the query went to a name that only a

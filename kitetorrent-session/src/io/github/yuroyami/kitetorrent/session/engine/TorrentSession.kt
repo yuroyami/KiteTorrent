@@ -793,6 +793,12 @@ public class TorrentSession internal constructor(
         } while (options !== now) // somebody else was faster, and must not be undone
     }
 
+    /** Ticks of the engine since the last search in the DHT, or null if none has reached anybody yet. */
+    internal val minutesSinceDht = MutableStateFlow<Int?>(null)
+
+    /** It has something to download, and few to download from. */
+    internal suspend fun needsPeers(): Boolean = lock.withLock { !picker.isFinished() && peers.size < FEW_PEERS }
+
     /** Look for peers in the DHT, which hears of the nodes that we know. */
     private suspend fun searchDht() {
         links.searchDht(dhtNodes)
@@ -3847,6 +3853,9 @@ public class TorrentSession internal constructor(
 
         /** Keep-alives go out roughly every 75 s of ticks, like `write_keepalive`'s cadence. */
         internal const val KEEP_ALIVE_TICKS = 75
+
+        /** With fewer peers than this the DHT is searched more often. */
+        private const val FEW_PEERS = 20
 
         /** A file that nobody has used for so long is closed. */
         internal val FILE_UNUSED_TIME = 2.minutes

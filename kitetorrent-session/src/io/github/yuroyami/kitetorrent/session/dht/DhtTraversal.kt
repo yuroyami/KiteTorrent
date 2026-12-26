@@ -76,7 +76,15 @@ internal class TraversalState(
     }
 
     /** Per-candidate progress: the subset of `observer`'s flags the traversal needs. */
-    enum class Status { UNQUERIED, IN_FLIGHT, ALIVE, FAILED }
+    enum class Status {
+        UNQUERIED,
+        IN_FLIGHT,
+
+        /** Asked, and silent for so long that somebody else is asked meanwhile. An answer still counts. */
+        SLOW,
+        ALIVE,
+        FAILED,
+    }
 
     /** One node in the result list, mutated in place as its query progresses. */
     class Candidate(val node: CompactNode) {
@@ -162,7 +170,7 @@ internal class TraversalState(
             when (c.status) {
                 Status.ALIVE -> resultsLeft--          // a completed top result
                 Status.IN_FLIGHT -> { /* already counted in `outstanding` */ }
-                Status.FAILED -> { /* skip; doesn't consume a result slot */ }
+                Status.SLOW, Status.FAILED -> { /* skip; doesn't consume a result slot */ }
                 Status.UNQUERIED -> {
                     c.status = Status.IN_FLIGHT
                     toQuery.add(c)
@@ -178,6 +186,11 @@ internal class TraversalState(
         c.status = Status.ALIVE
     }
 
+    /** [c] has not answered for a while (`flag_short_timeout`), so it holds up nobody any more. */
+    fun slow(c: Candidate) {
+        if (c.status == Status.IN_FLIGHT) c.status = Status.SLOW
+    }
+
     /** Mark [c] as failed/timed-out (`flag_failed`) so it stops blocking completion. */
     fun fail(c: Candidate) {
         c.status = Status.FAILED
@@ -188,7 +201,7 @@ internal class TraversalState(
      * candidates there is nothing still in flight and nothing left unqueried that is
      * closer than them. Port of `add_requests`'s completion condition. Either we have
      * found `results_target` alive nodes with no closer in-flight or unqueried work, or
-     * the whole result list is exhausted.
+     * the whole result list is exhausted. A slow node is waited for only when there is nobody else.
      */
     fun isDone(): Boolean {
         var alive = 0
@@ -201,11 +214,11 @@ internal class TraversalState(
                 // a still-pending or not-yet-tried node closer than the k-th alive one
                 // means we're not done.
                 Status.UNQUERIED, Status.IN_FLIGHT -> return false
-                Status.FAILED -> { /* doesn't block completion */ }
+                Status.SLOW, Status.FAILED -> { /* doesn't block completion */ }
             }
         }
         // ran off the end of the list: done iff nothing is still in flight or untried
-        return results.none { it.status == Status.UNQUERIED || it.status == Status.IN_FLIGHT }
+        return results.none { it.status == Status.UNQUERIED || it.status == Status.IN_FLIGHT || it.status == Status.SLOW }
     }
 
     /** The [count] closest nodes that responded. This is the lookup's usable output. */

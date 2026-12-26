@@ -123,3 +123,6 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A torrent stops with a storage error when somebody has deleted one of its files, instead of finishing without it. After `resume` it downloads the file again ([#161](https://github.com/yuroyami/KiteTorrent/issues/161)).
 - On Windows the files of a running torrent can be moved and deleted ([#174](https://github.com/yuroyami/KiteTorrent/issues/174)).
 - After the app was killed, only the pieces written since the last save are hashed, and not whole files again. `FileDiskIo` keeps a small hidden journal for that ([#165](https://github.com/yuroyami/KiteTorrent/issues/165)).
+- A search in the DHT no longer waits for silent nodes. It asks the next node after a second, hands over peers with each answer, and the announce uses the tokens of the search that has just run ([#154](https://github.com/yuroyami/KiteTorrent/issues/154)).
+- A torrent that starts before the DHT knows any node is searched for as soon as it does. One with few peers is searched for every five minutes ([#167](https://github.com/yuroyami/KiteTorrent/issues/167)).
+- All nodes in a saved DHT state are used after a restart, not only eight of them ([#168](https://github.com/yuroyami/KiteTorrent/issues/168)).

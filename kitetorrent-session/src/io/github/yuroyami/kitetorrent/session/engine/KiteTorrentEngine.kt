@@ -55,6 +55,7 @@ import io.github.yuroyami.kitetorrent.alert.redactUrls
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextBytes
+import io.github.yuroyami.kitetorrent.dht.CompactNode
 import io.github.yuroyami.kitetorrent.dht.RoutingTable
 import io.github.yuroyami.kitetorrent.dht.RoutingTableSettings
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
@@ -153,6 +154,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
@@ -560,6 +562,7 @@ public class KiteTorrentEngine(
             node.start()
             dht = node
             services.launch { maintainDht(node) }
+            services.launch { searchDhtAgain(node) }
         }
     }
 
@@ -1353,19 +1356,19 @@ public class KiteTorrentEngine(
      */
     private suspend fun findOnDht(session: TorrentSession, nodes: List<HostPort> = emptyList()): Unit = coroutineScope {
         val node = dht ?: return@coroutineScope
+        session.minutesSinceDht.value = 0 // so that nobody else does it as well
         introduceTo(node, nodes)
         val infoHash = session.torrent.wireInfoHash()
-        var canAnnounce = true
+        var closest = emptyList<Pair<CompactNode, ByteArray>>()
         orAlert(session, "get_peers") {
-            val result = node.getPeers(infoHash)
-            canAnnounce = result.closestWithTokens.isNotEmpty()
-            if (!canAnnounce) session.alert(DhtErrorAlert("get_peers", "no node has answered", session.id))
+            val result = node.getPeers(infoHash) { peers -> session.connectDiscovered(peers.map { HostPort(it.address.toString(), it.port) }) }
+            closest = result.closestWithTokens
+            session.minutesSinceDht.value = if (closest.isEmpty()) null else 0
+            if (closest.isEmpty()) session.alert(DhtErrorAlert("get_peers", "no node has answered", session.id))
             else session.alert(DhtReplyAlert(session.torrent.name, session.id, result.peers.size))
-            session.connectDiscovered(result.peers.map { HostPort(it.address.toString(), it.port) })
         }
-        // a failure there must not lose the announce
         orAlert(session, "announce") {
-            if (canAnnounce && !anonymousMode() && session.usesDht && node.announce(infoHash, advertisedPort()) == 0) {
+            if (closest.isNotEmpty() && !anonymousMode() && session.usesDht && node.announce(infoHash, advertisedPort(), closest) == 0) {
                 session.alert(DhtErrorAlert("announce", "no node has accepted it", session.id))
             }
         }
@@ -1589,12 +1592,14 @@ public class KiteTorrentEngine(
     /** Ask all trackers and the DHT at once, and tell [found] what each has said. The DHT hears of [nodes] first. */
     private suspend fun discover(infoHash: Sha1Hash, trackers: List<String>, nodes: List<HostPort>, attempt: Attempt, found: OnFound) {
         coroutineScope {
+            val whole = this
             dht?.let { node ->
                 launch {
                     introduceTo(node, nodes)
                     val peers = orEmpty({ attempt.failed(Area.DHT, it) }) {
                         if (statsOf(node)?.nodes == 0) throw IOException("the DHT knows no node yet, so call bootstrapDht or restoreDhtState first")
-                        node.getPeers(infoHash).peers.map { HostPort(it.address.toString(), it.port) }
+                        node.getPeers(infoHash) { some -> whole.launch { found(usable(some.map { HostPort(it.address.toString(), it.port) }), true) } }
+                            .peers.map { HostPort(it.address.toString(), it.port) }
                     }
                     currentCoroutineContext().cancelChildren() // the rest of [nodes] do not matter any more
                     found(usable(peers), true)
@@ -2146,22 +2151,40 @@ public class KiteTorrentEngine(
 
     /**
      * Drive [DhtNode.maintain] (self-refresh, bucket refresh, token rotation, storage expiry,
-     * DoS-window reset) on a periodic tick, and re-announce all active torrents on the DHT
-     * announce interval. This is the port of session_impl's `dht_announce` and `node::tick` cadence.
+     * DoS-window reset) on a periodic tick. This is the port of `node::tick`.
      */
     private suspend fun maintainDht(node: DhtNode) {
-        var sinceAnnounce = 0
         while (true) {
             delay(dhtMaintainIntervalMs)
             log.quietly(Area.DHT) { node.maintain() }
-            if (++sinceAnnounce < DHT_REANNOUNCE_EVERY_TICKS) continue
-            sinceAnnounce = 0
+        }
+    }
+
+    /**
+     * Search and announce the active torrents again: every [DHT_REANNOUNCE_EVERY_TICKS] ticks, more often
+     * those that need peers, and at once those whose first search came before the DHT knew any node. This
+     * is what session_impl's `dht_announce` does.
+     */
+    private suspend fun searchDhtAgain(node: DhtNode): Unit = coroutineScope {
+        val turns = Semaphore(MAX_DHT_SEARCHES)
+        node.knowsNodes.first { it }
+        while (true) {
             for (session in torrents()) if (session.isActive && session.usesDht) {
-                // as a part of the torrent, so that it is over when that is removed or paused
-                session.whileActive {
-                    log.quietly(Area.DHT) { if (!anonymousMode()) node.announce(session.id.wire, advertisedPort()) }
+                val since = session.minutesSinceDht.value
+                val isDue = since == null || since >= DHT_REANNOUNCE_EVERY_TICKS || (since >= DHT_SEARCH_EVERY_TICKS && session.needsPeers())
+                if (!isDue) continue
+                turns.acquire()
+                launch {
+                    try {
+                        // as a part of the torrent, so that it is over when that is removed or paused
+                        session.whileActive { log.quietly(Area.DHT) { findOnDht(session) } }
+                    } finally {
+                        turns.release()
+                    }
                 }
             }
+            delay(dhtMaintainIntervalMs)
+            for (session in torrents()) session.minutesSinceDht.update { it?.plus(1) }
         }
     }
 
@@ -2285,6 +2308,12 @@ public class KiteTorrentEngine(
 
         /** DHT re-announce cadence in maintenance ticks (~15 min at [DHT_MAINTAIN_INTERVAL_MS]). */
         internal const val DHT_REANNOUNCE_EVERY_TICKS = 15
+
+        /** How often to search for a torrent that needs peers, in the same ticks. */
+        internal const val DHT_SEARCH_EVERY_TICKS = 5
+
+        /** Torrents that are searched for at the same time. */
+        private const val MAX_DHT_SEARCHES = 8
     }
 }
 

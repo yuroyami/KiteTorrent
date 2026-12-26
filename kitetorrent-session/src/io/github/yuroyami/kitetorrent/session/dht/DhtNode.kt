@@ -42,18 +42,25 @@ import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.hostGroup
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What a `DhtNode` is doing.
@@ -219,8 +226,19 @@ internal class DhtNode(
      */
     private fun sawNode(id: Sha1Hash, host: String, port: Int) {
         val address = canonicalAddress(host) ?: return
-        if (dhtNodeAccepted(id, address, enforceNodeId)) routingTable.nodeSeen(id, address, port, RTT_OK)
+        if (!dhtNodeAccepted(id, address, enforceNodeId)) return
+        routingTable.nodeSeen(id, address, port, RTT_OK)
+        if (!knowsNodes.value) knowsNodes.value = routingTable.size().first > 0
     }
+
+    /** Whether some node has answered us, so that a search has a chance. */
+    val knowsNodes = MutableStateFlow(false)
+
+    /**
+     * The nodes of an earlier run. The table has room for only a few that have not answered yet, so they
+     * wait here until enough others have.
+     */
+    private val restored = LinkedHashMap<Sha1Hash, CompactNode>()
 
     private fun heardAbout(id: Sha1Hash, host: String, port: Int) {
         if (dhtNodeAccepted(id, host, enforceNodeId)) routingTable.heardAbout(id, host, port)
@@ -272,19 +290,29 @@ internal class DhtNode(
 
     /**
      * Ask the router nodes for their neighbours, then look ourselves up to fill the table. Returns
-     * how many of [routers] have answered, and how many have a name that nobody knows.
+     * how many of [routers] have answered by then, and how many have a name that nobody knows. The first
+     * one that answers is enough to go on.
      */
     suspend fun bootstrap(routers: List<HostPort>): Pair<Int, Int> = onNode {
-        val answers = routers.map { (host, port) ->
-            async {
-                val address = resolve(host) ?: return@async null
-                val response = ask(address, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) }
-                if (response != null) absorbNodes(response, address, port)
-                response != null
+        var answered = 0
+        var unknown = 0
+        val hasAnswer = CompletableDeferred<Unit>()
+        val asking = launch {
+            for ((host, port) in routers) launch {
+                val address = resolve(host) ?: return@launch unknown++.let {}
+                val response = ask(address, port) { DhtMessage.buildFindNodeQuery(it, nodeId, nodeId) } ?: return@launch
+                absorbNodes(response, address, port)
+                answered++
+                hasAnswer.complete(Unit)
             }
-        }.awaitAll()
+        }
+        asking.invokeOnCompletion { hasAnswer.complete(Unit) }
+        hasAnswer.await()
         lookup(nodeId) // populate the routing table around our own id
-        answers.count { it == true } to answers.count { it == null }
+        // The others know nodes too, but one that is silent must not hold this up.
+        val _ = withTimeoutOrNull(SHORT_TIMEOUT_MILLIS) { asking.join() }
+        asking.cancelAndJoin()
+        answered to unknown
     }
 
     /** Ping the node at [host]:[port], and remember it if it answers. */
@@ -303,11 +331,14 @@ internal class DhtNode(
             null
         }
 
-    /** Iterative get_peers traversal toward [infoHash]; returns the swarm peers it found. */
-    suspend fun getPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult =
-        onNode { findPeers(infoHash, maxRounds) }
+    /**
+     * Iterative get_peers traversal toward [infoHash]; returns the swarm peers it found. [onPeers] gets
+     * the new ones of each answer at once. It must not wait or throw.
+     */
+    suspend fun getPeers(infoHash: Sha1Hash, maxRounds: Int = 12, onPeers: (List<Endpoint>) -> Unit = {}): GetPeersResult =
+        onNode { findPeers(infoHash, maxRounds, onPeers) }
 
-    private suspend fun findPeers(infoHash: Sha1Hash, maxRounds: Int = 12): GetPeersResult {
+    private suspend fun findPeers(infoHash: Sha1Hash, maxRounds: Int = 12, onPeers: (List<Endpoint>) -> Unit = {}): GetPeersResult {
         val peers = LinkedHashSet<Endpoint>()
         val tokenByNode = HashMap<Sha1Hash, ByteArray>()
         val state = traverse(
@@ -323,10 +354,12 @@ internal class DhtNode(
             if (token != null) tokenByNode[node.id] = token
             if (reply is DhtMessage.Reply.Peers) {
                 val fromLocal = node.endpoint.address.isLocal
+                val fresh = ArrayList<Endpoint>()
                 for (peer in reply.values) {
                     if (peers.size >= MAX_PEERS_PER_LOOKUP) break
-                    if (TraversalState.isReachable(peer, fromLocal)) peers.add(peer)
+                    if (TraversalState.isReachable(peer, fromLocal) && peers.add(peer)) fresh += peer
                 }
+                if (fresh.isNotEmpty()) onPeers(fresh)
             }
         }
         return GetPeersResult(peers.toList(), state.closestAlive().withTokens(tokenByNode))
@@ -336,8 +369,11 @@ internal class DhtNode(
      * Announce that we are a peer for [infoHash] on [port] to the closest nodes that gave us a
      * token. Returns how many of them accepted.
      */
-    suspend fun announce(infoHash: Sha1Hash, port: Int): Int = onNode {
-        findPeers(infoHash).closestWithTokens.map { (node, token) ->
+    suspend fun announce(infoHash: Sha1Hash, port: Int): Int = announce(infoHash, port, getPeers(infoHash).closestWithTokens)
+
+    /** [announce] to [nodes], which are from a [getPeers] of the last minutes. */
+    suspend fun announce(infoHash: Sha1Hash, port: Int, nodes: List<Pair<CompactNode, ByteArray>>): Int = onNode {
+        nodes.map { (node, token) ->
             async {
                 val ep = node.endpoint
                 ask(ep.address.toString(), ep.port) {
@@ -370,36 +406,66 @@ internal class DhtNode(
         seed(state, target)
         val silent = ArrayList<CompactNode>()
         val before = answers
-        var rounds = 0
-        while (!state.isDone() && rounds++ < maxRounds) {
-            val batch = state.next()
-            if (batch.isEmpty()) break
-            coroutineScope {
+        // Silent nodes cost little, but somebody can name new ones forever.
+        val enough = maxRounds * state.branchFactor
+        var answered = 0
+        var asked = 0
+        coroutineScope {
+            val changed = Channel<Unit>(Channel.CONFLATED)
+            while (!state.isDone()) {
+                val batch = if (answered < enough && asked < enough * MAX_SILENT_SHARE) state.next() else emptyList()
+                asked += batch.size
                 for (c in batch) launch {
-                    val ep = c.node.endpoint
-                    val host = ep.address.toString()
-                    val response = ask(host, ep.port, query)
-                    // A different id is a different node: the one we wanted is gone.
-                    if (response == null || response.nodeId != c.id) {
-                        state.fail(c)
-                        silent += c.node
-                        if (response != null) sawNode(response.nodeId, host, ep.port)
-                        return@launch
+                    val impatience = launch {
+                        delay(minOf(SHORT_TIMEOUT_MILLIS, rpc.timeoutMillis))
+                        state.slow(c)
+                        changed.trySend(Unit)
                     }
-                    if (!dhtNodeAccepted(response.nodeId, host, enforceNodeId)) {
-                        state.fail(c)
-                        return@launch
+                    try {
+                        if (askCandidate(state, c, query, onReply)) answered++ else silent += c.node
+                    } finally {
+                        impatience.cancel()
+                        changed.trySend(Unit)
                     }
-                    state.alive(c)
-                    sawNode(response.nodeId, host, ep.port)
-                    val (nodes, nodes6) = nodesIn(response)
-                    state.addReply(ep, nodes, nodes6) // BEP-32: both families
-                    onReply(c.node, response)
                 }
+                val isStopped = batch.isEmpty() && state.candidates.none { it.status == TraversalState.Status.IN_FLIGHT }
+                if (isStopped && (answered >= enough || asked >= enough * MAX_SILENT_SHARE || state.candidates.none { it.status == TraversalState.Status.SLOW })) break
+                changed.receive()
             }
+            // Those that are still slow have been silent for long enough to count as that.
+            for (c in state.candidates) if (c.status == TraversalState.Status.SLOW) silent += c.node
+            coroutineContext.cancelChildren()
         }
         if (answers != before) silent.forEach(::nodeFailed)
         return state
+    }
+
+    /** Ask [c] for a lookup. False if it was no help. */
+    private suspend fun askCandidate(
+        state: TraversalState,
+        c: TraversalState.Candidate,
+        query: (ByteArray) -> Entry,
+        onReply: (CompactNode, DhtMessage.Response) -> Unit,
+    ): Boolean {
+        val ep = c.node.endpoint
+        val host = ep.address.toString()
+        val response = ask(host, ep.port, query)
+        // A different id is a different node: the one we wanted is gone.
+        if (response == null || response.nodeId != c.id) {
+            state.fail(c)
+            if (response != null) sawNode(response.nodeId, host, ep.port)
+            return false
+        }
+        if (!dhtNodeAccepted(response.nodeId, host, enforceNodeId)) {
+            state.fail(c)
+            return true
+        }
+        state.alive(c)
+        sawNode(response.nodeId, host, ep.port)
+        val (nodes, nodes6) = nodesIn(response)
+        state.addReply(ep, nodes, nodes6) // BEP-32: both families
+        onReply(c.node, response)
+        return true
     }
 
     /**
@@ -429,6 +495,7 @@ internal class DhtNode(
             val ep = Endpoint.of(entry.host, entry.port) ?: continue
             state.add(CompactNode(entry.id, ep))
         }
+        if (known.size < K_BUCKET) state.addAll(restored.values) else restored.clear()
     }
 
     private fun nodesIn(response: DhtMessage.Response): Pair<List<CompactNode>, List<CompactNode>> =
@@ -474,6 +541,7 @@ internal class DhtNode(
 
     /** Drive [RoutingTable.nodeFailed] for a node whose RPC timed out, so it can evict/replace. */
     private fun nodeFailed(node: CompactNode) {
+        restored.remove(node.id)
         if (node.id == nodeId) return
         val _ = runCatching { routingTable.nodeFailed(node.id, node.endpoint.address.toString(), node.endpoint.port) }
     }
@@ -905,13 +973,22 @@ internal class DhtNode(
         val root = Entry.dict()
         root["node_id"] = Entry.of(nodeId.toByteArray())
         val list = Entry.list()
+        val known = HashSet<Sha1Hash>()
         routingTable.forEachNode(includeReplacements = true) { e ->
             Endpoint.of(e.host, e.port)?.let { ep ->
                 val n = Entry.dict()
                 n["id"] = Entry.of(e.id.toByteArray())
                 n["ep"] = Entry.of(ep.encode())
                 list.items.add(n)
+                known += e.id
             }
+        }
+        // they have not had their chance yet
+        for (node in restored.values) if (node.id !in known) {
+            val n = Entry.dict()
+            n["id"] = Entry.of(node.id.toByteArray())
+            n["ep"] = Entry.of(node.endpoint.encode())
+            list.items.add(n)
         }
         root["nodes"] = list
         Bencode.encode(root)
@@ -944,6 +1021,7 @@ internal class DhtNode(
                     else -> null
                 } ?: continue
                 heardAbout(id, ep.address.toString(), ep.port)
+                if (restored.size < MAX_RESTORED && dhtNodeAccepted(id, ep.address.toString(), enforceNodeId)) restored[id] = CompactNode(id, ep)
             }
         }
         val savedId = root.dictFindString("node_id")
@@ -989,6 +1067,15 @@ internal class DhtNode(
 
         /** Most info-hashes in one BEP-51 reply (`dht_max_infohashes_sample_count`). */
         const val MAX_SAMPLE: Int = 20
+
+        /** A lookup asks the next node when one has been silent for so long. A late answer still counts. */
+        internal const val SHORT_TIMEOUT_MILLIS = 1_000L
+
+        /** A lookup asks at most so many times the nodes that it would need if all of them answered. */
+        private const val MAX_SILENT_SHARE = 4
+
+        /** Most nodes of an earlier run that are kept until they are needed. */
+        private const val MAX_RESTORED = 1000
 
         /** Most peers one lookup collects. */
         private const val MAX_PEERS_PER_LOOKUP = 2000
