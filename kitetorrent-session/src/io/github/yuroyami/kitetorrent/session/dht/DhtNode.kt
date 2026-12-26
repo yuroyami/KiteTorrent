@@ -42,6 +42,7 @@ import io.github.yuroyami.kitetorrent.session.net.RECEIVE_RETRY_MS
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.hostGroup
+import io.github.yuroyami.kitetorrent.session.signal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -312,7 +313,7 @@ internal class DhtNode(
                 hasAnswer.complete(Unit)
             }
         }
-        asking.invokeOnCompletion { hasAnswer.complete(Unit) }
+        val _ = asking.invokeOnCompletion { hasAnswer.complete(Unit) }
         hasAnswer.await()
         lookup(nodeId) // populate the routing table around our own id
         // The others know nodes too, but one that is silent must not hold this up.
@@ -425,13 +426,13 @@ internal class DhtNode(
                     val impatience = launch {
                         delay(minOf(SHORT_TIMEOUT_MILLIS, rpc.timeoutMillis))
                         state.slow(c)
-                        changed.trySend(Unit)
+                        changed.signal()
                     }
                     try {
                         if (askCandidate(state, c, query, onReply)) answered++ else silent += c.node
                     } finally {
                         impatience.cancel()
-                        changed.trySend(Unit)
+                        changed.signal()
                     }
                 }
                 val isStopped = batch.isEmpty() && state.candidates.none { it.status == TraversalState.Status.IN_FLIGHT }

@@ -11,7 +11,9 @@ import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
+import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import kotlinx.coroutines.CancellationException

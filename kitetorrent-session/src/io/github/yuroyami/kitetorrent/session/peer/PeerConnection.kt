@@ -503,7 +503,7 @@ internal class PeerConnection(
         val all = ByteArray(frames.sumOf { it.size })
         var at = 0
         for (frame in frames) {
-            val _ = frame.copyInto(all, at)
+            frame.copyInto(all, at)
             at += frame.size
         }
         val _ = outbox.sendBulk(all)

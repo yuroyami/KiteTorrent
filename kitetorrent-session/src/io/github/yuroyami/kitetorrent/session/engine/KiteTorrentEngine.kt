@@ -169,6 +169,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -2336,7 +2337,7 @@ public class KiteTorrentEngine(
      */
     private suspend fun searchDhtAgain(node: DhtNode): Unit = coroutineScope {
         val turns = Semaphore(MAX_DHT_SEARCHES)
-        node.knowsNodes.first { it }
+        val _ = node.knowsNodes.first { it }
         while (true) {
             for (session in torrents()) if (session.isActive && session.usesDht) {
                 val since = session.minutesSinceDht.value

@@ -9,11 +9,11 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.session.engine.AlertLimit
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
@@ -86,7 +86,7 @@ internal class LocalDiscovery(
                 try {
                     talk(socket)
                 } finally {
-                    withContext(NonCancellable + blockingCalls) { socket.close() }
+                    nonCancellable { withContext(blockingCalls) { socket.close() } }
                 }
             } catch (e: CancellationException) {
                 throw e

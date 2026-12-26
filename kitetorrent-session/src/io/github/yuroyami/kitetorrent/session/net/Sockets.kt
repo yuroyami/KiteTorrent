@@ -292,7 +292,7 @@ internal suspend fun NetworkRuntime.connectToOneOf(addresses: List<ByteArray>, p
             val dial = suspend {
                 withContext(blockingCalls) { aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)).also { socket = it } }
             }
-            if (isLast || connectTimeoutMs <= 0L) dial() else withTimeoutOrNull(connectTimeoutMs / few.size) { dial() }
+            val _ = if (isLast || connectTimeoutMs <= 0L) dial() else withTimeoutOrNull(connectTimeoutMs / few.size) { dial() }
             return TcpConnection(counted(socket ?: continue), this)
         } catch (e: Throwable) {
             socket?.close()
