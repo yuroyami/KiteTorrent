@@ -31,6 +31,7 @@ class MagnetSourcesTest {
 
     @Test
     fun silentPeersOfOneTrackerDoNotKeepTheOthersWaiting() = engineTest { scope ->
+        if (!hasManyLoopbacks()) return@engineTest
         val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
         seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) })
         val open = CopyOnWriteArrayList<Socket>()
@@ -69,6 +70,7 @@ class MagnetSourcesTest {
 
     @Test
     fun aLongListOfPeersIsAskedToTheEnd() = engineTest { scope ->
+        if (!hasManyLoopbacks()) return@engineTest
         val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
         seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) })
         val free = ServerSocket(0).use { it.localPort }

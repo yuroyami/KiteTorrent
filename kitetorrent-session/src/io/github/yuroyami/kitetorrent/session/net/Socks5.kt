@@ -18,7 +18,7 @@ import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import kotlinx.coroutines.CancellationException
 
 /** Raised when a proxy negotiation fails. */
-internal class ProxyException(message: String) : KiteTorrentException(message)
+internal class ProxyException(message: String, cause: Throwable? = null) : KiteTorrentException(message, cause)
 
 /** A proxy `connectTcp` tunnels outbound dials through. See `Socks5Config`, `HttpProxyConfig`. */
 @InternalKiteTorrentApi

@@ -78,6 +78,9 @@ Android artifacts and the sample app:
 ./kotlin build -p android
 ```
 
+Three tests of the session need more loopback addresses than `127.0.0.1`. Linux has them and macOS does not, so there
+they do nothing and print `skipped`. CI runs them on Linux.
+
 The tests of both modules on a device or an emulator, in the process of the sample app, which also has to go on
 with a download after its process has ended. It takes the device that `adb` sees, or starts an emulator:
 

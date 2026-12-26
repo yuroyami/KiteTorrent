@@ -141,6 +141,7 @@ class NetworkSettingsTest {
     @Test
     @Proves(StringSetting.LISTEN_INTERFACES)
     fun itListensOnlyWhereItIsToldTo() = engineTest { scope ->
+        if (!hasManyLoopbacks()) return@engineTest
         val engine = engine(scope) { setString(StringSetting.LISTEN_INTERFACES, "127.0.0.2:0") }
         engine.start()
         Socket("127.0.0.2", engine.boundListenPort).close()

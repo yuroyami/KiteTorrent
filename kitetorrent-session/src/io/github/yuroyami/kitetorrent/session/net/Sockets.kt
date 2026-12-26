@@ -203,7 +203,16 @@ internal suspend fun NetworkRuntime.connectToHttpProxy(proxy: HttpProxyConfig, h
         Destinations.requireAllowedName(host, allow)
         if (!proxyHostnames && !requireProxy) lookUp(host, allow)
     }
-    return connectToOneOf(lookUpAll(proxy.host), proxy.port, 0L)
+    return connectToProxy(proxy.host, proxy.port)
+}
+
+private suspend fun NetworkRuntime.connectToProxy(host: String, port: Int, connectTimeoutMs: Long = 0L): TcpConnection {
+    val addresses = lookUpAll(host)
+    return try {
+        connectToOneOf(addresses, port, connectTimeoutMs)
+    } catch (e: IOException) {
+        throw ProxyException("cannot connect to the proxy: ${e.message}", e)
+    }
 }
 
 /**
@@ -241,7 +250,7 @@ public suspend fun NetworkRuntime.connectTcp(
         if (!proxyHostnames && !requireProxy && canonicalAddress(host) == null) {
             target = addressLiteral(lookUp(host, allow))
         }
-        val conn = connectToOneOf(lookUpAll(proxy.host), proxy.port, connectTimeoutMs)
+        val conn = connectToProxy(proxy.host, proxy.port, connectTimeoutMs)
         try {
             when (proxy) {
                 is Socks5Config -> socks5Connect(conn.asByteStream(), target, port, proxy)

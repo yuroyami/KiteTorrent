@@ -112,3 +112,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `renameFile` before the first use no longer moves a file that the torrent has never used.
 - `engine.externalIp` and `ExternalIpAlert` also work without NAT-PMP: the DHT, HTTP trackers and UPnP routers are heard as well.
 - A new public address is noticed at once if the router names it, and in minutes otherwise. The old one could stay for a day.
+- A proxy that cannot be reached is reported as `FailureKind.PROXY`, also if the system refuses the connection.
