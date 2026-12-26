@@ -23,12 +23,14 @@ The split follows one hard line: anything that is pure computation lives in the 
 | Android, on the device | 5.0 (API level 21). Below 7.0 (24) your build has to do more, and the Kotlin Toolchain cannot, see [Android](mobile.md#android). |
 | Android, `compileSdk` | nothing, the artifacts do not set one. Tested with 35. |
 | Gradle and the Android Gradle plugin | nothing by themselves. Tested with Gradle 9.8 and the plugin 9.0. |
-| Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5 |
+| Kotlin compiler, for Kotlin/Native and Kotlin/JS | 2.5, which is the first that reads a Kotlin Archive. The Kotlin Toolchain does from 0.15 on. |
 | Kotlin compiler, for Kotlin/JVM and Android | 2.4, which can read what 2.5 writes |
 | iOS, on the device | 15.0, which is what Kotlin/Native 2.5 supports |
 | Node, for Kotlin/JS | 20 |
 
-Any build tool that reads Gradle module metadata or Maven POMs can use the artifacts. Before a release, scripts check that no class in them needs a newer Java than the one in this table, and that a Gradle project with these compilers can use them. A higher number here is a change that [Versions and compatibility](compatibility.md) describes.
+Both libraries are Kotlin Archives (KAR). `kitetorrent` and `kitetorrent-session` each have one file with the common code, iOS and, for the core, JS. The JVM and Android have modules of their own, `kitetorrent-jvm` and `kitetorrent-android`, and Gradle finds them by itself. Any build tool that reads Gradle module metadata or Maven POMs can use those two. For a build without Gradle metadata, such as Maven, name the `-jvm` module.
+
+The Kotlin Toolchain 0.15.0 does not notice that an archive has changed under the same version. If you publish a snapshot to your machine again, give it another version. Before a release, scripts check that no class in them needs a newer Java than the one in this table, and that a Gradle project with these compilers can use them. A higher number here is a change that [Versions and compatibility](compatibility.md) describes.
 
 ## How each target is tested
 
@@ -206,7 +208,7 @@ The engine tests include loopback integration runs over real sockets: a TCP down
 KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mavenLocal`. It is not on Maven Central yet. Publish the snapshot to your local repository, then depend on it:
 
 ```bash
-./kotlin publish mavenLocal -m kitetorrent-session --transitive
+./kotlin do publishKarToMavenLocal
 ```
 
 === "Kotlin (KMP)"

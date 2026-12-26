@@ -2,7 +2,9 @@
 
 `v1.2.3` is a tag of one commit, and [release.yml](.github/workflows/release.yml) makes the artifacts from it. Nobody uploads from their own machine: a klib has the path of its sources in it, and that would be yours.
 
-This is not final. The next version is to be published in the kar format, with the kar-publish plugin, which is not ready yet. Until then nothing is released, and the steps below describe what works today.
+The artifacts are Kotlin Archives, made by [kar-publish](https://github.com/yuroyami/kar-publish). `build-plugins/kar-publish` is an unchanged copy of its tag `v0.1.0`, because the toolchain cannot load a plugin from a repository. For a newer version, replace the folder and the number in `library.module-template.yaml`.
+
+`stage.py` signs the artifacts, publishes them into a folder and checks them there. `central.py` sends that same folder to Maven Central, with both libraries in one deployment, so that nothing is built again between the check and the upload.
 
 ## Once
 
@@ -13,7 +15,7 @@ This is not final. The next version is to be published in the kar format, with t
 | Secret | |
 |---|---|
 | `SIGNING_KEY` | what `gpg --armor --export-secret-keys KEY_ID` prints |
-| `SIGNING_KEY_ID`, `SIGNING_KEY_PASSPHRASE` | |
+| `SIGNING_KEY_PASSWORD` | the passphrase of the key |
 | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` | the two parts of the token |
 
 ## Who

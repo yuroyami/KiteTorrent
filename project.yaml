@@ -3,6 +3,7 @@ modules:
   - benchmark/benchmark-js
   - benchmark/benchmark-jvm
   - build-plugins/dokka
+  - build-plugins/kar-publish
   - consumer
   - kitetorrent
   - kitetorrent-session
@@ -11,3 +12,4 @@ modules:
 
 plugins:
   - //build-plugins/dokka
+  - //build-plugins/kar-publish

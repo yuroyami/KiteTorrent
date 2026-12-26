@@ -84,7 +84,7 @@ KiteTorrent is not on Maven Central. It is versioned `0.0.1-SNAPSHOT` and consum
 through `mavenLocal()`, so publish it yourself first:
 
 ```bash
-./kotlin publish mavenLocal -m kitetorrent-session --transitive
+./kotlin do publishKarToMavenLocal
 ```
 
 ```kotlin
@@ -103,6 +103,9 @@ kotlin {
     }
 }
 ```
+
+For Kotlin/JS and iOS you need Kotlin 2.5.0, or the Kotlin Toolchain 0.15.0, because both libraries are
+[Kotlin Archives](docs/platforms.md#what-your-build-needs). The JVM and Android are fine with Kotlin 2.4.
 
 Before the first release anything can change. [CHANGELOG.md](CHANGELOG.md) says what did, and
 [docs/compatibility.md](docs/compatibility.md) what later versions may break.

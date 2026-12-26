@@ -29,7 +29,7 @@ import api
 import release
 
 ROOT = Path(__file__).resolve().parents[2]
-PORT = 8099  # the repository `staging` in library.module-template.yaml has it
+PORT = 8099  # the repository of kar-publish in library.module-template.yaml has it
 TIME = re.compile(r"-\d{8}\.\d{6}-\d+(?=[-.])")
 KEY = "KOTLIN_TOOLCHAIN_SIGNING_KEY"
 
@@ -93,7 +93,7 @@ def check(folder):
 
 def payload(folder):
     """The hashes of what somebody runs or compiles against."""
-    files = (one for one in folder.rglob("*") if one.suffix in (".jar", ".aar", ".klib", ".pom"))
+    files = (one for one in folder.rglob("*") if one.suffix in (".jar", ".aar", ".xz", ".module", ".pom"))
     return {one.name: hashlib.sha256(one.read_bytes()).hexdigest() for one in files}
 
 
@@ -148,7 +148,7 @@ def main():
     repository = server(folder)
     threading.Thread(target=repository.serve_forever, daemon=True).start()
     if not args.there:
-        run(ROOT, str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "publish", "staging", "-m", "kitetorrent-session", "--transitive")
+        run(ROOT, str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "do", "publishKarToRepository")
     now = release.version()
     problems = check(folder) + release.check_published(folder, now)
     if args.compare:

@@ -17,6 +17,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - The hooks of the engine and of a torrent, such as `onStateChanged`, are gone. Collect `events`, `states` and `alertFlow`.
 - Calls that failed with `null` or `false` throw: a `TorrentException` with a `LibtorrentError`, an `EngineException` with the failures, or an `UnsupportedResumeException`.
 - `HttpsClient` says who closes the ktor client: `owned`, `borrowed` or `default`.
+- The libraries are published as Kotlin Archives (KAR): one file for the common code, iOS and JS instead of one module for each. For iOS and JS you need Kotlin 2.5.0 or the Kotlin Toolchain 0.15.0. The JVM and Android keep their modules.
 - `BdecodeNode.Type` and `UtMetadata.Type` are called `Kind`, because a type cannot have that name in Swift.
 - Alerts that nothing sent are gone, and some names changed, so that no two public types share one. [docs/alerts.md](docs/alerts.md) has them all.
 - `LocalInterfaces` is gone, because nothing used it. The address for port mapping is that of the route to the router.

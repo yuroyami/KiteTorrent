@@ -40,8 +40,7 @@ jobs:
       - name: Sign, publish into a folder and check it
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSPHRASE }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           printf '%s' "$KOTLIN_TOOLCHAIN_SIGNING_KEY" | gpg --batch --import
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest "$RUNNER_TEMP/manifest.json"
@@ -56,14 +55,12 @@ jobs:
           path: ${{ runner.temp }}/evidence
           merge-multiple: true
       - run: tar -czf "$RUNNER_TEMP/evidence.tar.gz" -C "$RUNNER_TEMP" evidence
+      # The folder that was checked above, and not another build.
       - name: Upload to Maven Central
         env:
-          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSPHRASE }}
-          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        run: ./kotlin publish mavenCentral -m kitetorrent-session --transitive
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: python3 .github/scripts/central.py "$RUNNER_TEMP/staged"
       - name: Draft the release with the hashes of the artifacts and the results of the tests
         env:
           GH_TOKEN: ${{ github.token }}

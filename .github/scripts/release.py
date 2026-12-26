@@ -5,7 +5,7 @@
     release.py --set VERSION       change it everywhere, and give the changelog its heading
     release.py --tag v0.1.0        the same, for the commit that has that tag
     release.py self-test           whether the rules for versions still hold
-    release.py --published FOLDER  also all that `./kotlin publish mavenLocal` wrote, usually ~/.m2/repository
+    release.py --published FOLDER  also all that `./kotlin do publishKarToMavenLocal` wrote, usually ~/.m2/repository
 
 The version stands in library.module-template.yaml. When an earlier release has a tag, its recorded API
 is compared with this one: if something went, the changelog needs a section "Breaking" and the version
@@ -14,6 +14,8 @@ is what api.py checks.
 """
 import argparse
 import datetime
+import io
+import lzma
 from pathlib import Path
 import re
 import subprocess
@@ -112,10 +114,16 @@ def resources(archive):
     return found
 
 
+def platforms(kar):
+    """The platforms in a KAR, which is a zip file in an XZ stream."""
+    with zipfile.ZipFile(io.BytesIO(lzma.decompress(kar.read_bytes()))) as files:
+        return {one[1] for one in (name.split("/") for name in files.namelist()) if one[0] == "platform" and one[2:] == ["default", "manifest"]}
+
+
 def check_published(folder, now):
     problems = []
     for module, targets in api.MODULES.items():
-        kinds = {"": "jar", "-jvm": "jar", "-android": "aar", **{f"-{t.lower()}": "klib" for t in targets}}
+        kinds = {"": "kar.xz", "-jvm": "jar", "-android": "aar"}
         for suffix, kind in kinds.items():
             name = module + suffix
             base = folder / "io/github/yuroyami" / name / now / f"{name}-{now}"
@@ -134,12 +142,15 @@ def check_published(folder, now):
             for other, its in re.findall(r"<artifactId>(kitetorrent[^<]*)</artifactId>\s*<version>([^<]*)<", pom):
                 if its != now:
                     problems.append(f"{files['.pom']} needs {other} {its}")
-            if kind != "klib" and suffix:
+            if kind == "kar.xz":
+                inside = platforms(files[".kar.xz"])
+                if inside != set(targets):
+                    problems.append(f"{files['.kar.xz'].name} has {', '.join(sorted(inside))}, and not {', '.join(sorted(targets))}")
+            else:
                 inside = resources(files[f".{kind}"])
                 for one in ("LICENSE", "NOTICE"):
                     if inside.get(f"META-INF/licenses/io.github.yuroyami/{module}/{one}") != (ROOT / one).read_bytes():
                         problems.append(f"{files[f'.{kind}'].name} does not have {one}")
-            if kind != "klib":
                 newer = [f"{one} (Java {its})" for one, its in class_versions(files[f".{kind}"]) if its > JAVA]
                 if newer:
                     problems.append(f"{files[f'.{kind}'].name} promises Java {JAVA}, but has {len(newer)} newer classes, such as {newer[0]}")

@@ -12,7 +12,9 @@ import urllib.request
 import dependencies
 
 ROOT = Path(__file__).resolve().parents[2]
-ACCEPTED = {}  # "GHSA-...": "why it does not matter here"
+ACCEPTED = {  # "GHSA-...": "why it does not matter here"
+    "GHSA-6fmv-xxpf-w3cw": "plexus-utils unpacks archives into other folders. Only kar-publish has it, for the XML of Maven, and nothing there unpacks with it.",
+}
 
 
 def versions():

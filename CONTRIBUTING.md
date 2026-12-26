@@ -108,10 +108,11 @@ python3 .github/scripts/apple_frameworks.py --build-type release
 
 Both modules as they are published, for tests in another project. The Javadoc archives have only a notice in
 them, because Maven Central wants one and the toolchain cannot fill it. The API reference is on the site. This
-writes to `~/.m2`:
+writes to `~/.m2`. [kar-publish](https://github.com/yuroyami/kar-publish), of which `build-plugins/kar-publish` is an
+unchanged copy, makes one Kotlin Archive (KAR) of the common code, iOS and JS:
 
 ```bash
-./kotlin publish mavenLocal -m kitetorrent-session --transitive
+./kotlin do publishKarToMavenLocal
 ```
 
 ```bash

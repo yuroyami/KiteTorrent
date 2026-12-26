@@ -1,15 +1,18 @@
 # What both published modules have in common. The version of the library stands here and nowhere else:
 # `python3 .github/scripts/release.py --set 0.1.0` changes it and all that repeats it.
 repositories:
-  # `./kotlin publish mavenLocal -m kitetorrent-session --transitive` puts a build into ~/.m2 for tests in other projects.
+  # `./kotlin do publishKarToMavenLocal` puts a build into ~/.m2 for tests in other projects.
   - url: mavenLocal
     publish: true
     resolve: false
-  # .github/scripts/stage.py is this repository while it runs.
-  - id: staging
-    url: http://127.0.0.1:8099
-    publish: true
-    resolve: false
+
+# A Kotlin Archive (KAR) is one file with the common code and all platforms but the JVM and Android, which keep modules
+# of their own. This is a copy of https://github.com/yuroyami/kar-publish, tag v0.1.0. Do not change the copy.
+plugins:
+  kar-publish:
+    enabled: true
+    repository:
+      url: http://127.0.0.1:8099 # .github/scripts/stage.py is this repository while it runs
 
 settings:
   kotlin:
@@ -21,10 +24,7 @@ settings:
     publishSources: true
     # Maven Central takes nothing without a signature. The key comes from the environment, see RELEASING.md.
     signArtifacts: true
-    mavenCentral:
-      enabled: true
-      # It waits in the portal until somebody has looked at it. What is out cannot be taken back.
-      publishingMode: manual
+    # .github/scripts/central.py uploads both modules together, so that Maven Central has both or none.
     pom:
       url: https://github.com/yuroyami/KiteTorrent
       licenses:
