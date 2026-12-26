@@ -160,8 +160,8 @@ public final class io/github/yuroyami/kitetorrent/Version {
 	public static final field LIBTORRENT_VERSION Ljava/lang/String; = 2.0.12.0
 	public static final field MAJOR I = 0
 	public static final field MINOR I = 1
-	public static final field TINY I = 0
-	public static final field VERSION Ljava/lang/String; = 0.1.0
+	public static final field TINY I = 1
+	public static final field VERSION Ljava/lang/String; = 0.1.1-SNAPSHOT
 }
 
 public final class io/github/yuroyami/kitetorrent/alert/AddTorrentAlert : io/github/yuroyami/kitetorrent/alert/TorrentAlert {

@@ -5,6 +5,10 @@ it here, in the same commit and in their words, below *Breaking*, *Added*, *Chan
 stands below *Breaking* says what to write instead. [docs/compatibility.md](docs/compatibility.md) says
 what a version may break.
 
+## Unreleased
+
+Nothing yet.
+
 ## 0.1.0 - 2026-12-26
 
 The first release. If you have built against an earlier snapshot, this is what you will meet.
