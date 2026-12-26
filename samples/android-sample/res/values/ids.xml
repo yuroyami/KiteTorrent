@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- With a fixed id Android keeps the text of the field when it makes the screen again. -->
+    <item name="link" type="id" />
+</resources>

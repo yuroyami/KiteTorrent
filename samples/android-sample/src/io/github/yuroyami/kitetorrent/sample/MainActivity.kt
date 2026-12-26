@@ -19,13 +19,15 @@ import kotlinx.coroutines.launch
 /** A field for a magnet link, two buttons that say where it goes, and a list of what is going on. */
 class MainActivity : Activity() {
     private val downloads by lazy { Downloads.of(this) }
-    private val link by lazy { EditText(this).apply { hint = "magnet:?xt=…" } }
+    private val link by lazy { EditText(this).apply { id = R.id.link; hint = "magnet:?xt=…" } }
     private val list by lazy { TextView(this) }
     private var error = ""
     private var watching: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Some systems recolor an app in dark mode, so this and the theme say no.
+        if (Build.VERSION.SDK_INT >= 29) window.decorView.isForceDarkAllowed = false
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
