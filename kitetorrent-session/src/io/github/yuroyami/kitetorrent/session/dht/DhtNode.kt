@@ -480,7 +480,8 @@ internal class DhtNode(
         val address = PeerAddress.parseOrNull(host)?.bytes ?: ByteArray(0)
         val tid = query.transactionId
 
-        val response: Entry = when (val a = query.args) {
+        val response: Entry = if (!dhtNodeAccepted(query.nodeId, host, enforceNodeId)) DhtMessage.buildError(tid, "invalid node ID")
+        else when (val a = query.args) {
             DhtMessage.Args.Ping -> DhtMessage.buildPingResponse(tid, nodeId)
 
             is DhtMessage.Args.FindNode -> {
@@ -747,8 +748,9 @@ internal class DhtNode(
      *
      *  1. **Self-refresh.** When the table is shallow (`depth < 4`) we run a `find_node`
      *     toward a random id in-range of our own, expanding the buckets nearest us.
-     *  2. **Stale-bucket refresh.** For each bucket we pick a random in-range target and
-     *     run a short lookup, pulling fresh nodes and exercising the ones we have.
+     *  2. **Stale-bucket refresh.** For a few buckets that were not refreshed for a quarter of an
+     *     hour, we pick a random in-range target and run a short lookup, pulling fresh nodes and
+     *     exercising the ones we have.
      *  3. **Ping questionable nodes.** Live nodes with at least one failure are re-pinged;
      *     a timeout drives [RoutingTable.nodeFailed] so they evict/replace.
      *  4. **Token + storage ticks.** Rotates the write-token secret every
@@ -810,22 +812,27 @@ internal class DhtNode(
         if (answers != before) silent.forEach(::nodeFailed)
     }
 
+    /** When each bucket was refreshed last, by its number. */
+    private val refreshedAt = HashMap<Int, Long>()
+
     /**
-     * For each active bucket, send a `find_node` toward a random in-range id. This is the
-     * port of `node::send_single_refresh` over a non-full bucket. Keeps every bucket populated and
+     * Send a `find_node` toward a random in-range id of the stalest buckets. This is the
+     * port of `node::send_single_refresh`. Keeps every bucket populated and
      * exercises its nodes (timeouts evict via [nodeFailed]).
      */
     private suspend fun refreshBuckets() {
-        val numBuckets = routingTable.numActiveBuckets()
-        if (numBuckets == 0) return
+        val now = now()
+        val stale = (0 until routingTable.numActiveBuckets())
+            .filter { bucket -> refreshedAt[bucket].let { it == null || now - it >= BUCKET_REFRESH_SECONDS } }
+            .sortedBy { refreshedAt[it] ?: Long.MIN_VALUE }
+            .take(MAX_BUCKET_REFRESHES)
+        if (stale.isEmpty()) return
+        val before = answers
+        for (bucket in stale) refreshedAt[bucket] = now
         coroutineScope {
-            (0 until numBuckets).map { bucket ->
-                async {
-                    val target = randomIdInBucket(bucket)
-                    lookup(target, maxRounds = 4)
-                }
-            }.awaitAll()
+            stale.map { bucket -> async { lookup(randomIdInBucket(bucket), maxRounds = 4) } }.awaitAll()
         }
+        if (answers == before) refreshedAt -= stale // nobody was heard, so they are still to be done
     }
 
     /**
@@ -988,6 +995,10 @@ internal class DhtNode(
 
         /** Storage expiry cadence (libtorrent ticks storage every ~2 minutes). */
         const val STORAGE_TICK_SECONDS: Long = 2L * 60L
+
+        /** How long a bucket is left alone (BEP 5), and how many are refreshed at once. */
+        const val BUCKET_REFRESH_SECONDS = 15 * 60L
+        private const val MAX_BUCKET_REFRESHES = 3
 
         /** BEP-51 `interval` we advertise in a `sample_infohashes` reply (max 21600). */
         const val SAMPLE_INFOHASHES_INTERVAL: Int = 21_600

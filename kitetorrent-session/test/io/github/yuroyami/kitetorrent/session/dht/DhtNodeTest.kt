@@ -11,7 +11,10 @@ import io.github.yuroyami.kitetorrent.dht.DhtItems
 import io.github.yuroyami.kitetorrent.dht.DhtMessage
 import io.github.yuroyami.kitetorrent.dht.ImmutableItem
 import io.github.yuroyami.kitetorrent.dht.MutableItem
+import io.github.yuroyami.kitetorrent.dht.generateId
 import io.github.yuroyami.kitetorrent.peer.Endpoint
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import io.github.yuroyami.kitetorrent.session.SeededRandom
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -448,6 +451,42 @@ class DhtNodeTest {
         time += 50.minutes
         node.maintain()
         assertEquals(0, node.storage.torrentCount)
+    }
+
+    @Test
+    fun buckets_are_refreshed_only_when_they_are_stale() = dhtTest { scope ->
+        val time = TestTimeSource()
+        val targets = HashSet<Sha1Hash>()
+        responder(2) { q, _ ->
+            (q.args as? DhtMessage.Args.FindNode)?.let { targets += it.target }
+            DhtMessage.buildNodesResponse(q.transactionId, id(2))
+        }
+        val node = node(scope, 1, time)
+        node.meet(2)
+        suspend fun searches(): Int {
+            targets.clear()
+            node.maintain()
+            return targets.size
+        }
+        // A table as small as this looks for more nodes every time.
+        assertEquals(2, searches())
+        assertEquals(1, searches())
+        time += 14.minutes
+        assertEquals(1, searches())
+        time += 1.minutes
+        assertEquals(2, searches())
+        coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun an_id_that_does_not_fit_the_address_gets_an_error_if_ids_are_enforced() = dhtTest { scope ->
+        val node = DhtNode(network.host(FakeNetwork.address(1)), id(1), scope, enforceNodeId = true, ownsSocket = true).also { it.start() }
+        val client = network.host(FakeNetwork.address(100))
+        assertIs<DhtMessage.ErrorMessage>(client.ask(1, ping()))
+        assertIs<DhtMessage.ErrorMessage>(client.ask(1, DhtMessage.buildFindNodeQuery(tid, id(100), hash)))
+        val fitting = generateId(PeerAddress.parseOrNull(FakeNetwork.address(100))!!, SeededRandom(1))
+        assertIs<DhtMessage.Response>(client.ask(1, DhtMessage.buildPingQuery(tid, fitting)))
+        node.close()
     }
 
     @Test

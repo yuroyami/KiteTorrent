@@ -97,3 +97,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - UPnP copes with a router that has given the port to another device, or that only knows mappings that never end. Peers and trackers are told the port that the router has mapped.
 - `http` trackers and web seeds work through an HTTP proxy that allows `CONNECT` only for `https`.
 - UDP trackers get the path and query of their URL (BEP 41). Some need it to know who asks.
+- An idle engine asks the DHT much less: a part of the routing table is refreshed every 15 minutes, and not every minute.
+- With `dht_enforce_node_id`, queries from nodes with a wrong id get an error. They were answered as always.
