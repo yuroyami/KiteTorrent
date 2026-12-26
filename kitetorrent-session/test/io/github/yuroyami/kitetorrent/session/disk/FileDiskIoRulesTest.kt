@@ -483,6 +483,16 @@ class FileDiskIoRulesTest {
     }
 
     @Test
+    fun aFileIsNeverADirectoryOfAnotherOne() = runBlocking {
+        val disk = disk() // nothing is on the disk yet, so only the names can tell
+        for (name in listOf("t/1/x", "t")) assertFailsWith<StorageCollisionException>(name) { disk.rename(0, name) }
+        assertEquals(emptyMap(), disk.renamedFiles())
+        disk.fill()
+        disk.assertHas(0..4)
+        disk.close()
+    }
+
+    @Test
     fun aMoveThatACrashCutShortIsUndone() = runBlocking {
         disk().let {
             it.fill()

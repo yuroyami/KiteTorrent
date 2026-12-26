@@ -376,7 +376,7 @@ public class FileDiskIo internal constructor(
         val old = paths[fileIndex]
         if (old == newName) return@exclusively
         val to = root.locate(newName)
-        if (newName in paths || newName == part.name || newName == part.indexName) throw StorageCollisionException(to)
+        checkNames(paths.copyOf().also { it[fileIndex] = newName })
         pool.close(fileIndex)
         val from = root.locate(old)
         if (existsFile(from)) mover(root).run(listOf(from to to))
@@ -393,21 +393,25 @@ public class FileDiskIo internal constructor(
             load()
             val new = paths.copyOf()
             for ((file, name) in names) new[file] = name
-            val taken = hashSetOf(part.name, part.indexName)
-            for (name in new) {
-                val at = root.locate(name)
-                if (!taken.add(name)) throw StorageCollisionException(at)
-            }
-            // a file cannot be a directory of another one as well
-            for (name in new) {
-                var above = name.substringBeforeLast('/', "")
-                while (above.isNotEmpty()) {
-                    if (above in taken) throw StorageCollisionException(root.locate(above))
-                    above = above.substringBeforeLast('/', "")
-                }
-            }
+            checkNames(new)
             if (ready) moveToNames(new)
             new.copyInto(paths)
+        }
+    }
+
+    /** Throw if two of our files would have the same one of [names], or if one would be a directory of another. */
+    private fun checkNames(names: Array<String>) {
+        val taken = hashSetOf(part.name, part.indexName)
+        for (name in names) {
+            val at = root.locate(name)
+            if (!taken.add(name)) throw StorageCollisionException(at)
+        }
+        for (name in names) {
+            var above = name.substringBeforeLast('/', "")
+            while (above.isNotEmpty()) {
+                if (above in taken) throw StorageCollisionException(root.locate(above))
+                above = above.substringBeforeLast('/', "")
+            }
         }
     }
 
