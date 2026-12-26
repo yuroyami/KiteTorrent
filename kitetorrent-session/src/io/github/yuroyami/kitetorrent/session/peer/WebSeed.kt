@@ -17,11 +17,18 @@ package io.github.yuroyami.kitetorrent.session.peer
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
+import io.github.yuroyami.kitetorrent.session.net.HttpKeeper
 import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.util.UrlEscape
 import io.ktor.client.HttpClient
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.io.IOException
 
 /**
  * One HTTP byte range to fetch from a web seed: the fully-qualified [url] plus an
@@ -91,8 +98,8 @@ internal data class HttpRange(
  * file boundary therefore produces multiple ranges, fetched and concatenated in
  * order. libtorrent does the same: it issues multiple `GET`s and joins the payloads.
  *
- * A server is only believed when it sends exactly the bytes that were asked for. It holds no
- * mutable state, so a single [WebSeed] may be shared across coroutines.
+ * A server is only believed when it sends exactly the bytes that were asked for. A single [WebSeed]
+ * may be shared across coroutines. It keeps connections and the results of redirects, so [close] it.
  *
  * BEP 17 seeds (`httpseeds`) are a different protocol that hardly any server speaks. They are kept
  * in the metadata and never contacted.
@@ -106,6 +113,19 @@ internal class WebSeed internal constructor(
     private val torrent: TorrentInfo,
     private val timeoutMs: () -> Long,
 ) {
+    private val keeper = HttpKeeper()
+
+    /** Where a URL has led to lately, and until when that counts. */
+    private class Moved(val to: String, val since: TimeMark)
+
+    private val moved = MutableStateFlow(emptyMap<String, Moved>())
+
+    /** Close the connections that nobody uses now. */
+    fun closeIdle() = keeper.closeIdle()
+
+    /** Close all connections as soon as nobody uses them. */
+    fun close() = keeper.close()
+
     /**
      * A seed for use without an engine. Its URL is not trusted, so only public addresses are
      * contacted unless [allowPrivateAddresses] is set.
@@ -182,14 +202,29 @@ internal class WebSeed internal constructor(
 
     /** Fetch one [range], and accept nothing but exactly that range. */
     private suspend fun fetchRange(range: HttpRange): ByteArray {
+        val known = moved.value[range.url]?.takeIf { it.since.elapsedNow() < MOVED_FOR }
+        if (known != null) {
+            try {
+                return fetchRange(range, known.to)
+            } catch (_: TorrentException) {
+                // such an address may only work for a while
+            } catch (_: IOException) {
+            }
+            moved.update { it - range.url }
+        }
+        return fetchRange(range, range.url)
+    }
+
+    private suspend fun fetchRange(range: HttpRange, url: String): ByteArray {
         val idle = timeoutMs()
         val answer = fetcher.fetch(
-            range.url,
+            url,
             Traffic.WEB_SEED,
             maxBytes = range.length.toInt(),
             timeoutMs = idle * MAX_IDLE_TIMES,
             idleTimeoutMs = idle,
             headers = mapOf("Range" to range.rangeHeaderValue),
+            keeper = keeper,
         )
         val matches = when (answer.status) {
             206 -> answer.headers["content-range"]?.let(range::isDescribedBy) == true
@@ -199,6 +234,11 @@ internal class WebSeed internal constructor(
             else -> throw TorrentException(LibtorrentError.HTTP_ERROR)
         }
         if (!matches || answer.body.size.toLong() != range.length) throw TorrentException(LibtorrentError.INVALID_RANGE)
+        if (answer.url != url) {
+            moved.update { before ->
+                (if (before.size < MAX_MOVED) before else emptyMap()) + (range.url to Moved(answer.url, TimeSource.Monotonic.markNow()))
+            }
+        }
         return answer.body
     }
 
@@ -208,6 +248,10 @@ internal class WebSeed internal constructor(
 
         /** One that sends a little now and then gets this many times as long for a whole request. */
         private const val MAX_IDLE_TIMES = 10
+
+        /** How long the result of a redirect is used. */
+        private val MOVED_FOR = 5.minutes
+        private const val MAX_MOVED = 200
     }
 }
 

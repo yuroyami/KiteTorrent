@@ -71,7 +71,7 @@ public object IntSetting {
     /** Like [PEER_TIMEOUT] but for url-seeds (usually lower). */
     public const val URLSEED_TIMEOUT: Int = B + 11
 
-    /** Not used by the engine. HTTP request pipelining depth for url/http seeds. */
+    /** How many requests a web seed gets at the same time, up to 16. Each has a connection of its own. */
     public const val URLSEED_PIPELINE_SIZE: Int = B + 12
 
     /** Seconds to leave a web seed alone after it failed. It gets longer if it fails again: 4 times that, 9 times and so on, up to an hour. */
@@ -362,7 +362,7 @@ public object IntSetting {
     /** Not used by the engine. i2p SAM bridge port. */
     public const val I2P_PORT: Int = B + 125
 
-    /** Not used by the engine. Largest sequential web-seed request in bytes. */
+    /** The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast. An answer is in memory until it is complete. */
     public const val URLSEED_MAX_REQUEST_BYTES: Int = B + 127
 
     /** Not used by the engine. Seconds before retrying a web-seed name lookup. */
@@ -374,7 +374,7 @@ public object IntSetting {
     /** Not used by the engine. Milliseconds to hold the uTP cwnd reduction after packet loss. */
     public const val UTP_CWND_REDUCE_TIMER: Int = B + 130
 
-    /** The most web seeds of a torrent that are used at the same time. */
+    /** The most requests to all web seeds of a torrent together at the same time. */
     public const val MAX_WEB_SEED_CONNECTIONS: Int = B + 131
 
     /** Not used by the engine. Seconds before a host-name resolver cache entry is considered stale. */

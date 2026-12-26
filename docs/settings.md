@@ -40,6 +40,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_out_request_queue` | int | for torrents added later | The most requests that wait at a peer, whatever `REQUEST_QUEUE_TIME` asks for. |
 | `peer_timeout` | int | for torrents added later | Seconds of peer-connection inactivity before timing it out (protocol: 120). |
 | `urlseed_timeout` | int | at once | Like `PEER_TIMEOUT` but for url-seeds (usually lower). |
+| `urlseed_pipeline_size` | int | for torrents added later | How many requests a web seed gets at the same time, up to 16. Each has a connection of its own. |
 | `urlseed_wait_retry` | int | at once | Seconds to leave a web seed alone after it failed. It gets longer if it fails again: 4 times that, 9 times and so on, up to an hour. |
 | `max_failcount` | int | for torrents added later | How often to call a peer again that cannot be reached, or hangs up. |
 | `min_reconnect_time` | int | for torrents added later | Seconds to wait before reconnecting (multiplied by failcount). |
@@ -62,7 +63,8 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `allowed_enc_level` | int | for torrents added later | Allowed encryption level; see `EncLevel`. |
 | `proxy_type` | int | at once | Proxy type; see `ProxyType`. There is no I2P here: the engine refuses it. |
 | `proxy_port` | int | at once | Proxy server port. |
-| `max_web_seed_connections` | int | at once | The most web seeds of a torrent that are used at the same time. |
+| `urlseed_max_request_bytes` | int | at once | The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast. An answer is in memory until it is complete. |
+| `max_web_seed_connections` | int | at once | The most requests to all web seeds of a torrent together at the same time. |
 | `upnp_lease_duration` | int | at once | Seconds for which the router maps a port over UPnP. It is renewed after half of them. 0 means an hour. |
 | `dht_max_fail_count` | int | before the engine starts | Max failed contact attempts before a DHT node is removed. |
 | `allow_multiple_connections_per_ip` | bool | for torrents added later | Accept any number of peers with the same address in a torrent (not recommended). Otherwise the engine allows three, because a few people often share an address. An IPv6 address counts as its /64 network. |
@@ -104,7 +106,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `tracker_receive_timeout` | int |  | Seconds with no data from a tracker before it times out. |
 | `tracker_maximum_response_length` | int |  | Max bytes (uncompressed) accepted in a tracker response. |
 | `whole_pieces_threshold` | int |  | If a whole piece downloads within this many seconds, prefer whole-piece requests. |
-| `urlseed_pipeline_size` | int |  | HTTP request pipelining depth for url/http seeds. |
 | `file_pool_size` | int |  | Upper limit on simultaneously open files this session keeps. |
 | `connection_speed` | int |  | Connection attempts per second; 0 means no outgoing connections. |
 | `allowed_fast_set_size` | int |  | Number of allowed-fast pieces offered to fast-extension peers. |
@@ -178,7 +179,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `inactive_down_rate` | int |  | Download-rate threshold (bytes/s) under which a torrent counts as inactive. |
 | `inactive_up_rate` | int |  | Upload-rate threshold (bytes/s) under which a torrent counts as inactive. |
 | `i2p_port` | int |  | i2p SAM bridge port. |
-| `urlseed_max_request_bytes` | int |  | Largest sequential web-seed request in bytes. |
 | `web_seed_name_lookup_retry` | int |  | Seconds before retrying a web-seed name lookup. |
 | `close_file_interval` | int | 120 | Seconds between closing the longest-open file (0 = disabled; portable default). |
 | `utp_cwnd_reduce_timer` | int |  | Milliseconds to hold the uTP cwnd reduction after packet loss. |

@@ -46,6 +46,8 @@ internal class HttpAnswer(
     val body: ByteArray,
     /** Our own address on the connection, when it was one of ours. */
     val localAddress: String? = null,
+    /** Where it came from, after all redirects. */
+    val url: String = "",
 ) {
     val isSuccess: Boolean get() = status in 200..299
 }
@@ -76,6 +78,7 @@ internal class HttpFetcher(
      *
      * @param headers extra request headers. The values must not come from outside.
      * @param body sent with a `POST` when there is one. Otherwise this is a `GET`.
+     * @param keeper keeps the connection for the next `GET`. It is for plain `http`. An `HttpClient` has its own way.
      * @throws OutboundBlockedException if the URL, or one it redirects to, may not be opened.
      * @throws TorrentException if the answer is malformed, larger than [maxBytes], or not complete
      *   within [timeoutMs], or if nothing at all arrives for [idleTimeoutMs].
@@ -89,12 +92,15 @@ internal class HttpFetcher(
         body: ByteArray? = null,
         redirects: Int = MAX_REDIRECTS,
         idleTimeoutMs: Long = timeoutMs,
+        keeper: HttpKeeper? = null,
     ): HttpAnswer = withTimeoutOrNull(timeoutMs) {
         var current = parse(url)
         var left = redirects
         while (true) {
-            val answer = request(current, traffic, maxBytes, headers, body, idleTimeoutMs)
-            if (answer.status !in REDIRECTS) return@withTimeoutOrNull answer
+            val answer = request(current, traffic, maxBytes, headers, body, idleTimeoutMs, keeper.takeIf { body == null })
+            if (answer.status !in REDIRECTS) {
+                return@withTimeoutOrNull HttpAnswer(answer.status, answer.headers, answer.body, answer.localAddress, current.toString())
+            }
             if (left-- == 0) throw TorrentException(LibtorrentError.INVALID_REDIRECTION)
             val location = answer.headers["location"] ?: throw TorrentException(LibtorrentError.HTTP_MISSING_LOCATION)
             val next = current.resolve(location) ?: throw TorrentException(LibtorrentError.INVALID_REDIRECTION)
@@ -120,10 +126,11 @@ internal class HttpFetcher(
         headers: Map<String, String>,
         body: ByteArray?,
         idleTimeoutMs: Long,
+        keeper: HttpKeeper?,
     ): HttpAnswer {
         val rules = rules()
         rules.check(url.host)
-        if (network != null && !url.secure) return overTcp(network, url, traffic, rules, maxBytes, headers, body, idleTimeoutMs)
+        if (network != null && !url.secure) return overTcp(network, url, traffic, rules, maxBytes, headers, body, idleTimeoutMs, keeper)
 
         val proxy = network?.proxyFor(traffic)
         if (proxy != null && !clientUsesProxy) {
@@ -192,9 +199,30 @@ internal class HttpFetcher(
         headers: Map<String, String>,
         body: ByteArray?,
         idleTimeoutMs: Long,
+        keeper: HttpKeeper?,
     ): HttpAnswer {
         // Many HTTP proxies allow a CONNECT only for https, so they are asked for the page itself.
         val proxy = network.proxyFor(traffic) as? HttpProxyConfig
+        val head = buildString {
+            append(if (body == null) "GET " else "POST ")
+            if (proxy != null) append("http://").append(url.authority)
+            append(url.target).append(" HTTP/1.1\r\n")
+            append("Host: ").append(url.authority).append("\r\n")
+            if (proxy != null) append(proxy.loginLine())
+            userAgent().ifEmpty { null }?.let { append("User-Agent: ").append(headerValue(it)).append("\r\n") }
+            for ((name, value) in headers) append(name).append(": ").append(headerValue(value)).append("\r\n")
+            if (body != null) append("Content-Length: ").append(body.size).append("\r\n")
+            append("Accept-Encoding: identity\r\n")
+            if (keeper == null) append("Connection: close\r\n")
+            append("\r\n")
+        }.encodeToByteArray() + (body ?: ByteArray(0))
+        // A kept connection has gone the same way, and to a server that the same rules allow.
+        val key = listOf(url.authority, network.proxyFor(traffic), network.requireProxy, rules)
+        while (true) {
+            val kept = keeper?.take(key) ?: break
+            val answer = exchange(kept, head, maxBytes, idleTimeoutMs, keeper, key, isKept = true)
+            if (answer != null) return answer // otherwise the server has closed it meanwhile
+        }
         var opened: TcpConnection? = null
         val connection = try {
             notIdle(idleTimeoutMs) {
@@ -207,24 +235,36 @@ internal class HttpFetcher(
             opened?.close() // it was ready just as the time ran out or the caller left
             throw e
         }
+        val answer = checkNotNull(exchange(connection, head, maxBytes, idleTimeoutMs, keeper, key, isKept = false))
+        if (proxy != null && answer.status == PROXY_LOGIN_NEEDED) throw ProxyException("HTTP proxy: it wants another login")
+        return answer
+    }
+
+    /** Send [request] and read the answer. Null if a connection [isKept] and turns out to be over. */
+    private suspend fun exchange(
+        connection: TcpConnection,
+        request: ByteArray,
+        maxBytes: Int,
+        idleTimeoutMs: Long,
+        keeper: HttpKeeper?,
+        key: Any,
+        isKept: Boolean,
+    ): HttpAnswer? {
+        var hasAnswer = false
+        var isKeptOn = false
         try {
-            val head = buildString {
-                append(if (body == null) "GET " else "POST ")
-                if (proxy != null) append("http://").append(url.authority)
-                append(url.target).append(" HTTP/1.1\r\n")
-                append("Host: ").append(url.authority).append("\r\n")
-                if (proxy != null) append(proxy.loginLine())
-                userAgent().ifEmpty { null }?.let { append("User-Agent: ").append(headerValue(it)).append("\r\n") }
-                for ((name, value) in headers) append(name).append(": ").append(headerValue(value)).append("\r\n")
-                if (body != null) append("Content-Length: ").append(body.size).append("\r\n")
-                append("Accept-Encoding: identity\r\nConnection: close\r\n\r\n")
+            connection.write(request)
+            val reader = HttpReader(maxBytes) { into ->
+                notIdle(idleTimeoutMs) { connection.readSome(into) }.also { if (it > 0) hasAnswer = true }
             }
-            connection.write(head.encodeToByteArray() + (body ?: ByteArray(0)))
-            val answer = HttpReader(maxBytes) { into -> notIdle(idleTimeoutMs) { connection.readSome(into) } }.read()
-            if (proxy != null && answer.status == PROXY_LOGIN_NEEDED) throw ProxyException("HTTP proxy: it wants another login")
+            val answer = reader.read()
+            isKeptOn = keeper != null && reader.isReusable
             return HttpAnswer(answer.status, answer.headers, answer.body, connection.localAddress)
+        } catch (e: IOException) {
+            if (isKept && !hasAnswer) return null
+            throw e
         } finally {
-            connection.close()
+            if (isKeptOn) keeper?.keep(key, connection) else connection.close()
         }
     }
 
@@ -291,10 +331,20 @@ internal class HttpReader(private val maxBytes: Int, private val readSome: suspe
     /** What the status line, the headers, the chunk lines and the trailers may still take together. */
     private var lineBudget = MAX_LINE_BYTES
 
+    /** The server speaks HTTP/1.1, whose connections stay open unless somebody says otherwise. */
+    private var staysOpen = false
+
+    /** The end of the body was known without the end of the connection. */
+    private var hasEnd = false
+
+    /** After [read]: the connection can take another request. */
+    val isReusable: Boolean get() = staysOpen && hasEnd && position == limit
+
     suspend fun read(): HttpAnswer {
         repeat(MAX_INTERIM_ANSWERS) {
             val status = readStatus()
             val headers = readHeaders()
+            if (headers["connection"]?.split(',')?.any { it.trim().equals("close", ignoreCase = true) } == true) staysOpen = false
             if (status !in 100..199) return HttpAnswer(status, headers, readBody(status, headers))
         }
         throw malformed()
@@ -304,6 +354,7 @@ internal class HttpReader(private val maxBytes: Int, private val readSome: suspe
         val parts = readLine().split(' ', limit = 3)
         val code = parts.getOrNull(1)
         if (!parts[0].startsWith("HTTP/1.") || code?.length != 3 || code.any { it !in '0'..'9' }) throw malformed()
+        staysOpen = parts[0] != "HTTP/1.0"
         return code.toInt()
     }
 
@@ -324,9 +375,13 @@ internal class HttpReader(private val maxBytes: Int, private val readSome: suspe
 
     private suspend fun readBody(status: Int, headers: Map<String, String>): ByteArray {
         val sink = BoundedSink(maxBytes)
-        if (status == 204 || status == 304 || status in HttpFetcher.REDIRECTS) return sink.toByteArray()
         val encoding = headers["transfer-encoding"]
         val declared = headers["content-length"]
+        if (status == 204 || status == 304 || status in HttpFetcher.REDIRECTS) {
+            hasEnd = status == 204 || status == 304 || encoding == null && declared == "0"
+            return sink.toByteArray()
+        }
+        hasEnd = encoding != null || declared != null
         when {
             encoding != null -> {
                 if (!encoding.equals("chunked", ignoreCase = true)) throw malformed()

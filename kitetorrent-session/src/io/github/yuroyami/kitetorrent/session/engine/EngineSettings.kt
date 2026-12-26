@@ -62,12 +62,14 @@ public object EngineSettings {
         BoolSetting.PROXY_HOSTNAMES,
         IntSetting.URLSEED_TIMEOUT,
         IntSetting.URLSEED_WAIT_RETRY,
+        IntSetting.URLSEED_MAX_REQUEST_BYTES,
         IntSetting.MAX_WEB_SEED_CONNECTIONS,
         IntSetting.UPNP_LEASE_DURATION,
     )
 
     private val newTorrents = setOf(
         IntSetting.OUT_ENC_POLICY,
+        IntSetting.URLSEED_PIPELINE_SIZE,
         IntSetting.ALLOWED_ENC_LEVEL,
         IntSetting.HANDSHAKE_TIMEOUT,
         IntSetting.PEER_CONNECT_TIMEOUT,

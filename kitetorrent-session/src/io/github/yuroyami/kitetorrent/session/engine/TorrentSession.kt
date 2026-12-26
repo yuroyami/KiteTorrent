@@ -133,6 +133,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -2146,22 +2147,55 @@ public class TorrentSession internal constructor(
     }
 
     /**
-     * One web seed as a peer that has everything and never chokes us. It takes a run of free
-     * blocks from the picker, fetches it as one range, and hands the blocks in like a peer does.
+     * One web seed as a peer that has everything and never chokes us. Several requests are under way at a
+     * time, as many as `urlseed_pipeline_size` says, but only one until the server has shown that it works.
      */
     private suspend fun runWebSeed(seed: WebSeed, turns: Turns) {
         val source = seed.url // identifies it in the picker, and to blame it for corrupt pieces
-        var fails = 0
-        var asked = emptyList<PieceBlock>()
+        val works = MutableStateFlow(false)
         lock.withLock { picker.incRefcountAll(source) }
         try {
+            coroutineScope {
+                repeat(settings.getInt(IntSetting.URLSEED_PIPELINE_SIZE).coerceIn(1, MAX_WEB_SEED_REQUESTS)) { i ->
+                    launch { askWebSeed(seed, turns, isFirst = i == 0, works) }
+                }
+            }
+        } finally {
+            seed.close()
+            nonCancellable {
+                lock.withLock {
+                    releaseSoloLocked(source)
+                    picker.clearPeer(source)
+                    picker.decRefcountAll(source)
+                }
+            }
+        }
+    }
+
+    /**
+     * Take a run of free blocks from the picker, fetch it as one range, hand the blocks in like a peer does,
+     * and start again. The runs get longer while the server is fast. After a failure only the [isFirst] goes on.
+     */
+    private suspend fun askWebSeed(seed: WebSeed, turns: Turns, isFirst: Boolean, works: MutableStateFlow<Boolean>) {
+        val source = seed.url
+        var fails = 0
+        var most = FIRST_WEB_SEED_REQUEST
+        var asked = emptyList<PieceBlock>()
+        try {
             while (!paused) {
-                if (lock.withLock { source in bannedHosts }) return
-                var blocks = emptyList<PieceBlock>()
+                if (!isFirst) { val _ = works.first { it } }
+                if (lock.withLock { source in bannedHosts }) {
+                    works.value = true // so that the others notice it too
+                    return
+                }
+                asked = emptyList()
+                val start = TimeSource.Monotonic.markNow()
                 val data = try {
                     // It picks when it has its turn: whoever waits must not keep blocks from the others.
                     turns.take {
-                        blocks = lock.withLock { if (source in bannedHosts) emptyList() else pickRunLocked(source).also { asked = it } }
+                        val limit = settings.getInt(IntSetting.URLSEED_MAX_REQUEST_BYTES).coerceAtLeast(blockSize)
+                        val blocks = lock.withLock { if (source in bannedHosts) emptyList() else pickRunLocked(source, minOf(most, limit) / blockSize) }
+                        asked = blocks
                         val first = blocks.firstOrNull() ?: return@take null
                         seed.fetchBlock(first.pieceIndex, first.blockIndex * blockSize, blocks.sumOf(::blockLength))
                     }
@@ -2169,43 +2203,42 @@ public class TorrentSession internal constructor(
                     throw e
                 } catch (e: Exception) {
                     lock.withLock {
-                        for (block in blocks) picker.abortDownload(block, source)
+                        for (block in asked) picker.abortDownload(block, source)
                         releaseSoloLocked(source)
                     }
-                    fails++
+                    works.value = false
+                    most = FIRST_WEB_SEED_REQUEST
                     links.failures.record(Area.WEB_SEED, e, seed.url)
                     val message = redactUrls(e.message ?: e::class.simpleName ?: "request failed", seed.url)
                     alert(UrlSeedAlert(torrent.name, id, seed.url, message))
-                    delay(webSeedRetrySecs(fails) * 1000)
+                    if (isFirst) delay(webSeedRetrySecs(++fails) * 1000)
                     continue
                 }
                 if (data == null) {
+                    if (isFirst) seed.closeIdle()
                     delay(tickIntervalMs)
                     continue
                 }
                 fails = 0
+                works.value = true
                 limiter?.acquireDownload(data.size, torrentBandwidth)
                 lock.withLock {
                     downloadedBytes += data.size
                     past.lastDownloadAt = epochSeconds()
                 }
+                val time = start.elapsedNow()
+                if (time < 1.seconds) most *= 2 else if (time > 4.seconds) most /= 2
+                most = most.coerceIn(blockSize, settings.getInt(IntSetting.URLSEED_MAX_REQUEST_BYTES).coerceAtLeast(blockSize))
                 var at = 0
-                for (block in blocks) {
+                for (block in asked) {
                     val length = blockLength(block)
                     storeBlock(source, source, block, data.copyOfRange(at, at + length))
                     at += length
                 }
             }
         } finally {
-            nonCancellable {
-                lock.withLock {
-                    // no effect on the ones that did arrive
-                    for (block in asked) picker.abortDownload(block, source)
-                    releaseSoloLocked(source)
-                    picker.clearPeer(source)
-                    picker.decRefcountAll(source)
-                }
-            }
+            // no effect on the ones that did arrive
+            nonCancellable { lock.withLock { for (block in asked) picker.abortDownload(block, source) } }
         }
     }
 
@@ -2215,22 +2248,35 @@ public class TorrentSession internal constructor(
         return (first * fails * fails).coerceAtMost(maxOf(first, TrackerBackoff.MAX_DELAY_SECS.toLong()))
     }
 
-    /** Up to [WEB_SEED_RUN_BLOCKS] free blocks in a row, all in one piece and marked for [source]. Hold `lock`. */
-    private fun pickRunLocked(source: Any): List<PieceBlock> {
+    /**
+     * Up to [most] free blocks in a row, marked for [source]. They begin where the picker says, and can go on
+     * into the pieces behind that. Hold `lock`.
+     */
+    private fun pickRunLocked(source: Any, most: Int): List<PieceBlock> {
         if (storageError != null || picker.isFinished()) return emptyList()
         val order = if (options.sequentialDownload) PiecePicker.OPTION_SEQUENTIAL else PiecePicker.OPTION_RAREST_FIRST
         val everything = Bitfield(numPieces).also { it.setAll() }.onlyCheckable().withoutSoloOfOthers(source)
         val run = ArrayList<PieceBlock>()
-        val picked = picker.pickPieces(
-            everything, WEB_SEED_RUN_BLOCKS, order, pickRandom, numPeers = peers.size + 1, requesterPeer = source,
-        )
+
+        fun take(block: PieceBlock): Boolean {
+            if (run.size >= most || picker.numPeers(block) > 0) return false // a peer is already at it
+            if (!picker.markAsDownloading(block, source)) return false
+            claimSolo(block.pieceIndex, source)
+            return run.add(block)
+        }
+
+        val picked = picker.pickPieces(everything, most, order, pickRandom, numPeers = peers.size + 1, requesterPeer = source)
         for (block in picked) {
             val previous = run.lastOrNull()
             if (previous != null && block != PieceBlock(previous.pieceIndex, previous.blockIndex + 1)) break
-            if (picker.numPeers(block) > 0) break // a peer is already at it
-            if (!picker.markAsDownloading(block, source)) break
-            claimSolo(block.pieceIndex, source)
-            run += block
+            if (!take(block)) break
+        }
+        while (true) {
+            val last = run.lastOrNull() ?: break
+            val next = last.pieceIndex + 1
+            if (last.blockIndex + 1 < picker.blocksInPiece(last.pieceIndex) || next >= numPieces) break
+            if (!everything.getBit(next) || picker.havePiece(next) || picker.isDownloading(next) || picker.piecePriority(next) == 0) break
+            if (!(0 until picker.blocksInPiece(next)).all { take(PieceBlock(next, it)) }) break
         }
         return run
     }
@@ -3961,7 +4007,10 @@ public class TorrentSession internal constructor(
         /** Web seeds beyond this many are ignored. The list comes from the torrent file. */
         internal const val MAX_WEB_SEEDS = 20
 
-        /** The most a web seed is asked for at once, in blocks: 1 MiB. */
-        internal const val WEB_SEED_RUN_BLOCKS = 64
+        /** What a web seed is asked for at first, in bytes. */
+        private const val FIRST_WEB_SEED_REQUEST = 1024 * 1024
+
+        /** The most requests that one web seed gets at a time, whatever the settings say. */
+        private const val MAX_WEB_SEED_REQUESTS = 16
     }
 }
