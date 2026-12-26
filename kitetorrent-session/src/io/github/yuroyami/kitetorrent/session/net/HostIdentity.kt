@@ -3,6 +3,7 @@
 
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 
 /**
@@ -23,6 +24,9 @@ internal fun addressLiteral(bytes: ByteArray): String {
         bytes[10].toInt() == -1 && bytes[11].toInt() == -1
     return PeerAddress.of(if (mapped) bytes.copyOfRange(12, 16) else bytes).toString()
 }
+
+/** Whether this filter blocks [host] in any spelling. A name is not blocked, because only addresses can be. */
+internal fun IpFilter.blocks(host: String): Boolean = canonicalAddress(host)?.let { access(it) == IpFilter.BLOCKED } ?: false
 
 /** The host in a `host:port` or `[v6]:port` remote address, or null when it has none. */
 internal fun hostOf(remoteAddress: String): String? {

@@ -93,6 +93,7 @@ import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
+import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.openUdp
@@ -1091,8 +1092,7 @@ public class KiteTorrentEngine(
         }
     }
 
-    /** IpFilter.access throws on a host that is not an address, and that one is allowed. */
-    private fun isFiltered(host: String): Boolean = runCatching { ipFilter.access(host) }.getOrDefault(0) == IpFilter.BLOCKED
+    private fun isFiltered(host: String): Boolean = ipFilter.blocks(host)
 
     /** Tells an answer of null apart from none. */
     private class Hello(val of: Pair<ByteStream, Handshake>?)

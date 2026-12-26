@@ -94,6 +94,7 @@ import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.addressLiteral
+import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
@@ -2292,9 +2293,7 @@ public class TorrentSession internal constructor(
             }
             peer = HostPort(host, peer.port)
         }
-        // IpFilter.access throws on a non-literal host; an unfilterable host is "allowed"
-        val filter = links.ipFilter() ?: ipFilter
-        if (filter != null && runCatching { filter.access(peer.host) }.getOrDefault(0) == IpFilter.BLOCKED) {
+        if ((links.ipFilter() ?: ipFilter)?.blocks(peer.host) == true) {
             dial.isBlocked = true
             alertBlocked(peer, PeerBlockReason.IP_FILTER)
             return // blocklisted peer
