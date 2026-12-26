@@ -100,8 +100,8 @@ public fun generateFingerprint(
 }
 
 /**
- * KiteTorrent's default fingerprint, `"-KI0010-"`: tag `"KI"` at version
- * [Version.MAJOR].[Version.MINOR].[Version.TINY] (0.0.1) with tag 0.
+ * KiteTorrent's default fingerprint: `-KI`, a digit each for [Version.MAJOR],
+ * [Version.MINOR] and [Version.TINY], a 0 and `-`.
  *
  * Kept as a single source of truth so peer-id generation and any settings layer
  * agree on the prefix.

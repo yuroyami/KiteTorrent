@@ -499,7 +499,7 @@ public class MerkleTree(
 
     /**
      * Extracts the hashes needed to answer a BitTorrent v2 `hash_request` (BEP-52) from this
-     * tree. This is the inverse of [addHashesWithProof] / [Merkle.verifyProof]. Direct port of
+     * tree. This is the inverse of [Merkle.verifyProof]. Direct port of
      * `merkle_tree::get_hashes` (`src/merkle_tree.cpp`).
      *
      * A request names `count` hashes at layer `base`, starting at `index` within that layer,

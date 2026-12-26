@@ -205,25 +205,21 @@ The engine tests include loopback integration runs over real sockets: a TCP down
 
 ## Installation
 
-KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mavenLocal`. It is not on Maven Central yet. Publish the snapshot to your local repository, then depend on it:
-
-```bash
-./kotlin do publishKarToMavenLocal
-```
+KiteTorrent is on Maven Central:
 
 === "Kotlin (KMP)"
 
-    Make sure `mavenLocal()` is in your repositories, then add the artifacts to `commonMain`:
+    Add the artifacts to `commonMain`:
 
     ```kotlin
     kotlin {
         sourceSets {
             commonMain.dependencies {
                 // The pure core (Android, iOS, Kotlin/JVM, Kotlin/JS)
-                implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent:0.1.0")
 
                 // The live engine (Android, iOS, Kotlin/JVM; not Kotlin/JS)
-                implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
             }
         }
     }
@@ -234,8 +230,8 @@ KiteTorrent is published as `0.0.1-SNAPSHOT` and is consumed today through `mave
     Add to your regular `dependencies { }` block:
 
     ```kotlin
-    implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
-    implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+    implementation("io.github.yuroyami:kitetorrent:0.1.0")
+    implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
     ```
 
 If you only parse torrents or build them (no peers), depend on `kitetorrent` alone and skip the session entirely. That is also the only way to use KiteTorrent in the browser.

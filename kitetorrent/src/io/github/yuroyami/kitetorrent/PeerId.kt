@@ -63,7 +63,7 @@ private fun urlRandom(dest: ByteArray, fromIndex: Int, random: SecureRandom) {
  * exactly one id byte.
  *
  * @param fingerprint the client prefix, defaulting to KiteTorrent's
- *        [defaultFingerprint] (`"-KI0010-"`). Strings longer than [PEER_ID_SIZE]
+ *        [defaultFingerprint]. Strings longer than [PEER_ID_SIZE]
  *        are truncated to 20 bytes, matching `print.resize(ret.size())`.
  * @param random the source for the tail. Defaults to [SystemRandom];
  *        a test passes its own [SecureRandom] for reproducible ids.

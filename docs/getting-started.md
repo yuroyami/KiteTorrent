@@ -21,7 +21,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
     kotlin {
         sourceSets {
             commonMain.dependencies {
-                implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
                 implementation("io.ktor:ktor-client-core:3.6.3")
             }
             androidMain.dependencies {
@@ -41,7 +41,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
 
     ```kotlin
     dependencies {
-        implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+        implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
         implementation("io.ktor:ktor-client-core:3.6.3")
         implementation("io.ktor:ktor-client-cio:3.6.3")
     }
@@ -49,16 +49,7 @@ The session artifact depends on the core, so adding it pulls in both. Add it to 
 
 The ktor lines are there for `https://` trackers and web seeds, because the library has no TLS of its own. `ktor-client-cio` is the engine for Kotlin/JVM and Android, and `ktor-client-darwin` the one for iOS. `HttpsClient.default()` finds it. You need `ktor-client-core` only to configure an `HttpClient` yourself. An app for Android 5 or 6 also needs [core library desugaring](mobile.md#android), or it crashes at the first `https://` address.
 
-!!! note "Published to mavenLocal, not Maven Central"
-
-    KiteTorrent is pre-release. The artifacts are currently published only as `0.0.1-SNAPSHOT` to your local Maven repository, so consume them via `mavenLocal()`. Add it to your repositories block, and to the `pluginManagement` and `dependencyResolutionManagement` blocks in `settings.gradle.kts` as needed:
-
-    ```kotlin
-    repositories {
-        mavenLocal()
-        mavenCentral()
-    }
-    ```
+Both artifacts are on Maven Central, so `mavenCentral()` has to be in your `repositories { }` block.
 
 !!! tip "Only need parsing?"
 

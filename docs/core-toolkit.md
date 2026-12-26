@@ -422,20 +422,19 @@ val sameBits = distance.countLeadingZeroes()   // the more, the closer
 
 ## Install
 
-The core is one dependency with no transitive runtime deps beyond `kotlin-stdlib`. Today it is published as `0.0.1-SNAPSHOT` and consumed from your local Maven repository (`mavenLocal()`); it is not on Maven Central yet.
+The core is one dependency from Maven Central, with no transitive runtime deps beyond `kotlin-stdlib`.
 
 === "Kotlin (KMP)"
 
     ```kotlin
     repositories {
-        mavenLocal()
         mavenCentral()
     }
 
     kotlin {
         sourceSets {
             commonMain.dependencies {
-                implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent:0.1.0")
             }
         }
     }
@@ -445,12 +444,11 @@ The core is one dependency with no transitive runtime deps beyond `kotlin-stdlib
 
     ```kotlin
     repositories {
-        mavenLocal()
         mavenCentral()
     }
 
     dependencies {
-        implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
+        implementation("io.github.yuroyami:kitetorrent:0.1.0")
     }
     ```
 

@@ -57,7 +57,7 @@ The core never pretends to open a socket. There is no stdlib-only way to do that
 
 ## Install
 
-KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`** today. It is not on Maven Central yet.
+KiteTorrent is on Maven Central. The current version is **`0.1.0`**.
 
 === "Pure core only"
 
@@ -65,7 +65,7 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
     kotlin {
         sourceSets {
             commonMain.dependencies {
-                implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent:0.1.0")
             }
         }
     }
@@ -78,13 +78,13 @@ KiteTorrent is published as **`0.0.1-SNAPSHOT`** and consumed via **`mavenLocal`
         sourceSets {
             commonMain.dependencies {
                 // session brings :kitetorrent in transitively
-                implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+                implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
             }
         }
     }
     ```
 
-Make sure `mavenLocal()` is in your `repositories { }` block. The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.12.0-rc01, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.3.
+The core's only dependency is `kotlin-stdlib`. The session module adds `kotlinx.coroutines` 1.12.0-rc01, `ktor-network` 3.6.3, `ktor-client-core` 3.6.3 and `kotlinx-io-core` 0.9.3.
 
 For `https://` trackers and web seeds you also need a ktor client engine: `ktor-client-cio` on Kotlin/JVM and Android, `ktor-client-darwin` on iOS. On Android 5 and 6 it needs [one thing more](mobile.md#android).
 

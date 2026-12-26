@@ -83,22 +83,17 @@ scope.launch {
 
 ## Install
 
-KiteTorrent is not on Maven Central. It is versioned `0.0.1-SNAPSHOT` and consumed
-through `mavenLocal()`, so publish it yourself first:
-
-```bash
-./kotlin do publishKarToMavenLocal
-```
+Both libraries are on Maven Central:
 
 ```kotlin
 kotlin {
     sourceSets {
         commonMain.dependencies {
             // Pure core: bencode, crypto, torrents, protocol, DHT data structures.
-            implementation("io.github.yuroyami:kitetorrent:0.0.1-SNAPSHOT")
+            implementation("io.github.yuroyami:kitetorrent:0.1.0")
 
             // Live engine: sessions, peers, trackers, transports, disk.
-            implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
+            implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
         }
         // HttpsClient.default() needs a ktor engine for https:// trackers and web seeds.
         androidMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
@@ -111,12 +106,11 @@ kotlin {
 For Kotlin/JS and iOS you need Kotlin 2.5.0, or the Kotlin Toolchain 0.15.0, because both libraries are
 [Kotlin Archives](docs/platforms.md#what-your-build-needs). The JVM and Android are fine with Kotlin 2.4.
 
-Before the first release anything can change. [CHANGELOG.md](CHANGELOG.md) says what did, and
+[CHANGELOG.md](CHANGELOG.md) says what each version changed, and
 [docs/compatibility.md](docs/compatibility.md) what later versions may break.
 
-`mavenLocal()` has to be in your `repositories { }` block. KiteTorrent builds with
-the Kotlin Toolchain (`./kotlin`), which downloads its own JDK. Android steps need
-the Android SDK in `ANDROID_HOME`.
+To build KiteTorrent itself you need only the Kotlin Toolchain (`./kotlin`), which downloads its own
+JDK. Android steps need the Android SDK in `ANDROID_HOME`.
 
 ## What it does
 
@@ -238,7 +232,6 @@ code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you w
 - There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
 - Nothing has been run on a real phone. [Platform support](docs/platforms.md#how-each-target-is-tested)
   says what is tested where.
-- Nothing is published to Maven Central yet.
 
 ## Testing
 

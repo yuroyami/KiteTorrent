@@ -20,7 +20,7 @@ settings:
   publishing:
     enabled: true
     group: io.github.yuroyami
-    version: 0.0.1-SNAPSHOT
+    version: 0.1.0
     publishSources: true
     # Maven Central takes nothing without a signature. The key comes from the environment, see RELEASING.md.
     signArtifacts: true

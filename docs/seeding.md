@@ -41,7 +41,7 @@ val creator = CreateTorrent.Builder(name = "ubuntu.iso", pieceLength = pieceLeng
 
 // 2. set properties
 creator.setComment("Built with KiteTorrent")
-    .setCreator("KiteTorrent/0.0.1")
+    .setCreator("MyApp/1.0")
     .addTracker("udp://tracker.example.org:1337/announce", tier = 0)
 
 // 3. hash every piece and feed the SHA-1s in
@@ -288,7 +288,7 @@ suspend fun seed(scope: CoroutineScope, fileBytes: ByteArray, savePath: String) 
         .addFile("payload.bin", fileBytes.size.toLong())
         .build(TorrentFormat.V1)
         .addTracker("udp://tracker.example.org:1337/announce")
-        .setCreator("KiteTorrent/0.0.1")
+        .setCreator("MyApp/1.0")
 
     for (i in 0 until creator.numPieces()) {
         val start = i * pieceLength

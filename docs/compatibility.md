@@ -2,7 +2,7 @@
 
 What you can count on when you move to another version, and what is still open. The [changelog](https://github.com/yuroyami/KiteTorrent/blob/main/CHANGELOG.md) says what each version changed.
 
-Nothing has been released yet. The version is a snapshot, and a snapshot may change in any way. The rules below hold from the first release on.
+The rules below hold from 0.1.0 on. A version that ends in `-SNAPSHOT` may change in any way.
 
 ## What is part of the API
 

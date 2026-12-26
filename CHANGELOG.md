@@ -5,9 +5,9 @@ it here, in the same commit and in their words, below *Breaking*, *Added*, *Chan
 stands below *Breaking* says what to write instead. [docs/compatibility.md](docs/compatibility.md) says
 what a version may break.
 
-## Unreleased
+## 0.1.0 - 2026-12-26
 
-Nothing has been released yet. If you have built against an earlier snapshot, this is what you will meet.
+The first release. If you have built against an earlier snapshot, this is what you will meet.
 
 ### Breaking
 
@@ -23,6 +23,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `LocalInterfaces` is gone, because nothing used it. The address for port mapping is that of the route to the router.
 - Sockets, µTP, peer connections, trackers, the DHT node and the rate limiter are internal. Use the engine.
 - Torrents that contradict themselves are refused.
+- `MerkleTree.addHashesWithProof` is gone, because it did not check the proof. Use `Merkle.verifyProof`.
 - Resume data without the sizes and times of the files, such as that of earlier snapshots and of libtorrent, leads to a full check.
 
 ### Added

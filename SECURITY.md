@@ -28,7 +28,7 @@ The fix comes with a test, in a new version and with an advisory that names you 
 
 ## Versions
 
-There is no release yet. From the first one on, the newest version gets fixes. Older ones do not.
+The newest version gets fixes. Older ones do not.
 
 ## What counts
 
