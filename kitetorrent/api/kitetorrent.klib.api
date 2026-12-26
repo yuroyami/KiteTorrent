@@ -1230,6 +1230,43 @@ final class io.github.yuroyami.kitetorrent.alert/PeerConnectAlert : io.github.yu
     }
 }
 
+final class io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert : io.github.yuroyami.kitetorrent.alert/PeerAlert { // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert|null[0]
+    constructor <init>(kotlin/String?, io.github.yuroyami.kitetorrent/TorrentId?, kotlin/String, kotlin/String = ..., kotlin/String) // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.<init>|<init>(kotlin.String?;io.github.yuroyami.kitetorrent.TorrentId?;kotlin.String;kotlin.String;kotlin.String){}[0]
+
+    final val category // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.category|{}category[0]
+        final fun <get-category>(): kotlin/Int // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.category.<get-category>|<get-category>(){}[0]
+    final val client // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.client|{}client[0]
+        final fun <get-client>(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.client.<get-client>|<get-client>(){}[0]
+    final val endpoint // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.endpoint|{}endpoint[0]
+        final fun <get-endpoint>(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.endpoint.<get-endpoint>|<get-endpoint>(){}[0]
+    final val errorMessage // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.errorMessage|{}errorMessage[0]
+        final fun <get-errorMessage>(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.errorMessage.<get-errorMessage>|<get-errorMessage>(){}[0]
+    final val torrentId // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.torrentId|{}torrentId[0]
+        final fun <get-torrentId>(): io.github.yuroyami.kitetorrent/TorrentId? // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.torrentId.<get-torrentId>|<get-torrentId>(){}[0]
+    final val torrentName // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.torrentName|{}torrentName[0]
+        final fun <get-torrentName>(): kotlin/String? // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.torrentName.<get-torrentName>|<get-torrentName>(){}[0]
+    final val type // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.type|{}type[0]
+        final fun <get-type>(): kotlin/Int // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.type.<get-type>|<get-type>(){}[0]
+    final val what // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.what|{}what[0]
+        final fun <get-what>(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.what.<get-what>|<get-what>(){}[0]
+
+    final fun component1(): kotlin/String? // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.component1|component1(){}[0]
+    final fun component2(): io.github.yuroyami.kitetorrent/TorrentId? // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.component2|component2(){}[0]
+    final fun component3(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.component3|component3(){}[0]
+    final fun component4(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.component4|component4(){}[0]
+    final fun component5(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.component5|component5(){}[0]
+    final fun copy(kotlin/String? = ..., io.github.yuroyami.kitetorrent/TorrentId? = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ...): io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.copy|copy(kotlin.String?;io.github.yuroyami.kitetorrent.TorrentId?;kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.hashCode|hashCode(){}[0]
+    final fun message(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.message|message(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.toString|toString(){}[0]
+
+    final object Companion { // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.Companion|null[0]
+        final const val ALERT_TYPE // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.Companion.ALERT_TYPE|{}ALERT_TYPE[0]
+            final fun <get-ALERT_TYPE>(): kotlin/Int // io.github.yuroyami.kitetorrent.alert/PeerConnectFailedAlert.Companion.ALERT_TYPE.<get-ALERT_TYPE>|<get-ALERT_TYPE>(){}[0]
+    }
+}
+
 final class io.github.yuroyami.kitetorrent.alert/PeerDisconnectedAlert : io.github.yuroyami.kitetorrent.alert/PeerAlert { // io.github.yuroyami.kitetorrent.alert/PeerDisconnectedAlert|null[0]
     constructor <init>(kotlin/String?, io.github.yuroyami.kitetorrent/TorrentId?, kotlin/String, kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String, kotlin/Int = ...) // io.github.yuroyami.kitetorrent.alert/PeerDisconnectedAlert.<init>|<init>(kotlin.String?;io.github.yuroyami.kitetorrent.TorrentId?;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.Int){}[0]
 
@@ -2325,22 +2362,25 @@ final class io.github.yuroyami.kitetorrent.dht/CompactNode { // io.github.yuroya
 }
 
 final class io.github.yuroyami.kitetorrent.dht/DhtStorage { // io.github.yuroyami.kitetorrent.dht/DhtStorage|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitetorrent.dht/DhtStorage.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // io.github.yuroyami.kitetorrent.dht/DhtStorage.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
     final val immutableCount // io.github.yuroyami.kitetorrent.dht/DhtStorage.immutableCount|{}immutableCount[0]
         final fun <get-immutableCount>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.immutableCount.<get-immutableCount>|<get-immutableCount>(){}[0]
     final val maxItems // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxItems|{}maxItems[0]
         final fun <get-maxItems>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxItems.<get-maxItems>|<get-maxItems>(){}[0]
+    final val maxPeers // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxPeers|{}maxPeers[0]
+        final fun <get-maxPeers>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxPeers.<get-maxPeers>|<get-maxPeers>(){}[0]
     final val maxPeersPerTorrent // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxPeersPerTorrent|{}maxPeersPerTorrent[0]
         final fun <get-maxPeersPerTorrent>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxPeersPerTorrent.<get-maxPeersPerTorrent>|<get-maxPeersPerTorrent>(){}[0]
     final val maxTorrents // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxTorrents|{}maxTorrents[0]
         final fun <get-maxTorrents>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.maxTorrents.<get-maxTorrents>|<get-maxTorrents>(){}[0]
     final val mutableCount // io.github.yuroyami.kitetorrent.dht/DhtStorage.mutableCount|{}mutableCount[0]
         final fun <get-mutableCount>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.mutableCount.<get-mutableCount>|<get-mutableCount>(){}[0]
-    final val peerCount // io.github.yuroyami.kitetorrent.dht/DhtStorage.peerCount|{}peerCount[0]
-        final fun <get-peerCount>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.peerCount.<get-peerCount>|<get-peerCount>(){}[0]
     final val torrentCount // io.github.yuroyami.kitetorrent.dht/DhtStorage.torrentCount|{}torrentCount[0]
         final fun <get-torrentCount>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.torrentCount.<get-torrentCount>|<get-torrentCount>(){}[0]
+
+    final var peerCount // io.github.yuroyami.kitetorrent.dht/DhtStorage.peerCount|{}peerCount[0]
+        final fun <get-peerCount>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.peerCount.<get-peerCount>|<get-peerCount>(){}[0]
 
     final fun announcePeer(io.github.yuroyami.kitetorrent/Sha1Hash, io.github.yuroyami.kitetorrent.peer/Endpoint, kotlin/Long, kotlin/Boolean = ..., kotlin/String? = ...) // io.github.yuroyami.kitetorrent.dht/DhtStorage.announcePeer|announcePeer(io.github.yuroyami.kitetorrent.Sha1Hash;io.github.yuroyami.kitetorrent.peer.Endpoint;kotlin.Long;kotlin.Boolean;kotlin.String?){}[0]
     final fun getImmutableItem(io.github.yuroyami.kitetorrent/Sha1Hash): io.github.yuroyami.kitetorrent.dht/ImmutableItem? // io.github.yuroyami.kitetorrent.dht/DhtStorage.getImmutableItem|getImmutableItem(io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
@@ -2386,6 +2426,10 @@ final class io.github.yuroyami.kitetorrent.dht/DhtStorage { // io.github.yuroyam
             final fun <get-DEFAULT_MAX_PEERS_REPLY>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.DEFAULT_MAX_PEERS_REPLY.<get-DEFAULT_MAX_PEERS_REPLY>|<get-DEFAULT_MAX_PEERS_REPLY>(){}[0]
         final const val DEFAULT_MAX_TORRENTS // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.DEFAULT_MAX_TORRENTS|{}DEFAULT_MAX_TORRENTS[0]
             final fun <get-DEFAULT_MAX_TORRENTS>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.DEFAULT_MAX_TORRENTS.<get-DEFAULT_MAX_TORRENTS>|<get-DEFAULT_MAX_TORRENTS>(){}[0]
+        final const val DEFAULT_MAX_TOTAL_PEERS // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.DEFAULT_MAX_TOTAL_PEERS|{}DEFAULT_MAX_TOTAL_PEERS[0]
+            final fun <get-DEFAULT_MAX_TOTAL_PEERS>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.DEFAULT_MAX_TOTAL_PEERS.<get-DEFAULT_MAX_TOTAL_PEERS>|<get-DEFAULT_MAX_TOTAL_PEERS>(){}[0]
+        final const val MAX_PORTS_PER_HOST // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.MAX_PORTS_PER_HOST|{}MAX_PORTS_PER_HOST[0]
+            final fun <get-MAX_PORTS_PER_HOST>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.MAX_PORTS_PER_HOST.<get-MAX_PORTS_PER_HOST>|<get-MAX_PORTS_PER_HOST>(){}[0]
         final const val MIN_ITEM_LIFETIME_SECONDS // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.MIN_ITEM_LIFETIME_SECONDS|{}MIN_ITEM_LIFETIME_SECONDS[0]
             final fun <get-MIN_ITEM_LIFETIME_SECONDS>(): kotlin/Long // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.MIN_ITEM_LIFETIME_SECONDS.<get-MIN_ITEM_LIFETIME_SECONDS>|<get-MIN_ITEM_LIFETIME_SECONDS>(){}[0]
         final const val PEER_LIFETIME_SECONDS // io.github.yuroyami.kitetorrent.dht/DhtStorage.Companion.PEER_LIFETIME_SECONDS|{}PEER_LIFETIME_SECONDS[0]
@@ -2472,6 +2516,8 @@ final class io.github.yuroyami.kitetorrent.dht/NodeEntry { // io.github.yuroyami
     final var id // io.github.yuroyami.kitetorrent.dht/NodeEntry.id|{}id[0]
         final fun <get-id>(): io.github.yuroyami.kitetorrent/Sha1Hash // io.github.yuroyami.kitetorrent.dht/NodeEntry.id.<get-id>|<get-id>(){}[0]
         final fun <set-id>(io.github.yuroyami.kitetorrent/Sha1Hash) // io.github.yuroyami.kitetorrent.dht/NodeEntry.id.<set-id>|<set-id>(io.github.yuroyami.kitetorrent.Sha1Hash){}[0]
+    final var isSuspect // io.github.yuroyami.kitetorrent.dht/NodeEntry.isSuspect|{}isSuspect[0]
+        final fun <get-isSuspect>(): kotlin/Boolean // io.github.yuroyami.kitetorrent.dht/NodeEntry.isSuspect.<get-isSuspect>|<get-isSuspect>(){}[0]
     final var rtt // io.github.yuroyami.kitetorrent.dht/NodeEntry.rtt|{}rtt[0]
         final fun <get-rtt>(): kotlin/Int // io.github.yuroyami.kitetorrent.dht/NodeEntry.rtt.<get-rtt>|<get-rtt>(){}[0]
         final fun <set-rtt>(kotlin/Int) // io.github.yuroyami.kitetorrent.dht/NodeEntry.rtt.<set-rtt>|<set-rtt>(kotlin.Int){}[0]
@@ -2951,6 +2997,7 @@ final class io.github.yuroyami.kitetorrent.picker/PiecePicker { // io.github.yur
     final fun isPieceWritten(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitetorrent.picker/PiecePicker.isPieceWritten|isPieceWritten(kotlin.Int){}[0]
     final fun isRequested(io.github.yuroyami.kitetorrent.picker/PieceBlock): kotlin/Boolean // io.github.yuroyami.kitetorrent.picker/PiecePicker.isRequested|isRequested(io.github.yuroyami.kitetorrent.picker.PieceBlock){}[0]
     final fun isSeeding(): kotlin/Boolean // io.github.yuroyami.kitetorrent.picker/PiecePicker.isSeeding|isSeeding(){}[0]
+    final fun lacksAnyOf(io.github.yuroyami.kitetorrent/Bitfield): kotlin/Boolean // io.github.yuroyami.kitetorrent.picker/PiecePicker.lacksAnyOf|lacksAnyOf(io.github.yuroyami.kitetorrent.Bitfield){}[0]
     final fun lockPiece(kotlin/Int) // io.github.yuroyami.kitetorrent.picker/PiecePicker.lockPiece|lockPiece(kotlin.Int){}[0]
     final fun markAsCanceled(io.github.yuroyami.kitetorrent.picker/PieceBlock) // io.github.yuroyami.kitetorrent.picker/PiecePicker.markAsCanceled|markAsCanceled(io.github.yuroyami.kitetorrent.picker.PieceBlock){}[0]
     final fun markAsDownloading(io.github.yuroyami.kitetorrent.picker/PieceBlock, kotlin/Any? = ...): kotlin/Boolean // io.github.yuroyami.kitetorrent.picker/PiecePicker.markAsDownloading|markAsDownloading(io.github.yuroyami.kitetorrent.picker.PieceBlock;kotlin.Any?){}[0]
@@ -3466,7 +3513,6 @@ final class io.github.yuroyami.kitetorrent.torrent/MerkleTree { // io.github.yur
     final val size // io.github.yuroyami.kitetorrent.torrent/MerkleTree.size|{}size[0]
         final fun <get-size>(): kotlin/Int // io.github.yuroyami.kitetorrent.torrent/MerkleTree.size.<get-size>|<get-size>(){}[0]
 
-    final fun addHashesWithProof(kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash>, kotlin/Int, kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash>, io.github.yuroyami.kitetorrent/Sha256Hash = ...): kotlin/Boolean // io.github.yuroyami.kitetorrent.torrent/MerkleTree.addHashesWithProof|addHashesWithProof(kotlin.collections.List<io.github.yuroyami.kitetorrent.Sha256Hash>;kotlin.Int;kotlin.collections.List<io.github.yuroyami.kitetorrent.Sha256Hash>;io.github.yuroyami.kitetorrent.Sha256Hash){}[0]
     final fun blocksPerPiece(): kotlin/Int // io.github.yuroyami.kitetorrent.torrent/MerkleTree.blocksPerPiece|blocksPerPiece(){}[0]
     final fun expectedRoot(): io.github.yuroyami.kitetorrent/Sha256Hash? // io.github.yuroyami.kitetorrent.torrent/MerkleTree.expectedRoot|expectedRoot(){}[0]
     final fun fillFromLeaves(kotlin.collections/List<io.github.yuroyami.kitetorrent/Sha256Hash>) // io.github.yuroyami.kitetorrent.torrent/MerkleTree.fillFromLeaves|fillFromLeaves(kotlin.collections.List<io.github.yuroyami.kitetorrent.Sha256Hash>){}[0]
@@ -4649,7 +4695,7 @@ final object io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake { // i
     final val MESSAGE_IDS // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.MESSAGE_IDS|{}MESSAGE_IDS[0]
         final fun <get-MESSAGE_IDS>(): kotlin.ranges/IntRange // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.MESSAGE_IDS.<get-MESSAGE_IDS>|<get-MESSAGE_IDS>(){}[0]
 
-    final fun build(kotlin/Long? = ..., kotlin/String = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Int? = ...): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.build|build(kotlin.Long?;kotlin.String;kotlin.Int?;kotlin.Boolean;kotlin.Int?){}[0]
+    final fun build(kotlin/Long? = ..., kotlin/String = ..., kotlin/Int? = ..., kotlin/Boolean = ..., kotlin/Int? = ..., kotlin/Boolean = ...): kotlin/ByteArray // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.build|build(kotlin.Long?;kotlin.String;kotlin.Int?;kotlin.Boolean;kotlin.Int?;kotlin.Boolean){}[0]
     final fun parse(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.Parsed? // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
 
     final class Parsed { // io.github.yuroyami.kitetorrent.extensions/ExtensionHandshake.Parsed|null[0]

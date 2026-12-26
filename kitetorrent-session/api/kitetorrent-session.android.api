@@ -1,8 +1,10 @@
 public final class io/github/yuroyami/kitetorrent/session/disk/DocumentDiskIo : io/github/yuroyami/kitetorrent/session/disk/DiskIo {
 	public fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;Lkotlinx/coroutines/CoroutineDispatcher;ILkotlin/jvm/functions/Function2;)V // storage, dispatcher?, maxOpenFiles?, open
 	public synthetic fun <init> (Lio/github/yuroyami/kitetorrent/torrent/FileStorage;Lkotlinx/coroutines/CoroutineDispatcher;ILkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun adoptFile (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // fileIndex
 	public fun checkExistingFiles (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun closeUnusedFiles-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object; // time
 	public fun fingerprints (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun flush (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun hashPiece (ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece
@@ -14,4 +16,5 @@ public final class io/github/yuroyami/kitetorrent/session/disk/DocumentDiskIo : 
 	public fun restoreNames (Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // names
 	public fun setFilePriorities ([ILkotlin/coroutines/Continuation;)Ljava/lang/Object; // priorities
 	public fun write (II[BLkotlin/coroutines/Continuation;)Ljava/lang/Object; // piece, offset, data
+	public fun writtenSince (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; // then
 }
