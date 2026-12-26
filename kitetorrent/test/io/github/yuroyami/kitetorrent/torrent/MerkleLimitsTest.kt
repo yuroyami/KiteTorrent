@@ -98,4 +98,16 @@ class MerkleLimitsTest {
             assertEquals(SetBlockResult.OK, last, "$perPiece")
         }
     }
+    @Test
+    fun the_blocks_of_every_piece_fit_its_root() {
+        for (blocks in 1..9) for (perPiece in listOf(1, 4)) {
+            val leaves = hashes(blocks)
+            val tree = MerkleTree.fromLeaves(leaves, perPiece)
+            for ((piece, own) in leaves.chunked(perPiece).withIndex()) {
+                assertTrue(tree.verifyPieceLeaves(piece, own), "$blocks blocks, piece $piece")
+                assertFalse(tree.verifyPieceLeaves(piece, own.dropLast(1) + hash()))
+            }
+        }
+    }
+
 }

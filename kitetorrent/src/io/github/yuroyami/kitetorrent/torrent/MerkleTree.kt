@@ -492,67 +492,9 @@ public class MerkleTree(
         if (pieceRoot.isAllZeros()) return false
         if (bpp == 1) return leaves.size == 1 && leaves[0] == pieceRoot
         // block-layer pad is the all-zero hash.
-        return Merkle.merkleRoot(leaves, ZERO) == pieceRoot
-    }
-
-    /**
-     * Verifies a BitTorrent v2 *hashes proof* against this tree and, on success,
-     * inserts the proven hashes and their uncle nodes. Pure-computation analogue of
-     * `merkle_validate_and_insert_proofs`: the run of `baseHashes` (starting at flat
-     * base-layer offset `startIndex`) is folded into a subtree root, then the
-     * `proofLayers` uncle hashes are walked upward until they reach a hash already
-     * known in this tree (or the [expectedRoot]). If the proof checks out, the
-     * subtree root, the uncle hashes, and the recomputed ancestors are written in
-     * and the function returns true; otherwise the tree is left unchanged.
-     *
-     * @param baseHashes contiguous base-layer hashes (non-empty).
-     * @param startIndex offset of the first base hash within the base layer.
-     * @param proofLayers uncle hashes bottom-up; may be empty if the subtree root
-     *   should equal the file root directly.
-     * @param padHash pad hash for the base layer (default the all-zero block pad).
-     * @return true iff the proof validated against this tree's known hashes/root.
-     */
-    public fun addHashesWithProof(
-        baseHashes: List<Sha256Hash>,
-        startIndex: Int,
-        proofLayers: List<Sha256Hash>,
-        padHash: Sha256Hash = ZERO,
-    ): Boolean {
-        require(baseHashes.isNotEmpty()) { "need at least one base hash" }
-        require(startIndex >= 0) { "startIndex must be >= 0, was $startIndex" }
-
-        val pr = Merkle.computeProofRoot(baseHashes, startIndex, proofLayers, padHash)
-
-        // the proof must terminate at a hash we already trust: either the apex
-        // root, or (when proofLayers is empty) match an existing subtree node.
-        val knownRoot = root()
-        if (knownRoot.isAllZeros()) return false
-        if (pr.root != knownRoot) return false
-
-        // proof accepted; commit the subtree root and uncle hashes.
-        // place the subtree root at its flat index.
-        val leafCount = Merkle.numLeafs(baseHashes.size)
-        val subtreeLayers = Merkle.numLayers(leafCount)
-        // flat index of the subtree root: it lives `subtreeLayers` levels above the
-        // base layer, at offset (startIndex >> subtreeLayers) within that layer.
-        val baseLayerNo = Merkle.numLayers(numLeafs)
-        val subtreeRootLayer = baseLayerNo - subtreeLayers
-        val subtreeRootOffset = startIndex shr subtreeLayers
-        var cursor = Merkle.toFlatIndex(subtreeRootLayer, subtreeRootOffset)
-        if (cursor !in 0 until size) return false
-        tree[cursor] = pr.subtreeRoot
-
-        // walk up inserting uncle hashes and recomputed parents.
-        for (proof in proofLayers) {
-            if (cursor <= 0) break
-            val sibling = Merkle.getSibling(cursor)
-            if (sibling in 0 until size) tree[sibling] = proof
-            val parent = Merkle.getParent(cursor)
-            val left = minOf(cursor, sibling)
-            if (left + 1 < size) tree[parent] = Merkle.hashPair(tree[left], tree[left + 1])
-            cursor = parent
-        }
-        return true
+        // A file smaller than a piece has a tree of its own size.
+        val full = 1 shl layersInPiece
+        return leaves.size <= full && Merkle.merkleRoot(leaves + List(full - leaves.size) { ZERO }, ZERO) == pieceRoot
     }
 
     /**
