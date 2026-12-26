@@ -76,6 +76,7 @@ def until(what, found, seconds=180):
 def goes_on(phone, app):
     data = bytes(i * 31 // 7 % 256 for i in range(3_000_000))
     seeder = Seeder(data)
+    seeder.most = len(data) // (16 * 1024) * 3 // 4  # however slow the simulator is, it is not done before it is stopped
     simctl("uninstall", phone, ID, check=False)
     simctl("install", phone, app)
     said = [f"--stdout={OUT}/said.txt", f"--stderr={OUT}/errors.txt"]
@@ -93,8 +94,8 @@ def goes_on(phone, app):
     first = list(seeder.sent)
     time.sleep(2)
     assert len(seeder.sent) == len(first), "it goes on downloading in the background"
-    assert len(set(first)) * 16 * 1024 < len(data), "it was done before it could be stopped"
     simctl("terminate", phone, ID)
+    seeder.most = None
 
     simctl("launch", *said, phone, ID)
     until("the whole file", lambda: file.exists() and file.read_bytes() == data)

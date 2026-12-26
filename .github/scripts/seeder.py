@@ -38,6 +38,7 @@ class Seeder:
     def __init__(self, data, name="t.bin", piece=32 * 1024, rate=200_000):
         self.data, self.piece, self.rate = data, piece, rate
         self.sent = []  # (piece, offset) of each block, in order
+        self.most = None  # after this many blocks it sends only one in a second
         hashes = b"".join(hashlib.sha1(data[i:i + piece]).digest() for i in range(0, len(data), piece))
         self.pieces = len(hashes) // 20
         self.info = bencode({"length": len(data), "name": name, "piece length": piece, "pieces": hashes})
@@ -91,7 +92,7 @@ class Seeder:
                     elif kind == 6:
                         index, offset, length = struct.unpack(">III", body)
                         at = index * self.piece + offset
-                        time.sleep(length / self.rate)
+                        time.sleep(length / self.rate if self.most is None or len(self.sent) < self.most else 1)
                         say(7, struct.pack(">II", index, offset) + self.data[at:at + length])
                         self.sent.append((index, offset))
             except (EOFError, OSError):

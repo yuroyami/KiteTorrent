@@ -97,6 +97,7 @@ class OnDevice : Instrumentation() {
             val downloads = Downloads.of(targetContext)
             val session = downloads.add("magnet:?xt=urn:btih:${torrent.infoHashHex()}&x.pe=${address()}:${seeder.boundListenPort}", null)
             while (session.numHave() < 5) delay(20)
+            seeder.setUploadRateLimit(1_000) // however slow the device is, it is not done before it is stopped
             downloads.saveAll()
             check(session.numHave() < torrent.numPieces) { "it was done before it could be stopped" }
             check(file.value.exists()) { "there is no ${file.value}" }
