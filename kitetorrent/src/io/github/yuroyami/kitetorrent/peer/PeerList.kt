@@ -434,7 +434,7 @@ public class PeerList {
         changing(p) {
             p.connected = false
             p.optimisticallyUnchoked = false
-            if (!fastReconnect) p.lastConnected = sessionTime and 0xFFFF
+            if (!fastReconnect) p.lastConnected = sessionTime
             if (failed && p.failcount < 31) p.failcount++
         }
 

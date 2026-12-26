@@ -377,6 +377,17 @@ class PeerListTest {
     }
 
     @Test
+    fun reconnectBackoffAlsoWorksAfterADay() {
+        val list = newList()
+        val state = PeerListContext()
+        val p = list.addPeer("8.8.8.8", 6881, PeerSource.TRACKER, state = state)!!
+        list.setConnected(p, true)
+        list.onConnectionClosed(p, sessionTime = 90_000, failed = false, state = state)
+        assertNull(list.connectOnePeer(90_001, state))
+        assertSame(p, list.connectOnePeer(90_061, state))
+    }
+
+    @Test
     fun erasePeerUpdatesCountsAndReportsErased() {
         val list = newList()
         val state = PeerListContext()

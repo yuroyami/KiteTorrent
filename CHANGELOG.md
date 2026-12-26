@@ -100,3 +100,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - An idle engine asks the DHT much less: a part of the routing table is refreshed every 15 minutes, and not every minute.
 - With `dht_enforce_node_id`, queries from nodes with a wrong id get an error. They were answered as always.
 - `renameFile` refuses a name below another file of the torrent. The torrent could not write after that.
+- `PeerList` waits before it offers a peer again also after 18 hours.
