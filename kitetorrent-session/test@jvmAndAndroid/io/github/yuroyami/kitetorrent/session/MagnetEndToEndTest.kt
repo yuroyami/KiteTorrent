@@ -8,11 +8,14 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.io.ByteArrayBuilder
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.engine.EngineException
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -126,5 +129,29 @@ class MagnetEndToEndTest {
             engines[i - 1].close()
         }
         engines[2].close()
+    }
+
+    @Test
+    fun metadataFitsEveryHashOfTheLink(): Unit = liveTest { _, workers ->
+        val data = ByteArray(10_000) { (it % 251).toByte() }
+        val creator = CreateTorrent.Builder("one", pieceLength).addFile("a", data.size.toLong()).build(TorrentFormat.HYBRID)
+        creator.setFileV2Leaves(0, listOf(Hasher256.hash(data, 0, data.size)))
+        creator.setHash(0, Hasher.hash(data, 0, data.size))
+        val torrent = TorrentInfo.parse(creator.generateBuffer())
+        val seeder = KiteTorrentEngine(workers, listenPort = 0).also { it.start() }
+        seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+        val engine = KiteTorrentEngine(workers, listenPort = 0).also { it.start() }
+        val v2 = torrent.infoHashV2!!.toHex()
+        suspend fun add(hash: String) = engine.addMagnet(
+            MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:${torrent.infoHashV1!!.toHex()}&xt=urn:btmh:1220$hash"),
+            listOf(HostPort("127.0.0.1", seeder.boundListenPort)),
+            configure = { it.copy(isPaused = true) },
+            diskFactory = { InMemoryDiskIo(it.storage) },
+        )
+        val other = (if (v2[0] == '0') "1" else "0") + v2.drop(1)
+        assertEquals(EngineException.Reason.NO_METADATA, assertFailsWith<EngineException> { add(other) }.reason)
+        assertEquals(torrent.id, add(v2).id)
+        engine.close()
+        seeder.close()
     }
 }

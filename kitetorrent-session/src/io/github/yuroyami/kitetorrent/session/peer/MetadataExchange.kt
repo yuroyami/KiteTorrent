@@ -27,18 +27,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class MetadataExchange(
     private val pc: PeerConnection,
     /**
-     * The info-hash the received metadata must verify against. A 20-byte digest is treated as a
-     * BEP-3 v1 (SHA-1) hash; a 32-byte digest as a BEP-52 v2 (SHA-256) hash. For a hybrid magnet
-     * pass whichever hash the magnet carried. Verification dispatches by width
-     * ([MetadataTransfer.verify]), so a v2-only (btmh) magnet verifies via SHA-256.
+     * The info-hashes that the received metadata must all fit. A 20-byte digest is treated as a
+     * BEP-3 v1 (SHA-1) hash; a 32-byte digest as a BEP-52 v2 (SHA-256) hash.
      */
-    private val infoHash: Digest,
+    private val infoHashes: List<Digest>,
     /** What we call ourselves. An anonymous client says nothing. */
     private val clientVersion: String = ExtensionHandshake.CLIENT_VERSION,
 ) {
     /**
-     * Run the exchange and return the raw, verified `info`-dict bytes (whose SHA-1, or SHA-256
-     * for a v2 hash, equals [infoHash]), or null if the peer can't/won't provide them within
+     * Run the exchange and return the raw, verified `info`-dict bytes (which fit all
+     * [infoHashes]), or null if the peer can't/won't provide them within
      * [timeoutMillis].
      */
     suspend fun fetch(timeoutMillis: Long = 30_000): ByteArray? = coroutineScope {
@@ -82,7 +80,7 @@ internal class MetadataExchange(
                                 return@receiveLoop
                             }
                             t.addMessage(m)
-                            if (t.isComplete) result.complete(t.assembled().takeIf { t.verify(infoHash) })
+                            if (t.isComplete) result.complete(t.assembled().takeIf { infoHashes.all(t::verify) })
                         }
                     }
                 }

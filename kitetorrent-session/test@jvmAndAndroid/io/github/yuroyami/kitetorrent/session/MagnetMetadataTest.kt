@@ -77,7 +77,7 @@ class MagnetMetadataTest {
         val pc = PeerConnection(conn.asByteStream(), infoHash, peerId("KT-magnet"), numPieces = 0)
         pc.performHandshake()
 
-        val fetched = withTimeout(15_000) { MetadataExchange(pc, infoHash).fetch(timeoutMillis = 12_000) }
+        val fetched = withTimeout(15_000) { MetadataExchange(pc, listOf(infoHash)).fetch(timeoutMillis = 12_000) }
 
         conn.close()
         server.close()

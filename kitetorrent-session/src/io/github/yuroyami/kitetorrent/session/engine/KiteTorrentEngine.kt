@@ -1424,10 +1424,9 @@ public class KiteTorrentEngine(
         diskFactory: (TorrentInfo) -> DiskIo,
         search: suspend (OnFound) -> Unit,
     ): TorrentSession {
-        // v1-or-v2: a btmh-only (v2) magnet has no v1 hash, so fetch and verify against the v2 SHA-256.
-        // For a hybrid magnet prefer v1 (the metadata verifies against either; v1 is the wire hash).
+        // A btmh-only (v2) magnet has no v1 hash. The metadata must fit every hash that the link has.
         val wireHash = wireHashOf(magnet)
-        val verifyHash: Digest = magnet.infoHashV1 ?: magnet.infoHashV2!!
+        val verifyHashes: List<Digest> = listOfNotNull(magnet.infoHashV1, magnet.infoHashV2)
         val id = TorrentId(magnet.infoHashV1, magnet.infoHashV2)
         val fromDht = MutableStateFlow(emptySet<HostPort>())
         val fromElsewhere = MutableStateFlow(emptySet<HostPort>())
@@ -1435,7 +1434,7 @@ public class KiteTorrentEngine(
             val metadata = onThisRoute {
                 fromDht.value = emptySet()
                 fromElsewhere.value = emptySet()
-                fetchMetadata(wireHash, verifyHash, attempt) { onNew ->
+                fetchMetadata(wireHash, verifyHashes, attempt) { onNew ->
                     search { peers, isDht ->
                         val fresh = peers.toSet() - fromDht.value - fromElsewhere.value
                         (if (isDht) fromDht else fromElsewhere).update { (it + peers).take(MAX_DISCOVERED_PEERS).toSet() }
@@ -1485,7 +1484,7 @@ public class KiteTorrentEngine(
      */
     private suspend fun fetchMetadata(
         wireHash: Sha1Hash,
-        verifyHash: Digest,
+        verifyHashes: List<Digest>,
         attempt: Attempt,
         search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
     ): Pair<ByteArray, HostPort>? = coroutineScope {
@@ -1506,7 +1505,7 @@ public class KiteTorrentEngine(
                         // Whoever takes long loses its turn to somebody else, but may still turn up.
                         val turn = launch(start = CoroutineStart.UNDISPATCHED) { try { delay(METADATA_TURN_MS) } finally { turns.release() } }
                         try {
-                            fetchMetadataFrom(peer, wireHash, verifyHash, attempt)?.let { send(it to peer) }
+                            fetchMetadataFrom(peer, wireHash, verifyHashes, attempt)?.let { send(it to peer) }
                         } finally {
                             turn.cancel()
                             all.release()
@@ -1732,14 +1731,13 @@ public class KiteTorrentEngine(
 
     /**
      * Fetch the `info` dict from [peer] via BEP-9: handshake under the 20-byte [wireHash] (what the
-     * peer expects on the wire), then verify the assembled metadata against [verifyHash]. That is
-     * the v1 SHA-1 for a v1 or hybrid magnet, and the v2 SHA-256 for a btmh-only magnet ([MetadataExchange]
-     * dispatches on digest width).
+     * peer expects on the wire), then verify the assembled metadata against all [verifyHashes]: the
+     * v1 SHA-1 and the v2 SHA-256 of the magnet link, as far as it has them.
      */
     private suspend fun fetchMetadataFrom(
         peer: HostPort,
         wireHash: Sha1Hash,
-        verifyHash: Digest,
+        verifyHashes: List<Digest>,
         attempt: Attempt,
     ): ByteArray? {
         if (isFiltered(peer.host)) {
@@ -1748,7 +1746,7 @@ public class KiteTorrentEngine(
             return null
         }
         try {
-            val bytes = withTimeoutOrNull(METADATA_TIMEOUT_MS) { fetchMetadataFrom(peer, wireHash, verifyHash) }
+            val bytes = withTimeoutOrNull(METADATA_TIMEOUT_MS) { fetchMetadataFrom(peer, wireHash, verifyHashes) }
             if (bytes == null) attempt.failed(Area.METADATA, FailureKind.TIMEOUT, "no metadata in time")
             return bytes
         } catch (e: CancellationException) {
@@ -1759,14 +1757,14 @@ public class KiteTorrentEngine(
         }
     }
 
-    private suspend fun fetchMetadataFrom(peer: HostPort, wireHash: Sha1Hash, verifyHash: Digest): ByteArray {
+    private suspend fun fetchMetadataFrom(peer: HostPort, wireHash: Sha1Hash, verifyHashes: List<Digest>): ByteArray {
         // The same rules as for the peers of a torrent, see TorrentSession.runPeer.
         val policy = settings.getInt(IntSetting.OUT_ENC_POLICY)
         if (policy != EncPolicy.PE_DISABLED) {
             val conn = dialForMetadata(peer)
             try {
                 val secured = encryptForMetadata(conn.asByteStream(), wireHash)
-                if (secured != null) return fetchMetadataOver(secured, wireHash, verifyHash)
+                if (secured != null) return fetchMetadataOver(secured, wireHash, verifyHashes)
             } finally {
                 conn.close()
             }
@@ -1774,7 +1772,7 @@ public class KiteTorrentEngine(
         }
         val conn = dialForMetadata(peer)
         try {
-            return fetchMetadataOver(conn.asByteStream(), wireHash, verifyHash)
+            return fetchMetadataOver(conn.asByteStream(), wireHash, verifyHashes)
         } finally {
             conn.close()
         }
@@ -1800,14 +1798,14 @@ public class KiteTorrentEngine(
         throw TorrentException(LibtorrentError.TIMED_OUT)
     }
 
-    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHash: Digest): ByteArray {
+    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHashes: List<Digest>): ByteArray {
         // The torrent connects to the same peer right after this, which may not have noticed yet that
         // this connection is gone. With one id for both it would refuse the second as a duplicate.
         val ourId = if (anonymousMode()) randomPeerId() else generatePeerId()
         val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
         pc.performHandshake()
         val version = if (anonymousMode()) "" else ExtensionHandshake.CLIENT_VERSION
-        return MetadataExchange(pc, verifyHash, version).fetch(METADATA_TIMEOUT_MS)
+        return MetadataExchange(pc, verifyHashes, version).fetch(METADATA_TIMEOUT_MS)
             ?: throw ProtocolException("the peer has no metadata, or it was wrong")
     }
 
