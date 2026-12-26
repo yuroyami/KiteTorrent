@@ -74,3 +74,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `inactivity_timeout` has an effect: in a full torrent, a peer that neither side has any use for makes room.
 - A super-seed offers another piece to a peer that has the first one already, and gives a piece that a peer does not take to others.
 - Peers hear about all pieces when super-seeding is turned off. Before, they stopped after their current piece.
+- Callers that hang up at once no longer keep other peers from connecting. This was on macOS.
+- The trackers of a magnet link are asked a few at a time, and only the first 100. Before, a long list took a socket for each at once.

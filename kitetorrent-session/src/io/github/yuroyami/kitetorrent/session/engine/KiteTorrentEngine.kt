@@ -995,15 +995,18 @@ public class KiteTorrentEngine(
         server = listening
         boundListenPort = listening.localPort
         services.launch {
+            var failures = 0 // in a row
             while (true) {
                 val conn = try {
-                    listening.accept()
+                    listening.accept().also { failures = 0 }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (server !== listening) break // closed by us
                     log.record(Area.ACCEPT, e)
-                    delay(ACCEPT_RETRY_MS) // out of file descriptors, for example
+                    // Out of open files, for example. A caller that has hung up already is one as well, and nobody
+                    // else should have to wait for that.
+                    if (++failures > 1) delay(ACCEPT_RETRY_MS)
                     continue
                 }
                 val ticket = admit(conn.remoteAddress)
@@ -1578,8 +1581,22 @@ public class KiteTorrentEngine(
             }
             // metadata not yet known, so announce as a leecher
             val request = requestFor(infoHash, left = Long.MAX_VALUE, event = TrackerEvent.STARTED)
-            for (url in trackers.distinct()) launch {
-                found(usable(orEmpty({ attempt.failed(Area.TRACKER, it, url) }) { announceForPeers(url, request).peers }), false)
+            val turns = Semaphore(MAX_ANNOUNCES)
+            val all = Semaphore(MAX_SLOW_ANNOUNCES)
+            for (url in trackers.distinct().take(MAX_DISCOVERY_TRACKERS)) {
+                all.acquire()
+                turns.acquire()
+                launch {
+                    // As in [fetchMetadata]: one that takes long keeps its socket, but not its turn.
+                    val turn = launch(start = CoroutineStart.UNDISPATCHED) { try { delay(ANNOUNCE_TURN_MS) } finally { turns.release() } }
+                    val peers = try {
+                        orEmpty({ attempt.failed(Area.TRACKER, it, url) }) { announceForPeers(url, request).peers }
+                    } finally {
+                        turn.cancel()
+                        all.release()
+                    }
+                    found(usable(peers), false)
+                }
             }
         }
     }
@@ -2197,6 +2214,15 @@ public class KiteTorrentEngine(
         /** How many peers are asked for metadata at a time, with those that have had their turn. */
         private const val MAX_SLOW_METADATA_PEERS = 50
         private const val MAX_MAGNET_NODES = 50
+
+        /**
+         * How many trackers are asked for the peers of a magnet link, and how many at a time. Each takes a
+         * socket, and an app may have only 256 files open. One that takes long makes way for the next one.
+         */
+        private const val MAX_DISCOVERY_TRACKERS = 100
+        private const val MAX_ANNOUNCES = 16
+        private const val MAX_SLOW_ANNOUNCES = 48
+        private const val ANNOUNCE_TURN_MS = 3_000L
         private const val DHT_POLL_MS = 20L
         private const val MAX_LOOKUPS = 16
         private const val LOOKUP_TIMEOUT_MS = 10_000L
@@ -2207,7 +2233,7 @@ public class KiteTorrentEngine(
         /** What all of them get together. */
         private const val MAGNET_TIMEOUT_MS = 300_000L
         private const val MAX_METADATA_PEERS = 8
-        private const val ACCEPT_RETRY_MS = 1_000L
+        private const val ACCEPT_RETRY_MS = 10L
 
         /** How often another port is tried when the system chooses one that is not free for UDP. */
         private const val MAX_PORT_TRIES = 10

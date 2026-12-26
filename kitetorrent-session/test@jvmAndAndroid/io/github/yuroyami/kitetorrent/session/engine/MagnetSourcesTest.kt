@@ -4,6 +4,9 @@ import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.net.InetAddress
@@ -44,6 +47,24 @@ class MagnetSourcesTest {
         assertTrue(open.size >= 8, "they were asked too")
         open.forEach { it.close() }
         seeder.close()
+    }
+
+    /** Each takes a socket, and there is a limit to how many files an app may have open. */
+    @Test
+    fun aLongListOfTrackersIsAskedAFewAtATime() = engineTest { scope ->
+        UdpSink().use { silent ->
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+            val trackers = List(300) { "udp://127.0.0.1:${silent.port}/$it" }
+            val search = scope.launch { engine.discoverPeers(torrent.infoHashV1!!, trackers) }
+            fun asked() = silent.received.map { it.fromPort }.toSet().size
+            until("the first ones") { asked() == 16 }
+            delay(1_000)
+            assertEquals(16, asked())
+            until("the next ones") { asked() > 16 }
+            search.cancelAndJoin()
+            assertTrue(asked() <= 48)
+            engine.close()
+        }
     }
 
     @Test

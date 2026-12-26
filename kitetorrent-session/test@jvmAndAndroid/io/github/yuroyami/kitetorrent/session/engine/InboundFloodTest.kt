@@ -83,6 +83,20 @@ class InboundFloodTest {
         engine.close()
     }
 
+    /** On a Mac, each of them makes the accept fail. */
+    @Test
+    fun callersThatHangUpAtOnceDoNotKeepOthersOut() = engineTest { scope ->
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+        repeat(20) { Socket("127.0.0.1", engine.boundListenPort).run { setSoLinger(true, 0); close() } }
+        Socket("127.0.0.1", engine.boundListenPort).use { good ->
+            good.getOutputStream().write(Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(4), Handshake.defaultReserved()).encode())
+            until("the good peer", timeoutMs = 3_000) { session.numPeers() == 1 }
+        }
+        engine.close()
+    }
+
     @Test
     fun theGateCountsHosts() {
         val gate = InboundGate(limit = 3, limitPerHost = 2)
