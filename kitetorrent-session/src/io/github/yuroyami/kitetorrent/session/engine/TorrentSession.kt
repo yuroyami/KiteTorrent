@@ -97,6 +97,7 @@ import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
+import io.github.yuroyami.kitetorrent.session.net.hostGroup
 import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.openUdp
 import io.github.yuroyami.kitetorrent.session.net.parseUdpTrackerUrl
@@ -392,6 +393,8 @@ public class TorrentSession internal constructor(
     private val strictEndgame = settings.getBool(BoolSetting.STRICT_END_GAME_MODE)
     private val requestTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.REQUEST_TIMEOUT))
     private val pieceTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.PIECE_TIMEOUT))
+    private val allowsManyPerHost = settings.getBool(BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP)
+    private val inactivityTicks = secondsToTicks(settings.getInt(IntSetting.INACTIVITY_TIMEOUT))
     private val maxSoloTicks = 2 * requestTimeoutTicks
     private val chokeRoundEveryTicks = secondsToTicks(settings.getInt(IntSetting.UNCHOKE_INTERVAL))
     private val pexIntervalTicks = secondsToTicks(PEX_INTERVAL_SECONDS)
@@ -2088,6 +2091,7 @@ public class TorrentSession internal constructor(
         var runChoke = false
         var runPex = false
         var stopSeeding = false
+        var useless: PeerContext? = null
         lock.withLock {
             tickCounter++
             for (solo in soloPieces.entries) {
@@ -2118,6 +2122,7 @@ public class TorrentSession internal constructor(
                 updateDesiredQueueSize(ctx)
 
                 updateInterestLocked(ctx)
+                if (ctx.pc.amInterested || ctx.pc.theirInterested) ctx.idleTicks = 0 else ctx.idleTicks++
 
                 // ---- piece timeout → snub (second_tick → snub_peer)
                 ctx.ticksSinceLastPiece++
@@ -2139,6 +2144,10 @@ public class TorrentSession internal constructor(
                     }
                 }
             }
+            // inactivity_timeout: whoever has no use for us, nor we for it, makes room for another peer
+            if (peers.size >= maxPeers || connections?.isFull() == true) {
+                useless = peers.values.filter { !it.leaving && it.idleTicks >= inactivityTicks }.maxByOrNull { it.idleTicks }
+            }
             runChoke = tickCounter % chokeRoundEveryTicks == 0
             sendKeepAlives = tickCounter % KEEP_ALIVE_TICKS == 0
             runPex = tickCounter % pexIntervalTicks == 0
@@ -2158,6 +2167,7 @@ public class TorrentSession internal constructor(
                 )
             }
         }
+        useless?.let { drop(it) }
         for ((ctx, blocks) in sends) sendRequests(ctx, blocks)
         for ((pc, b, len) in cancels) tell { pc.sendCancel(b.pieceIndex, b.blockIndex * blockSize, len) }
         // Blocks can become free without anybody noticing, as when a peer leaves. So whoever has
@@ -2496,6 +2506,7 @@ public class TorrentSession internal constructor(
                     releaseInflightLocked(other)
                     replaced = other
                 } else {
+                    if (!sharesAddress(ctx)) return@withLock false
                     // connections_limit: only a peer that has shown who it is takes one of these
                     if (connections?.tryAcquire() == false) return@withLock false
                     ctx.countsAsConnection = connections != null
@@ -2579,6 +2590,18 @@ public class TorrentSession internal constructor(
             serving.cancel()
             storing.cancel()
         }
+    }
+
+    /**
+     * Whether there may be one more peer with the address of [ctx]. Otherwise one host could take all the places
+     * in a torrent. Our own machine may. Hold `lock`.
+     */
+    private fun sharesAddress(ctx: PeerContext): Boolean {
+        if (allowsManyPerHost) return true
+        val address = canonicalAddress(ctx.host) ?: return true
+        if (address == "::1" || address.startsWith("127.")) return true
+        val group = hostGroup(address)
+        return peers.values.count { !it.leaving && hostGroup(canonicalAddress(it.host) ?: it.host) == group } < MAX_PEERS_PER_HOST
     }
 
     /** Whatever [ctx] still owes us is free for the others. Hold `lock`. */
@@ -3596,6 +3619,9 @@ public class TorrentSession internal constructor(
         /** Payload bytes seen in the previous tick window (slow-start exit check). */
         var prevTickPayload: Int = 0
 
+        /** Ticks since one of us was last interested in the other. */
+        var idleTicks: Int = 0
+
         /** Ticks since this peer last delivered a payload block (`m_last_piece`). */
         var ticksSinceLastPiece: Int = 0
 
@@ -3716,6 +3742,9 @@ public class TorrentSession internal constructor(
         /** How many `ut_pex` messages a peer may send in a minute, and how many of its peers may wait for a call. */
         private const val MAX_PEX_MESSAGES = 6
         private const val MAX_GOSSIP_DIALS = 100
+
+        /** Peers with one address in a torrent, without `allow_multiple_connections_per_ip`. */
+        private const val MAX_PEERS_PER_HOST = 3
 
         /** Enough for all pieces of the metadata at once, even if they are 32 MiB. */
         private const val MAX_QUESTIONS = 2048

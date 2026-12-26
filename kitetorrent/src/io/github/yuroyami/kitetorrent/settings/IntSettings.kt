@@ -92,7 +92,7 @@ public object IntSetting {
     /** Not used by the engine. Connection attempts per second; 0 means no outgoing connections. */
     public const val CONNECTION_SPEED: Int = B + 18
 
-    /** Not used by the engine. Seconds a mutually-uninterested peer stays before disconnect. */
+    /** Seconds that a peer may stay while neither side wants anything from the other. It leaves only if there is no room for more peers. */
     public const val INACTIVITY_TIMEOUT: Int = B + 19
 
     /** Seconds between two looks at which peers may download from us. */

@@ -81,6 +81,8 @@ public object EngineSettings {
         IntSetting.MIN_RECONNECT_TIME,
         IntSetting.INITIAL_PICKER_THRESHOLD,
         BoolSetting.STRICT_END_GAME_MODE,
+        BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP,
+        IntSetting.INACTIVITY_TIMEOUT,
         IntSetting.UNCHOKE_INTERVAL,
         IntSetting.OPTIMISTIC_UNCHOKE_INTERVAL,
     )
@@ -121,7 +123,6 @@ public object EngineSettings {
         BoolSetting.ANNOUNCE_TO_ALL_TIERS to true,
         BoolSetting.PROXY_SEND_HOST_IN_CONNECT to true,
         BoolSetting.REPORT_TRUE_DOWNLOADED to true,
-        BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP to true,
     )
 
     /** What becomes of the setting [name], which is a key like those in [IntSetting]. */

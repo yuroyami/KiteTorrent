@@ -129,6 +129,48 @@ class TorrentSettingsTest {
     }
 
     @Test
+    @Proves(BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP)
+    fun oneAddressGetsOnlyAFewOfThePlaces() {
+        fun admitted(allow: Boolean, host: (Int) -> String): Int = with({ setBool(BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP, allow) }) { session ->
+            session.start()
+            val peers = List(8) { n ->
+                FakeDuplex(waitForMore = true, remoteAddress = "${host(n)}:${1000 + n}").also {
+                    val hello = Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(n + 1), Handshake.defaultReserved())
+                    launch { session.acceptInbound(it, { it.end() }, hello) }
+                    it.feed(PeerMessage.HaveNone.encode())
+                }
+            }
+            delay(300)
+            session.numPeers().also { peers.forEach(FakeDuplex::end) }
+        }
+        assertEquals(3, admitted(allow = false) { "10.0.0.1" })
+        assertEquals(3, admitted(allow = false) { "[2001:db8::$it]" })
+        assertEquals(8, admitted(allow = false) { "[2001:db8:$it::1]" })
+        assertEquals(8, admitted(allow = false) { "127.0.0.1" })
+        assertEquals(8, admitted(allow = true) { "10.0.0.1" })
+    }
+
+    @Test
+    @Proves(IntSetting.INACTIVITY_TIMEOUT)
+    fun aPeerWithoutAnyUseMakesRoomInAFullTorrent() {
+        fun left(seconds: Int, most: Int) = with({ setInt(IntSetting.INACTIVITY_TIMEOUT, seconds) }) { session ->
+            session.updateOptions { it.copy(maxConnections = most) }
+            session.start()
+            val useful = peer(session, 1, 0)
+            val useless = peer(session, 2)
+            until { session.numPeers() == 2 }
+            delay(3_500)
+            useful.end()
+            val count = session.numPeers()
+            useless.end()
+            count
+        }
+        assertEquals(1, left(seconds = 1, most = 2))
+        assertEquals(2, left(seconds = 1, most = 3))
+        assertEquals(2, left(seconds = 60, most = 2))
+    }
+
+    @Test
     @Proves(IntSetting.UNCHOKE_INTERVAL)
     fun thePeersAreLookedAtEverySoManySeconds() {
         // The slot goes to another peer by itself, if there is a round.

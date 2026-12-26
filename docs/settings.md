@@ -44,6 +44,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_failcount` | int | for torrents added later | How often to call a peer again that cannot be reached, or hangs up. |
 | `min_reconnect_time` | int | for torrents added later | Seconds to wait before reconnecting (multiplied by failcount). |
 | `peer_connect_timeout` | int | for torrents added later | Seconds after initiating a connection before it times out. |
+| `inactivity_timeout` | int | for torrents added later | Seconds that a peer may stay while neither side wants anything from the other. It leaves only if there is no room for more peers. |
 | `unchoke_interval` | int | for torrents added later | Seconds between two looks at which peers may download from us. |
 | `optimistic_unchoke_interval` | int | for torrents added later | Seconds after which another peer gets the slot that does not depend on what a peer gives us. In whole rounds of `UNCHOKE_INTERVAL`. |
 | `num_want` | int | at once | How many peers to ask a tracker for (`&numwant=`). Not more than the torrent may have. |
@@ -63,6 +64,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_web_seed_connections` | int | at once | The most web seeds of a torrent that are used at the same time. |
 | `upnp_lease_duration` | int | at once | Seconds for which the router maps a port over UPnP. It is renewed after half of them. 0 means an hour. |
 | `dht_max_fail_count` | int | before the engine starts | Max failed contact attempts before a DHT node is removed. |
+| `allow_multiple_connections_per_ip` | bool | for torrents added later | Accept any number of peers with the same address in a torrent (not recommended). Otherwise the engine allows three, because a few people often share an address. An IPv6 address counts as its /64 network. |
 | `strict_end_game_mode` | bool | for torrents added later | Only request a block twice once every remaining piece has a request. |
 | `enable_outgoing_utp` | bool | at once | Call peers over uTP. The engine also has to be made with `enableUtp = true`. |
 | `enable_incoming_utp` | bool | at once | Take calls over uTP. The engine also has to be made with `enableUtp = true`. |
@@ -104,7 +106,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `urlseed_pipeline_size` | int |  | HTTP request pipelining depth for url/http seeds. |
 | `file_pool_size` | int |  | Upper limit on simultaneously open files this session keeps. |
 | `connection_speed` | int |  | Connection attempts per second; 0 means no outgoing connections. |
-| `inactivity_timeout` | int |  | Seconds a mutually-uninterested peer stays before disconnect. |
 | `allowed_fast_set_size` | int |  | Number of allowed-fast pieces offered to fast-extension peers. |
 | `suggest_mode` | int |  | Suggest-message mode; see `SuggestMode`. |
 | `max_queued_disk_bytes` | int |  | Max bytes queued for the disk-write thread before peers stop reading sockets. |
@@ -208,7 +209,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `i2p_inbound_length_variance` | int |  | Variance for i2p inbound tunnel length [-7..7]. |
 | `i2p_outbound_length_variance` | int |  | Variance for i2p outbound tunnel length [-7..7]. |
 | `natpmp_lease_duration` | int |  | NAT-PMP / PCP port-mapping lease duration in seconds. |
-| `allow_multiple_connections_per_ip` | bool | true | Accept multiple connections from the same IP (not recommended). |
 | `send_redundant_have` | bool |  | Send `have` messages even to peers that already have the piece. |
 | `use_dht_as_fallback` | bool |  | Use the DHT only as a fallback when all trackers fail. |
 | `upnp_ignore_nonrouters` | bool |  | Ignore UPnP responses from devices not on our subnet. |

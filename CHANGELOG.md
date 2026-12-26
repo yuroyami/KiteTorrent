@@ -70,3 +70,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Metadata and hashes that peers ask for count against the upload limit. Before, only blocks did.
 - A peer cannot make us read the same piece again and again to tell it the hashes.
 - A peer hears that we are interested only while it has something that we want. Before, a seed said so to everyone, and took upload slots from peers that need them.
+- A torrent takes at most three peers with the same address, unless `allow_multiple_connections_per_ip` is on. The setting had no effect before.
+- `inactivity_timeout` has an effect: in a full torrent, a peer that neither side has any use for makes room.

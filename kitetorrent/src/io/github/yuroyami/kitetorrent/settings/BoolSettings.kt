@@ -29,7 +29,10 @@ import io.github.yuroyami.kitetorrent.frozen
 public object BoolSetting {
     private const val B = SettingType.BOOL_TYPE_BASE
 
-    /** Not used by the engine. Accept multiple connections from the same IP (not recommended). */
+    /**
+     * Accept any number of peers with the same address in a torrent (not recommended). Otherwise the engine
+     * allows three, because a few people often share an address. An IPv6 address counts as its /64 network.
+     */
     public const val ALLOW_MULTIPLE_CONNECTIONS_PER_IP: Int = B + 0
 
     /** Not used by the engine. Send `have` messages even to peers that already have the piece. */
