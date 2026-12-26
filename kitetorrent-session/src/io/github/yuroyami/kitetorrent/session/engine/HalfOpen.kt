@@ -64,7 +64,7 @@ internal class HalfOpen(private val limit: Int = EngineLinks.MAX_HALF_OPEN) {
         val each = state.held.groupingBy { it.owner }.eachCount()
         val uploading = state.held.count { !it.isDownload }
         return state.waiting
-            .filter { it.isDownload || uploading < limit / 4 && (each[it.owner] ?: 0) < maxOf(limit / 16, 1) }
+            .filter { it.isDownload || uploading < maxOf(limit / 4, 1) && (each[it.owner] ?: 0) < maxOf(limit / 16, 1) }
             .minWithOrNull(compareBy({ !it.isDownload }, { each[it.owner] ?: 0 }, { it.isRetry }))
     }
 }

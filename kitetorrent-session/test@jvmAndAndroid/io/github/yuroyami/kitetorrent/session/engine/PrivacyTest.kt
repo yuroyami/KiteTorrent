@@ -5,6 +5,7 @@ import io.github.yuroyami.kitetorrent.alert.TrackerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UdpErrorAlert
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
+import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.extensions.UtPex
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
@@ -23,12 +24,18 @@ import io.github.yuroyami.kitetorrent.settings.ProxyType
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
+import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.DataInputStream
 import java.net.ConnectException
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -519,12 +526,9 @@ class PrivacyTest {
     @Test
     fun aPrivateTorrentFromAMagnetLinkUsesOnlyThePeersOfItsTrackers() = engineTest { scope ->
         val torrent = testTorrent(data, private = true)
-        val seeder = engine(scope)
-        seeder.start()
-        val there = seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
-        val port = seeder.boundListenPort
-        val address = byteArrayOf(127, 0, 0, 1, (port shr 8).toByte(), port.toByte())
-        UdpSink.dhtNode(address).use { node ->
+        MetadataPeer(torrent).use { peer ->
+            val address = byteArrayOf(127, 0, 0, 1, (peer.port shr 8).toByte(), peer.port.toByte())
+            val node = UdpSink.dhtNode(address)
             for (tracked in listOf(false, true)) {
                 HttpOrigin { if (tracked) HttpOrigin.announce(address) else HttpOrigin.announce() }.use { tracker ->
                     val engine = engine(scope, dht = true)
@@ -534,14 +538,53 @@ class PrivacyTest {
                     val session = assertNotNull(engine.addMagnet(link) { InMemoryDiskIo(it.storage) })
                     if (tracked) until("the peer") { session.numPeers() == 1 }
                     else {
+                        val calls = peer.calls.size
                         delay(500)
-                        assertEquals(0, there.numPeers())
+                        assertEquals(0, session.numPeers())
+                        assertEquals(calls, peer.calls.size)
                     }
                     engine.close()
                 }
             }
+            node.close()
         }
-        seeder.close()
+    }
+
+    /** Sends the metadata of a private torrent, which our own sessions do not. */
+    private class MetadataPeer(private val torrent: TorrentInfo) : AutoCloseable {
+        private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val calls = CopyOnWriteArrayList<Socket>()
+        val port: Int get() = server.localPort
+
+        init {
+            thread(isDaemon = true) {
+                runCatching {
+                    while (true) {
+                        val call = server.accept().also { calls += it }
+                        thread(isDaemon = true) { runCatching { answer(call) }.onFailure { call.close() } }
+                    }
+                }
+            }
+        }
+
+        private fun answer(call: Socket) {
+            val input = DataInputStream(call.getInputStream())
+            val hello = ByteArray(Handshake.LENGTH).also(input::readFully)
+            check(hello[0].toInt() == 19) { "it wants encryption" }
+            val out = call.getOutputStream()
+            out.write(Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(7), Handshake.defaultReserved()).encode())
+            out.write(PeerMessage.Extended(0, "d1:md11:ut_metadatai7ee13:metadata_sizei${torrent.infoSize}ee".encodeToByteArray()).encode())
+            while (true) {
+                val message = ByteArray(input.readInt()).also(input::readFully)
+                if (message.size < 2 || message[0].toInt() != 20 || message[1].toInt() != 7) continue
+                out.write(PeerMessage.Extended(ExtensionHandshake.UT_METADATA_ID, UtMetadata.encodeData(0, torrent.infoSize.toLong(), torrent.infoBytes(0, torrent.infoSize))).encode())
+            }
+        }
+
+        override fun close() {
+            server.close()
+            calls.forEach { it.close() }
+        }
     }
 
     @Test

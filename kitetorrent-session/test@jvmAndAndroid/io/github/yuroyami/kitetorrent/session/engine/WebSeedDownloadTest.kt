@@ -49,6 +49,7 @@ class WebSeedDownloadTest {
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings {
                 setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 2)
                 setInt(IntSetting.URLSEED_MAX_REQUEST_BYTES, 256 * 1024)
+                setInt(IntSetting.URLSEED_PIPELINE_SIZE, 1)
             })
             engine.start()
             val torrent = testTorrent(large, webSeeds = List(6) { "http://127.0.0.1:${origin.port}/$it.bin" }, pieceLength = 64 * 1024)

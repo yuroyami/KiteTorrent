@@ -53,8 +53,8 @@ class GreedyPeerTest {
                 until { session.numPeers() == 2 }
                 gossip(1, 1..250).forEach { a.feed(it.encode()) }
                 gossip(2, 1..20).forEach { b.feed(it.encode()) }
-                until { waiting(session).count { "1.2." in it } == 20 }
-                assertEquals(100, waiting(session).count { "1.1." in it })
+                until { waiting(session).count { it.startsWith("1.2.") } == 20 }
+                assertEquals(100, waiting(session).count { it.startsWith("1.1.") })
                 a.end()
                 b.end()
             }
@@ -71,10 +71,10 @@ class GreedyPeerTest {
                 val named = { net: Int, count: Int -> (0 until count).map { HostPort("$net.0.${it / 200}.${it % 200 + 1}", 6881) } }
                 session.connectDiscovered(named(2, 150))
                 gossip(1, 1..100).forEach { a.feed(it.encode()) }
-                until { waiting(session).any { "1.1." in it } }
+                until { waiting(session).any { it.startsWith("1.1.") } }
                 session.connectDiscovered(named(3, 850)) // as many as fit without the gossip
                 assertEquals(150, waiting(session).count { it.startsWith("2.") })
-                assertTrue(waiting(session).none { "1.1." in it })
+                assertTrue(waiting(session).none { it.startsWith("1.1.") })
                 a.end()
             }
         }

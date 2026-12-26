@@ -500,12 +500,12 @@ class FilesOnDiskTest {
             until("some pieces") { session.numHave() > 3 }
             dir.walkBottomUp().filter { it != dir }.forEach { it.delete() }
             engine.setDownloadRateLimit(0)
-            until("the error") { session.storageError != null && session.state == TorrentState.PAUSED || session.isSeeding() }
+            until("the error") { session.storageError != null && session.state == TorrentState.PAUSED }
             assertFalse(session.isSeeding(), "it says that it has a file that is not there")
             assertTrue("not there" in session.storageError.orEmpty(), session.storageError)
             session.resume()
             until("the second download") { session.isSeeding() }
-            assertEquals(400_000L, dir.walk().filter { it.isFile }.sumOf { it.length() })
+            assertEquals(400_000L, dir.walk().filter { it.isFile && it.extension != "journal" }.sumOf { it.length() })
         }
         dir.deleteRecursively()
     }
@@ -515,7 +515,7 @@ class FilesOnDiskTest {
         val files = FileDiskIo(torrent.storage, dir.path).also { ScriptedPeer.fill(it, torrent, data) }
         var isGone = false
         val disk = object : DiskIo by files {
-            override suspend fun fingerprints() = files.fingerprints()?.let { all -> if (isGone) all.map { "" } else all }
+            override suspend fun fingerprints() = files.fingerprints().let { all -> if (isGone) all.map { "" } else all }
         }
         val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
         engine.start()

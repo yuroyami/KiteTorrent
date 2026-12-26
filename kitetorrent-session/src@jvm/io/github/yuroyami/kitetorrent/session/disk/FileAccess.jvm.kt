@@ -54,6 +54,7 @@ internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = obje
         file.read(ByteBuffer.wrap(into, intoOffset, length), offset).coerceAtLeast(0)
 
     override fun writeAt(offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
+        if (readOnly) throw IOException("$path is open for reading only")
         val rest = ByteBuffer.wrap(from, fromOffset, length)
         while (rest.hasRemaining()) file.write(rest, offset + rest.position() - fromOffset)
     }
