@@ -435,7 +435,8 @@ public class TorrentSession internal constructor(
      */
     private val attemptedEndpoints = LinkedHashSet<HostPort>()
 
-    private class Dial(val peer: HostPort, val discovered: Boolean) {
+    /** [gossip] is the peer that named it, if one did. */
+    private class Dial(val peer: HostPort, val discovered: Boolean, val gossip: PeerConnection? = null) {
         /** The application asks for it again, so it does not wait any longer. */
         val now = Channel<Unit>(Channel.CONFLATED)
 
@@ -1295,10 +1296,12 @@ public class TorrentSession internal constructor(
      * Connect to endpoints that someone else named: a tracker, a peer or the DHT. They are not
      * trusted, and what cannot be a peer is dropped.
      */
-    internal fun connectDiscovered(peers: List<HostPort>) {
+    internal fun connectDiscovered(peers: List<HostPort>) = connectDiscovered(peers, gossip = null)
+
+    private fun connectDiscovered(peers: List<HostPort>, gossip: PeerConnection?) {
         val (usable, blocked) = peers.distinct().partition(::mayBePeer)
         for (peer in blocked) if (peer.port in 1..0xffff) alertBlocked(peer, PeerBlockReason.SSRF_MITIGATION)
-        await(usable.map { Dial(it, discovered = true) })
+        await(usable.map { Dial(it, discovered = true, gossip) })
     }
 
     /** Trackers and peers can name any number of them, and must not drown out the other alerts. */
@@ -1308,9 +1311,17 @@ public class TorrentSession internal constructor(
 
     private val blockedLimit = AlertLimit(MAX_BLOCKED_ALERTS, TimeSource.Monotonic)
 
-    /** If there are too many, the oldest give way, and of the new ones those at the end do. */
+    /**
+     * If there are too many, those that a peer has named give way first. Then the oldest do, and of the new ones
+     * those at the end.
+     */
     private fun await(dials: List<Dial>) {
-        if (dials.isNotEmpty() && !ended) waiting.update { (it + dials.take(MAX_QUEUED_DIALS)).takeLast(MAX_QUEUED_DIALS) }
+        if (dials.isEmpty() || ended) return
+        waiting.update { before ->
+            val all = before + dials.take(MAX_QUEUED_DIALS)
+            var tooMany = all.size - MAX_QUEUED_DIALS
+            if (tooMany <= 0) all else all.filter { it.gossip == null || --tooMany < 0 }.takeLast(MAX_QUEUED_DIALS)
+        }
     }
 
     /** Take peers from [waiting] whenever there is room for one more. */
@@ -1322,7 +1333,9 @@ public class TorrentSession internal constructor(
             }
             // It can be cancelled before this or after it, and not in between.
             val dial = lock.withLock {
-                val dial = waiting.getAndUpdate { it.drop(1) }.firstOrNull() ?: return@withLock null
+                // What a peer has named comes last, because it can name whatever it likes.
+                fun next(all: List<Dial>) = all.firstOrNull { it.gossip == null } ?: all.firstOrNull()
+                val dial = next(waiting.getAndUpdate { all -> next(all)?.let { all - it } ?: all }) ?: return@withLock null
                 val known = called[dial.peer]
                 if (known != null && !dial.discovered) known.now.signal()
                 val fresh = known == null && peers.values.none { it.reachable == dial.peer } && dialing.add(dial.peer)
@@ -1358,6 +1371,7 @@ public class TorrentSession internal constructor(
             dial.settledAt = null
             runPeer(dial)
             if (dial.isBlocked) return
+            if (dial.gossip != null && dial.settledAt == null) return // there may be nobody at all
             val _ = lock.withLock { dialing.remove(dial.peer) }
             roomSignal.signal()
             val connected = dial.settledAt?.let { nowSecs() - it } ?: 0
@@ -3345,7 +3359,10 @@ public class TorrentSession internal constructor(
                     p.requestQueue?.let { ctx.mostRequests = minOf(it, maxOutRequestQueue) }
                 }
             // ut_pex arrives under the id we advertised (UT_PEX_ID): gossip new peers in (BEP-11)
-            ExtensionHandshake.UT_PEX_ID -> ingestPex(msg.payload)
+            ExtensionHandshake.UT_PEX_ID -> {
+                if (!ctx.pexLimit.allow()) throw ProtocolException("peer sends ut_pex too often")
+                ingestPex(ctx, msg.payload)
+            }
             ExtensionHandshake.UT_METADATA_ID -> {
                 val m = UtMetadata.parse(msg.payload) ?: return
                 if (m.type != UtMetadata.Kind.REQUEST) return
@@ -3373,7 +3390,7 @@ public class TorrentSession internal constructor(
      * against everything we've already tried and capped by [maxPeers]; the dropped list
      * is informational only (we don't force-disconnect on a peer's say-so).
      */
-    private suspend fun ingestPex(payload: ByteArray) {
+    private suspend fun ingestPex(ctx: PeerContext, payload: ByteArray) {
         if (paused || !usesPex) return // it was not offered, so it is unasked for
         val m = UtPex.parse(payload) ?: return
         // BEP 11 allows 50 of each family in a message
@@ -3381,9 +3398,11 @@ public class TorrentSession internal constructor(
             .map { HostPort(it.host, it.port) }.filter(::mayBePeer).toList()
         val fresh = lock.withLock {
             if (peers.size >= maxPeers) return
-            advertised.filter(::rememberEndpointLocked)
+            // One peer gets only a part of the queue.
+            val room = MAX_GOSSIP_DIALS - waiting.value.count { it.gossip === ctx.pc }
+            advertised.take(room.coerceAtLeast(0)).filter(::rememberEndpointLocked)
         }
-        if (fresh.isNotEmpty()) connectDiscovered(fresh)
+        if (fresh.isNotEmpty()) connectDiscovered(fresh, ctx.pc)
     }
 
     /**
@@ -3509,6 +3528,9 @@ public class TorrentSession internal constructor(
         /** The id this peer wants `ut_pex` messages sent under (their handshake `m["ut_pex"]`). */
         @Volatile
         var pexId: Int? = null
+
+        /** BEP 11 wants one message a minute. libtorrent disconnects at the seventh too. */
+        val pexLimit = AlertLimit(MAX_PEX_MESSAGES, TimeSource.Monotonic)
 
         /** Reachable endpoints we've already advertised to this peer (PEX delta tracking). */
         val pexAdvertised = HashSet<HostPort>()
@@ -3643,6 +3665,10 @@ public class TorrentSession internal constructor(
 
         /** The most peers in one PEX message, so that it goes ahead of the blocks like any short message. */
         private const val MAX_PEX_PEERS = 50
+
+        /** How many `ut_pex` messages a peer may send in a minute, and how many of its peers may wait for a call. */
+        private const val MAX_PEX_MESSAGES = 6
+        private const val MAX_GOSSIP_DIALS = 100
 
         /** How long a peer that has hung up may take to read what it asked for before. */
         private const val FAREWELL_MS = 2_000L

@@ -64,3 +64,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - An address such as `http://[::1]x80/` from a tracker or a redirect is refused. It was read as port 80, or ended in an exception.
 - A long message of a peer takes memory only as it arrives.
 - A peer that repeats what it has no longer keeps the torrent busy.
+- One peer can no longer fill the list of peers to call through peer exchange. One that sends it too often is disconnected.

@@ -61,12 +61,18 @@ object ScriptedPeer {
         torrent: TorrentInfo,
         disk: DiskIo,
         settings: SettingsPack = SettingsPack(),
+        limiter: RateLimiter? = null,
+        connections: ConnectionBudget? = null,
         block: suspend (TorrentSession) -> Unit,
     ) = coroutineScope {
         val workers = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[kotlinx.coroutines.Job]))
         val network = NetworkRuntime(workers.coroutineContext)
         try {
-            block(TorrentSession(torrent, disk, network, workers, listenPort = 0, settings = settings))
+            block(
+                TorrentSession(
+                    torrent, disk, network, workers, listenPort = 0, settings = settings, limiter = limiter, connections = connections,
+                ),
+            )
         } finally {
             network.close()
             workers.cancel()
