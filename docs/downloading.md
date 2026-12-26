@@ -254,7 +254,7 @@ There are two ways to pick a torrent back up, and they behave differently.
 
 Pass a `ResumeSnapshot` as `resume`, and the session takes over the pieces that were there when it was saved. It does not read them again, which is the point of a fast resume.
 
-The resume data remembers the size, the time of the last change and the identity of each file. Pieces of a file where one of these is different now are hashed before anybody hears of them. That also happens after a crash, for the files that were written since the last save.
+The resume data remembers the size, the time of the last change and the identity of each file. Pieces of a file where one of these is different now are hashed before anybody hears of them. After a crash, `FileDiskIo` knows which pieces it has written since the last save, and only these are hashed. It keeps a small hidden journal next to the files for that. If somebody else has changed a file, or if the storage is another one, all pieces of that file are hashed.
 
 This finds what happens to files by accident. Resume data that somebody made up on purpose is another matter. If yours comes from a place that others can write to, have everything hashed:
 

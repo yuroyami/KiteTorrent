@@ -525,6 +525,12 @@ public class TorrentSession internal constructor(
     /** Pieces that resume data says we have, but in files that changed. They are hashed before anybody hears of them. */
     private var claimed: List<Int> = emptyList()
 
+    /**
+     * Pieces that the storage wrote after the resume data was saved. So they may be there although the data
+     * does not know it, or be half of something else. They are looked at first.
+     */
+    private var writtenSince: Set<Int> = emptySet()
+
     /** The files that [claimed] is about. */
     private var changedFiles = BooleanArray(torrent.numFiles)
 
@@ -930,9 +936,11 @@ public class TorrentSession internal constructor(
     private suspend fun findChangedFiles(atp: ResumeSnapshot, check: ResumeCheck): BooleanArray? {
         val files = torrent.storage.files
         if (check == ResumeCheck.EVERYTHING) return BooleanArray(files.size) { !files[it].isPadFile }
-        val now = disk.fingerprints() ?: return null
         val then = atp.fileFingerprints
-        return BooleanArray(files.size) { !files[it].isPadFile && (now[it].isEmpty() || now[it] != then.getOrNull(it)) }
+        val own = disk.writtenSince(then) // before the next line, because that begins a new count
+        val now = disk.fingerprints() ?: return null
+        writtenSince = own?.pieces.orEmpty().filterTo(HashSet()) { it in 0 until numPieces }
+        return BooleanArray(files.size) { !files[it].isPadFile && it !in own?.files.orEmpty() && (now[it].isEmpty() || now[it] != then.getOrNull(it)) }
     }
 
     /**
@@ -988,10 +996,12 @@ public class TorrentSession internal constructor(
         val areKnown = isAsGiven && atp === resumeData
         val priorities = if (areKnown) filePriorities.copyOf() else filePrioritiesWith(atp)
         val doubted = Bitfield(numPieces)
+        writtenSince = emptySet()
         val changed = try {
             if (if (areKnown) priorities.any { it != DEFAULT_PRIORITY } else !priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
             val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
             if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
+            for (piece in writtenSince) doubted.setBit(piece)
             andPolicy()
             changed
         } catch (e: Exception) {
@@ -1004,7 +1014,7 @@ public class TorrentSession internal constructor(
             val hp = atp.havePieces
             val have = verified.copy()
             changedFiles = changed ?: BooleanArray(torrent.numFiles)
-            claimed = (0 until minOf(numPieces, hp.size())).filter { hp.getBit(it) && doubted.getBit(it) && !picker.havePiece(it) }
+            claimed = (0 until minOf(numPieces, hp.size())).filter { hp.getBit(it) && doubted.getBit(it) && it !in writtenSince && !picker.havePiece(it) }
             for (i in 0 until minOf(numPieces, hp.size())) {
                 if (hp.getBit(i) && !doubted.getBit(i) && !picker.havePiece(i)) {
                     picker.pieceFlushed(i)
@@ -1185,6 +1195,7 @@ public class TorrentSession internal constructor(
         checkAll = checkAll || full // one that has not come to its end is still owed
         unchecked = null
         claimed = emptyList()
+        writtenSince = emptySet()
     }
 
     /** Stop everything, call [prepare], which says what has to be checked, and return when that is done. */
@@ -1233,6 +1244,7 @@ public class TorrentSession internal constructor(
             val known = unchecked
             if (known != null && !checkAll) {
                 for (piece in known) verifyPiece(piece)
+                checkPieces(writtenSince)
                 checkPieces(claimed)
             } else {
                 val candidates = if (checkAll) null else disk.checkExistingFiles()
@@ -1257,6 +1269,7 @@ public class TorrentSession internal constructor(
             isAsGiven = false
             unchecked = null
             claimed = emptyList()
+            writtenSince = emptySet()
             checkAll = false
             lock.withLock {
                 idleState = idleStateLocked()

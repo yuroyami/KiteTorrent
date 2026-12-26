@@ -43,12 +43,18 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
     suspend fun size(): Int = lock.withLock { entries.size }
 
     /** Run [block] with [file], and nobody else has it meanwhile. Null if there is no such file to read. */
-    suspend fun <T : Any> use(file: Int, forWriting: Boolean, block: (FileAccess) -> T): T? {
+    suspend fun <T : Any> use(file: Int, forWriting: Boolean, block: suspend (FileAccess) -> T): T? {
         val entry = enter(file, forWriting) ?: return null
         return with(entry) {
             if (forWriting) dirty = true
             block(access)
         }
+    }
+
+    /** Run [block] while nobody reads or writes [file]. This does not open it. */
+    suspend fun <T> undisturbed(file: Int, block: suspend () -> T): T {
+        val entry = lock.withLock { entries[file]?.also { it.users++ } } ?: return block()
+        return with(entry) { block() }
     }
 
     /** The entry of [file], which stays open until [leave]. */
@@ -71,7 +77,7 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
 
     private suspend fun leave(entry: Entry) = nonCancellable { lock.withLock { entry.users-- } }
 
-    private suspend fun <T> with(entry: Entry, block: Entry.() -> T): T = try {
+    private suspend fun <T> with(entry: Entry, block: suspend Entry.() -> T): T = try {
         entry.lock.withLock { entry.block() }
     } finally {
         leave(entry)

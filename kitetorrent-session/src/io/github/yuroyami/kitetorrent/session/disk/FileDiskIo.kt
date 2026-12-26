@@ -15,6 +15,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.nonCancellable
@@ -57,6 +58,7 @@ public class FileDiskIo internal constructor(
     private val storageMode: StorageMode,
     private val maxOpenFiles: Int,
     private val open: (path: String, readOnly: Boolean) -> FileAccess,
+    now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : DiskIo {
 
     /**
@@ -105,6 +107,10 @@ public class FileDiskIo internal constructor(
 
     /** Files that this storage has opened, or that are from an earlier run. Others can belong to anybody. */
     private val ours = BooleanArray(storage.numFiles)
+
+    /** Always through the real files, so that it does not count as one of the [maxOpenFiles]. */
+    private val journal = WriteJournal(storage.numFiles, ::openFile, now)
+    private val journalPath: String get() = root.locate("${part.name}.journal")
 
     private val emptyFilesLock = Mutex()
     private var emptyFilesMade = false
@@ -175,8 +181,9 @@ public class FileDiskIo internal constructor(
             ?: throw MissingDataException("${paths[file]} is not there")
     }
 
-    private suspend fun writeFile(file: Int, offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
+    private suspend fun writeFile(piece: Int, file: Int, offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
         pool.use(file, forWriting = true) {
+            journal.announce(journalPath, file, piece) { fingerprintOf(root.locate(paths[file])) }
             if (storageMode == StorageMode.ALLOCATE && !reserved[file]) {
                 val before = it.length()
                 try {
@@ -240,7 +247,7 @@ public class FileDiskIo internal constructor(
             if (!emptyFilesMade) makeEmptyFiles()
             storage.forEachSegment(piece, offset, data.size) { file, fileOffset, at, n ->
                 if (excluded[file]) partLock.withLock { part.write(root, piece, offset + at, data, at, n) }
-                else writeFile(file, fileOffset, data, at, n)
+                else writeFile(piece, file, fileOffset, data, at, n)
             }
         }
     }
@@ -282,13 +289,25 @@ public class FileDiskIo internal constructor(
     }
 
     override suspend fun fingerprints(): List<String> = shared {
+        journal.mark(journalPath)
+        currentFingerprints(endWindows = true)
+    }
+
+    override suspend fun writtenSince(then: List<String>): OwnWrites? = shared {
+        journal.writtenSince(journalPath, then, currentFingerprints(endWindows = false))
+    }
+
+    private suspend fun currentFingerprints(endWindows: Boolean): List<String> {
         // The part file's own index would be written later, and look like a change.
         val ofPart = partLock.withLock {
             if (excluded.any { it }) part.flush(root)
             fingerprintOf(root.locate(part.name)).orEmpty()
         }
-        storage.files.mapIndexed { i, file ->
-            val own = if (file.isPadFile) "" else fingerprintOf(root.locate(paths[i])).orEmpty()
+        return storage.files.mapIndexed { i, file ->
+            val own = if (file.isPadFile) "" else pool.undisturbed(i) {
+                if (endWindows) journal.endWindow(i)
+                fingerprintOf(root.locate(paths[i])).orEmpty()
+            }
             // the bytes of such a file can be in either place
             if (excluded[i] && ofPart.isNotEmpty()) "$own + $ofPart" else own
         }
@@ -311,6 +330,7 @@ public class FileDiskIo internal constructor(
         val files = runCatching { pool.closeAll() }
         val rest = runCatching { if (loaded) part.flush(root) }
         part.close()
+        journal.delete(journalPath)
         files.getOrThrow()
         rest.getOrThrow()
     }
@@ -345,7 +365,7 @@ public class FileDiskIo internal constructor(
                         val run = part.runAt(piece, start + at, minOf(length - at, buffer.size))
                         if (run > 0) {
                             part.read(root, piece, start + at, buffer, 0, run)
-                            writeFile(file, fileOffset + at, buffer, 0, run)
+                            writeFile(piece, file, fileOffset + at, buffer, 0, run)
                             taken.getOrPut(piece) { ArrayList() } += start + at until start + at + run
                         }
                         at += if (run < 0) -run else run
@@ -452,6 +472,7 @@ public class FileDiskIo internal constructor(
         pool.closeAll()
         part.flush(root)
         part.close()
+        journal.delete(journalPath)
         reserved.fill(false)
     }
 

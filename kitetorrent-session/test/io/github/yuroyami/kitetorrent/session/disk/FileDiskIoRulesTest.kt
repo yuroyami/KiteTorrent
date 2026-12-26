@@ -248,6 +248,69 @@ class FileDiskIoRulesTest {
 
     // ---- finding the files (#45) --------------------------------------------------------------
 
+    // ---- what was written since a save (#165) ---------------------------------------------------
+
+    /** The first piece is saved, the others are written after that, and the storage is left as a kill leaves it. */
+    private suspend fun killedAfterASave(now: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() }): List<String> {
+        val disk = FileDiskIo(three, here, Dispatchers.Default, StorageMode.SPARSE, 40, ::openFile, now)
+        disk.fill(pieces = 0..0)
+        val saved = disk.fingerprints()
+        disk.fill(pieces = 1..2)
+        return saved
+    }
+
+    @Test
+    fun aNewRunKnowsWhatTheKilledOneHasWritten() = runBlocking {
+        val saved = killedAfterASave()
+        val again = disk()
+        assertTrue(again.fingerprints()[0] != saved[0])
+        val own = again.writtenSince(saved)!!
+        assertTrue(0 in own.files)
+        assertEquals(setOf(1, 2), own.pieces)
+        again.close()
+        assertEquals(emptyList(), names(here, hidden = true).filter { "journal" in it })
+    }
+
+    @Test
+    fun aChangeBySomebodyElseIsNotOurs() = runBlocking {
+        // our last window ends long before the change that the file has
+        val saved = killedAfterASave { 1_000_000L }
+        val again = disk()
+        assertEquals(emptySet(), again.writtenSince(saved)!!.files)
+        again.close()
+    }
+
+    @Test
+    fun aChangeBeforeOurNextWriteIsNotOurs() = runBlocking {
+        val disk = disk()
+        disk.fill(pieces = 0..0)
+        val saved = disk.fingerprints()
+        openFile("$here/t/0", false).let { it.writeAt(5, ByteArray(7), 0, 7); it.truncate(40_000); it.close() }
+        disk.fill(pieces = 1..1)
+        assertTrue(0 !in disk().writtenSince(saved)!!.files)
+    }
+
+    @Test
+    fun aDamagedJournalOnlyCostsTime() = runBlocking {
+        val saved = killedAfterASave()
+        val journal = names(here, hidden = true).single { "journal" in it }
+        openFile("$here/$journal", false).let { it.truncate(it.length() / 2); it.close() }
+        val again = disk()
+        assertTrue(again.writtenSince(saved) != null)
+        again.fill(pieces = 0..2)
+        again.assertHas(0..2)
+        again.close()
+    }
+
+    @Test
+    fun theTimeOfAFingerprintIsUnderstoodOnEveryPlatform() {
+        for (time in listOf("1700000000.5000000", "1700000000005000000", "1700000000005")) {
+            assertEquals(1_700_000_000_005L, WriteJournal.millisOf(time), time)
+        }
+        assertEquals(1_700_000_000_000L, WriteJournal.millisOf("1700000000"))
+        assertEquals(null, WriteJournal.millisOf("x"))
+    }
+
     @Test
     fun everyLayoutKeepsItsBytes() = runBlocking {
         val random = Random(3)

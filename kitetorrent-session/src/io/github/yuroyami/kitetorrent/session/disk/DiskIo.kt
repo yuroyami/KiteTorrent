@@ -71,6 +71,12 @@ public interface DiskIo {
      */
     public suspend fun fingerprints(): List<String>? = null
 
+    /**
+     * What this storage has written itself since [then], which is an earlier result of [fingerprints] and
+     * can be from a former run. Null if it does not know.
+     */
+    public suspend fun writtenSince(then: List<String>): OwnWrites? = null
+
     /** How many files are open now. 0 in backends without files. */
     public suspend fun openFiles(): Int = 0
 
@@ -136,6 +142,14 @@ public interface DiskIo {
     /** The files that are not called what the torrent calls them. Empty in backends that keep no names. */
     public suspend fun renamedFiles(): Map<Int, String> = emptyMap()
 }
+
+/**
+ * What a storage has written itself since some earlier moment.
+ *
+ * @property files the indices of the files that nobody else has changed since then.
+ * @property pieces every piece that may have been written since then, wholly or in part.
+ */
+public class OwnWrites(public val files: Set<Int>, public val pieces: Set<Int>)
 
 /** A read reached data that is not on disk, for example past the end of a file that was cut short. */
 public class MissingDataException(message: String) : Exception(message)

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
@@ -508,4 +509,25 @@ class FilesOnDiskTest {
         }
         dir.deleteRecursively()
     }
+    @Test
+    fun afterAKillOnlyTheNewPiecesAreHashed() = engineTest { scope ->
+        val killed = FileDiskIo(torrent.storage, dir.path)
+        val have = Bitfield(torrent.numPieces)
+        for (p in 0 until 5) killed.write(p, 0, data.copyOfRange(p * piece, (p + 1) * piece)).also { have.setBit(p) }
+        val saved = ResumeSnapshot(torrent, havePieces = have, fileFingerprints = killed.fingerprints())
+        for (p in 5 until 7) killed.write(p, 0, data.copyOfRange(p * piece, (p + 1) * piece))
+
+        val hashed = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val files = FileDiskIo(torrent.storage, dir.path)
+        val disk = object : DiskIo by files {
+            override suspend fun hashPiece(piece: Int) = files.hashPiece(piece).also { hashed += piece }
+        }
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(torrent, disk, resume = saved)
+        assertEquals(7, session.numHave())
+        assertEquals(setOf(5, 6), hashed.toSet())
+        engine.close()
+    }
+
 }

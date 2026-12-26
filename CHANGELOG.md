@@ -122,3 +122,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Files that nobody has used for two minutes are closed, and so are those of a paused torrent ([#175](https://github.com/yuroyami/KiteTorrent/issues/175)).
 - A torrent stops with a storage error when somebody has deleted one of its files, instead of finishing without it. After `resume` it downloads the file again ([#161](https://github.com/yuroyami/KiteTorrent/issues/161)).
 - On Windows the files of a running torrent can be moved and deleted ([#174](https://github.com/yuroyami/KiteTorrent/issues/174)).
+- After the app was killed, only the pieces written since the last save are hashed, and not whole files again. `FileDiskIo` keeps a small hidden journal for that ([#165](https://github.com/yuroyami/KiteTorrent/issues/165)).
