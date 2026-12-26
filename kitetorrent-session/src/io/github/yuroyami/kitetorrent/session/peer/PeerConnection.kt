@@ -88,6 +88,9 @@ internal class PeerConnection(
     /** The mutable choke/interest/availability state for this connection. */
     val state: PeerState = PeerState(numPieces)
 
+    /** Whether everything on the connection is encrypted. */
+    val isEncrypted: Boolean get() = conn.isEncrypted
+
     private val numPieces: Int get() = state.numPieces
 
     /**

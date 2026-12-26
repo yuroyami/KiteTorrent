@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
+import io.github.yuroyami.kitetorrent.alert.PortmapTransport
 import io.github.yuroyami.kitetorrent.alert.UrlSeedAlert
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.FakeSocks5
@@ -182,6 +183,33 @@ class NetworkSettingsTest {
             until("both mappings") { router.received.count { it.data.size == 12 } == 2 }
             engine.close()
             assertEquals(2, router.received.count { it.data.size == 12 && it.data.copyOfRange(6, 12).all { b -> b == 0.toByte() } })
+        }
+    }
+
+    @Test
+    @Proves(BoolSetting.ENABLE_NATPMP)
+    fun thePortMappingCanBeSwitchedWhileItRuns() = engineTest { scope ->
+        UdpSink { ask ->
+            if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
+            else ByteArray(16).also {
+                it[1] = (ask[1] + 128).toByte()
+                ask.copyInto(it, 8, 4, 6)
+                it[10] = 0x30 // port 12345
+                it[11] = 0x39
+                it[14] = 14
+            }
+        }.use { router ->
+            val engine = engine(scope) { setString(StringSetting.NATPMP_GATEWAY, "127.0.0.1"); setBool(BoolSetting.ENABLE_NATPMP, false) }
+            engine.natPmpPort = router.port
+            engine.start()
+            assertEquals(null, engine.status().externalPort)
+            engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ENABLE_NATPMP, true) })
+            until("the mapping") { engine.status().externalPort == ExternalPort(12345, PortmapTransport.NATPMP) }
+            until("both mappings") { router.received.count { it.data.size == 12 } == 2 }
+            engine.applySettings(SettingsPack().apply { setBool(BoolSetting.ENABLE_NATPMP, false) })
+            assertEquals(null, engine.status().externalPort)
+            assertEquals(2, router.received.count { it.data.size == 12 && it.data.copyOfRange(6, 12).all { b -> b == 0.toByte() } })
+            engine.close()
         }
     }
 

@@ -426,14 +426,14 @@ internal object Upnp {
      * @return the port of the gateway, or null if there is no mapping.
      */
     private suspend fun addPortMapping(
-        fetcher: HttpFetcher, igd: IgdControl, port: Int, wanted: Int, tcp: Boolean, leaseSeconds: Int, onAsk: (Boolean, Int) -> Unit,
+        fetcher: HttpFetcher, igd: IgdControl, port: Int, wanted: Int, tcp: Boolean, leaseSeconds: Int, name: String, onAsk: (Boolean, Int) -> Unit,
     ): Int? {
         var external = wanted
         var lease = leaseSeconds
         var others = MAX_OTHER_PORTS
         while (true) {
             onAsk(tcp, external)
-            val body = addPortMappingBody(external, port, igd.localAddress, tcp, lease, "KiteTorrent", igd.serviceType)
+            val body = addPortMappingBody(external, port, igd.localAddress, tcp, lease, name, igd.serviceType)
             when (control(fetcher, igd, "AddPortMapping", body)) {
                 DONE -> return external
                 ONLY_PERMANENT_LEASES -> if (lease == 0) return null else lease = 0
@@ -447,6 +447,7 @@ internal object Upnp {
      * Map [port] of this machine for TCP and UDP, or renew the mappings in [known]. Like
      * `upnp::update_map`, the engine calls this again before [leaseSeconds] run out.
      *
+     * @param name what the router lists the mappings as.
      * @param onAsk is told of each port of the gateway before it is asked for, for TCP or not.
      */
     internal suspend fun mapTcpAndUdp(
@@ -455,6 +456,7 @@ internal object Upnp {
         port: Int,
         leaseSeconds: Int,
         known: UpnpMapping? = null,
+        name: String = "KiteTorrent",
         onAsk: (tcp: Boolean, externalPort: Int) -> Unit = { _, _ -> },
     ): UpnpMapping {
         val before = known?.takeIf { it.port == port }
@@ -462,8 +464,8 @@ internal object Upnp {
             igd = igd,
             port = port,
             leaseSeconds = leaseSeconds,
-            tcpPort = addPortMapping(fetcher, igd, port, before?.tcpPort ?: port, tcp = true, leaseSeconds, onAsk),
-            udpPort = addPortMapping(fetcher, igd, port, before?.udpPort ?: port, tcp = false, leaseSeconds, onAsk),
+            tcpPort = addPortMapping(fetcher, igd, port, before?.tcpPort ?: port, tcp = true, leaseSeconds, name, onAsk),
+            udpPort = addPortMapping(fetcher, igd, port, before?.udpPort ?: port, tcp = false, leaseSeconds, name, onAsk),
         )
     }
 

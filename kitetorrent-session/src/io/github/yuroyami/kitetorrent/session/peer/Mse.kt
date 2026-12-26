@@ -50,6 +50,7 @@ internal class MseByteStream(private val raw: ByteStream, private val enc: MseEn
         writeLock.withLock { raw.write(enc.encrypt(bytes)) }
 
     override val remoteAddress: String get() = raw.remoteAddress
+    override val isEncrypted: Boolean get() = true
 }
 
 /**
@@ -74,6 +75,7 @@ internal class PrefixedByteStream(prefix: ByteArray, private val raw: ByteStream
 
     override suspend fun write(bytes: ByteArray) = raw.write(bytes)
     override val remoteAddress: String get() = raw.remoteAddress
+    override val isEncrypted: Boolean get() = raw.isEncrypted
 }
 
 /**

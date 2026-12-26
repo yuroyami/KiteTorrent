@@ -61,7 +61,6 @@ import io.github.yuroyami.kitetorrent.dht.RoutingTableSettings
 import io.github.yuroyami.kitetorrent.dht.generateRandomId
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
-import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.generatePeerId
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
@@ -377,6 +376,9 @@ public class KiteTorrentEngine(
     /** The mapping that the application was told about. */
     @Volatile
     private var upnpReported: UpnpMapping? = null
+
+    /** When [upnpReported] ends, unless it is renewed. */
+    private var upnpEnd: TimeMark? = null
 
     /** Whether each protocol (TCP or not) was asked for over NAT-PMP, answered or not. */
     private val natpmpAsked = HashSet<Boolean>()
@@ -987,7 +989,14 @@ public class KiteTorrentEngine(
      *   the settings are in force then, and the next call tries to listen again.
      */
     public suspend fun applySettings(pack: SettingsPack): List<Int> = lifecycle.withLock {
+        val mappingBefore = wantsUpnp() to natPmpGateway()
         applyNetworkSettings(pack)
+        if (phase == EnginePhase.RUNNING && !isAnonymous && mappingBefore != wantsUpnp() to natPmpGateway()) {
+            val port = advertisedPort()
+            stopNatTraversal()
+            startNatTraversal()
+            tellPort(port)
+        }
         rateLimiter.setUploadLimit(settings.getInt(IntSetting.UPLOAD_RATE_LIMIT))
         rateLimiter.setDownloadLimit(settings.getInt(IntSetting.DOWNLOAD_RATE_LIMIT))
         connections.limit = settings.getInt(IntSetting.CONNECTIONS_LIMIT)
@@ -1422,7 +1431,12 @@ public class KiteTorrentEngine(
     }
 
     /** The TCP port peers can reach us on. A gateway may have given us another than ours. */
-    private fun advertisedPort(): Int = natpmpTcp?.grant?.externalPort ?: upnpReported?.tcpPort ?: boundListenPort
+    private fun advertisedPort(): Int = externalPort()?.port ?: boundListenPort
+
+    /** The port of the router that leads to ours, for peers over TCP. */
+    private fun externalPort(): ExternalPort? =
+        natpmpTcp?.grant?.let { ExternalPort(it.externalPort, PortmapTransport.NATPMP) }
+            ?: upnpReported?.tcpPort?.let { ExternalPort(it, PortmapTransport.UPNP) }
 
     /**
      * Tell [node] of [nodes]. If it knows no others, this waits until it does, because a search would find
@@ -1946,8 +1960,7 @@ public class KiteTorrentEngine(
         val ourId = if (anonymousMode()) randomPeerId() else generatePeerId()
         val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
         handshake(pc)
-        val version = if (anonymousMode()) "" else ExtensionHandshake.CLIENT_VERSION
-        return MetadataExchange(pc, verifyHashes, version).fetch(METADATA_TIMEOUT_MS)
+        return MetadataExchange(pc, verifyHashes, settings.clientName()).fetch(METADATA_TIMEOUT_MS)
             ?: throw ProtocolException("the peer has no metadata, or it was wrong")
     }
 
@@ -1985,6 +1998,7 @@ public class KiteTorrentEngine(
             dht = part(dhtStats != null, works = dhtStats != null && dhtStats.nodes > 0 && isRouted, proxyFailure),
             upnp = part(isUp && natJob != null && wantsUpnp(), upnpReported != null && upnpFailure == null, upnpFailure),
             natPmp = part(isUp && natJob != null && natPmpGateway() != null, natpmpTcp != null && natPmpFailure == null, natPmpFailure),
+            externalPort = if (isUp) externalPort() else null,
             https = httpsStatus(isUp),
             peerRoute = routeOf(Traffic.PEER),
             trackerRoute = routeOf(Traffic.TRACKER),
@@ -2088,6 +2102,11 @@ public class KiteTorrentEngine(
                 var leaseSeconds = Upnp.DEFAULT_LEASE_SECONDS.toLong()
                 if (wantUpnp) {
                     upnpFailure = mapping(PortmapTransport.UPNP, { leaseSeconds = minOf(leaseSeconds, it) }) { mapOverUpnp() }
+                    if (upnpFailure != null && upnpEnd?.hasPassedNow() == true) {
+                        val before = advertisedPort()
+                        upnpReported = null
+                        tellPort(before)
+                    }
                 }
                 if (natpmpGateway != null) {
                     natPmpFailure = mapping(PortmapTransport.NATPMP, { leaseSeconds = minOf(leaseSeconds, it) }) { mapOverNatPmp(natpmpGateway) }
@@ -2128,7 +2147,7 @@ public class KiteTorrentEngine(
         val lease = settings.getInt(IntSetting.UPNP_LEASE_DURATION).takeIf { it > 0 } ?: Upnp.DEFAULT_LEASE_SECONDS
         val known = upnpMapping
         if (known != null) {
-            val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known.igd, boundListenPort, lease, known, ::upnpAsked)
+            val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known.igd, boundListenPort, lease, known, settings.clientName(), ::upnpAsked)
             if (renewed.tcpPort != null || renewed.udpPort != null) {
                 learnAddress(known.igd)
                 upnpMapped(renewed)
@@ -2142,7 +2161,7 @@ public class KiteTorrentEngine(
                 ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered", lease.toLong())
             // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
             upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpPort = null, udpPort = null)
-            val mapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease, onAsk = ::upnpAsked)
+            val mapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease, name = settings.clientName(), onAsk = ::upnpAsked)
             learnAddress(igd)
             upnpMapped(mapping)
         } finally {
@@ -2165,6 +2184,7 @@ public class KiteTorrentEngine(
         val advertised = advertisedPort()
         upnpMapping = now
         upnpReported = now
+        upnpEnd = timeSource.markNow() + now.leaseSeconds.seconds
         for ((tcp, external) in listOf(true to now.tcpPort, false to now.udpPort)) {
             if (external != null && (before?.port != now.port || external != (if (tcp) before.tcpPort else before.udpPort))) {
                 postAlert(PortmapAlert(PortmapTransport.UPNP, external, tcp))

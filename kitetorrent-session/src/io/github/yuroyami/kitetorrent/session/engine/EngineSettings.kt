@@ -45,6 +45,12 @@ public object EngineSettings {
         IntSetting.NUM_WANT,
         IntSetting.STOP_TRACKER_TIMEOUT,
         IntSetting.IN_ENC_POLICY,
+        IntSetting.OUT_ENC_POLICY,
+        IntSetting.ALLOWED_ENC_LEVEL,
+        BoolSetting.ENABLE_UPNP,
+        BoolSetting.ENABLE_NATPMP,
+        StringSetting.NATPMP_GATEWAY,
+        StringSetting.HANDSHAKE_CLIENT_VERSION,
         BoolSetting.PREFER_RC4,
         BoolSetting.ENABLE_INCOMING_TCP,
         BoolSetting.ENABLE_INCOMING_UTP,
@@ -68,9 +74,7 @@ public object EngineSettings {
     )
 
     private val newTorrents = setOf(
-        IntSetting.OUT_ENC_POLICY,
         IntSetting.URLSEED_PIPELINE_SIZE,
-        IntSetting.ALLOWED_ENC_LEVEL,
         IntSetting.HANDSHAKE_TIMEOUT,
         IntSetting.PEER_CONNECT_TIMEOUT,
         IntSetting.PEER_TIMEOUT,
@@ -92,9 +96,6 @@ public object EngineSettings {
 
     private val atStart = setOf(
         StringSetting.LISTEN_INTERFACES,
-        BoolSetting.ENABLE_UPNP,
-        BoolSetting.ENABLE_NATPMP,
-        StringSetting.NATPMP_GATEWAY,
         BoolSetting.ENABLE_DHT,
         BoolSetting.DHT_ENFORCE_NODE_ID,
         BoolSetting.DHT_PREFER_VERIFIED_NODE_IDS,

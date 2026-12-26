@@ -26,6 +26,9 @@ public interface ByteStream {
 
     /** A human-readable identifier for the remote end, for logging. */
     public val remoteAddress: String
+
+    /** Whether everything that goes over it is encrypted. */
+    public val isEncrypted: Boolean get() = false
 }
 
 /**

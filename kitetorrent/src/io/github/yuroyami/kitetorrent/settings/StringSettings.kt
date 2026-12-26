@@ -41,7 +41,7 @@ public object StringSetting {
     /** Not used by the engine. Deprecated `mmap_cache` slot (kept to preserve indices). */
     public const val DEPRECATED_MMAP_CACHE: Int = B + 2
 
-    /** Not used by the engine. Client name/version sent to peers in the BT handshake; falls back to [USER_AGENT] if empty. */
+    /** The name that peers see and the router lists our ports under. If it is empty, that is [USER_AGENT]. */
     public const val HANDSHAKE_CLIENT_VERSION: Int = B + 3
 
     /** Not used by the engine. Comma-separated IPs/interface names to bind outgoing TCP peer connections to. */

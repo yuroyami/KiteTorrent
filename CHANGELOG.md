@@ -36,6 +36,9 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `DocumentDiskIo` for Android writes into a folder that the user has picked. [docs/mobile.md](docs/mobile.md) says what else an app needs.
 - Java 11 is enough. It was 21.
 - The JVM and Android artifacts have the license and the notices in them, below `META-INF/licenses/`.
+- `TorrentSession.peers()` lists the connected peers with their client, progress and speed ([#177](https://github.com/yuroyami/KiteTorrent/issues/177)).
+- `TorrentSession` can list, add and replace trackers and announce at once: `trackers()`, `addTracker`, `replaceTrackers` and `announceNow` ([#178](https://github.com/yuroyami/KiteTorrent/issues/178)).
+- `EngineStatus.externalPort` is the port that the router has opened ([#179](https://github.com/yuroyami/KiteTorrent/issues/179)).
 
 ### Changed
 
@@ -134,3 +137,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - SHA-1 and SHA-256 use the implementation of the platform on the JVM, Android and iOS, and a check of the files hashes four pieces at a time ([#166](https://github.com/yuroyami/KiteTorrent/issues/166)).
 - Web seeds are much faster. Connections stay open, a request can cover many pieces, several are under way at a time, and a redirect is remembered for five minutes. `urlseed_pipeline_size` and `urlseed_max_request_bytes` have an effect now ([#158](https://github.com/yuroyami/KiteTorrent/issues/158)).
 - The engine recovers when the system takes its sockets away. The new `networkChanged()` tells it that the network is another one, so that it connects and announces again at once ([#160](https://github.com/yuroyami/KiteTorrent/issues/160)).
+- Port mapping and the encryption of outgoing connections follow `applySettings` while the engine runs ([#180](https://github.com/yuroyami/KiteTorrent/issues/180)).
+- `handshake_client_version` names your app to peers and to the router. Without it, `user_agent` does ([#181](https://github.com/yuroyami/KiteTorrent/issues/181)).

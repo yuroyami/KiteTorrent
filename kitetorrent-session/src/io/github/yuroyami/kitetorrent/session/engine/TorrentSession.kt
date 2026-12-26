@@ -75,6 +75,7 @@ import io.github.yuroyami.kitetorrent.generatePeerId
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.IpFilter
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import io.github.yuroyami.kitetorrent.peer.identifyClient
 import io.github.yuroyami.kitetorrent.picker.DownloadPriority
 import io.github.yuroyami.kitetorrent.picker.PieceBlock
 import io.github.yuroyami.kitetorrent.picker.PiecePicker
@@ -414,8 +415,8 @@ public class TorrentSession internal constructor(
     private val peerTimeoutMs = settings.getInt(IntSetting.PEER_TIMEOUT).coerceAtLeast(1) * 1000L
     private val connectTimeoutMs = settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L
     private val handshakeTimeoutMs = settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L
-    private val outEncPolicy = settings.getInt(IntSetting.OUT_ENC_POLICY) // MSE: forced/enabled/disabled
-    private val allowedEncLevel = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL)
+    private val outEncPolicy get() = settings.getInt(IntSetting.OUT_ENC_POLICY) // MSE: forced/enabled/disabled
+    private val allowedEncLevel get() = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL)
     private val maxSuggestPieces = settings.getInt(IntSetting.MAX_SUGGEST_PIECES)
     private val optimisticEveryRounds = maxOf(
         1,
@@ -745,6 +746,30 @@ public class TorrentSession internal constructor(
         else minOf(ALMOST_ONE, (picker.numWant() - picker.numWantLeft()).toFloat() / picker.numWant())
     }
     public suspend fun numPeers(): Int = lock.withLock { peers.size }
+
+    /** The peers that are connected now, in no particular order. */
+    public suspend fun peers(): List<PeerInfo> = lock.withLock {
+        peers.values.filter { !it.leaving }.map { ctx ->
+            val state = ctx.pc.state
+            PeerInfo(
+                endpoint = endpointLabel(ctx),
+                client = ctx.client ?: ctx.pc.remotePeerId?.let(::identifyClient).orEmpty(),
+                socketType = ctx.transport,
+                direction = if (ctx.reachable != null) PeerConnectDirection.OUT else PeerConnectDirection.IN,
+                isEncrypted = ctx.pc.isEncrypted,
+                progress = if (state.theirSeed) 1f else minOf(ALMOST_ONE, state.theirPieceCount.toFloat() / numPieces),
+                downloadRate = ctx.stat.downloadPayloadRate(),
+                uploadRate = ctx.stat.uploadPayloadRate(),
+                downloaded = ctx.stat.totalPayloadDownload(),
+                uploaded = ctx.stat.totalPayloadUpload(),
+                isInteresting = state.amInterested,
+                isInterested = state.theirInterested,
+                isChoked = ctx.amChoking,
+                isChoking = state.theirChoking,
+                isSnubbed = ctx.snubbed,
+            )
+        }
+    }
 
     /** Blocks that peers have been asked for and have not sent yet. */
     public suspend fun numRequested(): Int = lock.withLock { peers.values.sumOf { it.inflight.size } }
@@ -1922,6 +1947,67 @@ public class TorrentSession internal constructor(
         }
     }
 
+    /** The trackers of the torrent and how they are doing, tier by tier. */
+    public fun trackers(): List<TrackerInfo> {
+        val now = nowSecs()
+        return tiers.flatten().map {
+            TrackerInfo(
+                it.url, it.tier,
+                state = if (it.fails > 0) TrackerState.FAILING else if (it.startSent) TrackerState.WORKING else TrackerState.WAITING,
+                it.fails, it.lastError,
+                nextAnnounceIn = (it.nextAnnounceEpochSecs - now).coerceAtLeast(0).seconds,
+                seeds = it.seeds.takeIf { n -> n >= 0 }, leechers = it.leechers.takeIf { n -> n >= 0 },
+            )
+        }
+    }
+
+    /**
+     * Use these trackers from now on, in tiers, in place of those that there are. One that stays keeps its
+     * state, and one that goes is told that we leave. The new ones are asked soon. Resume data has them too.
+     *
+     * @throws TorrentRemovedException if the torrent is closed.
+     */
+    public suspend fun replaceTrackers(trackers: List<List<String>>): Unit = changeTrackers { trackers }
+
+    /**
+     * Add the tracker [url], unless the torrent has it. By default it gets a tier of its own after the
+     * others, so that it is asked even if they work. Otherwise it is the last one of [tier].
+     *
+     * @throws TorrentRemovedException if the torrent is closed.
+     */
+    public suspend fun addTracker(url: String, tier: Int? = null): Unit = changeTrackers { now ->
+        when {
+            now.any { url in it } -> now
+            tier == null || tier !in now.indices -> now + listOf(listOf(url))
+            else -> now.mapIndexed { index, urls -> if (index == tier) urls + url else urls }
+        }
+    }
+
+    /** Ask the trackers and the DHT for peers now, or as soon as a tracker allows it. This does nothing while the torrent is paused. */
+    public fun announceNow() {
+        announceAgain()
+        if (usesDht) activity?.launch { searchDht() }
+    }
+
+    private suspend fun changeTrackers(change: (List<List<String>>) -> List<List<String>>) {
+        requireOpen()
+        announceJob?.cancel() // a dead tracker could take a minute, and the next tick goes on with it
+        announcing.withLock {
+            val known = tiers.flatten().associateBy { it.url }
+            val seen = HashSet<String>()
+            tiers = change(tiers.map { tier -> tier.map { it.url } })
+                .map { urls -> urls.filter { it.isNotBlank() && seen.add(it) } }.filter { it.isNotEmpty() }
+                .mapIndexed { tier, urls -> urls.map { url -> known[url]?.also { it.tier = tier } ?: AnnounceEntry(url, tier) } }
+            val gone = known.values.filter { it.url !in seen && it.startSent }
+            val timeout = settings.getInt(IntSetting.STOP_TRACKER_TIMEOUT) * 1000L
+            if (gone.isNotEmpty() && timeout > 0) activity?.launch {
+                val _ = withTimeoutOrNull(timeout) {
+                    withUdpTracker { udp -> coroutineScope { for (entry in gone) launch { announceOne(entry, TrackerEvent.STOPPED, udp) } } }
+                }
+            }
+        }
+    }
+
     /** The event [entry] has to be sent next. It stays the same until the tracker has accepted it. */
     private fun nextEvent(entry: AnnounceEntry): TrackerEvent = when {
         !entry.startSent -> TrackerEvent.STARTED
@@ -2101,10 +2187,12 @@ public class TorrentSession internal constructor(
         // now, because an announce can take a while
         entry.markFailed(nowSecs(), retryIntervalSecs = (failure as? TrackerFailure)?.retrySecs ?: 0)
         links.failures.record(Area.TRACKER, failure, entry.url)
+        val message = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url)
+        entry.lastError = message
         alert(
             TrackerErrorAlert(
                 torrent.name, id, entry.url, "", entry.fails,
-                errorMessage = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url),
+                errorMessage = message,
                 failureReason = (failure as? TrackerFailure)?.reason.orEmpty(),
                 version = announcedAs,
             ),
@@ -2726,7 +2814,7 @@ public class TorrentSession internal constructor(
                 ExtensionHandshake.HANDSHAKE_ID,
                 ExtensionHandshake.build(
                     metadataSize = if (torrent.isPrivate) null else torrent.infoSize.toLong(),
-                    clientVersion = if (anonymous()) "" else ExtensionHandshake.CLIENT_VERSION,
+                    clientVersion = settings.clientName(),
                     listenPort = if (anonymous()) null else links.advertisedPort?.invoke() ?: listenPort,
                     supportUtPex = usesPex,
                     requestQueue = maxInRequestQueue,
@@ -3608,6 +3696,10 @@ public class TorrentSession internal constructor(
                 ExtensionHandshake.parse(msg.payload)?.let { p ->
                     if (ExtensionHandshake.UT_METADATA in p.named) ctx.metadataId = p.utMetadataId
                     if (ExtensionHandshake.UT_PEX in p.named) ctx.pexId = p.utPexId
+                    p.clientVersion?.let { name ->
+                        val shown = name.filter { !it.isISOControl() }.take(MAX_CLIENT_NAME)
+                        lock.withLock { ctx.client = shown }
+                    }
                     p.requestQueue?.let { ctx.mostRequests = minOf(it, maxOutRequestQueue) }
                 }
             // ut_pex arrives under the id we advertised (UT_PEX_ID): gossip new peers in (BEP-11)
@@ -3777,6 +3869,9 @@ public class TorrentSession internal constructor(
         /** Blocks requested from this peer → age in ticks (for request timeouts). */
         val inflight = LinkedHashMap<PieceBlock, Int>()
 
+        /** What it calls itself. */
+        var client: String? = null
+
         @Volatile
         var metadataId: Int? = null
 
@@ -3885,6 +3980,9 @@ public class TorrentSession internal constructor(
         internal const val BLOCK_SIZE = 16 * 1024
 
         internal const val DEFAULT_PRIORITY = 4
+
+        /** More than this of the name that a peer gives itself is of no use. */
+        private const val MAX_CLIENT_NAME = 100
 
         /** The number just below 1, so that rounding never makes a download look finished. */
         private const val ALMOST_ONE = 0.99999994f

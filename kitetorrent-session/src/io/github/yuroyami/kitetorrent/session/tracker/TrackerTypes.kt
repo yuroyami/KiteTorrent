@@ -197,7 +197,7 @@ public data class ScrapeResponse(
  */
 internal class AnnounceEntry(
     val url: String,
-    val tier: Int = 0,
+    var tier: Int = 0,
     var fails: Int = 0,
     var isWorking: Boolean = true,
     var nextAnnounceEpochSecs: Long = 0L,
@@ -208,6 +208,8 @@ internal class AnnounceEntry(
     var trackerId: String = "",
     var seeds: Int = -1,
     var leechers: Int = -1,
+    /** Why the last announce has failed, or empty. */
+    var lastError: String = "",
 ) {
     /**
      * Record a successful announce against this tracker at [nowEpochSecs]: clear the
@@ -217,6 +219,7 @@ internal class AnnounceEntry(
      */
     fun markWorking(nowEpochSecs: Long, interval: Int, minInterval: Int, trackerId: String = this.trackerId) {
         fails = 0
+        lastError = ""
         isWorking = true
         this.trackerId = trackerId
         nextAnnounceEpochSecs = nowEpochSecs + maxOf(interval, minInterval).toLong().coerceAtLeast(0L)

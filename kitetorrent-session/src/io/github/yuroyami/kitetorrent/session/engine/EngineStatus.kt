@@ -4,6 +4,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
+import io.github.yuroyami.kitetorrent.alert.PortmapTransport
 import io.github.yuroyami.kitetorrent.session.dht.DhtStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStats
 
@@ -27,6 +28,10 @@ public enum class PartState {
 @ConsistentCopyVisibility
 public data class PartStatus internal constructor(val state: PartState, val failure: Failure? = null)
 
+/** The [port] of the router under which others reach us, and how the router was asked for it. */
+@ConsistentCopyVisibility
+public data class ExternalPort internal constructor(val port: Int, val transport: PortmapTransport)
+
 /** The way that some traffic takes. */
 public enum class Route {
     DIRECT,
@@ -45,6 +50,7 @@ public enum class Route {
  * @property dht waiting until it knows a node, for example before [KiteTorrentEngine.bootstrapDht].
  * @property upnp port mapping over UPnP.
  * @property natPmp port mapping over NAT-PMP.
+ * @property externalPort the port of the router that leads to ours, or null when no port is mapped.
  * @property https whether `https` trackers and web seeds can be used. They need an HTTP client, and
  *   one that has a proxy of its own if the engine uses one.
  * @property peerRoute how peers and the DHT are reached.
@@ -72,6 +78,7 @@ public data class EngineStatus internal constructor(
     val dht: PartStatus,
     val upnp: PartStatus,
     val natPmp: PartStatus,
+    val externalPort: ExternalPort?,
     val https: PartStatus,
     val peerRoute: Route,
     val trackerRoute: Route,

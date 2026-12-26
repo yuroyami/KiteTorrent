@@ -27,11 +27,12 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | Setting | Type | Takes effect | What it does |
 |---|---|---|---|
 | `user_agent` | string | at once | What trackers and web seeds are told about the client. Nothing in anonymous mode. |
+| `handshake_client_version` | string | at once | The name that peers see and the router lists our ports under. If it is empty, that is `USER_AGENT`. |
 | `listen_interfaces` | string | before the engine starts | Where to listen for peers, as `address:port`. The engine takes the address of the first one only. The port is the `listenPort` of the engine and not the one in here. |
 | `proxy_hostname` | string | at once | Name or address of the proxy, see `PROXY_TYPE`. |
 | `proxy_username` | string | at once | Proxy username. |
 | `proxy_password` | string | at once | Proxy password. |
-| `natpmp_gateway` | string | before the engine starts | Address of the router for NAT-PMP. Takes the place of the `gateway` parameter of the engine. |
+| `natpmp_gateway` | string | at once | Address of the router for NAT-PMP. Takes the place of the `gateway` parameter of the engine. |
 | `stop_tracker_timeout` | int | at once | Seconds to wait for a tracker when a torrent stops. 0 means that the trackers are not told at all. |
 | `piece_timeout` | int | for torrents added later | Seconds without a block after which a peer that was asked for some counts as stalled. It is then asked for one block at a time. |
 | `request_timeout` | int | for torrents added later | Seconds after which a block that a peer does not send is asked for elsewhere. |
@@ -58,9 +59,9 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `unchoke_slots_limit` | int | at once | Max unchoked peers of a torrent (-1 = unlimited). |
 | `connections_limit` | int | at once | The most peers that all torrents together are connected to. |
 | `alert_mask` | int | at once | Which alerts to receive, as the sum of categories from `AlertCategory`. |
-| `out_enc_policy` | int | for torrents added later | Outgoing-connection encryption policy; see `EncPolicy`. |
+| `out_enc_policy` | int | at once | Outgoing-connection encryption policy; see `EncPolicy`. |
 | `in_enc_policy` | int | at once | Incoming-connection encryption policy; see `EncPolicy`. |
-| `allowed_enc_level` | int | for torrents added later | Allowed encryption level; see `EncLevel`. |
+| `allowed_enc_level` | int | at once | Allowed encryption level; see `EncLevel`. |
 | `proxy_type` | int | at once | Proxy type; see `ProxyType`. There is no I2P here: the engine refuses it. |
 | `proxy_port` | int | at once | Proxy server port. |
 | `urlseed_max_request_bytes` | int | at once | The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast. An answer is in memory until it is complete. |
@@ -74,8 +75,8 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `enable_outgoing_tcp` | bool | at once | Call peers over TCP. |
 | `enable_incoming_tcp` | bool | at once | Take calls over TCP. |
 | `anonymous_mode` | bool | at once | Hide who you are. Everything has to go through a proxy, nobody can connect to us, and trackers, web seeds and peers are not told what client this is. |
-| `enable_upnp` | bool | before the engine starts | Ask the router over UPnP to map our port. |
-| `enable_natpmp` | bool | before the engine starts | Ask the router over NAT-PMP to map our port. It needs `NATPMP_GATEWAY` or the `gateway` parameter of the engine. |
+| `enable_upnp` | bool | at once | Ask the router over UPnP to map our port. |
+| `enable_natpmp` | bool | at once | Ask the router over NAT-PMP to map our port. It needs `NATPMP_GATEWAY` or the `gateway` parameter of the engine. |
 | `enable_dht` | bool | before the engine starts | Take part in the DHT. The engine also has to be made with `enableDht = true`. |
 | `prefer_rc4` | bool | at once | Encrypt everything, and not just the handshake, if a peer that calls us lets us choose. |
 | `proxy_hostnames` | bool | at once | Leave it to the proxy to look up the names of hosts. |
@@ -97,7 +98,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 |---|---|---|---|
 | `announce_ip` | string |  | IP address passed to trackers as `&ip=`. Empty/unset omits the parameter. |
 | `deprecated_mmap_cache` | string |  | Deprecated `mmap_cache` slot (kept to preserve indices). |
-| `handshake_client_version` | string |  | Client name/version sent to peers in the BT handshake; falls back to `USER_AGENT` if empty. |
 | `outgoing_interfaces` | string |  | Comma-separated IPs/interface names to bind outgoing TCP peer connections to. |
 | `i2p_hostname` | string |  | i2p SAM bridge hostname (see `I2P_PORT`). |
 | `peer_fingerprint` | string |  | Peer-id fingerprint prefix; if >= 20 bytes it is truncated and used as the whole peer-id. |
