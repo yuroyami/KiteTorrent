@@ -92,3 +92,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A piece of a file that nobody wants was downloaded anyway if a pad file came after it.
 - A router that is set with `natpmp_gateway` is asked to remove the port mappings when the engine closes.
 - `connections_limit` of 0 or less means no limit. Before, nobody could connect.
+- A tracker that refuses is left alone for as long as it says, or for half an hour. It was asked again after seconds.
+- The text of a UDP tracker that refuses is in `TrackerErrorAlert.failureReason`.

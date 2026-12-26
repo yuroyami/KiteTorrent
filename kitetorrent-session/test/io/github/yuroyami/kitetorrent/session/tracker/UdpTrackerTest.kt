@@ -216,6 +216,16 @@ class UdpTrackerTest {
     private fun http(body: String) = HttpTrackerCodec.parseAnnounceResponse(body.encodeToByteArray())
 
     @Test
+    fun a_refusal_says_why() = runBlocking {
+        val transport = ScriptedTransport { p ->
+            deliver(if (action(p) == 0) connectReply(p) else int(3) + tid(p) + "not registered".encodeToByteArray(), p.host, p.port)
+        }
+        val tracker = UdpTracker(transport, baseTimeoutMs = 200)
+        assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.announce("20.0.0.1", 80, request) }.reason)
+        assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.scrape("20.0.0.1", 80, request) }.reason)
+    }
+
+    @Test
     fun an_http_interval_and_count_survive_any_integer() {
         for ((sent, used) in listOf(
             Long.MAX_VALUE to AnnounceInterval.MAX_SECONDS,
@@ -241,4 +251,15 @@ class UdpTrackerTest {
         entry.markWorking(nowEpochSecs = 10, interval = 60, minInterval = 900)
         assertEquals(910, entry.nextAnnounceEpochSecs)
     }
+    @Test
+    fun a_tracker_that_refuses_is_left_alone_for_as_long_as_it_says() {
+        for ((body, wait) in listOf("d14:failure reason2:no8:intervali900ee" to 900, "d14:failure reason2:noe" to 1800)) {
+            val refusal = assertFailsWith<TrackerFailure> { http(body) }
+            assertEquals(wait, refusal.retrySecs)
+            val entry = AnnounceEntry("http://t")
+            entry.markFailed(nowEpochSecs = 10, retryIntervalSecs = refusal.retrySecs)
+            assertEquals(10L + wait, entry.nextAnnounceEpochSecs)
+        }
+    }
+
 }

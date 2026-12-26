@@ -100,6 +100,23 @@ class FailureReportsTest {
     }
 
     @Test
+    fun aUdpTrackerThatRefuses() = engineTest { scope ->
+        UdpSink { ask ->
+            val transaction = ask.copyOfRange(12, 16)
+            if (ask.size == 16) ByteArray(4) + transaction + ByteArray(8) { 1 }
+            else byteArrayOf(0, 0, 0, 3) + transaction + "not registered".encodeToByteArray()
+        }.use { tracker ->
+            val engine = engine(scope)
+            engine.start()
+            val torrent = testTorrent(data, listOf(listOf("udp://127.0.0.1:${tracker.port}/announce")))
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            assertEquals("not registered", engine.awaitAlert<TrackerErrorAlert>().failureReason)
+            engine.onlyFailure(Area.TRACKER, FailureKind.REFUSED)
+            engine.close()
+        }
+    }
+
+    @Test
     fun aTrackerWithoutTls() = engineTest { scope ->
         HttpClient(CIO).use { client ->
             NotTls().use { server -> trackerFails(scope, "https://127.0.0.1:${server.port}/$SECRET/announce", FailureKind.TLS, client) }

@@ -199,14 +199,13 @@ internal object HttpTrackerCodec {
     fun parseAnnounceResponse(bytes: ByteArray): AnnounceResponse {
         val root = decodeDict(bytes)
 
-        // failure reason short-circuits, exactly like libtorrent.
-        root.dictFindString("failure reason").let { failure ->
-            if (failure.isValid) throw TrackerFailure(shortText(failure))
-        }
-
         val interval = AnnounceInterval.clamp(
             root.dictFindIntValue("interval", AnnounceResponse.DEFAULT_INTERVAL.toLong()),
         )
+        // A refusal has an interval as well: how long to stay away, or half an hour like in libtorrent.
+        root.dictFindString("failure reason").let { failure ->
+            if (failure.isValid) throw TrackerFailure(shortText(failure), interval)
+        }
         // BEP-3 "min interval"; libtorrent defaults it to 30s when absent
         // (resp.min_interval = e.dict_find_int_value("min interval", 30)).
         val minInterval = AnnounceInterval.clampMinimum(
@@ -368,7 +367,8 @@ internal object HttpTrackerCodec {
     /** What a tracker says to people. It goes into alerts and logs, and an answer may be megabytes long. */
     private fun shortText(node: BdecodeNode): String = node.stringValue().take(MAX_TEXT)
 
-    private const val MAX_TEXT = 1_000
+    /** How many characters are kept of a text that a tracker sends for people to read. */
+    internal const val MAX_TEXT = 1_000
 
     /** `indexOf` over a predicate starting at [from]; -1 if no char matches. */
     private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
@@ -393,8 +393,9 @@ internal object HttpTrackerCodec {
  * the core declares `final`; the [error] property gives the same code access.)
  *
  * @property reason the failure text the tracker sent.
+ * @property retrySecs how long to wait at least before the next announce, or 0 if the tracker did not say.
  * @property error always [LibtorrentError.TRACKER_FAILURE].
  */
-internal class TrackerFailure(val reason: String) : KiteTorrentException(reason) {
+internal class TrackerFailure(val reason: String, val retrySecs: Int = 0) : KiteTorrentException(reason) {
     val error: LibtorrentError get() = LibtorrentError.TRACKER_FAILURE
 }

@@ -1931,7 +1931,8 @@ public class TorrentSession internal constructor(
         } catch (e: Exception) {
             e
         }
-        entry.markFailed(nowSecs()) // now, because an announce can take a while
+        // now, because an announce can take a while
+        entry.markFailed(nowSecs(), retryIntervalSecs = (failure as? TrackerFailure)?.retrySecs ?: 0)
         links.failures.record(Area.TRACKER, failure, entry.url)
         alert(
             TrackerErrorAlert(

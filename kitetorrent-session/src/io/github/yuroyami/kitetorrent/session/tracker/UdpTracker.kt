@@ -88,8 +88,8 @@ internal class UdpTracker(
      * Mirrors `udp_tracker_connection::start_announce` → `send_udp_announce` →
      * `on_announce_response`.
      *
-     * @throws TorrentException if the tracker returns a BEP-15 error packet, answers with a
-     *   malformed packet, or does not answer in time.
+     * @throws TrackerFailure if the tracker returns a BEP-15 error packet.
+     * @throws TorrentException if it answers with a malformed packet, or does not answer in time.
      */
     suspend fun announce(host: String, port: Int, req: AnnounceRequest): AnnounceResponse =
         request(host, port, UdpTrackerCodec.ACTION_ANNOUNCE, { connectionId, transactionId ->
@@ -104,7 +104,7 @@ internal class UdpTracker(
      * Scrape the swarm statistics for [req]'s info-hash from the UDP tracker at
      * [host]:[port]. Mirrors `send_udp_scrape` → `on_scrape_response`.
      *
-     * @throws TorrentException under the same conditions as [announce].
+     * @throws TrackerFailure and [TorrentException] under the same conditions as [announce].
      */
     suspend fun scrape(host: String, port: Int, req: AnnounceRequest): ScrapeResponse =
         request(host, port, UdpTrackerCodec.ACTION_SCRAPE, { connectionId, transactionId ->
@@ -186,7 +186,8 @@ internal class UdpTracker(
      * seconds apart, and the first one that answers counts. Null if [connection] is given and became too
      * old to send again.
      *
-     * @throws TorrentException if the tracker replied with an error packet, or not at all.
+     * @throws TrackerFailure if the tracker replied with an error packet.
+     * @throws TorrentException if it did not reply at all.
      */
     private suspend fun transact(
         targets: List<Target>,
@@ -225,7 +226,8 @@ internal class UdpTracker(
             if (UdpTrackerCodec.peekTransaction(packet.data) != transactionId) continue
             when (UdpTrackerCodec.peekAction(packet.data)) {
                 expectedAction -> return packet to target
-                UdpTrackerCodec.ACTION_ERROR -> throw TorrentException(LibtorrentError.TRACKER_FAILURE)
+                UdpTrackerCodec.ACTION_ERROR ->
+                    throw TrackerFailure(UdpTrackerCodec.parseErrorMessage(packet.data, transactionId).orEmpty().take(HttpTrackerCodec.MAX_TEXT))
             }
         }
     }
