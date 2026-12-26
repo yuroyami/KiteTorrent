@@ -1,99 +1,75 @@
-# KiteTorrent
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
+  <img src="art/readme/hero-light.svg" width="100%" alt="KiteTorrent. A dandelion as large as a planet rises behind the hills. Its seeds drift away, and a small person flies one of them like a kite.">
+</picture>
+</p>
 
-A BitTorrent engine written entirely in Kotlin. Use it to download or seed torrents
-from shared Kotlin Multiplatform code. It is a Kotlin reimplementation of
-[libtorrent](https://github.com/arvidn/libtorrent) 2.0.12, and it covers downloads,
-seeding, magnet links, a DHT node, µTP, encryption and proxies.
+KiteTorrent is a BitTorrent engine for Kotlin Multiplatform. Your shared code downloads and seeds torrents
+on Android, iOS and the JVM. It does not wrap a C++ library: it is
+[libtorrent](https://github.com/arvidn/libtorrent) 2.0.12, implemented again in Kotlin.
 
-<sub>AI tools wrote much of the code, tests and documentation in this project, under the
-direction and review of its author.</sub>
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.yuroyami/kitetorrent-session?style=flat-square&label=Maven%20Central&color=17935B)](https://central.sonatype.com/artifact/io.github.yuroyami/kitetorrent-session)
+[![CI](https://img.shields.io/github/actions/workflow/status/yuroyami/KiteTorrent/ci.yml?branch=main&style=flat-square&label=CI&color=17935B)](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-17935B?style=flat-square)](LICENSE)
 
-[![Docs](https://img.shields.io/badge/docs-yuroyami.github.io-1f6feb)](https://yuroyami.github.io/KiteTorrent/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Targets](https://img.shields.io/badge/targets-Android%20|%20iOS%20|%20Kotlin%2FJVM%20|%20Kotlin%2FJS-success)](#targets)
-[![License](https://img.shields.io/badge/license-BSD--3--Clause-lightgrey)](#license-and-credits)
-
-**[Documentation](https://yuroyami.github.io/KiteTorrent/)** · a guide per task, plus
-the generated API reference.
-
-## What you get
-
-There is no JNI, no cinterop and no bundled native binary. The protocol stack, the
-piece picker, the DHT, the trackers and the session loop are all `.kt` files. They
-compile for Android, iOS and Kotlin/JVM. The parts that do not need a socket also compile
-for Kotlin/JS.
-
-KiteTorrent ships as two artifacts. `kitetorrent` is everything that is pure
-computation: bencoding, hashing, `.torrent` and magnet parsing, the wire-protocol
-codec, the piece picker, the DHT data structures. Its only dependency is
-`kotlin-stdlib`. `kitetorrent-session` is the live engine: sockets, disk, trackers and
-a DHT node. It adds coroutines, `ktor-network`, `ktor-client-core` and `kotlinx-io`. There is no
-stdlib-only way to open a socket, so the core does not have one.
-
-Downloads, seeding and magnet links work end to end between two engines over real
-sockets. [What works](docs/status.md) lists every capability with the tests that show it,
-and [Limits](#limits) has what you should know before you build against it.
+**[Documentation](https://yuroyami.github.io/KiteTorrent/)** ·
+[Getting started](docs/getting-started.md) ·
+[What works](docs/status.md) ·
+[Changelog](CHANGELOG.md)
 
 ```kotlin
-import io.github.yuroyami.kitetorrent.HostPort
-import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
-import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
-import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
-import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
-import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-
-val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-val engine = KiteTorrentEngine(
-    scope,
-    // For https:// trackers. The engine speaks http:// and udp:// by itself.
-    https = HttpsClient.default(),
-    enableDht = true,
-    enableUtp = true,
-)
+val engine = KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true)
 engine.start()
-// The DHT needs somebody to begin with. Without this it finds nobody.
-engine.bootstrapDht(listOf(HostPort("router.bittorrent.com", 6881), HostPort("dht.libtorrent.org", 25401)))
+engine.bootstrapDht(listOf(HostPort("router.bittorrent.com", 6881)))
 
-val torrent = TorrentInfo.parse(bytes)
-val session = engine.addTorrent(
-    torrent,
-    FileDiskIo(torrent.storage, "/downloads"),
-)
+val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
+val session = engine.addMagnet(magnet) { info -> FileDiskIo(info.storage, "/downloads") }
 
-// Everything that happens to the torrent comes as an event.
-scope.launch {
-    session.events.collect { event ->
-        if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} verified")
-    }
-}
-
-scope.launch {
-    while (!session.isFinished()) {
-        println("${(session.progress() * 100).toInt()}%")
-        delay(1_000)
-    }
+session.events.collect { event ->
+    if (event is TorrentEvent.PieceVerified) println("piece ${event.piece} is here")
 }
 ```
 
-## Install
+When the last piece is there, the same session goes on as a seed.
+[Getting started](docs/getting-started.md) has this step by step, with the imports.
 
-Both libraries are on Maven Central:
+## Two libraries
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="art/readme/bud.svg" height="150" alt="">
+
+**`kitetorrent`**
+
+Everything that needs no network. It reads and creates `.torrent` files, parses magnet links,
+hashes data, and has the wire protocol and the data structures of the DHT. It depends on the
+Kotlin standard library alone, and also runs in the browser.
+
+</td>
+<td width="50%" valign="top">
+<img src="art/kitetorrent-logo.svg" height="150" alt="">
+
+**`kitetorrent-session`**
+
+The engine that runs. It adds the sockets, the disk, the trackers and a DHT node, on top of
+coroutines, ktor and kotlinx-io. Take this one to download or seed. It brings the first one along.
+
+</td>
+</tr>
+</table>
+
+## Install
 
 ```kotlin
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            // Pure core: bencode, crypto, torrents, protocol, DHT data structures.
-            implementation("io.github.yuroyami:kitetorrent:0.1.0")
-
-            // Live engine: sessions, peers, trackers, transports, disk.
             implementation("io.github.yuroyami:kitetorrent-session:0.1.0")
+            // or only the part without a network:
+            // implementation("io.github.yuroyami:kitetorrent:0.1.0")
         }
         // HttpsClient.default() needs a ktor engine for https:// trackers and web seeds.
         androidMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
@@ -103,165 +79,81 @@ kotlin {
 }
 ```
 
-For Kotlin/JS and iOS you need Kotlin 2.5.0, or the Kotlin Toolchain 0.15.0, because both libraries are
-[Kotlin Archives](docs/platforms.md#what-your-build-needs). The JVM and Android are fine with Kotlin 2.4.
+| | `kitetorrent` | `kitetorrent-session` |
+| --- | :-: | :-: |
+| Android 5.0 or later | yes | yes |
+| iOS, devices and simulators | yes | yes |
+| JVM, Java 11 or later | yes | yes |
+| Kotlin/JS, browser and Node | yes | no, a browser has no TCP or UDP sockets |
 
-[CHANGELOG.md](CHANGELOG.md) says what each version changed, and
-[docs/compatibility.md](docs/compatibility.md) what later versions may break.
+For iOS and JS your project needs Kotlin 2.5.0 or the Kotlin Toolchain 0.15.0, because the libraries are
+[Kotlin Archives](docs/platforms.md#what-your-build-needs). Kotlin 2.4 is enough for the JVM and Android.
+Android 5 and 6 need [core library desugaring](docs/mobile.md#android).
 
-To build KiteTorrent itself you need only the Kotlin Toolchain (`./kotlin`), which downloads its own
-JDK. Android steps need the Android SDK in `ANDROID_HOME`.
+An Android app declares `android.permission.INTERNET` itself.
+[Android and iOS apps](docs/mobile.md) has the other permissions, the folders you may write to and what happens
+in the background. There is a small app for [Android](samples/android-sample) and one for [iOS](samples/ios-sample).
 
 ## What it does
 
-### In an app for Android or iOS
+- **[Downloads](docs/downloading.md)** v1, v2 and hybrid torrents over TCP and µTP. You can choose files,
+  set priorities, download in order, and resume after a restart.
+- **[Magnet links](docs/magnets.md)** get their metadata from peers, which come from the DHT and the trackers in the link.
+- **[Seeding](docs/seeding.md)** gives the upload slots to the fastest peers, and lets the others take turns with one of them. It stops at
+  the ratio or the time that you set.
+- **[Finding peers](docs/engine-settings.md#dht)** works with HTTP and UDP trackers, the DHT, and peer exchange. On Android and the JVM
+  it also finds peers in the local network. Web seeds are used as well.
+- **[Encryption](docs/engine-settings.md#encryption-mse)** of peer connections is preferred by default. You can force it or switch it off.
+- **[Proxies](docs/engine-settings.md#proxies)** can be SOCKS4, SOCKS5 or HTTP. The engine never connects around a proxy that you have set.
+  Only SOCKS5 carries UDP, so with the other two the DHT, µTP and UDP trackers stop.
+- **[Limits](docs/engine-settings.md#rate-limiting)** exist for speed, connections and upload slots, for the engine and for each torrent.
+- **[Port mapping](docs/engine-settings.md#port-mapping)** opens the port of the router with UPnP or NAT-PMP.
 
-An Android app has to declare `android.permission.INTERNET` itself, and neither system lets an app
-write to a path like `/downloads`. [Android and iOS apps](docs/mobile.md) has the permissions, the
-places for files and what to do in the background. [samples/android-sample](samples/android-sample)
-and [samples/ios-sample](samples/ios-sample) are small apps.
-
-### Download from a magnet link
-
-`addMagnet` pools peers from the DHT and the magnet's trackers. It fetches the metadata
-over `ut_metadata` (BEP-9/10), then starts a normal download. It throws an `EngineException`
-that says why when no peer will supply the metadata.
-
-```kotlin
-val magnet = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:0496aa38...")
-val session = engine.addMagnet(magnet) { info ->
-    FileDiskIo(info.storage, "/downloads")
-}
-```
-
-There is a second overload, `addMagnet(magnet, peers, diskFactory)`. It skips peer
-discovery and fetches the metadata from the `List<HostPort>` you pass.
-
-### Seed a torrent you already have
-
-Add the torrent with a disk pointed at the existing files. They are hashed, and what matches
-is seeded.
-
-```kotlin
-val session = engine.addTorrent(torrent, FileDiskIo(torrent.storage, "/srv/data"))
-println(session.state)   // SEEDING if nothing is missing
-```
-
-Uploads run on periodic choke rounds. Each round ranks the interested peers by transfer
-rate and fills the upload slots with the fastest ones. One of the slots rotates between the
-remaining peers, so a new peer can show what speed it offers.
-
-### Encrypt peer connections
-
-Message Stream Encryption works in both directions. Two settings drive it. The engine
-inspects each inbound connection first. A connection that opens with a plaintext
-BitTorrent handshake stays unencrypted, unless the policy forbids plaintext. Every
-other inbound connection goes through the encrypted handshake.
-
-```kotlin
-val settings = SettingsPack().apply {
-    setInt(IntSetting.OUT_ENC_POLICY, EncPolicy.PE_FORCED)
-    setInt(IntSetting.IN_ENC_POLICY, EncPolicy.PE_FORCED)
-}
-val engine = KiteTorrentEngine(scope, settings = settings)
-```
-
-`PE_ENABLED` (the default) prefers encryption and accepts plaintext when the peer
-cannot encrypt. `PE_FORCED` refuses plaintext. `PE_DISABLED` refuses encryption.
-
-### Go through a proxy
-
-SOCKS5, SOCKS4/4a and HTTP CONNECT are all implemented. Configure them through
-`SettingsPack`, or with `engine.setSocks5Proxy(...)` and the like. With SOCKS5, the DHT,
-µTP and UDP trackers go through the proxy as well. The other two cannot carry UDP, so
-these stop. Nothing ever goes around a proxy that is set.
-
-```kotlin
-val settings = SettingsPack().apply {
-    setInt(IntSetting.PROXY_TYPE, ProxyType.SOCKS5)
-    setString(StringSetting.PROXY_HOSTNAME, "127.0.0.1")
-    setInt(IntSetting.PROXY_PORT, 1080)
-}
-val engine = KiteTorrentEngine(scope, settings = settings, enableDht = true, enableUtp = true)
-```
-
-`https://` trackers and web seeds use your ktor client. With a proxy set they are refused,
-unless the client has the same proxy and you pass `HttpsClient.owned(client, goesThroughProxy = true)`.
-
-### Read and build torrents without an engine
-
-The core artifact alone parses `.torrent` files and magnet URIs, hashes data and
-produces v1, v2 and hybrid torrents. This is the part that runs in the browser.
+The library without the network is useful alone, for example to look into a torrent:
 
 ```kotlin
 val info = TorrentInfo.parse(bytes)
 println("${info.name}: ${info.numFiles} files, ${info.totalSize} bytes")
 println(info.infoHashHex())
-
-val creator = CreateTorrent(storage, TorrentFormat.V1).addTracker("udp://tracker.example:6969")
-pieceHashes.forEachIndexed { i, h -> creator.setHash(i, h) }
-val torrentBytes = creator.generateBuffer()
 ```
 
-## Targets
+## Before you build on it
 
-| Target | `kitetorrent` | `kitetorrent-session` |
-| --- | :-: | :-: |
-| Android (5.0 or later, API level 21) | yes | yes |
-| iOS arm64 | yes | yes |
-| iOS simulator arm64 | yes | yes |
-| iOS x64 | yes | yes |
-| Kotlin/JVM (Java 11 or later) | yes | yes |
-| Kotlin/JS (IR, browser and Node) | yes | no |
-
-For Android 5 and 6 your app needs core library desugaring, see [docs/mobile.md](docs/mobile.md#android).
-
-The session module has no Kotlin/JS target. Browsers expose no raw TCP or UDP socket, so
-a BitTorrent session cannot run there. The core still compiles for it, so parsing,
-hashing and torrent creation work in the browser.
-
-KiteTorrent is a library for Kotlin. There is no facade for Java and no npm package, so
-code in Java, JavaScript, TypeScript or Swift needs a layer in Kotlin that you write. See
-[Platform support](docs/platforms.md#from-java-javascript-and-swift).
-
-## Limits
-
+- Nothing has run on a real phone yet. The tests use emulators, an iOS simulator and the JVM, and
+  [Platform support](docs/platforms.md#how-each-target-is-tested) says which test runs where.
+- No test talks to the public network. Whole engines exchange torrents over real sockets on one machine.
+- On iOS a session cannot connect over IPv6 ([#225](https://github.com/yuroyami/KiteTorrent/issues/225)).
+- Writes go straight to the file. There is no disk cache.
 - `progress()` counts pieces and not bytes, over the files you want.
-- There is no threaded disk cache. Writes go straight through to the file handle
-  under a per-file mutex. There is no batching either.
-- There are fewer alerts than in libtorrent. [All of them](docs/alerts.md) are really sent.
-- Nothing has been run on a real phone. [Platform support](docs/platforms.md#how-each-target-is-tested)
-  says what is tested where.
+- There is no layer for Java, JavaScript or Swift. Code in these languages needs
+  [one in Kotlin that you write](docs/platforms.md#from-java-javascript-and-swift).
 
-## Testing
+[What works](docs/status.md) lists each capability with the tests that show it, and
+[docs/compatibility.md](docs/compatibility.md) says what a later version may break.
 
-The tests of both modules run on the JVM, and for Android on a build machine and on emulators. On an
-iOS simulator run all but those that need Java, and on Kotlin/JS those of the core. [What works](docs/status.md) names the tests for each capability.
+## Build it yourself
 
-The suites check their results against published reference data: FIPS vectors for
-SHA-1/256/512, RFC 8032 for ed25519, real `.torrent` files whose info-hashes are
-cross-checked against an independent implementation, and BEP golden bytes for the DHT,
-ut_pex and the UDP tracker.
+The Kotlin Toolchain brings its own JDK. The steps for Android need the Android SDK in `ANDROID_HOME`.
 
 ```bash
-./kotlin test -m kitetorrent -p jvm            # pure-core suite
-./kotlin test -m kitetorrent-session -p jvm    # engine suite incl. the loopback runs
+./kotlin test -m kitetorrent -p jvm            # the part without a network
+./kotlin test -m kitetorrent-session -p jvm    # whole engines over real sockets
 ```
 
-The second suite has the tests in which whole engines exchange torrents over real sockets on this
-machine: over TCP and µTP, encrypted, through proxies, from magnet links and with peers that misbehave.
-Parsers and state machines are fuzzed as well. [CONTRIBUTING.md](CONTRIBUTING.md#the-gate) has the rest.
-
-[ci.yml](.github/workflows/ci.yml) runs these and all other tests on push, and keeps the
-[results](https://github.com/yuroyami/KiteTorrent/actions/workflows/ci.yml).
+The results are checked against published data: FIPS vectors for the SHA hashes, RFC 8032 for Ed25519, real `.torrent`
+files, and the examples in the BitTorrent specifications. [CONTRIBUTING.md](CONTRIBUTING.md#the-gate) has the rest.
 
 ## License and credits
 
-KiteTorrent is a derivative work of **libtorrent** by Arvid Norberg and contributors,
-distributed under the **BSD-3-Clause** license. Each source file names the files of libtorrent
-that it follows and their authors, and [PROVENANCE.md](PROVENANCE.md)
-lists them all. The Kotlin code and the architecture around it use the same terms. This is an independent reimplementation. It is not
-affiliated with or endorsed by the original project.
+[BSD-3-Clause](LICENSE). KiteTorrent is a derivative work of **libtorrent** by Arvid Norberg and contributors. It is
+independent, and the original project neither made nor endorses it. Each source file names the files that it follows and their
+authors, and [PROVENANCE.md](PROVENANCE.md) lists them all.
 
-Part of the Kite family: [KiteCore](https://github.com/yuroyami/KiteCore),
-[KitePDF](https://github.com/yuroyami/KitePDF).
+AI tools wrote much of the code, tests and documentation in this project, under the direction and review of its author.
+
+Other libraries of the family: [KiteCore](https://github.com/yuroyami/KiteCore) and [KitePDF](https://github.com/yuroyami/KitePDF).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/readme/footer-dark.svg">
+  <img src="art/readme/footer-light.svg" width="100%" alt="The seeds have landed. From left to right they grow into dandelions, and the person sits below the largest one.">
+</picture>
