@@ -17,7 +17,7 @@ import sys
 import time
 
 from apple_frameworks import ROOT, konanc, kotlin_version, link
-from seeder import Seeder
+from seeder import BLOCK, Seeder
 
 SAMPLE = ROOT / "samples/ios-sample/app"
 OUT = ROOT / "build/ios-sample"
@@ -73,10 +73,17 @@ def until(what, found, seconds=180):
         time.sleep(0.2)
 
 
+def is_quiet(seeder, seconds):
+    """Whether it sends nothing for so long."""
+    before = len(seeder.sent)
+    time.sleep(seconds)
+    return len(seeder.sent) == before
+
+
 def goes_on(phone, app):
     data = bytes(i * 31 // 7 % 256 for i in range(3_000_000))
     seeder = Seeder(data)
-    seeder.most = len(data) // (16 * 1024) * 3 // 4  # however slow the simulator is, it is not done before it is stopped
+    seeder.most = len(data) // BLOCK * 3 // 4  # however slow the simulator is, it is not done before it is stopped
     simctl("uninstall", phone, ID, check=False)
     simctl("install", phone, app)
     said = [f"--stdout={OUT}/said.txt", f"--stderr={OUT}/errors.txt"]
@@ -90,10 +97,10 @@ def goes_on(phone, app):
     # Another app comes to the front, so this one has to save and to let go of its sockets.
     simctl("launch", phone, "com.apple.Preferences")
     until("the resume data", lambda: resume.stat().st_mtime_ns != before)
-    time.sleep(2)
+    # What it had asked for before may still be sent. One that goes on gets a block every second until it has all.
+    until("a pause of the download in the background", lambda: is_quiet(seeder, 5), seconds=90)
     first = list(seeder.sent)
-    time.sleep(2)
-    assert len(seeder.sent) == len(first), "it goes on downloading in the background"
+    assert len(set(first)) * BLOCK < len(data), "it goes on downloading in the background"
     simctl("terminate", phone, ID)
     seeder.most = None
 
