@@ -13,7 +13,7 @@ gzip | compression/Gzip.kt | CompressionTest | fuzz:gzip |
 IP filter | peer/IpFilter.kt | IpFilterTest, IpFilterEnforcementTest | |
 
 ## Exchange with peers
-Peer messages and the handshake | protocol/PeerMessage.kt | PeerMessageTest, PeerConnectionTest, LoopbackDownloadTest | fuzz:peer-message, fuzz:peer-connection, HostilePeerMessageTest, HostileRequestTest |
+Peer messages and the handshake | protocol/PeerMessage.kt | PeerMessageTest, PeerConnectionTest, LoopbackDownloadTest | fuzz:peer-message, fuzz:peer-connection, fuzz:session, HostilePeerMessageTest, HostileRequestTest |
 Download and upload | session/engine/TorrentSession.kt | TwoEngineExchangeTest, LoopbackDownloadTest, MaxUploadsTest | CorruptPeerTest, InboundFloodTest, Wave5RobustnessTest, Wave6RobustnessTest |
 Choice of pieces, end game | picker/PiecePicker.kt | PiecePickerTest, PiecePickerOptionsTest, PickOrderTest | fuzz:picker |
 Super seeding | session/engine/TorrentSession.kt | SuperSeedTest | |
@@ -26,7 +26,7 @@ Rate limits | session/engine/RateLimiter.kt | BandwidthTest, RateLimiterTest | |
 
 ## Finding peers
 HTTP and UDP trackers | session/tracker/HttpTrackerCodec.kt | UdpTrackerCodecTest, TrackerSocketTest, ScrapeTest | fuzz:http-tracker, fuzz:udp-tracker, fuzz:http-answer |
-DHT | session/dht/DhtNode.kt | DhtMessageTest, RoutingTableTest, DhtNodeTest, DhtTraversalTest | fuzz:dht, HostileDhtMessageTest | Tested in a small network of its own, and not in the public one.
+DHT | session/dht/DhtNode.kt | DhtMessageTest, RoutingTableTest, DhtNodeTest, DhtTraversalTest | fuzz:dht, fuzz:dht-node, HostileDhtMessageTest | Tested in a small network of its own, and not in the public one.
 Web seeds | session/peer/WebSeed.kt | WebSeedTest, WebSeedDownloadTest | fuzz:http-answer, fuzz:url |
 Port mapping with UPnP and NAT-PMP | session/net/Upnp.kt | NatPmpTest, UpnpDiscoveryTest, UpnpGatewayTest | fuzz:gateway | Tested with a made-up router, and with no real one.
 

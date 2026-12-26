@@ -24,7 +24,7 @@ fun FuzzTarget.corpus(): List<ByteArray> =
 
 /** Where the fuzzer comes in. `fuzz.py` says in a property which target it is for. */
 object Fuzzer {
-    val targets: List<FuzzTarget> = CoreFuzz.all + SessionFuzz.all
+    val targets: List<FuzzTarget> = CoreFuzz.all + SessionFuzz.all + SeriesFuzz.all
     private val target = System.getProperty("kitetorrent.fuzz")?.let { name -> targets.single { it.name == name } }
 
     @JvmStatic
