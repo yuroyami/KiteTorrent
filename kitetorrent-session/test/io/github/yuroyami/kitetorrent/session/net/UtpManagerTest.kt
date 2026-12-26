@@ -135,7 +135,6 @@ class UtpManagerTest {
         // later, a reader that does not keep up gets the newest ones
         repeat(5_000) { noise.send("d$it".encodeToByteArray(), us, FakeNetwork.PORT) }
         until { network.isIdle(us) }
-        delay(50)
         var last = ""
         var count = 0
         while (true) {

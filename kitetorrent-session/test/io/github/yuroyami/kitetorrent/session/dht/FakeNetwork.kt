@@ -3,7 +3,7 @@ package io.github.yuroyami.kitetorrent.session.dht
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,12 +23,11 @@ class FakeNetwork {
     /** From now on every datagram is lost, but for those to [except]. */
     suspend fun disconnect(vararg except: String) = lock.withLock { hosts.keys.retainAll { it.first in except } }
 
-    /** Whether everything that was sent to [host] has been received. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    suspend fun isIdle(host: String): Boolean = lock.withLock { hosts.getValue(host to PORT).inbox.isEmpty }
+    /** Whether the one that reads at [host] has handled everything that was sent there, and asks for more. */
+    suspend fun isIdle(host: String): Boolean = lock.withLock { hosts.getValue(host to PORT).let { it.asked > it.delivered } }
 
     suspend fun deliver(data: ByteArray, from: Pair<String, Int>, to: Pair<String, Int>) {
-        lock.withLock { hosts[to] }?.inbox?.trySend(UdpPacket(data, from.first, from.second))
+        lock.withLock { hosts[to]?.also { it.delivered++ } }?.inbox?.trySend(UdpPacket(data, from.first, from.second))
     }
 
     inner class Host(val host: String, override val localPort: Int) : DatagramTransport {
@@ -36,10 +35,26 @@ class FakeNetwork {
         var closed = false
             private set
 
+        /** How many datagrams were sent here. Guarded by `lock`. */
+        var delivered = 0
+
+        /** How often somebody has asked for one, without those that gave up. */
+        @Volatile
+        var asked = 0
+            private set
+
         override suspend fun send(data: ByteArray, host: String, port: Int) =
             deliver(data, this.host to localPort, host to port)
 
-        override suspend fun receive(): UdpPacket = inbox.receive()
+        override suspend fun receive(): UdpPacket {
+            asked++
+            try {
+                return inbox.receive()
+            } catch (e: Throwable) {
+                asked--
+                throw e
+            }
+        }
 
         override suspend fun resolve(host: String): String =
             canonicalAddress(host) ?: names[host] ?: throw IllegalStateException("cannot resolve $host")
