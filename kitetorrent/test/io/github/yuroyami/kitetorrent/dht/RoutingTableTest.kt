@@ -204,6 +204,25 @@ class RoutingTableTest {
     // --- find_node returns the K closest by XOR distance ----------------------
 
     @Test
+    fun aChangedIdMakesTheNeighborsSuspectAndForgivesNothing() {
+        val table = RoutingTable(
+            hash("0000000000000000000000000000000000000000"), 8,
+            RoutingTableSettings(restrictRoutingIps = true, preferVerifiedNodeIds = false, enforceNodeId = false),
+        )
+        val neighbor = hash("8000000000000000000000000000000000000003")
+        table.nodeSeen(neighbor, "5.5.5.5", 5, 10)
+        table.nodeSeen(hash("8000000000000000000000000000000000000001"), "4.4.4.4", 4, 10)
+        table.nodeFailed(neighbor, "5.5.5.5", 5)
+        table.nodeSeen(hash("8000000000000000000000000000000000000002"), "4.4.4.4", 4, 10)
+        fun left() = ArrayList<NodeEntry>().also { all -> table.forEachNode { all += it } }.single()
+        assertEquals(1, left().failCount())
+        assertTrue(left().isSuspect)
+        table.nodeSeen(neighbor, "5.5.5.5", 5, 10)
+        assertEquals(0, left().failCount())
+        assertFalse(left().isSuspect)
+    }
+
+    @Test
     fun findNodeReturnsKClosestByXorDistanceSingleBucket() {
         // Our own id is 0, so distance to a target equals id XOR target. To get a
         // *provable* global K-closest we keep all nodes in a single bucket (so

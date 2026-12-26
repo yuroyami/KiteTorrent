@@ -314,8 +314,7 @@ public class RoutingTable(
                         // same id: just refresh the fail count and the RTT. libtorrent does the first
                         // also for what others say, but only the node itself can tell that it is alive.
                         if (!e.pinged()) return AddNodeStatus.NODE_ADDED
-                        existing.timeoutCount = 0
-                        existing.updateRtt(e.rtt)
+                        existing.answered(e.rtt)
                         // a replacement may now be eligible for promotion
                         fillFromReplacements(existingBucketIdx)
                         pruneEmptyBucket()
@@ -336,10 +335,8 @@ public class RoutingTable(
                         // so evict the existing entry.
                         removeNode(existing, bucket)
                         fillFromReplacements(existingBucketIdx)
-                        // schedule the rest of the bucket to be re-pinged soon by
-                        // resetting their fail counts (we don't model time, so we
-                        // approximate the upstream last_queried reset this way).
-                        for (n in buckets[existingBucketIdx].liveNodes) n.resetFailCount()
+                        // The rest of the bucket is asked again soon. Whatever failures they have still count.
+                        for (n in buckets[existingBucketIdx].liveNodes) n.isSuspect = true
                         pruneEmptyBucket()
                         return AddNodeStatus.FAILED_TO_ADD
                     }
@@ -362,8 +359,7 @@ public class RoutingTable(
                 // a new IP just claimed this id: ignore
                 if (!j.sameEndpoint(e.host, e.port)) return AddNodeStatus.FAILED_TO_ADD
                 if (!e.pinged()) return AddNodeStatus.NODE_ADDED
-                j.timeoutCount = 0
-                j.updateRtt(e.rtt)
+                j.answered(e.rtt)
                 return AddNodeStatus.NODE_ADDED
             }
         }
@@ -375,8 +371,7 @@ public class RoutingTable(
             if (j != null) {
                 if (!j.sameEndpoint(e.host, e.port)) return AddNodeStatus.FAILED_TO_ADD
                 if (!e.pinged()) return AddNodeStatus.NODE_ADDED
-                j.timeoutCount = 0
-                j.updateRtt(e.rtt)
+                j.answered(e.rtt)
                 e = j
                 if (j.addr != null) ips.erase(j.addr)
                 rb.remove(j)

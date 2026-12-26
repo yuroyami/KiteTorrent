@@ -87,3 +87,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A DHT node counts as alive only when it has answered. Before, it was enough that others named it twice.
 - A v2 torrent whose name is about 4,090 characters long is refused with a `TorrentException`. Before, it was an `IllegalArgumentException`.
 - The metadata of a magnet link with a v1 and a v2 hash has to fit both. Before, only the v1 hash was checked.
+- A DHT answer with IPv6 peers has a quarter as many as one with IPv4, so that it fits in a packet.
+- When a DHT node changes its id, its neighbors in the table are asked soon whether they are there, and keep the failures that they have.

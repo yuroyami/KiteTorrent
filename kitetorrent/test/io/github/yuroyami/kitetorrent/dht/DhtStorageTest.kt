@@ -183,6 +183,14 @@ class DhtStorageTest {
     }
 
     @Test
+    fun anAnswerHasFewerOfTheLongerAddresses() {
+        val store = DhtStorage()
+        repeat(200) { store.announcePeer(ih, Endpoint.of("2001:db8:$it::1", 6881)!!, now = 0L) }
+        assertEquals(25, store.getPeers(ih, wantV4 = false, now = 0L)!!.peers.size)
+        assertEquals(1, store.getPeers(ih, wantV4 = false, now = 0L, maxReply = 1)!!.peers.size)
+    }
+
+    @Test
     fun oneHostHasOnlyAFewPlaces() {
         val store = DhtStorage()
         store.announcePeer(ih, Endpoint.of("20.0.0.2", 1)!!, now = 0L)

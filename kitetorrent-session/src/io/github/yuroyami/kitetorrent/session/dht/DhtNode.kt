@@ -784,14 +784,14 @@ internal class DhtNode(
     suspend fun tick() = maintain()
 
     /**
-     * Re-ping live nodes that have failed at least once (`fail_count > 0`); a timeout
+     * Re-ping live nodes that have failed at least once (`fail_count > 0`) or are suspect; a timeout
      * drives [RoutingTable.nodeFailed]. Snapshots the table first so we don't iterate it
      * while [nodeFailed] mutates it.
      */
     private suspend fun pingQuestionableNodes() {
         val questionable = ArrayList<CompactNode>()
         routingTable.forEachNode { e ->
-            if (e.failCount() > 0) {
+            if (e.failCount() > 0 || e.isSuspect) {
                 Endpoint.of(e.host, e.port)?.let { questionable.add(CompactNode(e.id, it)) }
             }
         }

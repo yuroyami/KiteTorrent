@@ -121,8 +121,20 @@ public class NodeEntry {
         if (timeoutCount == NOT_PINGED) timeoutCount = 0
     }
 
+    /** `true` while there is a reason to ask this node soon whether it is still there. */
+    public var isSuspect: Boolean = false
+        internal set
+
+    /** The node has answered with [newRtt], so it is alive. */
+    internal fun answered(newRtt: Int) {
+        timeoutCount = 0
+        isSuspect = false
+        updateRtt(newRtt)
+    }
+
     /** Record a timed-out request (`timed_out`): bump the fail counter, capped. */
     public fun timedOut() {
+        isSuspect = false
         if (pinged() && timeoutCount < 0xfe) timeoutCount++
     }
 

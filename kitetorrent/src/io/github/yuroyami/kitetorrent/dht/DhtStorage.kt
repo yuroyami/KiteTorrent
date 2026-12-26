@@ -159,7 +159,7 @@ public class DhtStorage(
      * Fetch the announced peers for [infoHash] in the requester's address family.
      * This is the data half of `dht_default_storage::get_peers`. [noseed] excludes
      * seeds (for a seeding requester); [wantV4] picks `peers4` vs `peers6`. At most
-     * [maxReply] peers are returned. If there are more, they are picked at random, so that
+     * [maxReply] peers are returned, or a quarter of that for IPv6, whose addresses are longer. If there are more, they are picked at random, so that
      * each of them is given out at times. The optional torrent name is returned alongside.
      *
      * @param now current time; used only to opportunistically skip already-expired
@@ -178,7 +178,7 @@ public class DhtStorage(
         val cutoff = now - PEER_LIFETIME_SECONDS
         // tick() will remove the stale ones
         val usable = peers.filterTo(ArrayList(peers.size)) { it.added >= cutoff && !(noseed && it.seed) }
-        val count = minOf(maxReply, usable.size)
+        val count = minOf(if (wantV4) maxReply else (maxReply + 3) / 4, usable.size)
         if (count < usable.size) for (i in 0 until count) {
             val j = Random.nextInt(i, usable.size)
             usable[i] = usable[j].also { usable[j] = usable[i] }
