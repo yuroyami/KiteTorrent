@@ -1,11 +1,11 @@
 name: Release
 
-# A tag v1.2.3 tests its commit, signs the artifacts and uploads them to Maven Central. They wait there until
-# somebody publishes them by hand. RELEASING.md has the whole procedure.
+# Publishing the release v1.2.3 on GitHub tests the commit of its tag, signs the artifacts and uploads them to
+# Maven Central, which makes them public when its checks have passed. RELEASING.md has the whole procedure.
 
 on:
-  push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -25,10 +25,10 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The secrets are only in this environment, and somebody has to approve each job that wants them.
+    # The secrets are only in this environment, and only a tag gets to it.
     environment: maven-central
     permissions:
-      contents: write # for the draft of the release
+      contents: write # for the files of the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,9 @@ jobs:
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
         run: |
+          if [ -n "$KEY_ID" ]; then export KOTLIN_TOOLCHAIN_SIGNING_KEY_ID="$KEY_ID"; fi
           printf '%s' "$KOTLIN_TOOLCHAIN_SIGNING_KEY" | gpg --batch --import
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest "$RUNNER_TEMP/manifest.json"
       - name: Check what the build has downloaded
@@ -60,8 +62,8 @@ jobs:
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        run: python3 .github/scripts/central.py "$RUNNER_TEMP/staged"
-      - name: Draft the release with the hashes of the artifacts and the results of the tests
+        run: python3 .github/scripts/central.py "$RUNNER_TEMP/staged" --manifest "$RUNNER_TEMP/manifest.json"
+      - name: Add the hashes of the artifacts and the results of the tests to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/evidence.tar.gz"
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/evidence.tar.gz"

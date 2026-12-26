@@ -272,9 +272,9 @@ jobs:
       - name: Publish into a folder and use it from there
         run: |
           gpg --batch --passphrase test --quick-generate-key "KiteTorrent CI" rsa3072 sign 1d
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_ID=$(gpg --list-keys --with-colons | awk -F: '/^pub/ { print $5 }')
-          KOTLIN_TOOLCHAIN_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase test --armor --export-secret-keys "$KOTLIN_TOOLCHAIN_SIGNING_KEY_ID")
-          export KOTLIN_TOOLCHAIN_SIGNING_KEY KOTLIN_TOOLCHAIN_SIGNING_KEY_ID KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE=test
+          # without its ID, like the release
+          KOTLIN_TOOLCHAIN_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase test --armor --export-secret-keys)
+          export KOTLIN_TOOLCHAIN_SIGNING_KEY KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE=test
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest manifest.json
           python3 .github/scripts/samples.py --staged "$RUNNER_TEMP/staged"
       - run: python3 .github/scripts/dependencies.py

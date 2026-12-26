@@ -21,7 +21,7 @@ import api
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "dependencies.sha256"
 HEAD = "# What the build downloads. `dependencies.py --write` writes this, see CONTRIBUTING.md.\n"
-ENDS = (".jar", ".aar", ".klib", ".pom", ".module")
+ENDS = (".jar", ".aar", ".klib", ".pom", ".module", ".kar.xz")
 
 
 def sha256(path):

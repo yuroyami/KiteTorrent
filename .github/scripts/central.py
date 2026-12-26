@@ -2,9 +2,9 @@
 """Send what stage.py has published into a folder to Maven Central, as one deployment.
 
     central.py FOLDER --zip FILE  only make the file that would be sent
-    central.py FOLDER             send it, and wait until Maven Central has checked it
+    central.py FOLDER --manifest FILE   send it, if it is what stage.py wrote into FILE, and wait until it is accepted
 
-It then waits in the portal until somebody publishes or drops it by hand. What is out cannot be taken back.
+Maven Central publishes it as soon as its checks have passed. What is out cannot be taken back.
 MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD are the two parts of a token from the portal.
 """
 import argparse
@@ -20,6 +20,7 @@ import urllib.request
 import zipfile
 
 import release
+import stage
 
 API = os.environ.get("MAVEN_CENTRAL_API", "https://central.sonatype.com/api/v1/publisher")
 PORTAL = "https://central.sonatype.com/publishing/deployments"
@@ -49,7 +50,7 @@ def send(bundle, name, token):
     """Never twice: if only the answer was lost, there would be two deployments."""
     head = f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="bundle"; filename="bundle.zip"\r\nContent-Type: application/octet-stream\r\n\r\n'
     body = head.encode() + bundle.read_bytes() + f"\r\n--{BOUNDARY}--\r\n".encode()
-    query = urllib.parse.urlencode({"name": name, "publishingType": "USER_MANAGED"})
+    query = urllib.parse.urlencode({"name": name, "publishingType": "AUTOMATIC"})
     try:
         return ask(f"upload?{query}", token, body, f"multipart/form-data; boundary={BOUNDARY}").strip()
     except urllib.error.HTTPError as e:
@@ -72,7 +73,7 @@ def wait(deployment, token, pause):
             continue
         if answer.get("deploymentState") == "FAILED":
             sys.exit(f"Maven Central refused {deployment}, and nothing was published:\n{json.dumps(answer.get('errors'), indent=2)}")
-        if answer.get("deploymentState") in ("VALIDATED", "PUBLISHED"):
+        if answer.get("deploymentState") in ("PUBLISHING", "PUBLISHED"):
             return
 
 
@@ -80,12 +81,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--zip", type=Path)
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
     if args.zip:
         return pack(args.folder, args.zip)
     now = release.version()
     if now.endswith("-SNAPSHOT"):
         sys.exit("a snapshot is not released")
+    if not args.manifest:
+        sys.exit("--manifest is missing, stage.py writes it")
+    checked = json.loads(args.manifest.read_text())
+    if checked["version"] != now:
+        sys.exit(f"{args.manifest} is about {checked['version']}, and this is {now}")
+    if changed := stage.differences(checked["files"], stage.everything(args.folder)):
+        sys.exit("\n".join(changed))
     user, password = os.environ.get("MAVEN_CENTRAL_USERNAME"), os.environ.get("MAVEN_CENTRAL_PASSWORD")
     if not user or not password:
         sys.exit("MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD must be set")
@@ -97,7 +106,7 @@ def main():
     deployment = send(bundle, f"KiteTorrent {now}", token)
     print(f"{deployment} is uploaded", flush=True)
     wait(deployment, token, float(os.environ.get("MAVEN_CENTRAL_PAUSE", "10")))
-    print(f"Maven Central has checked it. Publish or drop it at {PORTAL}")
+    print(f"Maven Central has checked it and is publishing it, see {PORTAL}")
 
 
 if __name__ == "__main__":

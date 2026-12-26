@@ -35,6 +35,7 @@ KEY = "KOTLIN_TOOLCHAIN_SIGNING_KEY"
 
 
 def server(folder):
+    """A repository in [folder]. When its `is_full` is set, it takes nothing more."""
     class Handler(BaseHTTPRequestHandler):
         def file(self):
             # a remote repository gives each upload of a snapshot a name with the time in it
@@ -56,7 +57,7 @@ def server(folder):
 
         def do_PUT(self):
             data, path = self.rfile.read(int(self.headers["Content-Length"])), self.file()
-            if not path:
+            if not path or self.server.is_full:
                 return self.answer(403)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -64,7 +65,9 @@ def server(folder):
 
         def log_message(self, *_):
             pass
-    return ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    made = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    made.is_full = False
+    return made
 
 
 def check(folder):
@@ -84,6 +87,8 @@ def check(folder):
             done = subprocess.run(["gpg", "--batch", "--verify", str(signature), str(file)], text=True, capture_output=True)
             if done.returncode:
                 problems.append(f"{file.name}: {done.stderr.strip().splitlines()[-1]}")
+        if file.suffix == ".pom" and not file.with_name(f"{file.stem}-javadoc.jar").exists():
+            problems.append(f"{file.stem} has no -javadoc.jar, which Maven Central wants")
         signed += 1
     if not signed:
         problems.append(f"nothing was published to {folder}")
@@ -97,8 +102,18 @@ def payload(folder):
     return {one.name: hashlib.sha256(one.read_bytes()).hexdigest() for one in files}
 
 
-def run(folder, *command):
-    done = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+def everything(folder):
+    """The hash of each file by its path, without the lists of versions, which Maven Central makes itself."""
+    files = (one for one in sorted(folder.rglob("*")) if one.is_file() and not one.name.startswith("maven-metadata"))
+    return {one.relative_to(folder).as_posix(): hashlib.sha256(one.read_bytes()).hexdigest() for one in files}
+
+
+def differences(before, after):
+    return [f"{one} is not what was checked" for one in sorted(before.keys() | after.keys()) if before.get(one) != after.get(one)]
+
+
+def run(folder, *command, env=None):
+    done = subprocess.run(command, cwd=folder, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     if done.returncode:
         sys.exit(done.stdout[-5000:])
 
@@ -111,6 +126,8 @@ def gradle():
 
 def consume(now):
     """Build and test consumer/gradle against what the repository on this machine has, for each target."""
+    # Gradle loads code that nobody here has looked at. It must not get the key.
+    env = {name: value for name, value in os.environ.items() if not name.startswith(KEY)}
     with tempfile.TemporaryDirectory() as folder:
         shutil.copytree(ROOT / "consumer/gradle", folder, dirs_exist_ok=True)
         given = {"staged": f"http://127.0.0.1:{PORT}", "libraryVersion": now, "tests": ROOT / "consumer"}
@@ -119,14 +136,14 @@ def consume(now):
         for compiler, tasks in (("2.4.0", ("jvmTest", "testAndroidHostTest")),
                                 ("2.5.0", ("jvmTest", "testAndroidHostTest", "compileTestKotlinJs", "compileTestKotlinIosArm64",
                                            "compileTestKotlinIosSimulatorArm64", "compileTestKotlinIosX64"))):
-            run(Path(folder), gradle(), "--no-daemon", "--refresh-dependencies", f"-PkotlinVersion={compiler}", *arguments, *tasks)
+            run(Path(folder), gradle(), "--no-daemon", "--refresh-dependencies", f"-PkotlinVersion={compiler}", *arguments, *tasks, env=env)
 
 
-def manifest(folder, now):
+def manifest(folder, now, files):
     commit = release.git("rev-parse", "HEAD")
     if release.git("status", "--porcelain"):
         commit += ", with changes that are not in it"
-    return {"version": now, "commit": commit, "sha256": dict(sorted(payload(folder).items()))}
+    return {"version": now, "commit": commit, "sha256": dict(sorted(payload(folder).items())), "files": files}
 
 
 def main():
@@ -149,6 +166,8 @@ def main():
     threading.Thread(target=repository.serve_forever, daemon=True).start()
     if not args.there:
         run(ROOT, str(ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")), "do", "publishKarToRepository")
+    repository.is_full = True
+    files = everything(folder)
     now = release.version()
     problems = check(folder) + release.check_published(folder, now)
     if args.compare:
@@ -159,8 +178,10 @@ def main():
     if args.consumer:
         consume(now)
         print("the tests of consumer/ compile for each target, and pass here")
+    if changed := differences(files, everything(folder)):
+        sys.exit("\n".join(changed))
     if args.manifest:
-        args.manifest.write_text(json.dumps(manifest(folder, now), indent=2) + "\n")
+        args.manifest.write_text(json.dumps(manifest(folder, now, files), indent=2) + "\n")
 
 
 if __name__ == "__main__":

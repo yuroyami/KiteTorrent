@@ -17,7 +17,7 @@ That is one person, in their free time. Nobody else can stand in for them today,
 - The maintainer decides. Whoever wants something else says why in the issue, and the reason for a decision is written there too.
 - What changes the public API, a default, a dependency, the license, or what a stranger can make the library do has an issue first.
 - [CODEOWNERS](.github/CODEOWNERS) asks the maintainer to review every pull request.
-- With a second maintainer, a release, and a change to cryptography or to the workflows, need the approval of both. With one, the release workflow still waits for an approval by hand, so that a tag alone publishes nothing.
+- With a second maintainer, a release, and a change to cryptography or to the workflows, need the approval of both. With one, the maintainer publishes the release on GitHub by hand, and a tag alone publishes nothing.
 
 ## Handing it over
 
