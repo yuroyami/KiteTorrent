@@ -165,6 +165,26 @@ class NetworkSettingsTest {
     }
 
     @Test
+    @Proves(StringSetting.NATPMP_GATEWAY)
+    fun theRouterFromTheSettingsAlsoTakesThePortBack() = engineTest { scope ->
+        UdpSink { ask ->
+            if (ask[1].toInt() == 0) byteArrayOf(0, 128.toByte(), 0, 0, 0, 0, 0, 1, 81, 2, 3, 4)
+            else ByteArray(16).also {
+                it[1] = (ask[1] + 128).toByte()
+                ask.copyInto(it, 8, 4, 8)
+                it[14] = 14
+            }
+        }.use { router ->
+            val engine = engine(scope) { setString(StringSetting.NATPMP_GATEWAY, "127.0.0.1") }
+            engine.natPmpPort = router.port
+            engine.start()
+            until("both mappings") { router.received.count { it.data.size == 12 } == 2 }
+            engine.close()
+            assertEquals(2, router.received.count { it.data.size == 12 && it.data.copyOfRange(6, 12).all { b -> b == 0.toByte() } })
+        }
+    }
+
+    @Test
     @Proves(BoolSetting.ENABLE_DHT, BoolSetting.DHT_READ_ONLY)
     fun theDhtCanBeSilentOrOff() = engineTest { scope ->
         UdpSink.dhtNode().use { node ->

@@ -361,6 +361,9 @@ public class KiteTorrentEngine(
     private var upnpMapping: UpnpMapping? = null
     private var natpmpSocket: UdpSocket? = null
 
+    /** The router that was asked for mappings, and so the one to ask to remove them. */
+    private var natpmpRouter: String? = null
+
     /** The mapping that the application was told about. */
     private var upnpReported: UpnpMapping? = null
 
@@ -2033,6 +2036,7 @@ public class KiteTorrentEngine(
     private suspend fun mapOverNatPmp(gateway: String): Long {
         val socket = natpmpSocket ?: network.openUdp(Traffic.GATEWAY).also { natpmpSocket = it }
         val natpmp = NatPmp(socket, gateway, natPort = natPmpPort)
+        natpmpRouter = gateway
         natpmp.externalAddress()?.let { voteExternalIp(it) }
         val before = advertisedPort()
         // Ask for the port we were given last time, so that it stays the same if it can.
@@ -2082,6 +2086,7 @@ public class KiteTorrentEngine(
         natpmpAsked.clear()
         natpmpSocket?.close()
         natpmpSocket = null
+        natpmpRouter = null
     }
 
     /**
@@ -2092,16 +2097,17 @@ public class KiteTorrentEngine(
         natJob?.cancelAndJoin()
         val mapping = upnpMapping
         val socket = natpmpSocket
+        val router = natpmpRouter
         val granted = listOfNotNull(natpmpTcp?.grant, natpmpUdp?.grant)
         // Those that were not answered may be granted all the same. Nobody waits to hear about them.
         val open = natpmpAsked - granted.map { it.tcp }.toSet()
         val _ = withTimeoutOrNull(NAT_TEARDOWN_TIMEOUT_MS) {
             if (mapping != null) log.quietly(Area.PORT_MAPPING) { Upnp.removeMapping(gatewayFetcher, mapping) }
-            if (socket != null && gateway != null) {
-                for (tcp in open) log.quietly(Area.PORT_MAPPING) { NatPmp(socket, gateway, natPort = natPmpPort).unmap(boundListenPort, tcp) }
+            if (socket != null && router != null) {
+                for (tcp in open) log.quietly(Area.PORT_MAPPING) { NatPmp(socket, router, natPort = natPmpPort).unmap(boundListenPort, tcp) }
                 // A mapping is removed by asking for it with no lifetime, and port 0 as RFC 6886 wants.
                 for (grant in granted) log.quietly(Area.PORT_MAPPING) {
-                    NatPmp(socket, gateway, natPort = natPmpPort).map(grant.internalPort, 0, grant.tcp, lifetimeSeconds = 0)
+                    NatPmp(socket, router, natPort = natPmpPort).map(grant.internalPort, 0, grant.tcp, lifetimeSeconds = 0)
                 }
             }
         }

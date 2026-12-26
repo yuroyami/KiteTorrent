@@ -90,3 +90,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A DHT answer with IPv6 peers has a quarter as many as one with IPv4, so that it fits in a packet.
 - When a DHT node changes its id, its neighbors in the table are asked soon whether they are there, and keep the failures that they have.
 - A piece of a file that nobody wants was downloaded anyway if a pad file came after it.
+- A router that is set with `natpmp_gateway` is asked to remove the port mappings when the engine closes.
