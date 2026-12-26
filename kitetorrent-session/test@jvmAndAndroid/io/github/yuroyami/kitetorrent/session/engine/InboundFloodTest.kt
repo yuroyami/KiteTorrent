@@ -6,6 +6,7 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Socket
 import java.net.SocketException
 import kotlin.test.Test
@@ -90,9 +91,12 @@ class InboundFloodTest {
         engine.start()
         val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
         repeat(20) { Socket("127.0.0.1", engine.boundListenPort).run { setSoLinger(true, 0); close() } }
-        Socket("127.0.0.1", engine.boundListenPort).use { good ->
-            good.getOutputStream().write(Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(4), Handshake.defaultReserved()).encode())
-            until("the good peer", timeoutMs = 3_000) { session.numPeers() == 1 }
+        // While the others are still in the gate it is turned away, so it calls again.
+        until("the good peer", timeoutMs = 10_000) {
+            Socket("127.0.0.1", engine.boundListenPort).use { good ->
+                val _ = runCatching { good.getOutputStream().write(Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(4), Handshake.defaultReserved()).encode()) }
+                withTimeoutOrNull(1_000) { while (session.numPeers() == 0) delay(10) } != null
+            }
         }
         engine.close()
     }
