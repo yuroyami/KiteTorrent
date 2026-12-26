@@ -17,6 +17,11 @@ concurrency:
 env:
   KOTLIN_CLI_NO_WELCOME_BANNER: 1
 
+defaults:
+  run:
+    # Runs a step again if a download was refused, and only then
+    shell: python3 .github/scripts/again.py bash -e {0}
+
 jobs:
   test:
     uses: ./.github/workflows/ci.yml
@@ -43,6 +48,7 @@ jobs:
           KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
           KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
         run: |
+          rm -rf "$RUNNER_TEMP/staged" # from a try that failed at a download
           if [ -n "$KEY_ID" ]; then export KOTLIN_TOOLCHAIN_SIGNING_KEY_ID="$KEY_ID"; fi
           printf '%s' "$KOTLIN_TOOLCHAIN_SIGNING_KEY" | gpg --batch --import
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --manifest "$RUNNER_TEMP/manifest.json"
@@ -62,7 +68,9 @@ jobs:
           merge-multiple: true
       - run: tar -czf "$RUNNER_TEMP/evidence.tar.gz" -C "$RUNNER_TEMP" evidence
       # The folder that was checked above, and not another build.
+      # Never twice: if only the answer was lost, there would be two deployments.
       - name: Upload to Maven Central
+        shell: bash
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

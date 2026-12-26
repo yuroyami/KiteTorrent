@@ -20,6 +20,11 @@ concurrency:
 env:
   KOTLIN_CLI_NO_WELCOME_BANNER: 1
 
+defaults:
+  run:
+    # Runs a step again if a download was refused, and only then
+    shell: python3 .github/scripts/again.py bash -e {0}
+
 jobs:
   project:
     name: Versions, licenses and lists
@@ -38,6 +43,7 @@ jobs:
       - run: python3 .github/scripts/licenses.py
       - run: python3 .github/scripts/alerts.py
       - run: python3 .github/scripts/settings.py
+      - run: python3 .github/scripts/again.py self-test
       - run: python3 .github/scripts/status.py self-test
       - run: python3 .github/scripts/status.py
       - run: python3 .github/scripts/evidence.py self-test
@@ -271,7 +277,9 @@ jobs:
       # A key that lives as long as this job. The one for releases is in the environment of release.yml.
       - name: Publish into a folder and use it from there
         run: |
-          gpg --batch --passphrase test --quick-generate-key "KiteTorrent CI" rsa3072 sign 1d
+          # This can run more than once, see again.py.
+          rm -rf "$RUNNER_TEMP/staged"
+          gpg --list-secret-keys "KiteTorrent CI" >/dev/null 2>&1 || gpg --batch --passphrase test --quick-generate-key "KiteTorrent CI" rsa3072 sign 1d
           # without its ID, like the release
           KOTLIN_TOOLCHAIN_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase test --armor --export-secret-keys)
           export KOTLIN_TOOLCHAIN_SIGNING_KEY KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE=test

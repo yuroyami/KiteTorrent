@@ -14,6 +14,11 @@ permissions:
 env:
   KOTLIN_CLI_NO_WELCOME_BANNER: 1
 
+defaults:
+  run:
+    # Runs a step again if a download was refused, and only then
+    shell: python3 .github/scripts/again.py bash -e {0}
+
 jobs:
   fuzz:
     name: Fuzz each target for fifteen minutes

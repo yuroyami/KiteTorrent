@@ -115,7 +115,7 @@ def differences(before, after):
 def run(folder, *command, env=None):
     done = subprocess.run(command, cwd=folder, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     if done.returncode:
-        sys.exit(done.stdout[-5000:])
+        sys.exit(done.stdout[-50_000:])
 
 
 def gradle():

@@ -294,7 +294,8 @@ python3 .github/scripts/licenses.py
 
 The toolchain has no lock file, so `dependencies.sha256` has the hash of each file that a build downloads,
 and this compares the caches with it after a build. If you change a version, look at what else came with it,
-and record it with `--write`. A Mac needs other compilers than Linux, and they are added the same way:
+and record it with `--write`. A `.pom` or `.module` of another version of something in the list is only
+mentioned, because it has no code. A Mac needs other compilers than Linux, and they are added the same way:
 
 ```bash
 python3 .github/scripts/dependencies.py

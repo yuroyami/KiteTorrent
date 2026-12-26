@@ -8,7 +8,8 @@ The toolchain has no lock file and no verification of its own. It compares a dow
 the same server names, so a server that lies is believed. Run this after a build and before anything of it is
 published. It finds a file that was swapped, and one that came in without a change to a version in the project.
 If two versions of something are asked for, only the newer one is used. With an empty cache the toolchain sometimes
-reads the .pom or .module of the older one too, so those are in the list as well.
+reads the .pom or .module of the other one too. Those are only mentioned: they have no code, and whatever they
+bring in is a file that has to be in the list itself.
 If you have changed a version, delete the caches and build before you write, or the old one is recorded with it.
 What a machine has not needed is not missed: a Mac downloads other compilers than Linux. The Gradle that
 the toolchain starts for Android has a cache that all projects share, so its three jars are not looked at.
@@ -54,6 +55,16 @@ def read():
     return {name: digest for digest, name in (one.split("  ", 1) for one in lines if one and not one.startswith("#"))}
 
 
+def artifact(name):
+    """Something in all its versions."""
+    return name.rsplit("/", 2)[0] if name.count("/") > 2 else name
+
+
+def is_only_read(name, locked):
+    """Whether this describes another version of something that is in the list."""
+    return name.endswith((".pom", ".module")) and name.count("/") > 2 and artifact(name) in {artifact(one) for one in locked}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true")
@@ -65,20 +76,21 @@ def main():
     if args.write:
         if problems:
             sys.exit("\n".join(problems))
-        artifact = lambda name: name.rsplit("/", 2)[0] if name.count("/") > 2 else name
         here = {artifact(name) for name in found}
         kept = {name: digest for name, digest in locked.items() if artifact(name) not in here}
         kept |= {name: next(iter(its)) for name, its in found.items()}
         LOCK.write_text(HEAD + "".join(f"{digest}  {name}\n" for name, digest in sorted(kept.items())))
         return
     for name, its in sorted(found.items()):
-        if name not in locked:
+        if name not in locked and is_only_read(name, locked):
+            print(f"{name} was read, and is of a version that is not in the list")
+        elif name not in locked:
             problems.append(f"{name} is new")
         elif its != {locked[name]}:
             problems.append(f"{name} is another file than the one in {LOCK.name}")
     if problems:
         sys.exit("\n".join(problems))
-    print(f"{len(found)} files are the ones in {LOCK.name}")
+    print(f"{len(found.keys() & locked.keys())} files are the ones in {LOCK.name}")
 
 
 if __name__ == "__main__":

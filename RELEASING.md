@@ -53,7 +53,8 @@ It fails if the tag and the version differ, if the version is a snapshot, if the
 
 ## If something goes wrong
 
-- **Before the upload:** delete the release and the tag, fix it on `main`, tag again.
+- **A server refused a download:** the workflow tries such a step five times before it fails. If it still fails before the upload, run the failed jobs again on GitHub. The tag stays as it is.
+- **Before the upload, for any other reason:** delete the release and the tag, fix it on `main`, tag again.
 - **Maven Central refuses it:** nothing is public. Both libraries are in one deployment, so there is never a part of it. Drop it in the portal. Then as above.
 - **After it is public:** nothing can be taken back or replaced there. Fix it in a new version, and say in the changelog and in the release on GitHub what is wrong with the old one. A vulnerability gets an advisory too.
 - **The key or the token leaked:** revoke the token in the portal, publish the revocation of the key, make new ones, and look for deployments that are not yours.
