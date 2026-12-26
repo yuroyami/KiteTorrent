@@ -334,7 +334,10 @@ internal class PeerConnection(
         // we let that propagate as loop termination (see receiveLoopCatching).
         val len = readUInt32BE(conn.readExactly(4))
         if (len > maxMessageLength) throw BadFrameLengthException(len, maxMessageLength)
-        return conn.readExactly(len.toInt())
+        // Only as much memory as the peer has really sent, and as much again.
+        var body = conn.readExactly(minOf(len, FIRST_READ).toInt())
+        while (body.size < len) body += conn.readExactly(minOf(len - body.size, body.size.toLong()).toInt())
+        return body
     }
 
     /**
@@ -606,6 +609,9 @@ internal class PeerConnection(
          * conforming peer sends while bounding a hostile allocation.
          */
         const val DEFAULT_MAX_MESSAGE_LENGTH: Int = PeerMessage.DEFAULT_MAX_MESSAGE_LENGTH
+
+        /** Enough for a block, so that only a longer message is read in parts. */
+        private const val FIRST_READ = 32L * 1024
 
         /** Read a 4-byte big-endian length prefix as an unsigned [Long] (0..2^32-1). */
         private fun readUInt32BE(b: ByteArray): Long =

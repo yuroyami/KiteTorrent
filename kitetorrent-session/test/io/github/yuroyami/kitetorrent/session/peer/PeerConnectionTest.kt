@@ -59,6 +59,23 @@ class PeerConnectionTest {
         assertEquals(ourPeerId, decodedOurs.peerId)
     }
 
+    /** The length is only a claim of the peer. */
+    @Test
+    fun aLongMessageIsReadInPartsAsItArrives() = runSuspendTest {
+        val asked = ArrayList<Int>()
+        val duplex = FakeDuplex()
+        val stream = object : ByteStream by duplex {
+            override suspend fun readExactly(n: Int): ByteArray = duplex.readExactly(n).also { asked += n }
+        }
+        val payload = ByteArray(200_000) { it.toByte() }
+        duplex.feed(PeerMessage.Extended(3, payload).encode())
+        var got: PeerMessage? = null
+        PeerConnection(stream, infoHash, ourPeerId, numPieces).receiveLoopCatching { got = it }
+        assertContentEquals(payload, (got as PeerMessage.Extended).payload)
+        assertTrue(asked[1] <= 32 * 1024, "$asked")
+        assertTrue(asked.max() <= 100_000, "$asked")
+    }
+
     @Test
     fun performHandshake_rejectsWrongInfoHash() = runSuspendTest {
         val wrongInfoHash = hash(42) // different torrent
