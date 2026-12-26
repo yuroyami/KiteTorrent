@@ -1586,7 +1586,10 @@ public class KiteTorrentEngine(
             dht?.let { node ->
                 launch {
                     introduceTo(node, nodes)
-                    val peers = orEmpty({ attempt.failed(Area.DHT, it) }) { node.getPeers(infoHash).peers.map { HostPort(it.address.toString(), it.port) } }
+                    val peers = orEmpty({ attempt.failed(Area.DHT, it) }) {
+                        if (statsOf(node)?.nodes == 0) throw IOException("the DHT knows no node yet, so call bootstrapDht or restoreDhtState first")
+                        node.getPeers(infoHash).peers.map { HostPort(it.address.toString(), it.port) }
+                    }
                     currentCoroutineContext().cancelChildren() // the rest of [nodes] do not matter any more
                     found(usable(peers), true)
                 }

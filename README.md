@@ -27,7 +27,7 @@ KiteTorrent ships as two artifacts. `kitetorrent` is everything that is pure
 computation: bencoding, hashing, `.torrent` and magnet parsing, the wire-protocol
 codec, the piece picker, the DHT data structures. Its only dependency is
 `kotlin-stdlib`. `kitetorrent-session` is the live engine: sockets, disk, trackers and
-a DHT node. It adds coroutines, `ktor-network` and `kotlinx-io`. There is no
+a DHT node. It adds coroutines, `ktor-network`, `ktor-client-core` and `kotlinx-io`. There is no
 stdlib-only way to open a socket, so the core does not have one.
 
 Downloads, seeding and magnet links work end to end between two engines over real
@@ -35,6 +35,7 @@ sockets. [What works](docs/status.md) lists every capability with the tests that
 and [Limits](#limits) has what you should know before you build against it.
 
 ```kotlin
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -56,6 +57,8 @@ val engine = KiteTorrentEngine(
     enableUtp = true,
 )
 engine.start()
+// The DHT needs somebody to begin with. Without this it finds nobody.
+engine.bootstrapDht(listOf(HostPort("router.bittorrent.com", 6881), HostPort("dht.libtorrent.org", 25401)))
 
 val torrent = TorrentInfo.parse(bytes)
 val session = engine.addTorrent(
@@ -96,8 +99,9 @@ kotlin {
 
             // Live engine: sessions, peers, trackers, transports, disk.
             implementation("io.github.yuroyami:kitetorrent-session:0.0.1-SNAPSHOT")
-
         }
+        // HttpsClient.default() needs a ktor engine for https:// trackers and web seeds.
+        androidMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
         jvmMain.dependencies { implementation("io.ktor:ktor-client-cio:3.6.3") }
         iosMain.dependencies { implementation("io.ktor:ktor-client-darwin:3.6.3") }
     }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
@@ -29,6 +30,8 @@ class Downloads private constructor(private val context: Context) {
     private val files = File(context.filesDir, "downloads").path
     private val saved = File(context.filesDir, "resume").apply { mkdirs() }
 
+    private val dhtState = File(context.filesDir, "dht")
+
     private val saving = Mutex()
     private var starting: Deferred<KiteTorrentEngine>? = null
 
@@ -44,6 +47,9 @@ class Downloads private constructor(private val context: Context) {
             engine.close()
             throw e
         }
+        // The nodes of the last time, and somebody to begin with if there was none.
+        if (dhtState.exists()) engine.restoreDhtState(dhtState.readBytes())
+        scope.launch { engine.bootstrapDht(ROUTERS) }
         // Each on its own: addTorrent returns after the first announce, which takes a minute if the tracker is gone.
         for (file in saved.listFiles { f -> f.extension == "" }.orEmpty()) scope.launch { restore(engine, file) }
         return engine
@@ -81,18 +87,25 @@ class Downloads private constructor(private val context: Context) {
     suspend fun saveAll() {
         val started = synchronized(this) { starting }?.takeIf { it.isCompleted && !it.isCancelled } ?: return
         started.await().torrents().forEach { save(it) }
+        started.await().saveDhtState()?.let { state -> saving.withLock { write(dhtState, state) } }
     }
 
     /** One at a time, because each is written next to the old one first. */
     private suspend fun save(session: TorrentSession) = saving.withLock {
-        val new = File(saved, name(session) + ".new")
-        new.writeBytes(ResumeData.write(session.saveResumeData(files)))
-        if (!new.renameTo(File(saved, name(session)))) Log.w("Downloads", "cannot save ${name(session)}")
+        write(File(saved, name(session)), ResumeData.write(session.saveResumeData(files)))
+    }
+
+    private fun write(file: File, data: ByteArray) {
+        val new = File("$file.new")
+        new.writeBytes(data)
+        if (!new.renameTo(file)) Log.w("Downloads", "cannot save ${file.name}")
     }
 
     private fun name(session: TorrentSession) = session.torrent.infoHashHex()
 
     companion object {
+        private val ROUTERS = listOf(HostPort("router.bittorrent.com", 6881), HostPort("dht.libtorrent.org", 25401))
+
         @SuppressLint("StaticFieldLeak") // it has the context of the app, which lives as long as this
         @Volatile
         private var one: Downloads? = null

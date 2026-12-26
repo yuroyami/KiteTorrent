@@ -21,7 +21,7 @@ dependencies:
   - $libs.kotlinx.io.core: exported
   - $libs.ktor.network
 
-dependencies@jvm:
+test-dependencies@jvm:
   - $libs.ktor.client.cio
 
 test-dependencies@android:

@@ -1,10 +1,13 @@
 package io.github.yuroyami.kitetorrent.sample
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentSession
 import io.github.yuroyami.kitetorrent.session.engine.TorrentState
+import io.github.yuroyami.kitetorrent.settings.BoolSetting
+import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -43,13 +46,16 @@ public class Downloads {
     // Asked for each time, because the container of an app has another path after an update.
     private val files = "${folder(NSDocumentDirectory)}/downloads"
     private val saved = Path("${folder(NSApplicationSupportDirectory)}/resume")
+    private val dhtState = Path(saved, "dht")
 
     /** Go on with everything that was there before. */
     @Throws(Exception::class)
     public suspend fun start(): Unit = changing.withLock {
         if (engine != null) return@withLock
         withContext(Dispatchers.IO) { makeFolder() }
-        val new = KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true)
+        // UPnP needs an entitlement from Apple that this app does not have.
+        val settings = SettingsPack().apply { setBool(BoolSetting.ENABLE_UPNP, false) }
+        val new = KiteTorrentEngine(scope, https = HttpsClient.default(), enableDht = true, enableUtp = true, settings = settings)
         try {
             new.start()
         } catch (e: Exception) { // another app may have the port
@@ -57,6 +63,9 @@ public class Downloads {
             throw e
         }
         engine = new
+        // The nodes of the last time, and somebody to begin with if there was none.
+        attempt("restore the DHT") { readFile(dhtState)?.let { new.restoreDhtState(it) } }
+        scope.launch { attempt("join the DHT") { new.bootstrapDht(ROUTERS) } }
         // Each on its own: addTorrent returns after the first announce, which takes a minute if the tracker is gone.
         for (file in resumeFiles()) scope.launch { restore(new, file) }
     }
@@ -66,7 +75,8 @@ public class Downloads {
         val old = engine ?: return@withLock
         engine = null
         for (session in old.torrents()) attempt("save ${session.torrent.name}") { save(session) }
-        old.close()
+        val state = old.close()
+        if (state != null) attempt("save the DHT") { writeFile(dhtState, state) }
     }
 
     @Throws(Exception::class)
@@ -80,18 +90,23 @@ public class Downloads {
         engine?.torrents().orEmpty().map { Download(it.torrent.name, (it.progress() * 100).toInt(), it.state) }
 
     private suspend fun restore(engine: KiteTorrentEngine, file: Path) = attempt("go on with ${file.name}") {
-        val resume = ResumeData.read(withContext(Dispatchers.IO) { SystemFileSystem.source(file).buffered().use { it.readByteArray() } })
-        resume.torrent?.let { engine.addTorrent(it, FileDiskIo(it.storage, files), resume) }
+        val resume = readFile(file)?.let(ResumeData::read)
+        resume?.torrent?.let { engine.addTorrent(it, FileDiskIo(it.storage, files), resume) }
     }
 
     private suspend fun save(session: TorrentSession) {
-        val data = ResumeData.write(session.saveResumeData())
-        withContext(Dispatchers.IO) {
-            SystemFileSystem.createDirectories(saved)
-            val new = Path(saved, "${session.torrent.infoHashHex()}.new")
-            SystemFileSystem.sink(new).buffered().use { it.write(data) }
-            SystemFileSystem.atomicMove(new, Path(saved, "${session.torrent.infoHashHex()}.resume"))
-        }
+        writeFile(Path(saved, "${session.torrent.infoHashHex()}.resume"), ResumeData.write(session.saveResumeData()))
+    }
+
+    private suspend fun writeFile(file: Path, data: ByteArray) = withContext(Dispatchers.IO) {
+        SystemFileSystem.createDirectories(saved)
+        val new = Path("$file.new")
+        SystemFileSystem.sink(new).buffered().use { it.write(data) }
+        SystemFileSystem.atomicMove(new, file)
+    }
+
+    private suspend fun readFile(file: Path): ByteArray? = withContext(Dispatchers.IO) {
+        if (SystemFileSystem.exists(file)) SystemFileSystem.source(file).buffered().use { it.readByteArray() } else null
     }
 
     private suspend fun resumeFiles(): List<Path> = withContext(Dispatchers.IO) {
@@ -115,5 +130,9 @@ public class Downloads {
     private fun makeFolder() {
         SystemFileSystem.createDirectories(Path(files))
         NSURL.fileURLWithPath(files).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
+    }
+
+    private companion object {
+        val ROUTERS = listOf(HostPort("router.bittorrent.com", 6881), HostPort("dht.libtorrent.org", 25401))
     }
 }

@@ -21,9 +21,9 @@
     <key>UILaunchScreen</key>
     <dict/>
 
-    <!-- iOS shows this when the engine looks for the router, or for peers in the same network. -->
+    <!-- iOS shows this when the engine looks for peers in the same network. -->
     <key>NSLocalNetworkUsageDescription</key>
-    <string>To open a port in your router, and to share with devices near you.</string>
+    <string>To share with devices near you.</string>
     <!-- The user sees Documents/downloads in the Files app. -->
     <key>UIFileSharingEnabled</key>
     <true/>

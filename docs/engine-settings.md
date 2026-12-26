@@ -175,7 +175,7 @@ val utp   = engine.numUtpStreams()    // suspend: just the uTP streams
 
 ## DHT
 
-Set `enableDht = true` to bring up the live DHT node. Once started, it bootstraps into the network, runs `get_peers` to find swarms, and `announce`s your presence for torrents you are sharing.
+Set `enableDht = true` to bring up the live DHT node. A new node knows no other nodes and finds nobody, so call `bootstrapDht` after `start()`, or restore a saved state. After that it runs `get_peers` to find swarms, and `announce`s your presence for torrents you are sharing.
 
 Bootstrap into the public routers (or your own):
 
@@ -396,7 +396,7 @@ val engine = KiteTorrentEngine(
 
 The mappings are renewed at half their lease and removed by `close()`. A NAT-PMP gateway may give out another port than the one asked for. Trackers, peers and the DHT are told the port that was given.
 
-After `start()`, the actual bound port is available as `boundListenPort` (it may differ from the requested `listenPort` if that port was taken). The engine's discovered public address, when known, is `externalIp`.
+After `start()`, the actual bound port is available as `boundListenPort` (it differs from `listenPort` only if that is 0, which takes any free port). If the port is taken, `start()` throws. The engine's discovered public address, when known, is `externalIp`.
 
 ## The connection cap
 

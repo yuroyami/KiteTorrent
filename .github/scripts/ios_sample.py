@@ -46,8 +46,9 @@ def build():
     run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios16.0-simulator", "-parse-as-library", "-warnings-as-errors", "-g",
         "-F", framework.parent, "-framework", "KiteSample", "-framework", "Security", "-framework", "CFNetwork", "-lc++",
         "-o", app / NAME, *sorted(SAMPLE.glob("*.swift")))
-    shutil.copyfile(SAMPLE / "Info.plist", app / "Info.plist")
-    run("plutil", "-lint", app / "Info.plist")
+    for name in ("Info.plist", "PrivacyInfo.xcprivacy"):
+        shutil.copyfile(SAMPLE / name, app / name)
+        run("plutil", "-lint", app / name)
     run("codesign", "--force", "--sign", "-", app)
     return app
 

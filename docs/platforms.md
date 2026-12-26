@@ -49,7 +49,7 @@ So Kotlin/JVM is where most is known. If something does not work on a device, pl
 
 ## Dependencies
 
-The core depends on `kotlin-stdlib` and nothing else. The session adds `kotlinx.coroutines`, `ktor-network`, and `kotlinx-io`.
+The core depends on `kotlin-stdlib` and nothing else. The session adds `kotlinx.coroutines`, `ktor-network`, `ktor-client-core` and `kotlinx-io`. It brings no ktor engine, so your app picks one for `https://`. See [Getting started](getting-started.md).
 
 ## From Java, JavaScript and Swift
 
@@ -97,7 +97,7 @@ Bencoding, SHA-1/256/512, ed25519, the piece picker, DHT routing tables, the wir
 
 ### `kitetorrent-session`: the live engine
 
-Add this when you actually want to download or seed. It depends on the core (transitively, via `api`) plus coroutines, `ktor-network`, and `kotlinx-io`. You drive it from a `CoroutineScope`:
+Add this when you actually want to download or seed. It depends on the core (transitively, via `api`) plus coroutines, `ktor-network`, `ktor-client-core` and `kotlinx-io`. You drive it from a `CoroutineScope`:
 
 ```kotlin
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient

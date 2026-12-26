@@ -78,6 +78,7 @@ To build, you need the **Android SDK** in `ANDROID_HOME`. The Kotlin Toolchain (
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.engine.HttpsClient
 import io.github.yuroyami.kitetorrent.session.engine.KiteTorrentEngine
 import io.github.yuroyami.kitetorrent.session.engine.TorrentEvent
@@ -90,9 +91,10 @@ val engine = KiteTorrentEngine(
     enableDht = true,
 )
 engine.start()
+engine.bootstrapDht(listOf(HostPort("router.bittorrent.com", 6881), HostPort("dht.libtorrent.org", 25401)))
 ```
 
-`enableDht = true` brings up a live DHT node so you can find peers without a tracker. Leave it off (the default) if you only ever talk to trackers. `start()` is a `suspend` function: it binds the listen socket and starts the engine loop, so call it from a coroutine.
+`enableDht = true` brings up a live DHT node so you can find peers without a tracker. A new node knows nobody, so `bootstrapDht` introduces it to one of the well-known routers. Without that call it finds no peers. Leave the DHT off (the default) if you only ever talk to trackers. `start()` is a `suspend` function: it binds the listen socket and starts the engine loop, so call it from a coroutine. It throws if another program has the port. Pass `listenPort = 0` to take any free port.
 
 !!! note "What the ktor client is for"
 

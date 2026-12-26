@@ -87,8 +87,17 @@ To go on downloading, run a foreground service. For apps that target Android 15 
 | Setting | When you need it |
 |---|---|
 | `NSLocalNetworkUsageDescription` in `Info.plist` | The engine shall reach the router for port mapping, or peers in the same network. iOS shows this text when it asks the user. |
-| `com.apple.developer.networking.multicast` entitlement | UPnP finds the router with multicast. Apple grants this on request. Without it only NAT-PMP is left. |
+| `com.apple.developer.networking.multicast` entitlement | UPnP finds the router with multicast. Apple grants this on request. Without it, set `enable_upnp` to `false` in the settings. |
 | `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in `Info.plist` | The user shall see the files of your app in the Files app. |
+
+Port mapping without the entitlement needs NAT-PMP, and the engine cannot find the router for that by itself. Pass its address as `gateway`, or set `natpmp_gateway`. See [Engine settings](engine-settings.md).
+
+The library reads the size and the time of files to see whether they have changed. Apple wants a reason for that in the [privacy manifest](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files) of your app, `PrivacyInfo.xcprivacy`, and App Store Connect can refuse an app without it. The sample has such a file. Name the category `NSPrivacyAccessedAPICategoryFileTimestamp` with these reasons:
+
+| Reason | When |
+|---|---|
+| `C617.1` | Always. It is for files in the container of the app. |
+| `3B52.1` | Also, if the user picks a folder with the document picker. |
 
 App Transport Security does not stop `http://` trackers and web seeds, because the engine speaks to them over its own sockets. `https://` goes through `ktor-client-darwin`, which obeys it, so you need no `NSAllowsArbitraryLoads`.
 
