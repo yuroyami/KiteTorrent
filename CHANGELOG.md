@@ -23,7 +23,7 @@ The first release. If you have built against an earlier snapshot, this is what y
 - `LocalInterfaces` is gone, because nothing used it. The address for port mapping is that of the route to the router.
 - Sockets, µTP, peer connections, trackers, the DHT node and the rate limiter are internal. Use the engine.
 - Torrents that contradict themselves are refused.
-- `MerkleTree.addHashesWithProof` is gone, because it did not check the proof. Use `Merkle.verifyProof`.
+- `MerkleTree.addHashesWithProof` is gone, because it could store hashes at a wrong place. Use `Merkle.verifyProof` to check a proof.
 - Resume data without the sizes and times of the files, such as that of earlier snapshots and of libtorrent, leads to a full check.
 
 ### Added
