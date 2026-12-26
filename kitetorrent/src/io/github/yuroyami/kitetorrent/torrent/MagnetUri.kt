@@ -166,8 +166,6 @@ public object MagnetUri {
         if (!uri.startsWith(SCHEME)) {
             return Result(null, LibtorrentError.UNSUPPORTED_URL_PROTOCOL)
         }
-        var sv = uri.substring(SCHEME.length)
-
         var displayName: String? = null
         var infoHashV1: Sha1Hash? = null
         var infoHashV2: Sha256Hash? = null
@@ -177,16 +175,19 @@ public object MagnetUri {
         val peers = ArrayList<String>()
         val dhtNodes = ArrayList<HostPort>()
         // selected file indices; non-null once a valid `so` is seen
-        var selectOnly: HashSet<Int>? = null
+        var selectOnly: SelectedFiles? = null
 
         var tier = 0
 
-        while (sv.isNotEmpty()) {
-            // std::tie(name, sv) = split_string(sv, '=');
-            val (rawName, afterName) = StringUtil.splitString(sv, '=')
-            // std::tie(value, sv) = split_string(sv, '&');
-            val (value, afterValue) = StringUtil.splitString(afterName, '&')
-            sv = afterValue
+        var at = SCHEME.length
+        while (at < uri.length) {
+            // The same as split_string twice, but without a copy of the rest each time.
+            val nameEnd = indexOf(uri, '=', at)
+            val rawName = uri.substring(at, nameEnd)
+            val valueStart = minOf(nameEnd + 1, uri.length)
+            val valueEnd = indexOf(uri, '&', valueStart)
+            val value = uri.substring(valueStart, valueEnd)
+            at = valueEnd + 1
 
             // parameter names are allowed to have a .<number>-suffix; strip it only when
             // the characters after the period are all digits.
@@ -225,10 +226,8 @@ public object MagnetUri {
                 StringUtil.stringEqualNoCase(name, "so") -> {
                     // select-only file indices (BEP 53). On any unexpected character the
                     // whole parameter is ignored (`continue`).
-                    val parsed = parseSelectOnly(value)
-                    if (parsed != null) {
-                        val set = selectOnly ?: HashSet<Int>().also { selectOnly = it }
-                        set.addAll(parsed)
+                    if (value.all { StringUtil.isDigit(it) || it == '-' || it == ',' }) {
+                        parseSelectOnly(value, selectOnly ?: SelectedFiles().also { selectOnly = it })
                     }
                 }
 
@@ -265,7 +264,7 @@ public object MagnetUri {
             webSeeds = webSeeds,
             peers = peers,
             dhtNodes = dhtNodes,
-            selectOnly = selectOnly,
+            selectOnly = selectOnly?.toSet(),
         )
         return Result(link, null)
     }
@@ -322,46 +321,38 @@ public object MagnetUri {
         return null
     }
 
-    /**
-     * Parse the `so` value into the set of indices it selects, or null when the value
-     * contains a character other than a digit, `-`, or `,` (in which case libtorrent
-     * skips the whole parameter). Faithful to the C++ token loop, including its lenient
-     * `continue`-on-garbage behaviour for individual malformed tokens.
-     */
-    private fun parseSelectOnly(value: String): Set<Int>? {
-        // accept only digits, '-' and ','. Any other char rejects the whole value
-        for (c in value) {
-            if (!StringUtil.isDigit(c) && c != '-' && c != ',') return null
+    /** The files that ranges have selected. A range costs the same however long it is, because links may repeat them. */
+    private class SelectedFiles {
+        /** How many ranges begin at an index, less those that ended before it. */
+        private val changes = IntArray(MAX_SELECT_INDEX + 2)
+
+        fun add(first: Int, last: Int) {
+            changes[first]++
+            changes[last + 1]--
         }
 
-        val out = HashSet<Int>()
-        var rest = value
-        do {
-            val (token, after) = StringUtil.splitString(rest, ',')
-            rest = after
-            if (token.isEmpty()) continue
-
-            val idx1: Int
-            val idx2: Int
-            val divider = token.indexOf('-')
-            if (divider >= 0) { // it's a range
-                if (divider == 0) continue // no start index
-                if (divider == token.length - 1) continue // no end index
-                idx1 = atoi(token.substring(0, divider))
-                if (idx1 < 0 || idx1 > MAX_SELECT_INDEX) continue
-                idx2 = atoi(token.substring(divider + 1))
-                if (idx2 < 0 || idx2 > MAX_SELECT_INDEX) continue
-                if (idx1 > idx2) continue // wrong range limits
-            } else { // it's a single index
-                idx1 = atoi(token)
-                if (idx1 < 0 || idx1 > MAX_SELECT_INDEX) continue
-                idx2 = idx1
+        fun toSet(): Set<Int> = buildSet {
+            var ranges = 0
+            for (i in 0..MAX_SELECT_INDEX) {
+                ranges += changes[i]
+                if (ranges > 0) add(i)
             }
+        }
+    }
 
-            for (i in idx1..idx2) out.add(i)
-        } while (rest.isNotEmpty())
-
-        return out
+    /**
+     * Add the indices that the `so` value selects to [into]. It has only digits, `-` and `,`, because
+     * libtorrent skips the whole parameter otherwise. Like there, a part that makes no sense is left out.
+     */
+    private fun parseSelectOnly(value: String, into: SelectedFiles) {
+        for (token in value.splitToSequence(',')) {
+            if (token.isEmpty()) continue
+            val divider = token.indexOf('-')
+            if (divider == 0 || divider == token.length - 1) continue // no start or no end
+            val first = atoi(if (divider > 0) token.substring(0, divider) else token)
+            val last = if (divider > 0) atoi(token.substring(divider + 1)) else first
+            if (first in 0..MAX_SELECT_INDEX && last in first..MAX_SELECT_INDEX) into.add(first, last)
+        }
     }
 
     /**

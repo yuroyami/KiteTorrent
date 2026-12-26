@@ -9,6 +9,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Golden-vector tests for [MagnetUri], the port of libtorrent's `parse_magnet_uri` /
@@ -25,6 +27,27 @@ class MagnetUriTest {
     private val v1Hex = "0496aa386ece056e0bf79d5d39c7df9f533fed92"
     private val v1Base32 = "ASLKUODOZYCW4C7XTVOTTR67T5JT73MS"
     private val v2Hex = "87f7670fce55d2f949732e3702ff35b8b09bbc73c81a3c20f36850406d6c040d"
+
+    /** Links come from web pages, and apps parse them on the main thread. */
+    @Test
+    fun aVeryLongLinkIsParsedQuickly() {
+        val link = "magnet:?xt=urn:btih:" + "ab".repeat(20)
+        val started = TimeSource.Monotonic.markNow()
+        assertEquals("x", MagnetUri.parseMagnetUri(link + "&a=".repeat(170_000) + "&dn=x").displayName)
+        assertEquals(10_001, MagnetUri.parseMagnetUri(link + "&so=" + "0-10000,".repeat(20_000)).selectOnly!!.size)
+        assertEquals(setOf(1, 3, 4), MagnetUri.parseMagnetUri("$link&so=1,3-4" + "&so=3".repeat(100_000)).selectOnly)
+        assertTrue(started.elapsedNow() < 3.seconds, "${started.elapsedNow()}")
+    }
+
+    @Test
+    fun rangesOfFilesAddUp() {
+        fun selected(so: String) = MagnetUri.parseMagnetUri("magnet:?xt=urn:btih:" + "ab".repeat(20) + "&so=$so").selectOnly
+        assertEquals(setOf(0, 2, 3, 4, 5, 9), selected("0,2-4,3-5,9-9,9"))
+        assertEquals(setOf(7), selected("5-3,-1,2-,10001,1-10001,7"))
+        assertEquals(setOf(10_000), selected("10000"))
+        assertEquals(emptySet(), selected(""))
+        assertEquals(null, selected("1,x"))
+    }
 
     @Test
     fun parses_hex_btih_with_dn_and_tr() {

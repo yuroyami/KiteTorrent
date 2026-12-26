@@ -76,3 +76,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Peers hear about all pieces when super-seeding is turned off. Before, they stopped after their current piece.
 - Callers that hang up at once no longer keep other peers from connecting. This was on macOS.
 - The trackers of a magnet link are asked a few at a time, and only the first 100. Before, a long list took a socket for each at once.
+- A very long magnet link is parsed quickly. Before, one could keep the calling thread busy for a long time.
