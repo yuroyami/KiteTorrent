@@ -120,6 +120,16 @@ def services(jars, out):
     return [out / name for name in sorted(found)]
 
 
+def resources(manifest, android, environment, oldest):
+    """The resources of the sample, and the class R with their numbers."""
+    aapt, compiled, made = newest("build-tools", "[0-9]*") / "aapt2", OUT / "resources.zip", OUT / "r"
+    run(aapt, "compile", "--dir", ROOT / "samples/android-sample/res", "-o", compiled)
+    run(aapt, "link", "-I", android, "--manifest", manifest, "--min-sdk-version", oldest, "--target-sdk-version", "37",
+        "--java", made, "-o", OUT / "unused.apk", compiled)
+    run(java().parent / "javac", "--release", "11", "-d", made, *made.rglob("*.java"), env=environment)
+    return compiled, sorted(made.rglob("*.class"))
+
+
 def app(package, manifest, android, oldest, files, *options):
     """An app out of a manifest and dex files, not signed yet."""
     tools = newest("build-tools", "[0-9]*")
@@ -165,10 +175,11 @@ def pack(old):
         added, options = desugared(android, environment, oldest)
         manifest = OUT / "AndroidManifest.xml"
         manifest.write_text((ROOT / "samples/android-sample/src/AndroidManifest.xml").read_text().replace("<manifest ", f'<manifest package="{SAMPLE}" ', 1))
-        everything = [*sorted(code.rglob("*.class")), *in_app]
+        compiled, numbers = resources(manifest, android, environment, oldest)
+        everything = [*sorted(code.rglob("*.class")), *numbers, *in_app]
         files = dex(OUT / "sample-dex", android, environment, oldest, everything, *options)
         files += [one.rename(files[0].with_name(f"classes{n}.dex")) for n, one in enumerate(added, len(files) + 1)]
-        sample = app(OUT / "sample.apk", manifest, android, oldest, files + services(in_app, OUT / "sample-dex"), "--debug-mode")
+        sample = app(OUT / "sample.apk", manifest, android, oldest, files + services(in_app, OUT / "sample-dex"), "--debug-mode", compiled)
     package = app(OUT / "tests.apk", HERE / "AndroidManifest.xml", android, oldest,
                   dex(OUT / "dex", android, environment, oldest, [*classes, *only_tests], *options, classpath=[code, *in_app]),
                   "-A", OUT / "assets")

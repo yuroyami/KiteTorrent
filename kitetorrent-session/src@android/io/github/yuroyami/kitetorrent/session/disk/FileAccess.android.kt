@@ -3,6 +3,7 @@
 
 package io.github.yuroyami.kitetorrent.session.disk
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
@@ -26,6 +27,7 @@ internal actual fun fingerprintOf(path: String): String? = try {
 }
 
 /** Versions before 8.1 tell only the second here, and [olderTime] may know more. */
+@SuppressLint("NewApi") // lint does not see that [version] is the one of the device
 internal inline fun StructStat.asFingerprint(version: Int = Build.VERSION.SDK_INT, olderTime: () -> String): String {
     val changed = if (version >= Build.VERSION_CODES.O_MR1) st_mtim.run { "$tv_sec.$tv_nsec" } else olderTime()
     return "$st_size $changed $st_ino"
