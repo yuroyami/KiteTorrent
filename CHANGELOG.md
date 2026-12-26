@@ -116,3 +116,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A proxy that cannot be reached is reported as `FailureKind.PROXY`, also if the system refuses the connection.
 - A rate limit of `Int.MAX_VALUE` is no limit, and no longer an `IllegalArgumentException`.
 - A hybrid torrent exchanges data with libtorrent 2 over connections that are not encrypted: a peer may use the v2 info-hash in its handshake.
+- Trackers are told what was transferred since the torrent was started, and no longer the totals of earlier runs again.

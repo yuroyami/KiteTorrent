@@ -440,6 +440,13 @@ public class TorrentSession internal constructor(
     @Volatile
     private var downloadedBytes = 0L
 
+    /** What [uploadedBytes] and [downloadedBytes] were when we last began with the trackers. They count from there. */
+    @Volatile
+    private var uploadedBefore = 0L
+
+    @Volatile
+    private var downloadedBefore = 0L
+
     /**
      * Endpoints that came up already, so that repeated gossip is skipped. Other peers choose what
      * goes in here, so it forgets the oldest ones beyond [MAX_REMEMBERED_ENDPOINTS].
@@ -1010,8 +1017,13 @@ public class TorrentSession internal constructor(
             if (!areKnown) adoptPrioritiesLocked(atp)
             idleState = idleStateLocked() // it was finished before, so that is no news
             // a negative total means nothing
-            downloadedBytes = atp.history.totalDownloaded.coerceAtLeast(0L)
-            uploadedBytes = atp.history.totalUploaded.coerceAtLeast(0L)
+            val downloaded = atp.history.totalDownloaded.coerceAtLeast(0L)
+            val uploaded = atp.history.totalUploaded.coerceAtLeast(0L)
+            // Trackers hear only of what is transferred here.
+            downloadedBefore += downloaded - downloadedBytes
+            uploadedBefore += uploaded - uploadedBytes
+            downloadedBytes = downloaded
+            uploadedBytes = uploaded
             // It was saved between the last block and the check of the piece, which nobody else will do.
             // Params that say nothing about pieces come from someone who has not looked at the files.
             unchecked = if (hp.isEmpty() && atp.unfinishedPieces.isEmpty()) null else atp.unfinishedPieces.keys.filter { it in 0 until numPieces && !picker.havePiece(it) && picker.isPieceWritten(it) }
@@ -1862,6 +1874,8 @@ public class TorrentSession internal constructor(
 
     /** Begin again with every tracker, as if none had ever heard of us. */
     private suspend fun forgetAnnounces() = announcing.withLock {
+        uploadedBefore = uploadedBytes
+        downloadedBefore = downloadedBytes
         for (entry in tiers.flatten()) {
             entry.startSent = false
             entry.nextAnnounceEpochSecs = 0
@@ -1913,8 +1927,8 @@ public class TorrentSession internal constructor(
             peerId = peerId,
             // Nobody can connect to an anonymous peer. Trackers tend to refuse port 0, so it is 1.
             port = if (anonymous()) 1 else port,
-            uploaded = uploadedBytes,
-            downloaded = downloadedBytes,
+            uploaded = uploadedBytes - uploadedBefore,
+            downloaded = downloadedBytes - downloadedBefore,
             left = bytesLeft(),
             event = event,
             numWant = if (event == TrackerEvent.STOPPED) 0 else minOf(maxPeers, settings.getInt(IntSetting.NUM_WANT)),

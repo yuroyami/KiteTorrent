@@ -5,6 +5,7 @@ import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CountDownLatch
@@ -98,4 +99,27 @@ class TrackerEventsTest {
             }
         }
     }
+    @Test
+    fun aTrackerHearsOnlyWhatWasTransferredSinceTheStart() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.range(it, data) }.use { seed ->
+            HttpOrigin { HttpOrigin.announce() }.use { tracker ->
+                val torrent = testTorrent(data, listOf(listOf("http://127.0.0.1:${tracker.port}/announce")), listOf("http://127.0.0.1:${seed.port}/t.bin"))
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+                engine.start()
+                val before = ResumeSnapshot(history = TorrentHistory(totalUploaded = 1_000_000_000, totalDownloaded = 2_000_000_000))
+                val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage), before)
+                until("completed") { "completed" in tracker.events() }
+                fun told() = tracker.requests.map { Triple(it.query("event"), it.query("uploaded"), it.query("downloaded")) }
+                assertEquals(Triple("started", "0", "0"), told().first())
+                assertEquals("${data.size}", tracker.requests.last { it.query("event") == "completed" }.query("downloaded"))
+                assertEquals(2_000_000_000L + data.size, session.bytesDownloaded)
+                session.pause()
+                session.resume()
+                until("a second start") { told().count { it.first == "started" } == 2 }
+                assertEquals(Triple("started", "0", "0"), told().last { it.first == "started" })
+                engine.close()
+            }
+        }
+    }
+
 }
