@@ -494,7 +494,7 @@ class FilesOnDiskTest {
     @Test
     fun aFileThatIsDeletedDuringTheDownloadStopsIt() = engineTest { scope ->
         // Windows does not take the name away before the last handle is closed
-        if (System.getProperty("os.name").startsWith("Windows")) return@engineTest
+        if (System.getProperty("os.name").orEmpty().startsWith("Windows")) return@engineTest
         val dir = temporaryFolder()
         whileDownloading(scope, dir) { engine, session ->
             until("some pieces") { session.numHave() > 3 }
