@@ -28,13 +28,13 @@ Rate limits | session/engine/RateLimiter.kt | BandwidthTest, RateLimiterTest | |
 HTTP and UDP trackers | session/tracker/HttpTrackerCodec.kt | UdpTrackerCodecTest, TrackerSocketTest, ScrapeTest | fuzz:http-tracker, fuzz:udp-tracker, fuzz:http-answer |
 DHT | session/dht/DhtNode.kt | DhtMessageTest, RoutingTableTest, DhtNodeTest, DhtTraversalTest | fuzz:dht, fuzz:dht-node, HostileDhtMessageTest | Tested in a small network of its own, and not in the public one.
 Web seeds | session/peer/WebSeed.kt | WebSeedTest, WebSeedDownloadTest | fuzz:http-answer, fuzz:url |
-Port mapping with UPnP and NAT-PMP | session/net/Upnp.kt | NatPmpTest, UpnpDiscoveryTest, UpnpGatewayTest | fuzz:gateway | Tested with a made-up router, and with no real one.
-Local service discovery | session/net/LocalDiscovery.kt | LocalDiscoveryTest |  | Tested in a made-up network, and between no two devices. It does nothing on iOS.
+Port mapping with UPnP and NAT-PMP | session/net/Upnp.kt | NatPmpTest, UpnpDiscoveryTest, UpnpMappingTest, UpnpGatewayTest | fuzz:gateway | Tested with a made-up router, and with no real one.
+Local service discovery | session/net/LocalDiscovery.kt | LsdMessageTest, LocalDiscoveryTest |  | Tested in a made-up network, and between no two devices. It does nothing on iOS.
 
 ## Around it
 Proxies: SOCKS4, SOCKS5 and HTTP | session/net/Socks5.kt | Socks4Test, Socks5Test, Socks5UdpTest, HttpProxyTest, HttpTrackerProxyTest | fuzz:proxy, ProxyHandshakeTest |
 Anonymous mode and rules for addresses | session/net/Outbound.kt | OutboundTest, PrivacyTest | fuzz:url, SecretSourcesTest |
-Files on disk | session/disk/FileDiskIo.kt | FileDiskIoTest, FilesOnDiskTest, FileAccessTest | FileDiskIoRulesTest, StorageFailureTest, FullDiskTest | Writes go straight to the file. There is no cache.
+Files on disk | session/disk/FileDiskIo.kt | FileDiskIoTest, FilesOnDiskTest, FilesOnDiskLiveTest, FileAccessTest | FileDiskIoRulesTest, StorageFailureTest, FullDiskTest | Writes go straight to the file. There is no cache.
 Files in a folder that the user picked, on Android | session/disk/DocumentDiskIo.android.kt | DocumentDiskIoTest | | The descriptors are substitutes. An emulator writes with real ones, but not into a picked folder.
 Queue and seeding limits | session/engine/KiteTorrentEngine.kt | QueueManagementTest, SeedingLimitsTest, SeedTimeLimitTest | |
 Events, alerts and states | session/engine/Failures.kt | TorrentEventsTest, AlertsTest, TorrentStateTest, FailureReportsTest | AlertLimitTest |
