@@ -261,11 +261,18 @@ def has_grown(one, after):
     return False
 
 
+def without_own_version(dump):
+    """[dump] without the values of the constants that say which version this is. They are others in each version."""
+    return re.sub(r"(?ms)^public final class io/github/yuroyami/kitetorrent/Version \{.*?^\}",
+                  lambda own: re.sub(r"(?m)( field (?:MAJOR|MINOR|TINY|VERSION) \S+) = .*$", r"\1", own[0]), dump)
+
+
 def breaking(before, after, free=frozenset(), grown=None):
     """What of [changes] can stop somebody's code from working. [free] are the names of experimental parts.
 
     What the types in GROWING may do in a minor version goes to [grown], if it is a list.
     """
+    before, after = without_own_version(before), without_own_version(after)
     old, new = declarations(before), declarations(after)
     went = set(changes(before, after)[0])
     now = {}
@@ -426,6 +433,19 @@ final class a/D : a/I { // a/D|null[0]
         (klib, "kotlin/Int)", "kotlin/Int = ...)", False),
         (klib, "    // Targets: [js]\n    final fun h() // a/D.h|h(){}[0]\n", "", False),
         (klib, "    final fun g(kotlin/Int, kotlin/Int) // a/D.g|g(kotlin.Int;kotlin.Int){}[0]\n", "", True),
+    ]
+    own = """public final class io/github/yuroyami/kitetorrent/Version {
+	public static final field LIBTORRENT_VERSION Ljava/lang/String; = 2.0
+	public static final field TINY I = 0
+	public static final field VERSION Ljava/lang/String; = 0.1.0
+}
+"""
+    cases += [
+        (own, "= 0.1.0", "= 0.1.1-SNAPSHOT", False),
+        (own, "TINY I = 0", "TINY I = 1", False),
+        (own, "= 2.0", "= 2.1", True),
+        (own, "\tpublic static final field TINY I = 0\n", "", True),
+        (own.replace("Version {", "Other {"), "TINY I = 0", "TINY I = 1", True),
     ]
     jvm2 = """public abstract interface class a/Disk {
 	public abstract fun read (I)V // x

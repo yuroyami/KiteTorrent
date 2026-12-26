@@ -26,6 +26,7 @@ import api
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "library.module-template.yaml"
+RECORD = ROOT / "kitetorrent/api/kitetorrent.api"
 VERSION_KT = ROOT / "kitetorrent/src/io/github/yuroyami/kitetorrent/Version.kt"
 CHANGELOG = ROOT / "CHANGELOG.md"
 UNRELEASED = "## Unreleased"
@@ -33,7 +34,8 @@ NUMBER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?"
 # What the pages say as long as there is no release. Somebody has to write these places anew.
 UNRELEASED_TEXT = re.compile(r"[Nn]othing (?:has been released|is published)|[Nn]o release yet|not on Maven Central|Maven Central yet|mavenLocal\(\)")
 JAVA = 11  # docs/platforms.md promises it
-COORDINATE = re.compile(rf"(io\.github\.yuroyami:kitetorrent(?:-session)?:)({NUMBER})")
+# Where a page says which version to use.
+NAMED = re.compile(rf"(io\.github\.yuroyami:kitetorrent(?:-session)?:|The current version is \*\*`)({NUMBER})")
 
 
 def pages():
@@ -54,23 +56,31 @@ def sections():
     return list(zip(parts[1::2], parts[2::2]))
 
 
-def with_version(text, old, new):
-    """[text] with the coordinates in [new], and also what else says [old], but not a part of an address."""
-    return re.sub(rf"(?<![\w.-]){re.escape(old)}(?![\w-]|\.\d)", new, COORDINATE.sub(rf"\g<1>{new}", text))
+def to_use(now, headings):
+    """The version that the pages name: [now], or the last release if [now] is a snapshot, which nobody can download."""
+    if not now.endswith("-SNAPSHOT"):
+        return now
+    return next((one[1] for one in (re.match(rf"## ({NUMBER}) - ", heading) for heading in headings) if one), now)
+
+
+def with_version(text, new):
+    return NAMED.sub(rf"\g<1>{new}", text)
 
 
 def set_version(new):
     if not re.fullmatch(NUMBER, new):
         sys.exit(f"{new} is not a version")
-    old = version()
     SOURCE.write_text(re.sub(rf"(?m)^    version: {NUMBER}$", f"    version: {new}", SOURCE.read_text()))
-    text = VERSION_KT.read_text()
+    text, record = VERSION_KT.read_text(), RECORD.read_text()
     text = re.sub(r'(VERSION: String = )"[^"]*"(?!\.)(?=\n})', rf'\1"{new}"', text)
     for name, value in zip(("MAJOR", "MINOR", "TINY"), numbers(new)):
         text = re.sub(rf"({name}: Int = )\d+", rf"\g<1>{value}", text)
+        record = re.sub(rf"(?m)( field {name} I = )\d+$", rf"\g<1>{value}", record)
     VERSION_KT.write_text(text)
+    # api.py compares this with a build, so a mistake here does not go unnoticed.
+    RECORD.write_text(re.sub(r"(?m)( field VERSION Ljava/lang/String; = ).*$", rf"\g<1>{new}", record))
     for page in pages():
-        page.write_text(with_version(page.read_text(), old, new))
+        page.write_text(with_version(page.read_text(), to_use(new, [heading for heading, _ in sections()])))
     log = CHANGELOG.read_text()
     if new.endswith("-SNAPSHOT"):
         if UNRELEASED not in log:
@@ -165,11 +175,12 @@ def check(tag, published):
     parts = tuple(int(re.search(rf"{name}: Int = (\d+)", text)[1]) for name in ("MAJOR", "MINOR", "TINY"))
     if parts != numbers(now):
         problems.append(f"Version.MAJOR, MINOR and TINY are {parts}")
-    seen = 0
+    log = sections()
+    seen, named = 0, to_use(now, [heading for heading, _ in log])
     for page in pages():
-        for _, other in COORDINATE.findall(page.read_text()):
+        for _, other in NAMED.findall(page.read_text()):
             seen += 1
-            if other != now:
+            if other != named:
                 problems.append(f"{page.relative_to(ROOT)} says {other}")
     if not seen:
         problems.append("no page names the coordinates, so this check does not work any more")
@@ -181,7 +192,6 @@ def check(tag, published):
             if release != str(JAVA):
                 problems.append(f"{module}/module.yaml compiles for Java {release}, and docs/platforms.md says {JAVA}")
 
-    log = sections()
     heading, body = log[0] if log else ("nothing", "")
     if now.endswith("-SNAPSHOT"):
         if heading != UNRELEASED:
@@ -224,10 +234,14 @@ def self_test():
                                   ("1.2.3", "2.0.0", True), ("0.1.0", "0.1.1-SNAPSHOT", False), ("0.1.0", "0.2.0-SNAPSHOT", True)):
         if allows_breaking(before, now) != expected:
             sys.exit(f"{before} -> {now}")
-    before = "io.github.yuroyami:kitetorrent:0.0.1 and 0.0.1, from 127.0.0.1 or 10.0.0.1:80. This is 0.0.1."
-    after = "io.github.yuroyami:kitetorrent:0.0.2-SNAPSHOT and 0.0.2-SNAPSHOT, from 127.0.0.1 or 10.0.0.1:80. This is 0.0.2-SNAPSHOT."
-    if with_version(before, "0.0.1", "0.0.2-SNAPSHOT") != after:
-        sys.exit(with_version(before, "0.0.1", "0.0.2-SNAPSHOT"))
+    headings = ["## Unreleased", "## 0.2.0 - 2026-01-02", "## 0.1.0 - 2026-01-01"]
+    for now, expected in (("0.2.1-SNAPSHOT", "0.2.0"), ("0.2.1", "0.2.1")):
+        if to_use(now, headings) != expected:
+            sys.exit(f"the pages name {to_use(now, headings)} for {now}")
+    before = "io.github.yuroyami:kitetorrent:0.0.1 from 10.0.0.1:80. The current version is **`0.0.1`**. This holds from 0.0.1 on."
+    after = "io.github.yuroyami:kitetorrent:0.0.2 from 10.0.0.1:80. The current version is **`0.0.2`**. This holds from 0.0.1 on."
+    if with_version(before, "0.0.2") != after:
+        sys.exit(with_version(before, "0.0.2"))
 
 
 def main():
