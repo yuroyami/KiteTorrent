@@ -42,6 +42,7 @@ import io.github.yuroyami.kitetorrent.alert.PeerBlockReason
 import io.github.yuroyami.kitetorrent.alert.PeerBlockedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectDirection
+import io.github.yuroyami.kitetorrent.alert.PeerConnectFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerDisconnectedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PeerSnubbedAlert
@@ -138,7 +139,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -195,7 +195,7 @@ internal data class EngineLinks(
     /** The announce key for this torrent, or 0 to make one up. */
     val trackerKey: Int = 0,
     /** One permit for each connection that is being set up, over all torrents. */
-    val halfOpen: Semaphore = Semaphore(MAX_HALF_OPEN),
+    val halfOpen: HalfOpen = HalfOpen(),
     /** The one that the engine uses now. */
     val ipFilter: () -> IpFilter? = { null },
     /** Where to count what goes wrong. */
@@ -466,6 +466,14 @@ public class TorrentSession internal constructor(
         /** When the last connection was through with its handshake, in seconds. Null if it never was. */
         @Volatile
         var settledAt: Long? = null
+
+        /** The transport that it answered on last, or null if we do not know. */
+        @Volatile
+        var worked: String? = null
+
+        /** We have called it before, and it did not work out. */
+        @Volatile
+        var isRetry = false
 
         /** We may not call it, so there is no point in trying again. */
         @Volatile
@@ -863,7 +871,9 @@ public class TorrentSession internal constructor(
         val scope = CoroutineScope(work.coroutineContext + SupervisorJob(job))
         activity = scope
         publishState()
+        part?.join()
         return scope.launch {
+            part?.let { scope.launch { giveBackConnections(it) } }
             if (!checked && !checkFiles()) return@launch
             scope.launch { runTicks() }
             scope.launch { dispatchDials(scope) }
@@ -878,6 +888,7 @@ public class TorrentSession internal constructor(
         val scope = activity ?: return
         activity = null
         scope.coroutineContext.job.cancelAndJoin()
+        part?.leave()
         checking = false
         lock.withLock {
             dialing.clear()
@@ -891,6 +902,26 @@ public class TorrentSession internal constructor(
     /** What [state] is when nothing special is going on. */
     @Volatile
     private var idleState = TorrentState.DOWNLOADING
+
+    /** Others need connections that this torrent has beyond its part, see [ConnectionBudget]. */
+    private val giveBackSignal = Channel<Unit>(Channel.CONFLATED)
+
+    /** This torrent's part of [connections]. */
+    private val part = connections?.Part(isDownload = { idleState == TorrentState.DOWNLOADING }, giveBack = { giveBackSignal.signal() })
+
+    /** End as many connections as others got from us, those that are of the least use first. */
+    private suspend fun giveBackConnections(part: ConnectionBudget.Part) {
+        while (true) {
+            giveBackSignal.receive()
+            val over = lock.withLock {
+                val (leaving, staying) = peers.values.filter { it.countsAsConnection }.partition { it.leaving }
+                staying.sortedWith(compareByDescending<PeerContext> { it.idleTicks }.thenBy { it.roundDownloaded + it.roundUploaded })
+                    .take((part.owed() - leaving.size).coerceAtLeast(0))
+                    .onEach { it.leaving = true }
+            }
+            for (ctx in over) drop(ctx)
+        }
+    }
 
     /**
      * Go on from [atp] instead of from what is known here. All that it says is taken over, except for
@@ -1373,6 +1404,7 @@ public class TorrentSession internal constructor(
     }
 
     private val blockedLimit = AlertLimit(MAX_BLOCKED_ALERTS, TimeSource.Monotonic)
+    private val failedCallLimit = AlertLimit(MAX_FAILED_CALL_ALERTS, TimeSource.Monotonic)
 
     /**
      * If there are too many, those that a peer has named give way first. Then the oldest do, and of the new ones
@@ -1440,6 +1472,7 @@ public class TorrentSession internal constructor(
             val connected = dial.settledAt?.let { nowSecs() - it } ?: 0
             if (connected >= minReconnectSecs) fails = 0 // that was a real connection
             if (++fails > maxFailCount) return
+            dial.isRetry = true
             val wait = if (fails == 1) minOf(FIRST_RECONNECT_MS, minReconnectSecs * 1000L) else minReconnectSecs * 1000L * (fails - 1)
             val _ = withTimeoutOrNull(wait) { dial.now.receive() }
             while (!hasRoom()) delay(tickIntervalMs)
@@ -1457,7 +1490,7 @@ public class TorrentSession internal constructor(
     }
 
     private suspend fun hasRoom(): Boolean =
-        connections?.isFull() != true && lock.withLock { peers.size + dialing.size < maxPeers }
+        part?.hasRoom() != false && lock.withLock { peers.size + dialing.size < maxPeers }
 
     /** False for an endpoint that is no peer's. A name still has to be looked up, which [runPeer] does. */
     private fun mayBePeer(peer: HostPort): Boolean {
@@ -2448,11 +2481,10 @@ public class TorrentSession internal constructor(
 
     /** Connect to [peer] and stay with it. True if another attempt in another way is worth it. */
     private suspend fun tryPeer(peer: HostPort, offered: Dial, encrypted: Boolean): Boolean {
-        val permit = HalfOpenPermit(links.halfOpen)
-        var transport: Transport? = null
+        val permit = links.halfOpen.acquire(this, isDownload = idleState == TorrentState.DOWNLOADING, offered.isRetry)
+        var transport: PeerTransport? = null
         try {
-            permit.acquire()
-            transport = dial(peer) ?: return false
+            transport = dial(peer, offered) ?: return false
             val stream = if (encrypted) encrypt(transport.stream) ?: return true else transport.stream
             val pc = newConnection(stream)
             val onSettled = {
@@ -2466,23 +2498,6 @@ public class TorrentSession internal constructor(
             nonCancellable { transport?.let { links.failures.quietly(Area.PEER) { it.close() } } }
         }
     }
-
-    /** One of the permits for connections that are being set up. It can be given back more than once. */
-    private class HalfOpenPermit(private val all: Semaphore) {
-        private var held = false
-
-        suspend fun acquire() {
-            all.acquire()
-            held = true
-        }
-
-        fun release() {
-            if (held) all.release()
-            held = false
-        }
-    }
-
-    private class Transport(val stream: ByteStream, val kind: String, val close: suspend () -> Unit)
 
     /** Null if the peer does not manage the encryption handshake in time. */
     private suspend fun encrypt(stream: ByteStream): ByteStream? {
@@ -2501,36 +2516,17 @@ public class TorrentSession internal constructor(
         stream, infoHash, peerId, numPieces, hasV2, torrent.id.upgradeHash, dhtPort() != 0, writeTimeoutMs = peerTimeoutMs, readTimeoutMs = peerTimeoutMs,
     )
 
-    /** µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp). Null if neither works. */
-    private suspend fun dial(peer: HostPort): Transport? {
-        if (utp != null && settings.getBool(BoolSetting.ENABLE_OUTGOING_UTP)) {
-            var stream: UtpStream? = null
-            try {
-                val _ = withTimeoutOrNull(UTP_CONNECT_TIMEOUT_MS) { stream = utp.connect(peer.host, peer.port) }
-            } catch (e: CancellationException) {
-                stream?.let { nonCancellable { utp.disconnect(it) } }
-                throw e
-            } catch (_: Exception) {
-                // It may still answer over TCP. If not, that is what is counted.
-            }
-            stream?.let { return Transport(it, UTP) { utp.disconnect(it) } }
-        }
-        if (!settings.getBool(BoolSetting.ENABLE_OUTGOING_TCP)) {
-            links.failures.record(Area.PEER_CONNECT, FailureKind.BLOCKED, "enable_outgoing_tcp is off")
-            return null
-        }
-        val conn = try {
-            network.connectTcp(peer.host, peer.port, connectTimeoutMs)
-        } catch (e: TimeoutCancellationException) {
-            links.failures.record(Area.PEER_CONNECT, e)
-            return null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            links.failures.record(Area.PEER_CONNECT, e)
-            return null
-        }
-        return Transport(conn.asByteStream(), TCP) { conn.close() }
+    /** Null if [peer] cannot be reached. */
+    private suspend fun dial(peer: HostPort, offered: Dial): PeerTransport? = try {
+        val timeout = if (links.halfOpen.isCrowded) minOf(connectTimeoutMs, BUSY_CONNECT_TIMEOUT_MS) else connectTimeoutMs
+        network.connectToPeer(peer, utp, settings, timeout, only = offered.worked).also { offered.worked = it.kind }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        offered.worked = null
+        val failure = links.failures.record(Area.PEER_CONNECT, e)
+        if (failedCallLimit.allow()) alert(PeerConnectFailedAlert(torrent.name, id, peer.label(), errorMessage = failure.message))
+        null
     }
 
     /** Inbound TCP peer: the engine's accept loop read the [remote] handshake off [conn]. */
@@ -2599,7 +2595,7 @@ public class TorrentSession internal constructor(
                 picker.decRefcount(ctx.countedPieces, pc)
                 releaseSoloLocked(pc)
                 val _ = treeLock.withLock { roots?.picker?.onPeerGone(pc) }
-                if (ctx.countsAsConnection) connections?.release()
+                if (ctx.countsAsConnection) part?.release()
                 present
             } }
             pc.disconnect()
@@ -2632,8 +2628,8 @@ public class TorrentSession internal constructor(
                 } else {
                     if (!sharesAddress(ctx)) return@withLock false
                     // connections_limit: only a peer that has shown who it is takes one of these
-                    if (connections?.tryAcquire() == false) return@withLock false
-                    ctx.countsAsConnection = connections != null
+                    if (part?.tryAcquire() == false) return@withLock false
+                    ctx.countsAsConnection = part != null
                 }
                 peers[pc] = ctx
                 ctx.offered?.let(dialing::remove)
@@ -3871,6 +3867,12 @@ public class TorrentSession internal constructor(
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
         internal const val UTP_CONNECT_TIMEOUT_MS = 3000L
+
+        /** How long a TCP connection may take while others wait for their turn. */
+        private const val BUSY_CONNECT_TIMEOUT_MS = 5000L
+
+        /** How many [PeerConnectFailedAlert]s a torrent sends in a minute. */
+        private const val MAX_FAILED_CALL_ALERTS = 60
 
         /** How many peers may wait for a connection to them. */
         internal const val MAX_QUEUED_DIALS = 1000

@@ -294,10 +294,11 @@ class Wave6RobustnessTest {
     fun aConnectionLimitOfZeroIsNoLimit() = runBlocking {
         for (limit in listOf(0, -1)) {
             val budget = ConnectionBudget(limit)
-            repeat(300) { assertTrue(budget.tryAcquire()) }
+            val part = budget.Part(isDownload = { true }, giveBack = {})
+            repeat(300) { assertTrue(part.tryAcquire()) }
             assertTrue(!budget.isFull())
             budget.limit = 300
-            assertTrue(budget.isFull() && !budget.tryAcquire())
+            assertTrue(budget.isFull() && !part.tryAcquire())
         }
     }
 

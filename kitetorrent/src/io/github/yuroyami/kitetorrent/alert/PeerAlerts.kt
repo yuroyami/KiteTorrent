@@ -60,6 +60,28 @@ public data class PeerConnectAlert(
 }
 
 /**
+ * Posted when a peer that we called cannot be reached. A torrent sends no more than 60 of these in a
+ * minute. libtorrent has a `peer_disconnected_alert` for it.
+ *
+ * @property errorMessage what went wrong.
+ */
+public data class PeerConnectFailedAlert(
+    override val torrentName: String?,
+    override val torrentId: TorrentId?,
+    override val endpoint: String,
+    override val client: String = "Unknown",
+    val errorMessage: String,
+) : PeerAlert() {
+    override val type: Int get() = ALERT_TYPE
+    override val what: String get() = "peer_connect_failed"
+    override val category: Int get() = AlertCategory.connect
+
+    override fun message(): String = peerPrefix() + " connection failed: " + errorMessage
+
+    public companion object { public const val ALERT_TYPE: Int = 200 }
+}
+
+/**
  * Posted when a peer that had a [PeerConnectAlert] is gone, whatever the reason. Ported from
  * `libtorrent::peer_disconnected_alert` (alert_type 24).
  *

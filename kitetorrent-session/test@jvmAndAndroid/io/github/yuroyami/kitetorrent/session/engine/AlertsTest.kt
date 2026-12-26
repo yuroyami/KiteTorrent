@@ -29,6 +29,7 @@ import io.github.yuroyami.kitetorrent.alert.PeerBlockReason
 import io.github.yuroyami.kitetorrent.alert.PeerBlockedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectAlert
 import io.github.yuroyami.kitetorrent.alert.PeerConnectDirection
+import io.github.yuroyami.kitetorrent.alert.PeerConnectFailedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerDisconnectedAlert
 import io.github.yuroyami.kitetorrent.alert.PeerErrorAlert
 import io.github.yuroyami.kitetorrent.alert.PeerSnubbedAlert
@@ -430,6 +431,17 @@ class AlertsTest {
         var isBroken = false
         override suspend fun hashPiece(piece: Int): PieceHashes =
             memory.hashPiece(piece).let { if (isBroken && piece == 0) it.copy(v1 = Sha1Hash.of(ByteArray(20))) else it }
+    }
+
+    @Test
+    fun aPeerThatIsNotThere() = alerts {
+        val gone = local(ServerSocket(0).use { it.localPort })
+        val engine = engine().also { it.start() }
+        val session = add(engine, torrent)
+        session.resume()
+        session.connect(listOf(gone))
+        assertEquals("127.0.0.1:${gone.port}", await<PeerConnectFailedAlert>(engine, session).endpoint)
+        engine.close()
     }
 
     @Test

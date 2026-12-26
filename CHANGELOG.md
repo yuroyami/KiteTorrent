@@ -127,3 +127,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A torrent that starts before the DHT knows any node is searched for as soon as it does. One with few peers is searched for every five minutes ([#167](https://github.com/yuroyami/KiteTorrent/issues/167)).
 - All nodes in a saved DHT state are used after a restart, not only eight of them ([#168](https://github.com/yuroyami/KiteTorrent/issues/168)).
 - A uTP connection can carry up to 1 MiB per round trip, and not only 64 KiB. All of them together keep no more than 32 MiB beyond the 64 KiB that each has for itself ([#152](https://github.com/yuroyami/KiteTorrent/issues/152)).
+- Peers of finished torrents do not hold up a new download any more. Downloads connect first, torrents take turns, and an address gets less time while others wait. `PeerConnectFailedAlert` tells of a peer that cannot be reached ([#156](https://github.com/yuroyami/KiteTorrent/issues/156)).
+- A peer without uTP is called over TCP after half a second, and not after three ([#157](https://github.com/yuroyami/KiteTorrent/issues/157)).
+- The metadata of a magnet link also comes over uTP, and from peers that call us ([#169](https://github.com/yuroyami/KiteTorrent/issues/169)).
+- Each torrent has a part of `connections_limit`. A busy one ends connections when another one has less than its part ([#170](https://github.com/yuroyami/KiteTorrent/issues/170)).

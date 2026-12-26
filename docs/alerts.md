@@ -55,6 +55,7 @@ The numbers are those of `alert_type` in libtorrent. *About* says which properti
 | `PeerBanAlert` | 19 | `peer` | peer | Posted when a peer is banned because it has provably sent wrong data too often. |
 | `PeerBlockedAlert` | 54 | `ipBlock` | peer | Posted when we do not talk to an address, because of the IP filter or because no peer can be there. |
 | `PeerConnectAlert` | 23 | `connect` | peer | Posted when a peer has shown who it is and is one of ours from now on, whoever has called whom. |
+| `PeerConnectFailedAlert` | 200 | `connect` | peer | Posted when a peer that we called cannot be reached. |
 | `PeerDisconnectedAlert` | 24 | `connect` | peer | Posted when a peer that had a `PeerConnectAlert` is gone, whatever the reason. |
 | `PeerErrorAlert` | 22 | `peer` | peer | Posted when a peer asks for something that it may not ask for, and is disconnected. |
 | `PeerSnubbedAlert` | 21 | `peer` | peer | Posted when a peer has not sent what we asked it for in a long time, which is `piece_timeout`. |

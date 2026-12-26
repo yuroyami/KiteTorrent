@@ -83,7 +83,6 @@ import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.ProxyConfig
 import io.github.yuroyami.kitetorrent.session.net.Socks4Config
 import io.github.yuroyami.kitetorrent.session.net.Socks5Config
-import io.github.yuroyami.kitetorrent.session.net.TcpConnection
 import io.github.yuroyami.kitetorrent.session.net.TcpServer
 import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UdpSocket
@@ -137,7 +136,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -261,7 +259,7 @@ public class KiteTorrentEngine(
     internal val rateLimiter = RateLimiter(work)
 
     private val connections = ConnectionBudget(settings.getInt(IntSetting.CONNECTIONS_LIMIT))
-    private val halfOpen = Semaphore(EngineLinks.MAX_HALF_OPEN)
+    private val halfOpen = HalfOpen()
     internal val inboundGate = InboundGate()
 
     /**
@@ -1105,13 +1103,33 @@ public class KiteTorrentEngine(
             }
             // It stays in the gate until the torrent has admitted it or turned it away.
             val session = registry.find(hello.infoHash)
-            if (session == null) log.record(Area.INBOUND, FailureKind.REFUSED, "it wants a torrent that is not here")
-            else session.acceptInbound(secured, close, hello, transport, onSettled)
+            val magnet = if (session == null) magnets.value.firstOrNull { it.wireHash == hello.infoHash } else null
+            when {
+                session != null -> session.acceptInbound(secured, close, hello, transport, onSettled)
+                magnet != null -> takeMetadataFrom(secured, hello, magnet)
+                else -> log.record(Area.INBOUND, FailureKind.REFUSED, "it wants a torrent that is not here")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log.record(Area.INBOUND, e)
         }
+    }
+
+    /** A magnet link that waits for its metadata. Peers that call us can bring it as well. */
+    private class MagnetWait(val wireHash: Sha1Hash, val verifyHashes: List<Digest>) {
+        val streamKey = MseCrypto.req2StreamKeyHash(wireHash)
+        val metadata = CompletableDeferred<ByteArray>()
+    }
+
+    private val magnets = MutableStateFlow(emptyList<MagnetWait>())
+
+    /** Ask a peer that has called us for the metadata of [magnet]. */
+    private suspend fun takeMetadataFrom(stream: ByteStream, hello: Handshake, magnet: MagnetWait) {
+        val metadata = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
+            fetchMetadataOver(stream, magnet.wireHash, magnet.verifyHashes) { it.completeInboundHandshake(hello) }
+        }
+        if (metadata != null) magnet.metadata.complete(metadata)
     }
 
     private fun isFiltered(host: String): Boolean = ipFilter.blocks(host)
@@ -1135,10 +1153,13 @@ public class KiteTorrentEngine(
             PrefixedByteStream(first, stream),
             allowedEncLevel = settings.getInt(IntSetting.ALLOWED_ENC_LEVEL),
             preferRc4 = settings.getBool(BoolSetting.PREFER_RC4),
-            find = registry::findStreamKey,
+            find = { key -> registry.findStreamKey(key) ?: magnets.value.firstOrNull { it.streamKey == key }?.wireHash },
         )
         // the key proves knowledge of one torrent, so the handshake may not name another
-        return Handshake.decode(secured.readExactly(Handshake.LENGTH))?.takeIf { registry.find(it.infoHash) === registry.find(selected) }?.let { secured to it }
+        val hello = Handshake.decode(secured.readExactly(Handshake.LENGTH)) ?: return null
+        val session = registry.find(selected)
+        val isSame = if (session == null) hello.infoHash == selected else registry.find(hello.infoHash) === session
+        return if (isSame) secured to hello else null
     }
 
     /**
@@ -1477,10 +1498,11 @@ public class KiteTorrentEngine(
         postAlert(MetadataReceivedAlert(torrent.name, torrent.id))
         // They have the data too, first of all the one that had the metadata, which need not be among those
         // that we kept. That a torrent is private shows only now, and then the DHT does not count.
+        val first = setOfNotNull(source)
         val peers = when {
             torrent.isPrivate && source !in fromElsewhere.value -> fromElsewhere.value
-            torrent.isPrivate -> setOf(source) + fromElsewhere.value
-            else -> setOf(source) + fromElsewhere.value + fromDht.value
+            torrent.isPrivate -> first + fromElsewhere.value
+            else -> first + fromElsewhere.value + fromDht.value
         }.toList()
         return addTorrent(
             configure(
@@ -1508,10 +1530,28 @@ public class KiteTorrentEngine(
         verifyHashes: List<Digest>,
         attempt: Attempt,
         search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
-    ): Pair<ByteArray, HostPort>? = coroutineScope {
+    ): Pair<ByteArray, HostPort?>? {
+        val wait = MagnetWait(wireHash, verifyHashes)
+        magnets.update { it + wait }
+        try {
+            return fetchMetadata(wait, attempt, search)
+        } finally {
+            magnets.update { it - wait }
+        }
+    }
+
+    private suspend fun fetchMetadata(
+        wait: MagnetWait,
+        attempt: Attempt,
+        search: suspend (onNew: (Collection<HostPort>) -> Unit) -> Unit,
+    ): Pair<ByteArray, HostPort?>? = coroutineScope {
         val rest = PeersInTurn()
+        var isAnyone = false
         val searching = launch {
-            search(rest::add)
+            search { peers ->
+                if (peers.isNotEmpty()) isAnyone = true
+                rest.add(peers)
+            }
             rest.end()
         }
         val result = async {
@@ -1526,7 +1566,7 @@ public class KiteTorrentEngine(
                         // Whoever takes long loses its turn to somebody else, but may still turn up.
                         val turn = launch(start = CoroutineStart.UNDISPATCHED) { try { delay(METADATA_TURN_MS) } finally { turns.release() } }
                         try {
-                            fetchMetadataFrom(peer, wireHash, verifyHashes, attempt)?.let { send(it to peer) }
+                            fetchMetadataFrom(peer, wait.wireHash, wait.verifyHashes, attempt)?.let { send(it to peer) }
                         } finally {
                             turn.cancel()
                             all.release()
@@ -1535,10 +1575,21 @@ public class KiteTorrentEngine(
                 }
             }.firstOrNull()
         }
-        val metadata = select {
-            result.onAwait { it }
-            searching.onJoin { withTimeoutOrNull(MAGNET_TIMEOUT_MS) { result.await() } }
+        val brought = async { wait.metadata.await() to null }
+        val any = async {
+            select<Pair<ByteArray, HostPort?>?> {
+                result.onAwait { it }
+                brought.onAwait { it }
+            }
         }
+        val called = select {
+            any.onAwait { it }
+            searching.onJoin { withTimeoutOrNull(MAGNET_TIMEOUT_MS) { any.await() } }
+        }
+        any.cancel()
+        // Somebody has it, but cannot be called. It may call us.
+        val metadata = called ?: if (isAnyone && !anonymousMode()) withTimeoutOrNull(INCOMING_METADATA_MS) { brought.await() } else null
+        brought.cancel()
         searching.cancel()
         result.cancel()
         metadata
@@ -1786,21 +1837,23 @@ public class KiteTorrentEngine(
     private suspend fun fetchMetadataFrom(peer: HostPort, wireHash: Sha1Hash, verifyHashes: List<Digest>): ByteArray {
         // The same rules as for the peers of a torrent, see TorrentSession.runPeer.
         val policy = settings.getInt(IntSetting.OUT_ENC_POLICY)
+        var only: String? = null
         if (policy != EncPolicy.PE_DISABLED) {
-            val conn = dialForMetadata(peer)
+            val conn = dialForMetadata(peer, only = null)
+            only = conn.kind
             try {
-                val secured = encryptForMetadata(conn.asByteStream(), wireHash)
-                if (secured != null) return fetchMetadataOver(secured, wireHash, verifyHashes)
+                val secured = encryptForMetadata(conn.stream, wireHash)
+                if (secured != null) return fetchMetadataOver(secured, wireHash, verifyHashes) { it.performHandshake() }
             } finally {
-                conn.close()
+                nonCancellable { conn.close() }
             }
             if (policy == EncPolicy.PE_FORCED) throw MseException("the peer does not do the encryption that we need")
         }
-        val conn = dialForMetadata(peer)
+        val conn = dialForMetadata(peer, only)
         try {
-            return fetchMetadataOver(conn.asByteStream(), wireHash, verifyHashes)
+            return fetchMetadataOver(conn.stream, wireHash, verifyHashes) { it.performHandshake() }
         } finally {
-            conn.close()
+            nonCancellable { conn.close() }
         }
     }
 
@@ -1816,20 +1869,20 @@ public class KiteTorrentEngine(
             }
         }
 
-    private suspend fun dialForMetadata(peer: HostPort): TcpConnection = try {
-        if (!settings.getBool(BoolSetting.ENABLE_OUTGOING_TCP)) throw OutboundBlockedException("enable_outgoing_tcp is off")
-        network.connectTcp(peer.host, peer.port, settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L)
-    } catch (_: TimeoutCancellationException) {
-        currentCoroutineContext().ensureActive()
-        throw TorrentException(LibtorrentError.TIMED_OUT)
-    }
+    private suspend fun dialForMetadata(peer: HostPort, only: String?): PeerTransport =
+        network.connectToPeer(peer, utpManager, settings, settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L, only)
 
-    private suspend fun fetchMetadataOver(stream: ByteStream, wireHash: Sha1Hash, verifyHashes: List<Digest>): ByteArray {
+    private suspend fun fetchMetadataOver(
+        stream: ByteStream,
+        wireHash: Sha1Hash,
+        verifyHashes: List<Digest>,
+        handshake: suspend (PeerConnection) -> Unit,
+    ): ByteArray {
         // The torrent connects to the same peer right after this, which may not have noticed yet that
         // this connection is gone. With one id for both it would refuse the second as a duplicate.
         val ourId = if (anonymousMode()) randomPeerId() else generatePeerId()
         val pc = PeerConnection(stream, wireHash, ourId, numPieces = 0)
-        pc.performHandshake()
+        handshake(pc)
         val version = if (anonymousMode()) "" else ExtensionHandshake.CLIENT_VERSION
         return MetadataExchange(pc, verifyHashes, version).fetch(METADATA_TIMEOUT_MS)
             ?: throw ProtocolException("the peer has no metadata, or it was wrong")
@@ -1874,7 +1927,7 @@ public class KiteTorrentEngine(
             trackerRoute = routeOf(Traffic.TRACKER),
             torrents = sessions.size,
             connections = connections.inUse(),
-            dialing = EngineLinks.MAX_HALF_OPEN - halfOpen.availablePermits,
+            dialing = halfOpen.inUse,
             inboundHandshakes = inboundGate.size,
             blocksRequested = sessions.sumOf { it.numRequested() },
             openSockets = network.openSockets,
@@ -2286,6 +2339,9 @@ public class KiteTorrentEngine(
 
         /** What one peer gets to send the metadata of a magnet link, from the first packet on. */
         private const val METADATA_TIMEOUT_MS = 30_000L
+
+        /** How long to wait for a peer that calls us when none that we know can be reached. */
+        private const val INCOMING_METADATA_MS = 5_000L
 
         /** What all of them get together. */
         private const val MAGNET_TIMEOUT_MS = 300_000L
