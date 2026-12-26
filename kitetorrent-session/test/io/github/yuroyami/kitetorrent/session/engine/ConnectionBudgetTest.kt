@@ -1,10 +1,10 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /** How the torrents share `connections_limit`. */
 class ConnectionBudgetTest {

@@ -24,6 +24,9 @@ import kotlin.time.TimeSource
 internal class FilePool(private val maxOpen: Int, private val open: (file: Int, forWriting: Boolean) -> FileAccess?) {
     private class Entry(val access: FileAccess) {
         val lock = Mutex()
+
+        /** Held during a sync, so that whoever wants another one at that time waits for the data too. */
+        val syncing = Mutex()
         var users = 0
         var lastUse = 0L
         var usedAt = TimeSource.Monotonic.markNow()
@@ -99,13 +102,14 @@ internal class FilePool(private val maxOpen: Int, private val open: (file: Int, 
 
     /** Sync the file of [entry]. Others can go on writing to it, and then it needs another one. */
     private suspend fun sync(entry: Entry) {
-        val isDue = entry.lock.withLock { entry.dirty.also { entry.dirty = false } }
-        if (!isDue) return
-        try {
-            entry.access.flush()
-        } catch (e: Exception) {
-            nonCancellable { entry.lock.withLock { entry.dirty = true } }
-            throw e
+        entry.syncing.withLock {
+            val isDue = entry.lock.withLock { entry.dirty.also { entry.dirty = false } }
+            if (isDue) try {
+                entry.access.flush()
+            } catch (e: Exception) {
+                nonCancellable { entry.lock.withLock { entry.dirty = true } }
+                throw e
+            }
         }
     }
 

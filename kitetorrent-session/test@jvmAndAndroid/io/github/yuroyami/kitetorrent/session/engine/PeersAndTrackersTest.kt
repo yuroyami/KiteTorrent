@@ -2,6 +2,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.alert.PeerConnectDirection
+import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
@@ -10,6 +11,8 @@ import io.github.yuroyami.kitetorrent.settings.EncPolicy
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -61,6 +64,31 @@ class PeersAndTrackersTest {
         until("the second") { session.numPeers() == 2 }
         assertEquals(mapOf(seeders[0].boundListenPort to false, seeders[1].boundListenPort to true), session.peers().associate { it.endpoint.substringAfterLast(':').toInt() to it.isEncrypted })
         for (each in seeders + engine) each.close()
+    }
+
+    @Test
+    fun aTrackerThatIsAddedDuringTheCheckDoesNotEndIt() = engineTest { scope ->
+        HttpOrigin { HttpOrigin.announce() }.use { tracker ->
+            val torrent = testTorrent(data)
+            val gate = CompletableDeferred<Unit>()
+            val memory = full()
+            val disk = object : DiskIo by memory {
+                override suspend fun checkExistingFiles(): BooleanArray {
+                    gate.await()
+                    return memory.checkExistingFiles()
+                }
+            }
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+            val adding = scope.async { engine.addTorrent(torrent, disk) }
+            until("the check") { engine.torrents().singleOrNull()?.state == TorrentState.CHECKING }
+            val session = engine.torrents().single()
+            session.addTracker("http://127.0.0.1:${tracker.port}/announce")
+            gate.complete(Unit)
+            until("the end of the check") { session.isSeeding() }
+            until("the announce") { session.trackers().single().state == TrackerState.WORKING }
+            adding.await()
+            engine.close()
+        }
     }
 
     @Test

@@ -31,6 +31,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -70,7 +71,7 @@ public class NetworkRuntime(context: CoroutineContext) {
 
     /** The waits of [closeSoon]. They end by themselves, so they do not end with whoever has made this. */
     private val closing = CoroutineScope(context.minusKey(Job) + SupervisorJob())
-    private val lingering = MutableStateFlow(0)
+    private val lingering = MutableStateFlow(emptySet<ASocket>())
 
     /**
      * Close [socket], which first sends what is queued. ktor waits for that without a limit, and a peer that
@@ -80,13 +81,14 @@ public class NetworkRuntime(context: CoroutineContext) {
     internal fun closeSoon(socket: ASocket) {
         socket.close()
         if (socket.socketContext.isCompleted) return
-        if (lingering.updateAndGet { it + 1 } > MAX_LINGERING) socket.socketContext.cancel()
+        if (socket in lingering.getAndUpdate { it + socket }) return // it was closed before
+        if (lingering.value.size > MAX_LINGERING) socket.socketContext.cancel()
         val wait = closing.launch {
             delay(LINGER_MS)
             socket.socketContext.cancel()
         }
         val _ = socket.socketContext.invokeOnCompletion {
-            lingering.update { it - 1 }
+            lingering.update { it - socket }
             wait.cancel()
         }
     }
@@ -589,6 +591,7 @@ public class UdpSocket internal constructor(
     }
 
     private suspend fun nextDatagram(): Datagram {
+        var fails = 0
         while (true) {
             val current = socket
             try {
@@ -598,6 +601,7 @@ public class UdpSocket internal constructor(
                 if (isClosed) throw ClosedReceiveChannelException("the socket is closed")
                 if (bindAgain == null) throw e
             }
+            if (fails++ > 0) delay(RECEIVE_RETRY_MS) // the new one is no better
             replace(current)
         }
     }

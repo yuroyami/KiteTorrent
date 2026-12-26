@@ -511,6 +511,26 @@ class FilesOnDiskTest {
     }
 
     @Test
+    fun aDriveThatComesBackIsNotDownloadedAgain() = engineTest { scope ->
+        val files = FileDiskIo(torrent.storage, dir.path).also { ScriptedPeer.fill(it, torrent, data) }
+        var isGone = false
+        val disk = object : DiskIo by files {
+            override suspend fun fingerprints() = files.fingerprints()?.let { all -> if (isGone) all.map { "" } else all }
+        }
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        val session = engine.addTorrent(torrent, disk)
+        assertTrue(session.isSeeding())
+        isGone = true
+        val _ = session.saveResumeData()
+        until("the error") { session.state == TorrentState.PAUSED }
+        isGone = false
+        session.resume()
+        until("all of it") { session.isSeeding() && session.state == TorrentState.SEEDING }
+        engine.close()
+    }
+
+    @Test
     fun afterAKillOnlyTheNewPiecesAreHashed() = engineTest { scope ->
         val killed = FileDiskIo(torrent.storage, dir.path)
         val have = Bitfield(torrent.numPieces)

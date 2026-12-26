@@ -362,7 +362,7 @@ public object IntSetting {
     /** Not used by the engine. i2p SAM bridge port. */
     public const val I2P_PORT: Int = B + 125
 
-    /** The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast. An answer is in memory until it is complete. */
+    /** The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast, up to 4 MiB if this is not set. An answer is in memory until it is complete. */
     public const val URLSEED_MAX_REQUEST_BYTES: Int = B + 127
 
     /** Not used by the engine. Seconds before retrying a web-seed name lookup. */

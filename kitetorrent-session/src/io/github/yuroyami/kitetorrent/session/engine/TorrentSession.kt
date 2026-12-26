@@ -143,6 +143,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -906,8 +907,9 @@ public class TorrentSession internal constructor(
             scope.launch { dispatchDials(scope) }
             startWebSeeds(scope)
             if (usesDht) scope.launch { searchDht() }
-            announceRound()
-        }.also { announceJob = it }
+            // on its own, because it can be cut short, and the rest must not be
+            scope.launch { announceRound() }.also { announceJob = it }.join()
+        }
     }
 
     /** End all that [activateLocked] began, and wait until it is over. Hold `transitions`. */
@@ -1174,6 +1176,7 @@ public class TorrentSession internal constructor(
 
     private suspend fun resumeDataNow(savePath: String?, isPaused: Boolean): ResumeSnapshot {
         // Before the pieces: what is written in between then looks like a change, and not the other way round.
+        val verifiedBefore = lock.withLock { verified }
         val fingerprints = ArrayList<String>()
         var names = emptyMap<Int, String>()
         var isKnown = true
@@ -1219,7 +1222,7 @@ public class TorrentSession internal constructor(
             haveBf = Bitfield()
             unfinished = emptyMap()
         }
-        if (isKnown && !closed) lookForMissingFiles(fingerprints)
+        if (isKnown && !closed) lookForMissingFiles(fingerprints, verifiedBefore)
         // for warm reconnect on next run
         val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
         val layers = treeLock.withLock { roots?.layers().orEmpty() }
@@ -1874,7 +1877,8 @@ public class TorrentSession internal constructor(
             var isMissing = false
             links.failures.quietly(Area.STORAGE) {
                 disk.flush()
-                isMissing = lookForMissingFiles(disk.fingerprints().orEmpty())
+                val before = lock.withLock { verified }
+                isMissing = lookForMissingFiles(disk.fingerprints().orEmpty(), before)
             }
             if (isMissing) return
             alert(TorrentFinishedAlert(torrent.name, id))
@@ -1885,16 +1889,17 @@ public class TorrentSession internal constructor(
 
     /**
      * Find files that somebody has deleted while we had them open, which no read or write notices on most
-     * systems. An empty one of [fingerprints] is a file that is not there. The torrent stops then, and
-     * downloads them again when it goes on.
+     * systems. An empty one of [fingerprints] is a file that is not there, and it should be if we had one of its
+     * pieces [before] they were taken. The torrent stops then. When it goes on it looks at these files once
+     * more, because a drive can come back, and downloads what is really gone.
      */
-    private suspend fun lookForMissingFiles(fingerprints: List<String>): Boolean {
+    private suspend fun lookForMissingFiles(fingerprints: List<String>, before: Bitfield): Boolean {
         val missing = lock.withLock {
             if (!checked || checking) return false
             val missing = fingerprints.indices.filter { file ->
                 val entry = torrent.files[file]
                 fingerprints[file].isEmpty() && entry.size > 0 && !entry.isPadFile && filePriorities[file] > 0 &&
-                    torrent.storage.pieceRangeForFile(file).any { verified[it] }
+                    torrent.storage.pieceRangeForFile(file).any { before[it] && verified[it] }
             }
             if (missing.isEmpty()) return false
             val have = verified.copy()
@@ -1904,6 +1909,10 @@ public class TorrentSession internal constructor(
             }
             verified = have
             idleState = idleStateLocked()
+            if (idleState == TorrentState.DOWNLOADING) completedOwed = false // it is not complete after all
+            unchecked = emptyList()
+            writtenSince = writtenSince + missing.flatMap { torrent.storage.pieceRangeForFile(it) }
+            checked = false
             missing
         }
         val path = torrent.files[missing.first()].path
@@ -2188,11 +2197,11 @@ public class TorrentSession internal constructor(
         } catch (e: Exception) {
             e
         }
+        val message = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url)
+        entry.lastError = message
         // now, because an announce can take a while
         entry.markFailed(nowSecs(), retryIntervalSecs = (failure as? TrackerFailure)?.retrySecs ?: 0)
         links.failures.record(Area.TRACKER, failure, entry.url)
-        val message = redactUrls(failure.message ?: failure::class.simpleName ?: "announce failed", entry.url)
-        entry.lastError = message
         alert(
             TrackerErrorAlert(
                 torrent.name, id, entry.url, "", entry.fails,
@@ -2254,9 +2263,12 @@ public class TorrentSession internal constructor(
         lock.withLock { picker.incRefcountAll(source) }
         try {
             coroutineScope {
-                repeat(settings.getInt(IntSetting.URLSEED_PIPELINE_SIZE).coerceIn(1, MAX_WEB_SEED_REQUESTS)) { i ->
-                    launch { askWebSeed(seed, turns, isFirst = i == 0, works) }
+                val first = launch { askWebSeed(seed, turns, isFirst = true, works) }
+                repeat(settings.getInt(IntSetting.URLSEED_PIPELINE_SIZE).coerceIn(1, MAX_WEB_SEED_REQUESTS) - 1) {
+                    launch { askWebSeed(seed, turns, isFirst = false, works) }
                 }
+                first.join() // it ends when the seed is banned, and then the others end too
+                coroutineContext.cancelChildren()
             }
         } finally {
             seed.close()
@@ -2282,16 +2294,14 @@ public class TorrentSession internal constructor(
         try {
             while (!paused) {
                 if (!isFirst) { val _ = works.first { it } }
-                if (lock.withLock { source in bannedHosts }) {
-                    works.value = true // so that the others notice it too
-                    return
-                }
+                if (lock.withLock { source in bannedHosts }) return
                 asked = emptyList()
-                val start = TimeSource.Monotonic.markNow()
+                var start = TimeSource.Monotonic.markNow()
                 val data = try {
                     // It picks when it has its turn: whoever waits must not keep blocks from the others.
                     turns.take {
-                        val limit = settings.getInt(IntSetting.URLSEED_MAX_REQUEST_BYTES).coerceAtLeast(blockSize)
+                        start = TimeSource.Monotonic.markNow() // the wait for the turn says nothing about the server
+                        val limit = webSeedLimit()
                         val blocks = lock.withLock { if (source in bannedHosts) emptyList() else pickRunLocked(source, minOf(most, limit) / blockSize) }
                         asked = blocks
                         val first = blocks.firstOrNull() ?: return@take null
@@ -2302,7 +2312,7 @@ public class TorrentSession internal constructor(
                 } catch (e: Exception) {
                     lock.withLock {
                         for (block in asked) picker.abortDownload(block, source)
-                        releaseSoloLocked(source)
+                        for (piece in asked.map { it.pieceIndex }.toSet()) if (soloPieces[piece] == source) soloPieces[piece] = null
                     }
                     works.value = false
                     most = FIRST_WEB_SEED_REQUEST
@@ -2326,7 +2336,7 @@ public class TorrentSession internal constructor(
                 }
                 val time = start.elapsedNow()
                 if (time < 1.seconds) most *= 2 else if (time > 4.seconds) most /= 2
-                most = most.coerceIn(blockSize, settings.getInt(IntSetting.URLSEED_MAX_REQUEST_BYTES).coerceAtLeast(blockSize))
+                most = most.coerceIn(blockSize, webSeedLimit())
                 var at = 0
                 for (block in asked) {
                     val length = blockLength(block)
@@ -2338,6 +2348,12 @@ public class TorrentSession internal constructor(
             // no effect on the ones that did arrive
             nonCancellable { lock.withLock { for (block in asked) picker.abortDownload(block, source) } }
         }
+    }
+
+    /** The most bytes for one request. Without a word from the application it is less than in libtorrent, because a phone has little memory. */
+    private fun webSeedLimit(): Int {
+        val limit = settings.getInt(IntSetting.URLSEED_MAX_REQUEST_BYTES)
+        return (if (settings.hasVal(IntSetting.URLSEED_MAX_REQUEST_BYTES)) limit else minOf(limit, USUAL_WEB_SEED_LIMIT)).coerceAtLeast(blockSize)
     }
 
     /** How long to leave a web seed alone after it has failed [fails] times in a row: longer each time, up to an hour. */
@@ -3060,7 +3076,11 @@ public class TorrentSession internal constructor(
             links.failures.record(Area.STORAGE, e)
             return null
         }
-        return treeLock.withLock { roots.answer(msg, blocks) }
+        return treeLock.withLock { roots.answer(msg, blocks) } ?: run {
+            // it is damaged on the disk, and may be repaired
+            hashingForPeers.withLock { val _ = hashedForPeers.remove(piece) }
+            null
+        }
     }
 
     /** One piece at a time, so that the questions of peers do not keep the disk busy. */
@@ -4029,7 +4049,10 @@ public class TorrentSession internal constructor(
 
         /** How many HTTP trackers of one torrent are asked at the same time. */
         private const val MAX_HTTP_ANNOUNCES = 8
-        private const val MAX_TIERS_AT_ONCE = 32
+        private const val MAX_TIERS_AT_ONCE = 16
+
+        /** See [webSeedLimit]. */
+        private const val USUAL_WEB_SEED_LIMIT = 4 * 1024 * 1024
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
         internal const val UTP_CONNECT_TIMEOUT_MS = 3000L

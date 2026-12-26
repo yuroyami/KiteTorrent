@@ -80,19 +80,18 @@ internal class LocalDiscovery(
                 delay(TICK)
                 continue
             }
+            var opened: Multicast? = null // also if this is cancelled just after it was
             try {
                 isOutdated = false
-                val socket = withContext(blockingCalls) { open() } ?: return
-                try {
-                    talk(socket)
-                } finally {
-                    nonCancellable { withContext(blockingCalls) { socket.close() } }
-                }
+                withContext(blockingCalls) { opened = open() }
+                talk(opened ?: return)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 onFailure(e)
                 delay(RETRY)
+            } finally {
+                opened?.let { nonCancellable { withContext(blockingCalls) { it.close() } } }
             }
         }
     }
@@ -123,8 +122,9 @@ internal class LocalDiscovery(
 
     private fun hear(packet: UdpPacket) {
         // the socket also hears what somebody far away sends to this port
-        if (PeerAddress.parseOrNull(packet.host)?.isLocal != true || !limit.allow()) return
+        if (PeerAddress.parseOrNull(packet.host)?.isLocal != true) return
         val message = LsdMessage.parse(packet.data)?.takeIf { it.cookie != cookie } ?: return
+        if (!limit.allow()) return
         val here = torrents()
         for (hash in message.infoHashes) if (hash in here) onPeer(hash, HostPort(packet.host, message.port))
     }

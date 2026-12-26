@@ -64,7 +64,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `allowed_enc_level` | int | at once | Allowed encryption level; see `EncLevel`. |
 | `proxy_type` | int | at once | Proxy type; see `ProxyType`. There is no I2P here: the engine refuses it. |
 | `proxy_port` | int | at once | Proxy server port. |
-| `urlseed_max_request_bytes` | int | at once | The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast. An answer is in memory until it is complete. |
+| `urlseed_max_request_bytes` | int | at once | The most bytes that a web seed is asked for in one request. Requests begin at 1 MiB and grow while the server is fast, up to 4 MiB if this is not set. An answer is in memory until it is complete. |
 | `max_web_seed_connections` | int | at once | The most requests to all web seeds of a torrent together at the same time. |
 | `upnp_lease_duration` | int | at once | Seconds for which the router maps a port over UPnP. It is renewed after half of them. 0 means an hour. |
 | `dht_max_fail_count` | int | before the engine starts | Max failed contact attempts before a DHT node is removed. |

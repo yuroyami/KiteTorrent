@@ -1226,16 +1226,30 @@ public class KiteTorrentEngine(
     private class MagnetWait(val wireHash: Sha1Hash, val verifyHashes: List<Digest>) {
         val streamKey = MseCrypto.req2StreamKeyHash(wireHash)
         val metadata = CompletableDeferred<ByteArray>()
+
+        /** They keep their place among the callers meanwhile, so there are not many. */
+        val askers = Semaphore(MAX_METADATA_CALLERS)
     }
 
     private val magnets = MutableStateFlow(emptyList<MagnetWait>())
 
     /** Ask a peer that has called us for the metadata of [magnet]. */
     private suspend fun takeMetadataFrom(stream: ByteStream, hello: Handshake, magnet: MagnetWait) {
-        val metadata = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
-            fetchMetadataOver(stream, magnet.wireHash, magnet.verifyHashes) { it.completeInboundHandshake(hello) }
+        if (!magnet.askers.tryAcquire()) return
+        try {
+            val metadata = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
+                coroutineScope {
+                    val asking = async { fetchMetadataOver(stream, magnet.wireHash, magnet.verifyHashes) { it.completeInboundHandshake(hello) } }
+                    select {
+                        asking.onAwait { it }
+                        magnet.metadata.onAwait { null } // from somebody else
+                    }.also { asking.cancel() }
+                }
+            }
+            if (metadata != null) magnet.metadata.complete(metadata)
+        } finally {
+            magnet.askers.release()
         }
-        if (metadata != null) magnet.metadata.complete(metadata)
     }
 
     private fun isFiltered(host: String): Boolean = ipFilter.blocks(host)
@@ -2456,6 +2470,7 @@ public class KiteTorrentEngine(
 
         /** What one peer gets to send the metadata of a magnet link, from the first packet on. */
         private const val METADATA_TIMEOUT_MS = 30_000L
+        private const val MAX_METADATA_CALLERS = 16
 
         /** How long to wait for a peer that calls us when none that we know can be reached. */
         private const val INCOMING_METADATA_MS = 5_000L
