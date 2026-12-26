@@ -103,3 +103,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `PeerList` waits before it offers a peer again also after 18 hours.
 - An engine that is cancelled while a torrent looks for peers in the DHT could end the app with a `DhtClosedException`.
 - With `activeLimit`, a torrent that was added just when another one paused could wait for ever.
+- `recheck` and `applyResumeData` return also when they are called just before a paused torrent starts.
+- If `applyResumeData` fails, the storage goes back to the priorities of before. It could hide a wanted file.

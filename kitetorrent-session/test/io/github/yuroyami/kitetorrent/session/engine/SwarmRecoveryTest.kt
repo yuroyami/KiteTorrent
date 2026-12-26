@@ -18,6 +18,8 @@ import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -25,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -228,6 +232,47 @@ class SwarmRecoveryTest {
         assertEquals(1, session.numHave())
         Peer(session, "10.0.0.1:5000", scope, *seedScript, answer = good(data))
         until { session.isSeeding() }
+    }
+
+    @Test
+    fun resumeDataThatCannotBeUsedChangesNoPriority() = runBlocking {
+        val torrent = ScriptedPeer.v1(ScriptedPeer.data(ScriptedPeer.PIECE))
+        val told = ArrayList<List<Int>>()
+        val memory = InMemoryDiskIo(torrent.storage)
+        val disk = object : DiskIo by memory {
+            override suspend fun setFilePriorities(priorities: IntArray) { told += priorities.toList() }
+            override suspend fun fingerprints(): List<String> = throw IOException("no")
+        }
+        ScriptedPeer.withSession(torrent, disk) { session ->
+            val saved = ResumeSnapshot(torrent, havePieces = Bitfield(1, true), filePriorities = listOf(0))
+            assertFailsWith<IOException> { session.applyResumeData(saved) }
+            assertEquals(listOf(listOf(0), listOf(4)), told)
+        }
+    }
+
+    @Test
+    fun aCheckFromBeforeTheStartComesToItsEnd() = runBlocking {
+        val torrent = ScriptedPeer.v1(ScriptedPeer.data(ScriptedPeer.PIECE))
+        val memory = InMemoryDiskIo(torrent.storage)
+        val checks = Channel<Unit>(Channel.UNLIMITED)
+        val gate = CompletableDeferred<Unit>()
+        val disk = object : DiskIo by memory {
+            override suspend fun checkExistingFiles(): BooleanArray? {
+                checks.send(Unit)
+                gate.await()
+                return memory.checkExistingFiles()
+            }
+        }
+        ScriptedPeer.withSession(torrent, disk) { session ->
+            coroutineScope {
+                session.pause()
+                val check = launch { session.recheck() }
+                withTimeout(10_000) { checks.receive() }
+                session.start() // which ends the check
+                gate.complete(Unit)
+                withTimeout(10_000) { check.join() }
+            }
+        }
     }
 
     @Test

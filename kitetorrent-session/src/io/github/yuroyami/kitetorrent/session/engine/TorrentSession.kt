@@ -794,7 +794,7 @@ public class TorrentSession internal constructor(
                 deactivateLocked() // somebody may have asked for a check before
                 started = true
                 adoptOwnResumeDataLocked()
-                if (paused) null else activateLocked()
+                continueLocked() // also a check that was asked for before
             } ?: return
         }
         round.join() // it goes on if whoever waits for it is cancelled
@@ -970,11 +970,18 @@ public class TorrentSession internal constructor(
         // Those of the last run are known since the beginning. What the application has changed since then stays.
         val areKnown = isAsGiven && atp === resumeData
         val priorities = if (areKnown) filePriorities.copyOf() else filePrioritiesWith(atp)
-        if (if (areKnown) priorities.any { it != DEFAULT_PRIORITY } else !priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
-        val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
         val doubted = Bitfield(numPieces)
-        if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
-        andPolicy()
+        val changed = try {
+            if (if (areKnown) priorities.any { it != DEFAULT_PRIORITY } else !priorities.contentEquals(filePriorities)) disk.setFilePriorities(priorities)
+            val changed = if (atp.havePieces.noneSet()) null else findChangedFiles(atp, check)
+            if (changed != null) for (file in changed.indices) if (changed[file]) for (i in torrent.storage.pieceRangeForFile(file)) doubted.setBit(i)
+            andPolicy()
+            changed
+        } catch (e: Exception) {
+            // The storage must not go on with other priorities than the torrent.
+            if (!priorities.contentEquals(filePriorities)) nonCancellable { links.failures.quietly(Area.STORAGE) { disk.setFilePriorities(filePriorities.copyOf()) } }
+            throw e
+        }
         lock.withLock {
             isAsGiven = false
             val hp = atp.havePieces
