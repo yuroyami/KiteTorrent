@@ -312,13 +312,13 @@ internal suspend fun socks5UdpAssociate(control: TcpConnection, config: Socks5Co
     val portBytes = control.readExactly(2)
     val relayPort = ((portBytes[0].toInt() and 0xFF) shl 8) or (portBytes[1].toInt() and 0xFF)
 
-    // If the proxy returned the wildcard address, RFC 1928 says reuse the proxy's address.
-    val effectiveHost = run {
-        val parsed = PeerAddress.parseOrNull(relayHost)
-        if (parsed != null && parsed.isUnspecified) config.host else relayHost
-    }
-
     if (relayPort == 0) throw ProxyException("SOCKS5: the relay has no port")
+
+    // Always an address, because what arrives is compared with it. If the proxy returned the wildcard
+    // address, RFC 1928 says reuse the proxy's address. That is the one this connection leads to.
+    val isWildcard = PeerAddress.parseOrNull(relayHost)?.isUnspecified == true
+    val effectiveHost = (if (isWildcard) hostOf(control.remoteAddress)?.let(::canonicalAddress) else canonicalAddress(relayHost))
+        ?: addressLiteral(lookUp(if (isWildcard) config.host else relayHost))
     return Socks5UdpAssociation(control, effectiveHost, relayPort)
 }
 

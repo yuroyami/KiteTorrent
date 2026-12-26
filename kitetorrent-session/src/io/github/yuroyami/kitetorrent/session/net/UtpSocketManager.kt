@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 import kotlin.concurrent.Volatile
 
 /**
@@ -191,6 +192,7 @@ public class UtpSocketManager(
     public suspend fun connect(host: String, port: Int): UtpStream {
         // The answer carries an address, and that is what it is matched by.
         val address = socket.resolve(host) ?: throw OutboundBlockedException("uTP needs the address of the peer, not its name")
+        if (!reachesIpv6 && ':' in address) throw IOException("IPv6 addresses cannot be reached on this platform yet")
         var stream: UtpStream? = null
         var route: Route? = null
         try {
@@ -267,6 +269,7 @@ public class UtpSocketManager(
             override suspend fun send(data: ByteArray, host: String, port: Int) = socket.send(data, host, port)
             override suspend fun receive(): UdpPacket = otherInbox.receive()
             override suspend fun resolve(host: String): String? = socket.resolve(host)
+            override suspend fun resolveAll(host: String): List<String>? = socket.resolveAll(host)
             override fun close() {}
         }
     }

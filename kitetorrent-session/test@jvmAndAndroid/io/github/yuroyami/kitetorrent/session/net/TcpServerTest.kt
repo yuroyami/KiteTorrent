@@ -75,6 +75,36 @@ class TcpServerTest {
     }
 
     @Test
+    fun theNextAddressIsTriedWhenOneDoesNotAnswer() = engineTest { scope ->
+        val network = NetworkRuntime(scope.coroutineContext)
+        val server = network.bindTcp(0, "127.0.0.1")
+        val addresses = listOf(ByteArray(16).also { it[15] = 1 }, byteArrayOf(127, 0, 0, 1))
+        for (timeout in listOf(0L, 5_000L)) {
+            val accepted = scope.async { server.accept() }
+            val connection = network.connectToOneOf(addresses, server.localPort, timeout)
+            assertEquals("127.0.0.1:${server.localPort}", connection.remoteAddress)
+            connection.close()
+            accepted.await().close()
+        }
+        assertFailsWith<IOException> { network.connectToOneOf(addresses.take(1), server.localPort) }
+        server.close()
+        network.close()
+    }
+
+    /** What arrives at the relay's socket is compared with this, so a name would not do. */
+    @Test
+    fun theRelayOfAProxyIsAlwaysAnAddress() = engineTest { scope ->
+        FakeSocks5().use { proxy ->
+            val network = NetworkRuntime(scope.coroutineContext)
+            proxy.relayAddress = ByteArray(4) // "where you have found me"
+            val relay = network.openUdpRelay(Socks5Config("localhost", proxy.port))
+            assertEquals("127.0.0.1", relay.relayHost)
+            relay.close()
+            network.close()
+        }
+    }
+
+    @Test
     fun whatWasWrittenBeforeTheCloseStillArrives() = engineTest { scope ->
         val network = NetworkRuntime(scope.coroutineContext)
         val server = network.bindTcp(0, "127.0.0.1")

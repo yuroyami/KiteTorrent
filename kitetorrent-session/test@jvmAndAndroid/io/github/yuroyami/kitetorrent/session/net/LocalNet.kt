@@ -141,6 +141,10 @@ class FakeSocks5(private val routes: Map<String, Int> = emptyMap()) : AutoClosea
 
     @Volatile
     var carriesUdp = true
+
+    /** Where it says that its relay is. */
+    @Volatile
+    var relayAddress = byteArrayOf(127, 0, 0, 1)
     private val relays = CopyOnWriteArrayList<Socket>()
     val openRelays: Int get() = relays.count { !it.isClosed }
 
@@ -166,7 +170,7 @@ class FakeSocks5(private val routes: Map<String, Int> = emptyMap()) : AutoClosea
         val input = DataInputStream(socket.getInputStream())
         val output = socket.getOutputStream()
         fun reply(code: Int, port: Int = 0) =
-            output.write(byteArrayOf(5, code.toByte(), 0, 1, 127, 0, 0, 1, (port shr 8).toByte(), port.toByte()))
+            output.write(byteArrayOf(5, code.toByte(), 0, 1) + relayAddress + byteArrayOf((port shr 8).toByte(), port.toByte()))
         input.readByte()
         input.skipBytes(input.readUnsignedByte())
         if (wantsLogin) {

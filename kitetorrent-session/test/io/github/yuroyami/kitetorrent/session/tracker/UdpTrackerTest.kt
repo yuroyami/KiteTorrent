@@ -8,6 +8,7 @@ import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -43,6 +44,7 @@ class UdpTrackerTest {
         val inner = this
         return object : DatagramTransport by inner {
             override suspend fun resolve(host: String) = address
+            override suspend fun resolveAll(host: String) = address?.let(::listOf)
         }
     }
 
@@ -64,6 +66,26 @@ class UdpTrackerTest {
         }
         assertEquals(listOf(HostPort("20.1.1.1", 9)), announce(transport).peers)
         assertEquals(7, transport.sent[1].data[0]) // the real connection id, not the forged one
+    }
+
+    @Test
+    fun the_next_address_is_asked_when_the_first_one_is_silent() {
+        val transport = ScriptedTransport { p ->
+            if (p.host == "20.0.0.2") deliver(if (action(p) == 0) connectReply(p) else announceReply(p), p.host, p.port)
+        }
+        val named = object : DatagramTransport by transport {
+            override suspend fun resolveAll(host: String) = listOf("10.0.0.1", "20.0.0.1", "20.0.0.2")
+        }
+        runBlocking {
+            val clock = TestTimeSource()
+            val tracker = UdpTracker(named, baseTimeoutMs = 100, maxAttempts = 1, timeSource = clock, allow = { it[0].toInt() == 20 })
+            tracker.announce("t.example", 80, request)
+            assertEquals(listOf("20.0.0.1", "20.0.0.2", "20.0.0.2"), transport.sent.map { it.host }, "not the private one")
+            transport.sent.clear()
+            clock += 10.minutes
+            tracker.announce("t.example", 80, request)
+            assertEquals(listOf("20.0.0.2", "20.0.0.2"), transport.sent.map { it.host }, "the one that has answered comes first")
+        }
     }
 
     @Test

@@ -200,8 +200,8 @@ public class TcpConnection internal constructor(private val socket: Socket, priv
  * [kotlinx.coroutines.TimeoutCancellationException] is thrown.
  *
  * [allow] decides whether an address may be connected to. A direct connection resolves the name
- * once and connects to that very address, so a name cannot pass the check and then point
- * somewhere else. Through a proxy only [host] itself can be judged.
+ * once and connects to one of those very addresses, so a name cannot pass the check and then point
+ * somewhere else. If one does not answer, the next one is tried. Through a proxy only [host] itself can be judged.
  *
  * @throws kotlinx.io.IOException if the proxy settings or [allow] forbid it.
  */
@@ -219,19 +219,15 @@ public suspend fun NetworkRuntime.connectTcp(
 
     suspend fun dial(): TcpConnection {
         if (proxy == null) {
-            if (allow == null) return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(host, port))), this)
-            val address = lookUp(host)
-            if (!allow(address)) throw Destinations.blocked(host)
-            return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port))), this)
+            val usable = lookUpAll(host).filter { allow == null || allow(it) }.ifEmpty { throw Destinations.blocked(host) }
+            return connectToOneOf(usable, port, connectTimeoutMs)
         }
         var target = host
         if (allow != null) Destinations.requireAllowedName(host, allow)
         if (!proxyHostnames && !requireProxy && canonicalAddress(host) == null) {
-            val address = lookUp(host)
-            if (allow != null && !allow(address)) throw Destinations.blocked(host)
-            target = addressLiteral(address)
+            target = addressLiteral(lookUp(host, allow))
         }
-        val conn = TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port))), this)
+        val conn = connectToOneOf(lookUpAll(proxy.host), proxy.port, connectTimeoutMs)
         try {
             when (proxy) {
                 is Socks5Config -> socks5Connect(conn.asByteStream(), target, port, proxy)
@@ -254,6 +250,32 @@ public suspend fun NetworkRuntime.connectTcp(
         throw e
     }
 }
+
+/**
+ * Connect to the first of [addresses] that answers. None may use up more than its share of [connectTimeoutMs],
+ * if that is positive. The names in torrents belong to others, so only a few addresses are tried.
+ */
+internal suspend fun NetworkRuntime.connectToOneOf(addresses: List<ByteArray>, port: Int, connectTimeoutMs: Long = 0L): TcpConnection {
+    val few = addresses.take(MAX_ADDRESSES)
+    var problem: Exception? = null
+    for ((i, address) in few.withIndex()) {
+        val isLast = i == few.lastIndex
+        var socket: Socket? = null
+        try {
+            val dial = suspend { aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)).also { socket = it } }
+            if (isLast || connectTimeoutMs <= 0L) dial() else withTimeoutOrNull(connectTimeoutMs / few.size) { dial() }
+            return TcpConnection(counted(socket ?: continue), this)
+        } catch (e: Throwable) {
+            socket?.close()
+            if (e !is Exception || e is CancellationException) throw e
+            problem = problem ?: e
+        }
+    }
+    throw problem ?: IOException("none of the addresses answers")
+}
+
+/** How many addresses of one name are tried. */
+internal const val MAX_ADDRESSES = 4
 
 /**
  * A listening TCP socket. It accepts inbound peer connections (libtorrent's
@@ -356,7 +378,11 @@ private const val MAX_CLOSE_PAUSE_MS = 128L
 /** Bind a listening TCP socket on [host]:[port] (port 0 = an ephemeral free port). */
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.bindTcp(port: Int, host: String = "0.0.0.0"): TcpServer =
-    TcpServer(aSocket(selector).tcp().bind(InetSocketAddress(host, port)), this)
+    TcpServer(aSocket(selector).tcp().bind(InetSocketAddress(bindable(host), port)), this)
+
+/** @throws IOException for one IPv6 address where ktor would listen on all of them. */
+private fun bindable(host: String): String =
+    if (reachesIpv6 || ':' !in host || canonicalAddress(host) == "::") host else throw IOException("cannot listen on $host alone on this platform")
 
 /**
  * A datagram (host, port) source and sink. This is the seam consumers (DHT, UDP
@@ -379,6 +405,9 @@ public interface DatagramTransport {
     public suspend fun sendIf(isCurrent: () -> Boolean, data: ByteArray, host: String, port: Int) {
         if (isCurrent()) send(data, host, port)
     }
+
+    /** All addresses of [host] that can be tried, see [resolve]. */
+    public suspend fun resolveAll(host: String): List<String>? = resolve(host)?.let(::listOf)
 
     /** Suspend until a datagram arrives; return its bytes and sender host/port. */
     public suspend fun receive(): UdpPacket
@@ -412,7 +441,6 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
         data object Direct : Route
         data object Blocked : Route
         class Relay(val association: Socks5UdpAssociation) : Route {
-            /** Null when the relay was given by name, and then only its port can be compared. */
             val address = canonicalAddress(association.relayHost)
         }
     }
@@ -462,7 +490,7 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
                 Route.Direct -> return raw to tagged
                 is Route.Relay -> {
                     // Anything that did not come from the relay itself is forged.
-                    if (raw.port != r.association.relayPort || (r.address != null && raw.host != r.address)) continue
+                    if (raw.port != r.association.relayPort || raw.host != r.address) continue
                     val inner = r.association.unwrap(raw.data) ?: continue
                     return UdpPacket(inner.payload, inner.host, inner.port) to tagged
                 }
@@ -471,12 +499,13 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
         }
     }
 
-    override suspend fun resolve(host: String): String? {
-        canonicalAddress(host)?.let { return it }
-        return if (route == Route.Direct) addressLiteral(lookUp(host)) else null
-    }
+    override suspend fun resolve(host: String): String? = canonicalAddress(host) ?: resolveAll(host)?.first()
+
+    override suspend fun resolveAll(host: String): List<String>? =
+        if (route == Route.Direct) lookUpAll(host).map(::addressLiteral) else canonicalAddress(host)?.let(::listOf)
 
     private suspend fun sendRaw(data: ByteArray, host: String, port: Int) {
+        if (!reachesIpv6 && ':' in host) return // see [reachesIpv6]
         socket.send(Datagram(Buffer().apply { write(data) }, InetSocketAddress(host, port)))
     }
 
@@ -508,12 +537,14 @@ public class UdpPacket(public val data: ByteArray, public val host: String, publ
 
 /**
  * Bind a UDP socket on [host]:[port] (port 0 = any free port). [host] defaults to the IPv4 wildcard
- * `0.0.0.0`; pass `"::"` to bind the IPv6 (dual-stack on most OSes) wildcard, the way libtorrent's
- * `udp_socket::bind` honours the listen interface's address family.
+ * `0.0.0.0`; pass `"::"` to bind the IPv6 wildcard, the way libtorrent's `udp_socket::bind` honours the listen
+ * interface's address family. In Java such a socket reaches IPv4 addresses as well. Elsewhere it reaches
+ * nobody, see [reachesIpv6], so it becomes an IPv4 socket.
  */
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
-    UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(host, port))))
+    bindable(host).let { if (reachesIpv6 || ':' !in it) it else "0.0.0.0" }
+        .let { UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(it, port)))) }
 
 /**
  * Bind a UDP socket for [traffic], routed through the proxy if it has to be.

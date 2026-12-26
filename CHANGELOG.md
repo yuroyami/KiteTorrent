@@ -77,3 +77,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Callers that hang up at once no longer keep other peers from connecting. This was on macOS.
 - The trackers of a magnet link are asked a few at a time, and only the first 100. Before, a long list took a socket for each at once.
 - A very long magnet link is parsed quickly. Before, one could keep the calling thread busy for a long time.
+- A tracker, web seed or proxy with several addresses is reached if one of the first four answers. Before, only the first address was tried.
+- The name of a proxy is looked up in the background. Before, an app that runs the engine on the main thread could not use a proxy by name on Android.
+- On iOS, names with IPv4 and IPv6 addresses are reached over IPv4. An address that is only IPv6 fails with a clear error, because ktor cannot connect to it yet.
+- Datagrams from a SOCKS5 proxy are always checked against its address, also when the proxy is given by name.

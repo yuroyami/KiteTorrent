@@ -14,13 +14,16 @@ import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.Destinations
+import io.github.yuroyami.kitetorrent.session.net.MAX_ADDRESSES
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -72,6 +75,9 @@ internal class UdpTracker(
     private class CachedConnection(val connectionId: Long, val obtained: TimeMark)
 
     private val connectionCache = HashMap<String, CachedConnection>()
+
+    /** The address of each tracker that has answered last. It is asked first the next time. */
+    private val lastAnswer = HashMap<String, String?>()
     private val operation = Mutex()
 
     /**
@@ -118,23 +124,22 @@ internal class UdpTracker(
         require(port in 1..0xffff) { "tracker port out of range: $port" }
         val result = withTimeoutOrNull(operationTimeoutMs) {
             operation.withLock {
-                val target = Target(host, udp.resolve(host), port)
-                if (allow != null) Destinations.requireAllowedName(target.sendHost, allow)
+                val targets = targetsOf(host, port)
                 try {
                     var answer: T? = null
                     while (answer == null) {
-                        val connection = obtainConnection(target)
+                        val (target, connection) = obtainConnection(targets)
                         val transactionId = newTransactionId()
                         val request = build(connection.connectionId, transactionId)
                         // No packet means that the id ran out between two attempts: connect again.
-                        val packet = transact(target, request, transactionId, action, connection) ?: continue
+                        val (packet, _) = transact(listOf(target), request, transactionId, action, connection) ?: continue
                         answer = parse(packet, transactionId)
                             ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
                     }
                     answer
                 } catch (e: Throwable) {
                     // The tracker may have forgotten the id, so do not count on it again.
-                    connectionCache.remove(target.key)
+                    for (target in targets) connectionCache.remove(target.key)
                     throw e
                 }
             }
@@ -142,45 +147,68 @@ internal class UdpTracker(
         return result ?: throw TorrentException(LibtorrentError.TIMED_OUT)
     }
 
+    /** What can be asked for this tracker. Its name is looked up once, and the addresses that may not be asked are left out. */
+    private suspend fun targetsOf(host: String, port: Int): List<Target> {
+        val addresses = udp.resolveAll(host)
+        if (addresses == null) {
+            if (allow != null) Destinations.requireAllowedName(host, allow)
+            return listOf(Target(host, null, port))
+        }
+        return addresses.filter { allow == null || PeerAddress.parseOrNull(it)?.let { address -> allow(address.bytes) } == true }
+            .ifEmpty { throw Destinations.blocked(host) }
+            .map { Target(host, it, port) }
+            .sortedBy { it.address != lastAnswer["$host:$port"] }
+            .take(MAX_ADDRESSES)
+    }
+
     /**
-     * A connection to [target], from the cache while it is fresh, otherwise from a new
+     * A connection to one of [targets], from the cache while it is fresh, otherwise from a new
      * BEP-15 connect exchange. Ports the cache lookup at the top of `start_announce` plus
      * `send_udp_connect` / `on_connect_response`.
      */
-    private suspend fun obtainConnection(target: Target): CachedConnection {
-        connectionCache[target.key]?.let { cached ->
-            if (cached.isFresh()) return cached
-        }
+    private suspend fun obtainConnection(targets: List<Target>): Pair<Target, CachedConnection> {
+        for (target in targets) connectionCache[target.key]?.let { if (it.isFresh()) return target to it }
         val transactionId = newTransactionId()
         val request = UdpTrackerCodec.buildConnectRequest(transactionId)
-        val packet = checkNotNull(transact(target, request, transactionId, UdpTrackerCodec.ACTION_CONNECT))
+        val (packet, target) = checkNotNull(transact(targets, request, transactionId, UdpTrackerCodec.ACTION_CONNECT))
         val result = UdpTrackerCodec.parseConnectResponse(packet.data, transactionId)
             ?: throw TorrentException(LibtorrentError.INVALID_TRACKER_RESPONSE_LENGTH)
 
-        return CachedConnection(result.connectionId, timeSource.markNow()).also { connectionCache[target.key] = it }
+        lastAnswer["${target.host}:${target.port}"] = target.address
+        return target to CachedConnection(result.connectionId, timeSource.markNow()).also { connectionCache[target.key] = it }
     }
 
     private fun CachedConnection.isFresh() = obtained.elapsedNow().inWholeMilliseconds < connectionIdTtlMs
 
     /**
      * Send [request] and return the tracker's reply to it, retransmitting when an attempt's
-     * share of the time is over. Null if [connection] is given and became too old to send again.
+     * share of the time is over. If there are several [targets], each is asked once before that, a few
+     * seconds apart, and the first one that answers counts. Null if [connection] is given and became too
+     * old to send again.
      *
      * @throws TorrentException if the tracker replied with an error packet, or not at all.
      */
     private suspend fun transact(
-        target: Target,
+        targets: List<Target>,
         request: ByteArray,
         transactionId: Int,
         expectedAction: Int,
         connection: CachedConnection? = null,
-    ): UdpPacket? {
+    ): Pair<UdpPacket, Target>? {
         var timeout = baseTimeoutMs
-        repeat(maxAttempts) {
+        repeat(targets.size - 1 + maxAttempts) { attempt ->
             if (connection?.isFresh() == false) return null
-            udp.send(request, target.sendHost, target.port)
-            withTimeoutOrNull(timeout) { awaitReply(target, transactionId, expectedAction) }?.let { return it }
-            timeout *= 2
+            val target = targets[attempt % targets.size]
+            val hasNext = attempt < targets.size - 1
+            try {
+                udp.send(request, target.sendHost, target.port)
+            } catch (e: IOException) {
+                if (hasNext) return@repeat // no way to that one, for example without IPv6
+                throw e
+            }
+            withTimeoutOrNull(if (hasNext) minOf(timeout, NEXT_ADDRESS_MS) else timeout) { awaitReply(targets, transactionId, expectedAction) }
+                ?.let { return it }
+            if (!hasNext) timeout *= 2
         }
         throw TorrentException(LibtorrentError.TIMED_OUT) // errors::timed_out, as in on_timeout
     }
@@ -189,14 +217,14 @@ internal class UdpTracker(
      * Read datagrams until one answers [transactionId]. Anything late, stray or forged is
      * skipped, like the loop in `udp_tracker_connection::on_receive`.
      */
-    private suspend fun awaitReply(target: Target, transactionId: Int, expectedAction: Int): UdpPacket {
+    private suspend fun awaitReply(targets: List<Target>, transactionId: Int, expectedAction: Int): Pair<UdpPacket, Target> {
         while (true) {
             val packet = udp.receive()
-            if (packet.port != target.port) continue
-            if (target.address != null && canonicalAddress(packet.host) != target.address) continue
+            val host = canonicalAddress(packet.host)
+            val target = targets.firstOrNull { it.port == packet.port && (it.address == null || it.address == host) } ?: continue
             if (UdpTrackerCodec.peekTransaction(packet.data) != transactionId) continue
             when (UdpTrackerCodec.peekAction(packet.data)) {
-                expectedAction -> return packet
+                expectedAction -> return packet to target
                 UdpTrackerCodec.ACTION_ERROR -> throw TorrentException(LibtorrentError.TRACKER_FAILURE)
             }
         }
@@ -216,5 +244,8 @@ internal class UdpTracker(
     companion object {
         /** Time for one announce or scrape, connect included: room for two retransmissions. */
         const val DEFAULT_OPERATION_TIMEOUT_MS: Long = 60_000L
+
+        /** How long to wait before the next address of a tracker is asked as well. */
+        private const val NEXT_ADDRESS_MS = 5_000L
     }
 }

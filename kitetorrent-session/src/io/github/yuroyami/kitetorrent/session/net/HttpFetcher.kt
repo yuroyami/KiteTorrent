@@ -132,7 +132,7 @@ internal class HttpFetcher(
         val client = client ?: throw OutboundBlockedException("https needs an HttpClient, and the engine was given none")
         // Behind a proxy the name must not be looked up here. That would tell the resolver.
         val allow = rules.allow
-        if (allow != null && !clientUsesProxy && !allow(lookUp(url.host))) throw Destinations.blocked(url.host)
+        if (allow != null && !clientUsesProxy && !resolveAll(url.host).all(allow)) throw Destinations.blocked(url.host)
         // Redirects are followed here, so that each one is checked, and a bad status is an answer.
         val own = client.config {
             followRedirects = false

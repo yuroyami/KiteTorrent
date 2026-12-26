@@ -8,7 +8,6 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
-import io.ktor.network.sockets.InetSocketAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.io.IOException
@@ -138,18 +137,30 @@ internal fun requirePort(port: Int) {
 }
 
 /**
- * The address [host] stands for, as 4 or 16 bytes.
+ * All addresses that [host] stands for, each as 4 or 16 bytes, also those that we cannot reach.
  *
  * @throws NameNotFoundException if the name does not resolve.
  */
-internal suspend fun lookUp(host: String): ByteArray {
-    canonicalAddress(host)?.let { return PeerAddress.parseOrNull(it)!!.bytes }
+internal suspend fun resolveAll(host: String): List<ByteArray> {
+    canonicalAddress(host)?.let { return listOf(PeerAddress.parseOrNull(it)!!.bytes) }
     // The resolver call blocks and cannot be interrupted. It runs outside the caller's job, so
     // that a caller which is cancelled or out of time can leave without waiting for it.
-    val address = CoroutineScope(blockingCalls).async { InetSocketAddress(host, 0).resolveAddress() }.await()
-    val literal = addressLiteral(address ?: throw NameNotFoundException("cannot resolve $host"))
-    return PeerAddress.parseOrNull(literal)!!.bytes
+    val found = CoroutineScope(blockingCalls).async { addressesOf(host) }.await()
+    if (found.isEmpty()) throw NameNotFoundException("cannot resolve $host")
+    return found.map(::addressLiteral).distinct().map { PeerAddress.parseOrNull(it)!!.bytes }
 }
+
+/**
+ * The same without those that cannot be reached from this platform, see [reachesIpv6].
+ *
+ * @throws IOException if none is left.
+ */
+internal suspend fun lookUpAll(host: String): List<ByteArray> = resolveAll(host).filter { reachesIpv6 || it.size == 4 }
+    .ifEmpty { throw IOException("$host has only IPv6 addresses, which cannot be reached on this platform yet") }
+
+/** The first of [lookUpAll] that [allow] accepts. */
+internal suspend fun lookUp(host: String, allow: ((ByteArray) -> Boolean)? = null): ByteArray =
+    lookUpAll(host).firstOrNull { allow == null || allow(it) } ?: throw Destinations.blocked(host)
 
 /** An absolute `http` or `https` URL, taken apart. [target] is the path and query. */
 internal class HttpUrl private constructor(val secure: Boolean, val host: String, val port: Int, val target: String) {
@@ -239,7 +250,5 @@ internal suspend fun NetworkRuntime.resolveChecked(host: String, traffic: Traffi
         Destinations.requireAllowedName(host, allow)
         return host
     }
-    val address = lookUp(host)
-    if (!allow(address)) throw Destinations.blocked(host)
-    return addressLiteral(address)
+    return addressLiteral(lookUp(host, allow))
 }
