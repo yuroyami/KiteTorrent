@@ -152,7 +152,7 @@ public object BoolSetting {
      */
     public const val ENABLE_NATPMP: Int = B + 60
 
-    /** Not used by the engine. Start/stop Local Service Discovery. */
+    /** Announce torrents in the local network, and find peers there (BEP 14). Never for private torrents, and not on iOS. */
     public const val ENABLE_LSD: Int = B + 61
 
     /** Take part in the DHT. The engine also has to be made with `enableDht = true`. */

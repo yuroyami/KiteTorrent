@@ -37,6 +37,7 @@ Android grants it without asking the user. Two others depend on what you do:
 | Permission | When you need it |
 |---|---|
 | `android.permission.ACCESS_LOCAL_NETWORK` | Your app targets SDK 37 or later, and shall reach the router for port mapping, or peers in the same network. The user is asked for it. Without it these connections fail and the rest works. An app that targets SDK 36 or less has it with `INTERNET`, and must not declare it. |
+| `android.permission.CHANGE_WIFI_MULTICAST_STATE` | Peers in the same Wi-Fi shall find each other without a tracker. Hold a [`MulticastLock`](https://developer.android.com/reference/android/net/wifi/WifiManager.MulticastLock) while you download, because Android hides multicast from apps without one. |
 | `android.permission.FOREGROUND_SERVICE` and the one for the type of your service | Downloads shall go on while the app is not visible. |
 
 The setting `usesCleartextTraffic` makes no difference. The engine speaks to `http://` trackers and web seeds over its own sockets, and Android applies this setting only to its own HTTP clients. `https://` goes through your ktor client.

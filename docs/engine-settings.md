@@ -298,6 +298,7 @@ for ((area, record) in engine.failures.value) println("$area: ${record.count} ti
 | A web seed | `WEB_SEED` | `UrlSeedAlert` |
 | The DHT | `DHT` | `DhtErrorAlert`, `status().dht`, and `bootstrapDht()` returns 0 if no router answers |
 | Metadata of a magnet link | `METADATA` | `MetadataFailedAlert`, and in the `EngineException` if no peer has it |
+| Nobody can be looked for in the local network | `LOCAL_DISCOVERY` | |
 | The router does not map a port | `PORT_MAPPING` | `PortmapErrorAlert`, `status().upnp` and `natPmp` |
 | UDP through the proxy | `PROXY` | `UdpErrorAlert`, `engine.proxyError`, `status().udp` |
 | A setting asks for what the engine does not do | `SETTINGS` | `applySettings()` returns it, and `engine.ignoredSettings` has it |

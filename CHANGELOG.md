@@ -39,6 +39,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - `TorrentSession.peers()` lists the connected peers with their client, progress and speed ([#177](https://github.com/yuroyami/KiteTorrent/issues/177)).
 - `TorrentSession` can list, add and replace trackers and announce at once: `trackers()`, `addTracker`, `replaceTrackers` and `announceNow` ([#178](https://github.com/yuroyami/KiteTorrent/issues/178)).
 - `EngineStatus.externalPort` is the port that the router has opened ([#179](https://github.com/yuroyami/KiteTorrent/issues/179)).
+- Peers in the same local network find each other without a tracker (BEP 14), except on iOS. `enable_lsd` switches it off ([#182](https://github.com/yuroyami/KiteTorrent/issues/182)).
 
 ### Changed
 

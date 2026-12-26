@@ -75,6 +75,9 @@ import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
 import io.github.yuroyami.kitetorrent.session.net.HttpProxyConfig
 import io.github.yuroyami.kitetorrent.session.net.IgdControl
+import io.github.yuroyami.kitetorrent.session.net.LocalDiscovery
+import io.github.yuroyami.kitetorrent.session.net.LsdMessage
+import io.github.yuroyami.kitetorrent.session.net.Multicast
 import io.github.yuroyami.kitetorrent.session.net.NAT_PMP_PORT
 import io.github.yuroyami.kitetorrent.session.net.NatPmp
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
@@ -98,6 +101,7 @@ import io.github.yuroyami.kitetorrent.session.net.bindLastingUdp
 import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
+import io.github.yuroyami.kitetorrent.session.net.openMulticast
 import io.github.yuroyami.kitetorrent.session.net.openUdp
 import io.github.yuroyami.kitetorrent.session.net.openUdpRelay
 import io.github.yuroyami.kitetorrent.session.net.parseUdpTrackerUrl
@@ -527,6 +531,7 @@ public class KiteTorrentEngine(
         // Its socket stays the same for good. Only its route changes, see [rerouteUdp].
         server?.let { alertListening(it.localPort, TorrentSession.TCP) }
         sharedUdp?.let { alertListening(it.localPort, "UDP") }
+        startLocalDiscovery(services)
         val shared = sharedUdp ?: return
         rerouteUdp()
         // Also when both directions are switched off for now, because either can be switched on at any time.
@@ -564,6 +569,33 @@ public class KiteTorrentEngine(
             services.launch { maintainDht(node) }
             services.launch { searchDhtAgain(node) }
         }
+    }
+
+    /** Takes the place of the local network in tests. */
+    internal var openLocalNetwork: () -> Multicast? = { openMulticast(LsdMessage.GROUP, LsdMessage.PORT) }
+
+    @Volatile
+    private var localDiscovery: LocalDiscovery? = null
+
+    private fun startLocalDiscovery(services: CoroutineScope) {
+        val discovery = LocalDiscovery(
+            torrents = ::announcedLocally,
+            onPeer = { infoHash, peer -> registry.find(infoHash)?.connectDiscovered(listOf(peer)) },
+            onFailure = { log.record(Area.LOCAL_DISCOVERY, it) },
+            open = openLocalNetwork,
+        )
+        localDiscovery = discovery
+        services.launch { discovery.run() }
+    }
+
+    /**
+     * The torrents that the local network may hear of, with our port. BEP 27 keeps private ones out. Whoever wants
+     * to go through a proxy or to stay anonymous does not want to be seen here either.
+     */
+    private fun announcedLocally(): Map<Sha1Hash, Int> {
+        val port = boundListenPort
+        if (port == 0 || !settings.getBool(BoolSetting.ENABLE_LSD) || isAnonymous || routeOf(Traffic.PEER) != Route.DIRECT) return emptyMap()
+        return torrents().filter { it.isActive && !it.torrent.isPrivate }.associate { it.id.wire to port }
     }
 
     private fun wantsDht() = enableDht && settings.getBool(BoolSetting.ENABLE_DHT)
@@ -903,6 +935,7 @@ public class KiteTorrentEngine(
     public suspend fun networkChanged(): Unit = lifecycle.withLock {
         if (phase != EnginePhase.RUNNING) return
         nonCancellable {
+            localDiscovery?.networkChanged()
             startOverWith(isAnonymous, asSomebodyElse = isAnonymous) {
                 forgetNatTraversal() // the router that had them may be out of reach
                 votesLock.withLock {

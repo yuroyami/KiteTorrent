@@ -47,6 +47,7 @@ These tests run on Kotlin/JVM, except for `FullDiskTest`, which is for iOS, and 
 | DHT | `DhtMessageTest`, `RoutingTableTest`, `DhtNodeTest`, `DhtTraversalTest` | no | fuzzed, `HostileDhtMessageTest` | Tested in a small network of its own, and not in the public one. |
 | Web seeds | `WebSeedTest` | `WebSeedDownloadTest` | fuzzed |  |
 | Port mapping with UPnP and NAT-PMP | `NatPmpTest`, `UpnpDiscoveryTest` | `UpnpGatewayTest` | fuzzed | Tested with a made-up router, and with no real one. |
+| Local service discovery | no | `LocalDiscoveryTest` | no | Tested in a made-up network, and between no two devices. It does nothing on iOS. |
 
 ## Around it
 
@@ -54,7 +55,7 @@ These tests run on Kotlin/JVM, except for `FullDiskTest`, which is for iOS, and 
 |---|---|---|---|---|
 | Proxies: SOCKS4, SOCKS5 and HTTP | no | `Socks4Test`, `Socks5Test`, `Socks5UdpTest`, `HttpProxyTest`, `HttpTrackerProxyTest` | fuzzed, `ProxyHandshakeTest` |  |
 | Anonymous mode and rules for addresses | `OutboundTest` | `PrivacyTest` | fuzzed, `SecretSourcesTest` |  |
-| Files on disk | `FileDiskIoTest`, `FilesOnDiskTest`, `FileAccessTest` | no | `FileDiskIoRulesTest`, `StorageFailureTest`, `FullDiskTest` | Writes go straight to the file. There is no cache. |
+| Files on disk | `FileDiskIoTest`, `FileAccessTest` | `FilesOnDiskTest` | `FileDiskIoRulesTest`, `StorageFailureTest`, `FullDiskTest` | Writes go straight to the file. There is no cache. |
 | Files in a folder that the user picked, on Android | `DocumentDiskIoTest` | no | no | The descriptors are substitutes. An emulator writes with real ones, but not into a picked folder. |
 | Queue and seeding limits | `SeedingLimitsTest` | `QueueManagementTest`, `SeedTimeLimitTest` | no |  |
 | Events, alerts and states | `TorrentEventsTest`, `TorrentStateTest` | `AlertsTest`, `FailureReportsTest` | `AlertLimitTest` |  |

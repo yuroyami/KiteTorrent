@@ -48,6 +48,7 @@ public object EngineSettings {
         IntSetting.OUT_ENC_POLICY,
         IntSetting.ALLOWED_ENC_LEVEL,
         BoolSetting.ENABLE_UPNP,
+        BoolSetting.ENABLE_LSD,
         BoolSetting.ENABLE_NATPMP,
         StringSetting.NATPMP_GATEWAY,
         StringSetting.HANDSHAKE_CLIENT_VERSION,
@@ -109,7 +110,6 @@ public object EngineSettings {
     private val instead = mapOf(
         IntSetting.ALERT_QUEUE_SIZE to 4096,
         IntSetting.CLOSE_FILE_INTERVAL to 120,
-        BoolSetting.ENABLE_LSD to false,
         BoolSetting.APPLY_IP_FILTER_TO_TRACKERS to false,
         BoolSetting.SUPPORT_SHARE_MODE to false,
         BoolSetting.LISTEN_SYSTEM_PORT_FALLBACK to false,

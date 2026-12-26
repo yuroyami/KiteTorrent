@@ -56,19 +56,19 @@ class EngineSettingsTest {
     fun theEngineSaysWhatItDoesNotDo(): Unit = runBlocking {
         val engine = KiteTorrentEngine(this, listenPort = 0, settings = SettingsPack().apply {
             setBool(BoolSetting.ENABLE_UPNP, false)
-            setBool(BoolSetting.ENABLE_LSD, true) // the default, but there is none
+            setBool(BoolSetting.ENABLE_IP_NOTIFIER, true) // the default, but there is none
             setInt(IntSetting.PEER_TIMEOUT, 100)
         })
-        assertEquals(listOf(BoolSetting.ENABLE_LSD), engine.ignoredSettings)
+        assertEquals(listOf(BoolSetting.ENABLE_IP_NOTIFIER), engine.ignoredSettings)
         assertEquals(emptyMap(), engine.failures.value)
         engine.start()
         val failure = engine.failures.value.getValue(Area.SETTINGS)
         assertEquals(1, failure.count)
         assertEquals(FailureKind.UNSUPPORTED, failure.last.kind)
-        assertTrue("enable_lsd" in failure.last.message)
+        assertTrue("enable_ip_notifier" in failure.last.message)
 
         val change = SettingsPack().apply {
-            setBool(BoolSetting.ENABLE_LSD, false)
+            setBool(BoolSetting.ENABLE_IP_NOTIFIER, false)
             setString(StringSetting.I2P_HOSTNAME, "127.0.0.1")
             setString(StringSetting.USER_AGENT, "me")
             setInt(IntSetting.ACTIVE_LIMIT, 7)

@@ -67,6 +67,9 @@ public enum class Area {
     /** UPnP and NAT-PMP. */
     PORT_MAPPING,
 
+    /** Looking for peers in the local network. */
+    LOCAL_DISCOVERY,
+
     /** The way through the proxy for UDP. */
     PROXY,
 

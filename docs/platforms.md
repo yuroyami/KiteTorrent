@@ -138,7 +138,7 @@ None of these is planned. If you need one of them, please [open an issue](https:
 
 | Feature | What happens if you ask for it |
 |---|---|
-| Local service discovery (LSD) | `applySettings` returns `enable_lsd` as a setting without effect. Use `connect` for peers that you know of. |
+| Local service discovery (LSD) on iOS | `enable_lsd` does nothing there, because iOS lets an app use multicast only with an entitlement from Apple. Use `connect` for peers that you know of. |
 | I2P | `ProxyType.I2P_PROXY` throws an `IllegalArgumentException`, and the proxy stays as it was. The other I2P settings are returned as without effect. Resume data of an I2P torrent throws an `UnsupportedResumeException`. |
 | Hole punching (BEP 55) | There is no setting. The engine does not offer it to peers. The core reads and writes the flag in peer exchange messages, because it is part of their format. |
 | SSL torrents, and TLS between peers | `addTorrent` and `addMagnet` throw a `TorrentException` with `REQUIRES_SSL_CONNECTION`. The core can create such a torrent, and `TorrentInfo.sslCertificate` shows the certificate. |

@@ -29,6 +29,7 @@ HTTP and UDP trackers | session/tracker/HttpTrackerCodec.kt | UdpTrackerCodecTes
 DHT | session/dht/DhtNode.kt | DhtMessageTest, RoutingTableTest, DhtNodeTest, DhtTraversalTest | fuzz:dht, fuzz:dht-node, HostileDhtMessageTest | Tested in a small network of its own, and not in the public one.
 Web seeds | session/peer/WebSeed.kt | WebSeedTest, WebSeedDownloadTest | fuzz:http-answer, fuzz:url |
 Port mapping with UPnP and NAT-PMP | session/net/Upnp.kt | NatPmpTest, UpnpDiscoveryTest, UpnpGatewayTest | fuzz:gateway | Tested with a made-up router, and with no real one.
+Local service discovery | session/net/LocalDiscovery.kt | LocalDiscoveryTest |  | Tested in a made-up network, and between no two devices. It does nothing on iOS.
 
 ## Around it
 Proxies: SOCKS4, SOCKS5 and HTTP | session/net/Socks5.kt | Socks4Test, Socks5Test, Socks5UdpTest, HttpProxyTest, HttpTrackerProxyTest | fuzz:proxy, ProxyHandshakeTest |

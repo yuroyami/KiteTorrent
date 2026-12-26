@@ -77,6 +77,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `anonymous_mode` | bool | at once | Hide who you are. Everything has to go through a proxy, nobody can connect to us, and trackers, web seeds and peers are not told what client this is. |
 | `enable_upnp` | bool | at once | Ask the router over UPnP to map our port. |
 | `enable_natpmp` | bool | at once | Ask the router over NAT-PMP to map our port. It needs `NATPMP_GATEWAY` or the `gateway` parameter of the engine. |
+| `enable_lsd` | bool | at once | Announce torrents in the local network, and find peers there (BEP 14). Never for private torrents, and not on iOS. |
 | `enable_dht` | bool | before the engine starts | Take part in the DHT. The engine also has to be made with `enableDht = true`. |
 | `prefer_rc4` | bool | at once | Encrypt everything, and not just the handshake, if a peer that calls us lets us choose. |
 | `proxy_hostnames` | bool | at once | Leave it to the proxy to look up the names of hosts. |
@@ -238,7 +239,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `report_redundant_bytes` | bool | false | Send the number of redundant bytes to the tracker. |
 | `listen_system_port_fallback` | bool | false | Fall back to an OS-chosen listen port (bind to 0) on failure. |
 | `announce_crypto_support` | bool | false | Include `&supportcrypt=1` in HTTP tracker announces. |
-| `enable_lsd` | bool | false | Start/stop Local Service Discovery. |
 | `auto_sequential` | bool | false | Download high-availability torrents sequentially. |
 | `enable_ip_notifier` | bool | false | Run the internal IP-route-change notifier. |
 | `dht_restrict_search_ips` | bool |  | Prevent DHT searches from adding very-close-CIDR IPs. |
