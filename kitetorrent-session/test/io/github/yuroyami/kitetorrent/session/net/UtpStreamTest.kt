@@ -28,9 +28,9 @@ class UtpStreamTest {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /** [block] gets an accepted stream on a clock that stands still, and its peer. */
-    private fun test(seq: Int = 1, mtuProbeDelay: Long = 10_000_000, block: suspend CoroutineScope.(UtpStream, UtpPeer) -> Unit) = runBlocking {
+    private fun test(memory: UtpMemory = UtpMemory(), seq: Int = 1, mtuProbeDelay: Long = 10_000_000, block: suspend CoroutineScope.(UtpStream, UtpPeer) -> Unit) = runBlocking {
         val socket = network.host(us)
-        val stream = UtpStream(socket, them, FakeNetwork.PORT, scope, nowMicros = { now }, selfTick = false, mtuProbeDelayMicros = mtuProbeDelay)
+        val stream = UtpStream(socket, them, FakeNetwork.PORT, scope, nowMicros = { now }, selfTick = false, mtuProbeDelayMicros = mtuProbeDelay, memory = memory)
         val peer = UtpPeer(network.host(them), us, seq = seq)
         scope.launch { while (true) socket.receive().let { stream.onDatagram(it.data, it.host, it.port) } }
         try {
@@ -108,7 +108,7 @@ class UtpStreamTest {
     // ---- limits on what is kept -----------------------------------------------------
 
     @Test
-    fun aPeerCannotFillTheMemoryAroundAGap() = test { stream, peer ->
+    fun aPeerCannotFillTheMemoryAroundAGap() = test(memory = UtpMemory(0)) { stream, peer ->
         val n = peer.seq
         // far ahead, and too much of it
         peer.data(bytes(1000), seq = n + 5000)
@@ -126,7 +126,40 @@ class UtpStreamTest {
     }
 
     @Test
-    fun aSlowReaderClosesTheWindowAndOpensItAgain() = test { stream, peer ->
+    fun aStreamThatIsAloneGetsAWindowOfAMebibyte() = test { stream, peer ->
+        val n = peer.seq
+        repeat(800) {
+            peer.data(bytes(1000), seq = n + 1 + it)
+            if (it % 50 == 0) delay(5) // not more at once than the test has room for
+        }
+        peer.nextAck(n - 1)
+        until(800_000) { stream.heldBytes().second }
+        peer.data(bytes(1000), seq = n)
+        assertEquals(801_000, stream.readExactly(801_000).size)
+        assertEquals(0 to 0, stream.heldBytes())
+    }
+
+    @Test
+    fun whatAStreamHoldsIsMissingForTheOthersUntilItEnds() {
+        val memory = UtpMemory(100_000)
+        val one = memory.Share()
+        val other = memory.Share()
+        one.hold(70_000)
+        assertEquals(100_000, one.room)
+        assertEquals(30_000, other.room)
+        one.hold(10_000)
+        assertEquals(90_000, other.room)
+        one.end()
+        one.end()
+        one.hold(5) // too late
+        assertEquals(100_000, other.room)
+        assertEquals(0, memory.inUse())
+    }
+
+    private suspend fun until(expected: Int, value: suspend () -> Int) = withTimeout(10_000) { while (value() != expected) delay(5) }
+
+    @Test
+    fun aSlowReaderClosesTheWindowAndOpensItAgain() = test(memory = UtpMemory(0)) { stream, peer ->
         val n = peer.seq
         repeat(100) { peer.data(bytes(1000), seq = n + it) }
         val full = peer.next { it.header.wndSize == 0L }.header

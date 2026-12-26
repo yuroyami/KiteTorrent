@@ -570,7 +570,10 @@ public class UdpPacket(public val data: ByteArray, public val host: String, publ
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
     bindable(host).let { if (reachesIpv6 || ':' !in it) it else "0.0.0.0" }
-        .let { UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(it, port)))) }
+        .let { UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(it, port)) { receiveBufferSize = UDP_BUFFER })) }
+
+/** Room for a window of uTP that arrives at once. The system may give less. */
+private const val UDP_BUFFER = 1024 * 1024
 
 /**
  * Bind a UDP socket for [traffic], routed through the proxy if it has to be.

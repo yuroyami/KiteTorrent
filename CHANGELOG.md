@@ -126,3 +126,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A search in the DHT no longer waits for silent nodes. It asks the next node after a second, hands over peers with each answer, and the announce uses the tokens of the search that has just run ([#154](https://github.com/yuroyami/KiteTorrent/issues/154)).
 - A torrent that starts before the DHT knows any node is searched for as soon as it does. One with few peers is searched for every five minutes ([#167](https://github.com/yuroyami/KiteTorrent/issues/167)).
 - All nodes in a saved DHT state are used after a restart, not only eight of them ([#168](https://github.com/yuroyami/KiteTorrent/issues/168)).
+- A uTP connection can carry up to 1 MiB per round trip, and not only 64 KiB. All of them together keep no more than 32 MiB beyond the 64 KiB that each has for itself ([#152](https://github.com/yuroyami/KiteTorrent/issues/152)).

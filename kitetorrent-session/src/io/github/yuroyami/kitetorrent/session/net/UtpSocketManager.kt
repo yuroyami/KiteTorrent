@@ -125,6 +125,9 @@ public class UtpSocketManager(
     /** The accepted streams that are not confirmed, oldest first. */
     private val halfOpen = LinkedHashMap<Route, Accepted>()
 
+    /** What the streams share. */
+    private val memory = UtpMemory()
+
     /** One clock for all streams. */
     private val clock = MonotonicMicros()
 
@@ -203,7 +206,7 @@ public class UtpSocketManager(
                     id = SystemRandom.nextInt(0x10000)
                     free = Route(address, port, (id - 1) and 0xFFFF)
                 } while (free in streams)
-                UtpStream(way, address, port, work, nowMicros = clock, connectionId = id).also {
+                UtpStream(way, address, port, work, nowMicros = clock, connectionId = id, memory = memory).also {
                     stream = it
                     route = free
                     streams[free] = it
@@ -368,7 +371,7 @@ public class UtpSocketManager(
             if (cookie(packet.host, packet.port, synId, synSeq, period) != first) continue
             val stream = lock.withLock {
                 if (!way.isOpen || !hasRoomLocked(hostGroup(packet.host))) return null
-                UtpStream(way, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first).also {
+                UtpStream(way, packet.host, packet.port, work, nowMicros = clock, firstSeqNr = first, memory = memory).also {
                     streams[route] = it
                     accepted[route] = Accepted(hostGroup(packet.host), it, now)
                     // It is confirmed as soon as it has this packet. That takes it out of here again.
@@ -393,7 +396,7 @@ public class UtpSocketManager(
             val group = hostGroup(packet.host)
             if (!way.isOpen || !hasRoomLocked(group)) return
             if (halfOpen.size >= limits.halfOpen || halfOpen.values.count { it.group == group } >= limits.halfOpenPerHost) return@withLock null
-            UtpStream(way, packet.host, packet.port, work, nowMicros = clock).also {
+            UtpStream(way, packet.host, packet.port, work, nowMicros = clock, memory = memory).also {
                 streams[route] = it
                 accepted[route] = Accepted(group, it, clock())
                 halfOpen[route] = accepted.getValue(route)

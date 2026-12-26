@@ -57,7 +57,8 @@ import kotlin.concurrent.Volatile
  *   size that does not fit costs one packet. Repeated timeouts make the size shrink again. There
  *   is no way to forbid fragmentation here, so a size is judged by whether its packets arrive.
  * - **Limits.** What waits for the reader takes no more than one advertised window, and what waits
- *   for a gap to close no more than another. A single packet may go beyond.
+ *   for a gap to close no more than another. A single packet may go beyond. The window gets smaller
+ *   when the streams together hold much, see [UtpMemory].
  *
  * @param socket the shared socket to send on.
  * @param scope runs the retransmission timer. When it ends, reads and writes fail.
@@ -66,6 +67,7 @@ import kotlin.concurrent.Volatile
  * @param minTimeoutMicros the shortest retransmission timeout. Tests lower it.
  * @param selfTick run the timer. Tests that call [tick] by hand pass false.
  * @param nagleEnabled hold back short packets while others are on their way.
+ * @param memory what this stream shares with others. By default it has all of one for itself.
  * @param mtuProbeDelayMicros how long the packet size stays reduced before a larger one is tried.
  */
 @InternalKiteTorrentApi
@@ -83,6 +85,7 @@ public class UtpStream(
     private val mtuProbeDelayMicros: Long = DEFAULT_MTU_PROBE_DELAY_MICROS,
     /** The number of our first packet. Nobody else should be able to guess it. */
     firstSeqNr: Int = SystemRandom.nextInt(0x10000),
+    memory: UtpMemory = UtpMemory(),
 ) : ByteStream {
 
     private enum class State { NONE, SYN_SENT, CONNECTED, FIN_SENT }
@@ -177,7 +180,7 @@ public class UtpStream(
      * more bytes in flight than `min(cwnd, peerWindow)`, so we never overrun a slow receiver.
      * Seeded optimistically until the first packet arrives with the peer's real value.
      */
-    private var peerWindow = DEFAULT_SEND_WINDOW
+    private var peerWindow = GUARANTEED_WINDOW
 
     /**
      * Congestion window in bytes (`m_cwnd`). A timeout collapses it to one MSS and a
@@ -188,7 +191,7 @@ public class UtpStream(
      */
     private var cwnd = INIT_CWND
     /** Slow-start threshold: the cwnd at which we switch from exponential to linear growth. */
-    private var ssthresh = DEFAULT_SEND_WINDOW
+    private var ssthresh = MAX_CWND
     /** True while in slow-start (exponential growth); false in congestion-avoidance. */
     private var slowStart = true
 
@@ -218,7 +221,10 @@ public class UtpStream(
     private var haveDelaySample = false
 
     // ---- receiving ----------------------------------------------------------------
-    private val recvWindowBytes = DEFAULT_SEND_WINDOW
+    private val share = memory.Share()
+
+    /** How much may wait here now. */
+    private val recvWindowBytes: Int get() = minOf(GUARANTEED_WINDOW + share.room, DEFAULT_SEND_WINDOW.toLong()).toInt()
     /** Payloads that wait for a missing packet before them, by number. */
     private val reorder = HashMap<Int, ByteArray>()
     private var reorderBytes = 0
@@ -288,6 +294,7 @@ public class UtpStream(
     internal fun abort(cause: Throwable) {
         fail(cause)
         finished.complete(Unit)
+        share.end()
         scopeWatch?.dispose()
         ticker?.cancel()
     }
@@ -331,12 +338,13 @@ public class UtpStream(
             var update: ByteArray? = null
             lock.withLock {
                 filled += inbound.take(out, filled, n - filled)
+                shareLocked()
                 if (filled < n) {
                     errored?.let { throw it }
                     if (remoteFinished) throw UtpEofException("uTP stream closed by peer after $filled/$n bytes")
                 }
                 // A sender that saw the window (nearly) closed waits until it hears otherwise.
-                if (advertisedWindow < 2 * DEFAULT_MAX_PAYLOAD && recvWindow() >= recvWindowBytes / 2) update = ackLocked()
+                if (advertisedWindow < 2 * DEFAULT_MAX_PAYLOAD && recvWindow() >= GUARANTEED_WINDOW / 2) update = ackLocked()
             }
             update?.let { send(it) }
             if (filled == n) return out
@@ -529,6 +537,7 @@ public class UtpStream(
             reorder[seq] = payload
             reorderBytes += payload.size
         }
+        shareLocked()
     }
 
     // =========================================================================
@@ -567,7 +576,7 @@ public class UtpStream(
             batch.add(buildPacketLocked(p))
         }
         if (state != State.CONNECTED || !connected.isCompleted) return batch
-        while (sendQueue.size > 0 && outBuf.size < MAX_REORDER_PACKETS / 2) {
+        while (sendQueue.size > 0 && outBuf.size < MAX_REORDER_PACKETS * 3 / 4) {
             val size = minOf(mss, sendQueue.size)
             // With nothing on its way, one packet goes out regardless, to find out about a closed window.
             if (bytesInFlight > 0) {
@@ -628,6 +637,9 @@ public class UtpStream(
         seqNr = if (state == State.FIN_SENT) (seqNr - 1) and ACK_MASK else seqNr,
         ackNr = ackNr,
     )
+
+    /** Tell the other streams what this one takes away from them. Hold [lock]. */
+    private fun shareLocked() = share.hold((inbound.size + reorderBytes - GUARANTEED_WINDOW).coerceAtLeast(0).toLong())
 
     private fun recvWindow(): Long = (recvWindowBytes - inbound.size - reorderBytes).coerceAtLeast(0).toLong()
 
@@ -879,7 +891,10 @@ public class UtpStream(
         public const val ACK_MASK: Int = 0xFFFF
 
         /** Our advertised receive window / the cwnd ceiling (bytes). */
-        public const val DEFAULT_SEND_WINDOW: Int = 64 * 1024
+        public const val DEFAULT_SEND_WINDOW: Int = 1024 * 1024
+
+        /** The part of the receive window that a stream has whatever the others hold (bytes). */
+        public const val GUARANTEED_WINDOW: Int = 64 * 1024
 
         /** The largest payload that is tried (1500 - IP/UDP/uTP, with some room for tunnels). */
         public const val DEFAULT_MAX_PAYLOAD: Int = 1400
