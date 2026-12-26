@@ -102,7 +102,8 @@ class NetworkSettingsTest {
                 now.decrementAndGet()
                 HttpOrigin.range(request, data)
             }.use { origin ->
-                val engine = engine(scope) { setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, limit) }
+                // short requests, or the first server may be asked for all of it before the others are
+                val engine = engine(scope) { setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, limit); setInt(IntSetting.URLSEED_MAX_REQUEST_BYTES, 16 * 1024) }
                 engine.start()
                 val torrent = testTorrent(data, webSeeds = List(3) { "http://127.0.0.1:${origin.port}/$it.bin" })
                 val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
