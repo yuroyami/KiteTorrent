@@ -493,6 +493,40 @@ class FileDiskIoRulesTest {
     }
 
     @Test
+    fun aRenameBeforeTheFirstUseLeavesTheFileOfSomebodyElse() = runBlocking {
+        put(here, "t/0", byteArrayOf(7))
+        val disk = disk()
+        disk.rename(0, "t/new")
+        assertContentEquals(byteArrayOf(7), content(here, "t/0"))
+        assertEquals(mapOf(0 to "t/new"), disk.renamedFiles())
+        disk.fill()
+        disk.assertHas(0..4)
+        disk.close()
+        assertContentEquals(byteArrayOf(7), content(here, "t/0"))
+        // with data of an earlier run it is ours
+        val again = disk()
+        again.restoreNames(mapOf(0 to "t/new"))
+        again.adoptFile(1)
+        again.rename(0, "t/newer")
+        again.rename(1, "t/one")
+        again.close()
+        assertEquals(listOf("t/0", "t/2", "t/newer", "t/one"), names(here))
+    }
+
+    @Test
+    fun filesWhoseNamesDifferOnlyInCaseAreTwoFiles() = runBlocking {
+        val storage = FileStorage.of("t", piece, listOf(FileEntry("t/A.txt", 50_000, 0), FileEntry("t/a.txt", 50_000, 50_000), FileEntry("t/b", 50_000, 100_000)))
+        val disk = disk(storage)
+        disk.fill()
+        disk.assertHas(0..4)
+        assertEquals(mapOf(1 to "t/a.1.txt"), disk.renamedFiles())
+        assertFailsWith<StorageCollisionException> { disk.rename(2, "T/a.TXT") }
+        disk.close()
+        assertContentEquals(part(0), content(here, "t/A.txt"))
+        assertContentEquals(part(1), content(here, "t/a.1.txt"))
+    }
+
+    @Test
     fun aMoveThatACrashCutShortIsUndone() = runBlocking {
         disk().let {
             it.fill()
@@ -580,7 +614,7 @@ class FileDiskIoRulesTest {
     @Test
     fun namesThatLeadOutAreRefused() = runBlocking {
         // a torrent cannot have such a name at all, so it can only come from a rename
-        for (name in listOf("../out", "t/../../out", "/out", "t//x", "a\\..\\b", "C:/out", "\\\\server\\out", "t/NUL", "t/x.", "t/a\u0000b", "")) {
+        for (name in listOf("../out", "t/../../out", "/out", "t//x", "a\\..\\b", "\\\\server\\out", "t/.. ", "t/a\u0000b", "")) {
             assertFailsWith<IllegalArgumentException>(name) { FileEntry(name, 10, 0) }
             val disk = disk(FileStorage.of("t", piece, listOf(FileEntry("t", 10, 0))))
             assertFailsWith<IOException>(name) { disk.rename(0, name) }

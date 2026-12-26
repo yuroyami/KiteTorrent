@@ -190,7 +190,11 @@ session.moveStorage("/data/finished")
 session.renameFile(0, "film/better name.mkv")   // below that directory
 ```
 
-Neither replaces a file that is there already. If one of them throws, everything is where it was. `saveResumeData()` has the new directory in `savePath` and the new names in `renamedFiles`. In the next run, open the storage at `savePath`. The names are applied for you. To begin with other names, pass `renamedFiles` in the `TorrentAddSpec`.
+`renameFile` moves a file only if the torrent has used it. Before that, it only takes the new name.
+
+Some files have another name on the disk from the start, and `renamedFiles()` has those too. On Windows and Android, `aux.c` becomes `_aux.c`, and `Who?.mp3` becomes `Who_.mp3`. If two names differ only in case, the second one gets a number, such as `a.1.txt`.
+
+Neither function replaces a file that is there already. If one of them throws, everything is where it was. `saveResumeData()` has the new directory in `savePath` and the new names in `renamedFiles`. In the next run, open the storage at `savePath`. The names are applied for you. To begin with other names, pass `renamedFiles` in the `TorrentAddSpec`.
 
 ## Pause and resume
 

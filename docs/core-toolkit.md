@@ -217,7 +217,7 @@ println("meta version ${torrent.metaVersion}")
 
 `wireInfoHash()` returns the hash to put on the wire (the v1 hash for v1/hybrid, otherwise the truncated v2 hash).
 
-A torrent that parses is consistent. The paths stay below the torrent's own directory, the sizes and the number of pieces fit together, and there is a hash for every piece. The `piece layers` of a v2 torrent lead to the root of their file, and both halves of a hybrid describe the same files. Everything else throws a `TorrentException` or a `BdecodeException`. That includes a few names that only Windows cannot store, such as `aux.txt` or one with a dot at the end.
+A torrent that parses is consistent. The paths stay below the torrent's own directory, the sizes and the number of pieces fit together, and there is a hash for every piece. The `piece layers` of a v2 torrent lead to the root of their file, and both halves of a hybrid describe the same files. Everything else throws a `TorrentException` or a `BdecodeException`. Names that only Windows cannot store, such as `aux.txt`, are kept. `FileDiskIo` gives such files another name on the disk. If you write files yourself, do the same.
 
 `TorrentInfo.fromInfoDict(bytes)` takes just the info dictionary, which is what peers send for a magnet link. It has no `piece layers`, so `hasPieceLayers` can be false for v2, and then `pieceHashV2()` is null for files of more than one piece. The engine gets those hashes from peers.
 

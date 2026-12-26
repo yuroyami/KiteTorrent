@@ -1622,7 +1622,12 @@ public class TorrentSession internal constructor(
     public suspend fun renameFile(fileIndex: Int, newName: String) {
         require(fileIndex in 0 until torrent.numFiles) { "file index $fileIndex out of range" }
         withStorage {
+            val pieces = torrent.storage.pieceRangeForFile(fileIndex)
+            val saved = resumeData
+            val hasData = lock.withLock { pieces.any { picker.havePiece(it) } } ||
+                saved != null && pieces.any { it < saved.havePieces.size() && saved.havePieces.getBit(it) || it in saved.unfinishedPieces }
             val before = try {
+                if (hasData) disk.adoptFile(fileIndex)
                 (disk.renamedFiles()[fileIndex] ?: torrent.files[fileIndex].path).also { disk.rename(fileIndex, newName) }
             } catch (e: Exception) {
                 alert(FileRenameFailedAlert(torrent.name, id, fileIndex, e.message ?: e::class.simpleName ?: "it failed"))

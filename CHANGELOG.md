@@ -22,7 +22,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Alerts that nothing sent are gone, and some names changed, so that no two public types share one. [docs/alerts.md](docs/alerts.md) has them all.
 - `LocalInterfaces` is gone, because nothing used it. The address for port mapping is that of the route to the router.
 - Sockets, µTP, peer connections, trackers, the DHT node and the rate limiter are internal. Use the engine.
-- Torrents that contradict themselves are refused, and so are file names that Windows would take for something else: devices such as `aux.c`, drives such as `a:b`, and names that end with a dot.
+- Torrents that contradict themselves are refused.
 - Resume data without the sizes and times of the files, such as that of earlier snapshots and of libtorrent, leads to a full check.
 
 ### Added
@@ -107,3 +107,6 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - If `applyResumeData` fails, the storage goes back to the priorities of before. It could hide a wanted file.
 - An `http` request that is given up just as its connection opens no longer leaves the socket open.
 - Calls from the main thread of Android reach `http` trackers, the router and peers over TCP.
+- Torrents with file names that Windows cannot store, such as `aux.c` or `Who?.mp3`, can be downloaded. On Windows and Android those files get another name on the disk.
+- Files whose names differ only in case no longer overwrite each other. The second one gets a number.
+- `renameFile` before the first use no longer moves a file that the torrent has never used.

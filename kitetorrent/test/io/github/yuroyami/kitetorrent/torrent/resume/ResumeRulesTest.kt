@@ -68,7 +68,7 @@ class ResumeRulesTest {
 
     @Test
     fun a_rename_cannot_lead_out_of_the_directory() {
-        for (name in listOf("../outside", "a/../../b", "/etc/x", "a\\b", "C:x", "C:/x", "\\\\host\\x", "a//b", "a/", ".", "a\u0000", "NUL", "a/com1.txt", "x.")) {
+        for (name in listOf("../outside", "a/../../b", "/etc/x", "a\\b", "\\\\host\\x", "a//b", "a/", ".", "a\u0000", "a/.. ")) {
             for (from in listOf(params, withoutInfo)) {
                 assertRefused("mapped_files", list(Entry.of(name)), from)
                 assertFailsWith<IllegalArgumentException>(name) { ResumeData.write(from.copy(renamedFiles = mapOf(0 to name))) }

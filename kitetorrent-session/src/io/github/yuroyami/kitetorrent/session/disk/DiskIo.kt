@@ -116,6 +116,12 @@ public interface DiskIo {
         for ((file, name) in names) rename(file, name)
     }
 
+    /**
+     * The file at [fileIndex] has data of an earlier run, so [rename] may move it. A backend that has not
+     * used a file yet cannot tell it from one of somebody else.
+     */
+    public suspend fun adoptFile(fileIndex: Int) {}
+
     /** The files that are not called what the torrent calls them. Empty in backends that keep no names. */
     public suspend fun renamedFiles(): Map<Int, String> = emptyMap()
 }

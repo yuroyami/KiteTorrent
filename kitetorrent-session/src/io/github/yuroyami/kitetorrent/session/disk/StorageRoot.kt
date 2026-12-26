@@ -21,6 +21,7 @@ internal class StorageRoot(val path: String) {
     /** The place of [relative], which has to be a [RelativePath]. This looks at the name only. */
     fun resolve(relative: String): String {
         if (RelativePath.ofOrNull(relative) == null) throw IOException("not a path inside the save directory: '$relative'")
+        if (diskPath(relative) != relative) throw IOException("this system cannot store the name '$relative'")
         return if (path.endsWith("/")) path + relative else "$path/$relative"
     }
 

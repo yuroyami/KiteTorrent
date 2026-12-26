@@ -15,11 +15,13 @@ class RelativePathTest {
     /** None of these may be the name of a file or a directory. */
     private val badNames = listOf(
         "", ".", "..", "...", ".. ", " . .", "   ", "a/b", "/a", "a/", "../outside", "a\\b", "\\\\server\\share", "a\u0000b", "a\nb", "\u007f",
-        "C:", "c:evil.txt", "NUL", "nul", "con.txt", "Aux.tar.gz", "COM1", "lpt9.log", "COM¹", "CONIN$", "NUL .txt", "CON${" ".repeat(20)}.txt", "nul:stream", "x".repeat(5_000), "name.", "name. ",
+        "x".repeat(5_000),
     )
 
     private val goodNames = listOf(
         "a", ".hidden", "..hidden", "a..b", "a b", " a", "ends with a space ", "console", "nullable.txt", "com10", "com", "lpt", "at 12:30", "日本語", "\uD83D\uDE00.txt",
+        // Windows cannot store these, so the storage gives them other names there
+        "C:", "c:evil.txt", "NUL", "nul", "con.txt", "Aux.tar.gz", "COM1", "lpt9.log", "COM¹", "CONIN$", "NUL .txt", "CON${" ".repeat(20)}.txt", "nul:stream", "name.", "name. ", "Who is it?.mp3",
         // these only look like a dot or a slash, so they are names like any other
         "\u2024\u2024", "\uFF0E\uFF0E", "a\u2215b", "\uFF0F", "\u29F5",
     )
@@ -112,7 +114,7 @@ class RelativePathTest {
 
     @Test
     fun nobody_can_build_a_file_with_a_bad_path() {
-        for (path in listOf("../outside", "/etc/passwd", "a//b", "a/../../b", "C:/x", "a\\b", "NUL")) {
+        for (path in listOf("../outside", "/etc/passwd", "a//b", "a/../../b", "a\\b", "..")) {
             assertFailsWith<IllegalArgumentException>(path) { FileEntry(path, 1, 0) }
             assertFailsWith<IllegalArgumentException>(path) { FileEntry("a", 0, 0, symlinkTarget = path) }
             assertFailsWith<IllegalArgumentException>(path) { CreateTorrent.Builder("t", 16384).addFile(path, 1) }

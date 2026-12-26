@@ -80,7 +80,6 @@ public class FileDiskIo internal constructor(
     private val exclusive = Mutex()
 
     private var root = StorageRoot(basePath)
-    private val paths = Array(storage.numFiles) { storage.files[it].path }
 
     /** Files of priority 0. Pad files are not among them. */
     private var excluded = BooleanArray(storage.numFiles)
@@ -99,6 +98,12 @@ public class FileDiskIo internal constructor(
 
     private val partLock = Mutex()
     private val part = PartFile(storage, open)
+
+    /** Where each file is, below [root]. */
+    private val paths = diskPaths(storage, listOf(part.name, part.indexName))
+
+    /** Files that this storage has opened, or that are from an earlier run. Others can belong to anybody. */
+    private val ours = BooleanArray(storage.numFiles)
 
     private val emptyFilesLock = Mutex()
     private var emptyFilesMade = false
@@ -154,12 +159,14 @@ public class FileDiskIo internal constructor(
     private fun openPooled(file: Int, forWriting: Boolean): FileAccess? {
         val path = root.locate(paths[file])
         if (forWriting) createParent(path) else if (!existsFile(path)) return null
-        return try {
+        val access = try {
             open(path, false)
         } catch (e: Exception) {
             if (forWriting) throw e
             open(path, true) // it can still be seeded
         }
+        ours[file] = true
+        return access
     }
 
     private suspend fun readFile(file: Int, offset: Long, into: ByteArray, intoOffset: Int, length: Int) {
@@ -379,12 +386,14 @@ public class FileDiskIo internal constructor(
         checkNames(paths.copyOf().also { it[fileIndex] = newName })
         pool.close(fileIndex)
         val from = root.locate(old)
-        if (existsFile(from)) mover(root).run(listOf(from to to))
+        if (ours[fileIndex] && existsFile(from)) mover(root).run(listOf(from to to))
         // Before the first use this only tells us about a name from an earlier run, and that file is ours.
         else if (ready) mover(root).checkFree(to)
         paths[fileIndex] = newName
         removeEmptyDirectories(root, listOf(old))
     }
+
+    override suspend fun adoptFile(fileIndex: Int): Unit = exclusively { ours[fileIndex] = true }
 
     override suspend fun restoreNames(names: Map<Int, String>) {
         for (file in names.keys) require(file in storage.files.indices) { "file index $file out of range" }
@@ -396,23 +405,19 @@ public class FileDiskIo internal constructor(
             checkNames(new)
             if (ready) moveToNames(new)
             new.copyInto(paths)
+            for (file in names.keys) ours[file] = true
         }
     }
 
     /** Throw if two of our files would have the same one of [names], or if one would be a directory of another. */
     private fun checkNames(names: Array<String>) {
-        val taken = hashSetOf(part.name, part.indexName)
-        for (name in names) {
+        val onDisk = names.filterIndexed { i, _ -> !storage.files[i].isPadFile }
+        val taken = hashSetOf(foldCase(part.name), foldCase(part.indexName))
+        for (name in onDisk) {
             val at = root.locate(name)
-            if (!taken.add(name)) throw StorageCollisionException(at)
+            if (!taken.add(foldCase(name))) throw StorageCollisionException(at)
         }
-        for (name in names) {
-            var above = name.substringBeforeLast('/', "")
-            while (above.isNotEmpty()) {
-                if (above in taken) throw StorageCollisionException(root.locate(above))
-                above = above.substringBeforeLast('/', "")
-            }
-        }
+        for (name in onDisk) forEachDirectory(name) { if (foldCase(it) in taken) throw StorageCollisionException(root.locate(it)) }
     }
 
     /** Move what is there to the names in [new], all or nothing. */

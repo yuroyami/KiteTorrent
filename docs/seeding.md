@@ -74,7 +74,7 @@ val creator = CreateTorrent.Builder(name = "my-release", pieceLength = 512 * 102
     .build(TorrentFormat.V1)
 ```
 
-`addFile` also takes `isExecutable`, `isHidden` and a `symlinkTarget`. A path that could lead out of the torrent's directory, or that Windows cannot store, throws.
+`addFile` also takes `isExecutable`, `isHidden` and a `symlinkTarget`. A path that could lead out of the torrent's directory throws.
 
 Pieces of a v1 torrent span the concatenated byte stream across all files in insertion order, so hash the concatenation, not each file separately. `creator.pieceSize(index)` gives the size of any individual piece (the last one is usually short).
 
