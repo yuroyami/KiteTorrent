@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -34,6 +35,26 @@ class ProxyHandshakeTest {
             assertEquals("CONNECT", request.method)
             assertEquals("[2001:db8::1]:443", request.target)
             assertEquals("[2001:db8::1]:443", request.headers["host"])
+        }
+    }
+
+    @Test
+    fun anHttpProxyIsAskedForThePageItself() = network { network ->
+        var status = "200 OK"
+        HttpOrigin { HttpOrigin.ok("page".encodeToByteArray(), status) }.use { proxy ->
+            network.proxy = HttpProxyConfig("127.0.0.1", proxy.port, "me", "secret")
+            val fetcher = HttpFetcher(null, network) { UrlRules(publicOnly = true) }
+            suspend fun get(url: String) = fetcher.fetch(url, Traffic.TRACKER, 1000, 10_000)
+            assertEquals("page", get("http://tracker.example:8080/announce?x=1").body.decodeToString())
+            val request = proxy.requests.single()
+            assertEquals("GET", request.method)
+            assertEquals("http://tracker.example:8080/announce?x=1", request.target)
+            assertEquals("tracker.example:8080", request.headers["host"])
+            assertEquals("Basic bWU6c2VjcmV0", request.headers["proxy-authorization"])
+            assertFails { get("http://192.168.1.1/") }
+            assertEquals(1, proxy.requests.size)
+            status = "407 Proxy Authentication Required"
+            assertFailsWith<ProxyException> { get("http://tracker.example/") }
         }
     }
 

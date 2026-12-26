@@ -193,6 +193,19 @@ public class TcpConnection internal constructor(private val socket: Socket, priv
 }
 
 /**
+ * Open a connection to [proxy] itself, for a request that it carries out for us. It gets to know [host] by
+ * name, but [allow] judges it like in [connectTcp].
+ */
+internal suspend fun NetworkRuntime.connectToHttpProxy(proxy: HttpProxyConfig, host: String, allow: ((ByteArray) -> Boolean)?): TcpConnection {
+    requireHost(host)
+    if (allow != null) {
+        Destinations.requireAllowedName(host, allow)
+        if (!proxyHostnames && !requireProxy) lookUp(host, allow)
+    }
+    return connectToOneOf(lookUpAll(proxy.host), proxy.port, 0L)
+}
+
+/**
  * Open a TCP connection to [host]:[port], through the proxy if [traffic] has to use one.
  *
  * [connectTimeoutMs], when positive, caps the time spent establishing the connection, including

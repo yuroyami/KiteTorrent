@@ -123,6 +123,13 @@ internal suspend fun socks5Connect(
     proxy.readExactly(bndLen + 2) // consume BND.ADDR + BND.PORT; the tunnel is now open
 }
 
+/** The header line that logs in to this proxy, or nothing if it wants no login. */
+internal fun HttpProxyConfig.loginLine(): String {
+    if (username == null) return ""
+    if (':' in username) throw ProxyException("HTTP proxy: a user name cannot contain a colon")
+    return "Proxy-Authorization: Basic ${base64("$username:${password ?: ""}".encodeToByteArray())}\r\n"
+}
+
 /**
  * Perform an HTTP CONNECT (RFC 7231) handshake over an open connection to the proxy, tunnelling
  * to [targetHost]:[targetPort]. After a `200` reply [proxy] carries raw bytes to the target.
@@ -140,12 +147,7 @@ internal suspend fun httpConnect(
     val req = StringBuilder()
     req.append("CONNECT $authority HTTP/1.1\r\n")
     req.append("Host: $authority\r\n")
-    if (auth.username != null) {
-        if (':' in auth.username) throw ProxyException("HTTP proxy: a user name cannot contain a colon")
-        val creds = base64("${auth.username}:${auth.password ?: ""}".encodeToByteArray())
-        req.append("Proxy-Authorization: Basic $creds\r\n")
-    }
-    req.append("\r\n")
+    req.append(auth.loginLine()).append("\r\n")
     proxy.write(req.toString().encodeToByteArray())
 
     // read the status line + headers up to the blank line

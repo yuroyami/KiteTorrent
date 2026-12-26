@@ -193,11 +193,19 @@ internal class HttpFetcher(
         body: ByteArray?,
         idleTimeoutMs: Long,
     ): HttpAnswer {
-        val connection = notIdle(idleTimeoutMs) { network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow) }
+        // Many HTTP proxies allow a CONNECT only for https, so they are asked for the page itself.
+        val proxy = network.proxyFor(traffic) as? HttpProxyConfig
+        val connection = notIdle(idleTimeoutMs) {
+            if (proxy != null) network.connectToHttpProxy(proxy, url.host, rules.allow)
+            else network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow)
+        }
         try {
             val head = buildString {
-                append(if (body == null) "GET " else "POST ").append(url.target).append(" HTTP/1.1\r\n")
+                append(if (body == null) "GET " else "POST ")
+                if (proxy != null) append("http://").append(url.authority)
+                append(url.target).append(" HTTP/1.1\r\n")
                 append("Host: ").append(url.authority).append("\r\n")
+                if (proxy != null) append(proxy.loginLine())
                 userAgent().ifEmpty { null }?.let { append("User-Agent: ").append(headerValue(it)).append("\r\n") }
                 for ((name, value) in headers) append(name).append(": ").append(headerValue(value)).append("\r\n")
                 if (body != null) append("Content-Length: ").append(body.size).append("\r\n")
@@ -205,6 +213,7 @@ internal class HttpFetcher(
             }
             connection.write(head.encodeToByteArray() + (body ?: ByteArray(0)))
             val answer = HttpReader(maxBytes) { into -> notIdle(idleTimeoutMs) { connection.readSome(into) } }.read()
+            if (proxy != null && answer.status == PROXY_LOGIN_NEEDED) throw ProxyException("HTTP proxy: it wants another login")
             return HttpAnswer(answer.status, answer.headers, answer.body, connection.localAddress)
         } finally {
             connection.close()
@@ -222,6 +231,7 @@ internal class HttpFetcher(
     internal companion object {
         const val MAX_REDIRECTS = 5
         const val BUFFER = 8 * 1024
+        private const val PROXY_LOGIN_NEEDED = 407
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
     }
 }
