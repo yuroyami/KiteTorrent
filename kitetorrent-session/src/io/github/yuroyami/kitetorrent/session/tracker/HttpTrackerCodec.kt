@@ -201,7 +201,7 @@ internal object HttpTrackerCodec {
 
         // failure reason short-circuits, exactly like libtorrent.
         root.dictFindString("failure reason").let { failure ->
-            if (failure.isValid) throw TrackerFailure(failure.stringValue())
+            if (failure.isValid) throw TrackerFailure(shortText(failure))
         }
 
         val interval = AnnounceInterval.clamp(
@@ -230,7 +230,7 @@ internal object HttpTrackerCodec {
             peers = peers,
             minInterval = minInterval,
             trackerId = trackerId,
-            warning = root.dictFindString("warning message").let { if (it.isValid) it.stringValue() else "" },
+            warning = root.dictFindString("warning message").let { if (it.isValid) shortText(it) else "" },
         )
     }
 
@@ -250,7 +250,7 @@ internal object HttpTrackerCodec {
         val root = decodeDict(bytes)
 
         root.dictFindString("failure reason").let { failure ->
-            if (failure.isValid) throw TrackerFailure(failure.stringValue())
+            if (failure.isValid) throw TrackerFailure(shortText(failure))
         }
 
         val files = root.dictFindDict("files")
@@ -364,6 +364,11 @@ internal object HttpTrackerCodec {
         val hex = (v.toLong() and 0xFFFFFFFFL).toString(16).uppercase()
         return if (hex.length >= 8) hex else "0".repeat(8 - hex.length) + hex
     }
+
+    /** What a tracker says to people. It goes into alerts and logs, and an answer may be megabytes long. */
+    private fun shortText(node: BdecodeNode): String = node.stringValue().take(MAX_TEXT)
+
+    private const val MAX_TEXT = 1_000
 
     /** `indexOf` over a predicate starting at [from]; -1 if no char matches. */
     private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {

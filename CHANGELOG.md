@@ -59,4 +59,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Web seeds of one torrent take turns. The first ones could keep the others from ever being asked.
 - `saveResumeData` could look at the files of a torrent that had just been closed.
 - While a magnet link waits for its metadata, memory is taken only for what has arrived, and a peer that refuses is left at once.
+- A long text from a tracker no longer keeps a torrent busy. What a tracker says is cut after 1,000 characters.
 - An address such as `http://[::1]x80/` from a tracker or a redirect is refused. It was read as port 80, or ended in an exception.

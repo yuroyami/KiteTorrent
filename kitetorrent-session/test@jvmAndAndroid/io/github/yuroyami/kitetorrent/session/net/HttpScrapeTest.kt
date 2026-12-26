@@ -53,6 +53,15 @@ class HttpScrapeTest {
 
     /** Trackers and what is in front of them refuse long URLs, so there are several requests, and no more than needed. */
     @Test
+    fun aTrackerThatTalksTooMuchIsCutShort() {
+        val long = "a".repeat(2_000_000)
+        val body = "d14:failure reason${long.length}:${long}e".encodeToByteArray()
+        assertEquals(1_000, assertFailsWith<TrackerFailure> { HttpTrackerCodec.parseAnnounceResponse(body) }.reason.length)
+        val warned = "d8:intervali60e5:peers0:15:warning message${long.length}:${long}e".encodeToByteArray()
+        assertEquals(1_000, HttpTrackerCodec.parseAnnounceResponse(warned).warning.length)
+    }
+
+    @Test
     fun manyHashesTakeAFewRequests() = liveTest { network, _ ->
         HttpOrigin { HttpOrigin.ok(reply(1..1000)) }.use { server ->
             val tracker = HttpTracker(network = network, allowPrivateAddresses = true)

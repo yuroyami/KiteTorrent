@@ -34,8 +34,37 @@ public fun redactUrls(text: String, vararg known: String): String {
         out = out.replace(url, redactUrl(url))
         for (secret in secretsIn(url)) out = out.replace(secret, HIDDEN)
     }
-    return URL.replace(out) { redactUrl(it.value) }
+    return cutUrls(out)
 }
+
+/**
+ * Every `scheme://something` in [text], cut by [redactUrl]. This looks for `://` and goes back from there, because
+ * the text may come from a server. A search from each letter would take the square of its length.
+ */
+private fun cutUrls(text: String): String {
+    val out = StringBuilder(text.length)
+    var done = 0
+    var from = 0
+    while (true) {
+        val mark = text.indexOf("://", from)
+        if (mark < 0) break
+        from = mark + 3
+        var start = mark
+        while (start > done && isInScheme(text[start - 1])) start--
+        while (start < mark && !isLetter(text[start])) start++ // a scheme begins with a letter
+        if (start == mark) continue
+        var end = from
+        while (end < text.length && !text[end].isWhitespace()) end++
+        if (end == from) continue
+        out.append(text, done, start).append(redactUrl(text.substring(start, end)))
+        done = end
+        from = end
+    }
+    return out.append(text, done, text.length).toString()
+}
+
+private fun isLetter(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z'
+private fun isInScheme(c: Char): Boolean = isLetter(c) || c in '0'..'9' || c == '+' || c == '.' || c == '-'
 
 /** The parts of [url] that are long enough for a passkey: directories, and values in the query. */
 private fun secretsIn(url: String): List<String> {
@@ -46,4 +75,3 @@ private fun secretsIn(url: String): List<String> {
 
 private const val MIN_SECRET = 8
 private const val HIDDEN = "..."
-private val URL = Regex("[A-Za-z][A-Za-z0-9+.-]*://\\S+")

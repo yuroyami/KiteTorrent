@@ -40,6 +40,22 @@ class RedactionTest {
     }
 
     @Test
+    fun a_url_is_found_wherever_it_begins() {
+        assertEquals("(http://t.example/...", redactUrls("(http://t.example/5ecre7"))
+        assertEquals("1http://t.example/...", redactUrls("1http://t.example/5ecre7"))
+        assertEquals("http:// 1://x ://y a+b-c.1://z", redactUrls("http:// 1://x ://y a+b-c.1://z"))
+        assertEquals("http://a/...", redactUrls("http://a/://b://5ecre7"))
+    }
+
+    /** A search that begins anew at every letter takes hours for these. */
+    @Test
+    fun a_long_text_takes_no_longer_than_its_length() {
+        for (text in listOf("a".repeat(1_000_000), "1".repeat(1_000_000), "://".repeat(300_000), "://1".repeat(250_000), "a:/".repeat(300_000))) {
+            assertEquals(text, redactUrls(text))
+        }
+    }
+
+    @Test
     fun a_passkey_that_the_server_repeats_is_cut_too() {
         assertEquals("unknown key ...", redactUrls("unknown key 0123456789", "http://t.example/0123456789/announce"))
         assertEquals("unknown key ...", redactUrls("unknown key 0123456789", "http://t.example/announce.php?passkey=0123456789&x=1"))
