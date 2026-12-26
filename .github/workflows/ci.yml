@@ -276,6 +276,8 @@ jobs:
           KOTLIN_TOOLCHAIN_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase test --armor --export-secret-keys)
           export KOTLIN_TOOLCHAIN_SIGNING_KEY KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE=test
           python3 .github/scripts/stage.py "$RUNNER_TEMP/staged" --consumer --manifest manifest.json
+          # The samples need what the tests need, and nothing has fetched that here before.
+          ./kotlin build -m kitetorrent-session -p jvm
           python3 .github/scripts/samples.py --staged "$RUNNER_TEMP/staged"
       - run: python3 .github/scripts/dependencies.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
