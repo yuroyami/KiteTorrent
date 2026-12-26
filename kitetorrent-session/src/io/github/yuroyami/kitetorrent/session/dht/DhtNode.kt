@@ -38,6 +38,7 @@ import io.github.yuroyami.kitetorrent.dht.verifyId
 import io.github.yuroyami.kitetorrent.peer.Endpoint
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
+import io.github.yuroyami.kitetorrent.session.net.RECEIVE_RETRY_MS
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
 import io.github.yuroyami.kitetorrent.session.net.hostGroup
@@ -52,6 +53,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -258,8 +260,12 @@ internal class DhtNode(
         while (true) {
             val packet = try {
                 socket.receive()
-            } catch (_: Throwable) {
-                break // socket closed
+            } catch (_: ClosedReceiveChannelException) {
+                break
+            } catch (_: Exception) {
+                ensureActive()
+                delay(RECEIVE_RETRY_MS)
+                continue
             }
             // One bad datagram must never end the loop, whatever it managed to trip over.
             try {

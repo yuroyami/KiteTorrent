@@ -95,7 +95,7 @@ import io.github.yuroyami.kitetorrent.session.net.UtpStream
 import io.github.yuroyami.kitetorrent.session.net.addressBytes
 import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
-import io.github.yuroyami.kitetorrent.session.net.bindUdp
+import io.github.yuroyami.kitetorrent.session.net.bindLastingUdp
 import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
@@ -576,7 +576,10 @@ public class KiteTorrentEngine(
             if (!needsUdp) return
             try {
                 val port = server?.localPort ?: listenPort
-                sharedUdp = network.bindUdp(port, host = listenBindHost()).also { it.block() }
+                sharedUdp = network.bindLastingUdp(port, host = listenBindHost()).also { socket ->
+                    socket.block()
+                    socket.onOutage = { if (it == null) listenFailure = null else listenFailed(socket.localPort, "UDP", it) }
+                }
                 boundListenPort = sharedUdp!!.localPort
                 return
             } catch (e: CancellationException) {
@@ -831,7 +834,7 @@ public class KiteTorrentEngine(
             if (reroutes) rerouteUdp(asSomebodyElse = switches)
         }
         nonCancellable {
-            if (switches && running) startOverWith(anonymous, ::switch) else switch()
+            if (switches && running) startOverWith(anonymous, asSomebodyElse = true, ::switch) else switch()
         }
     }
 
@@ -850,11 +853,11 @@ public class KiteTorrentEngine(
     }
 
     /**
-     * End every connection, call [switch], and begin again with other peer ids. Those that were
-     * connected know us by our address or by our id, and must not see the other one. A torrent that
-     * is added meanwhile waits, so that it cannot begin with what was true before. Hold `lifecycle`.
+     * End every connection, call [switch], and begin again. With [asSomebodyElse] that is with other peer
+     * ids: those that were connected know us by our address or by our id, and must not see the other one.
+     * A torrent that is added meanwhile waits, so that it cannot begin with what was true before. Hold `lifecycle`.
      */
-    private suspend fun startOverWith(anonymous: Boolean, switch: suspend () -> Unit) = registryLock.withLock {
+    private suspend fun startOverWith(anonymous: Boolean, asSomebodyElse: Boolean, switch: suspend () -> Unit) = registryLock.withLock {
         if (anonymous) stopListeningFully()
         val known = strangers // those that come from now on do not even begin
         known.coroutineContext.job.cancelAndJoin()
@@ -864,7 +867,7 @@ public class KiteTorrentEngine(
                 val ended = (registry.sessions.values + leaving.values).map { session ->
                     val end = CompletableDeferred<Unit>()
                     val restart = launch {
-                        session.startOver(if (anonymous) randomPeerId() else peerId) {
+                        session.startOver(if (!asSomebodyElse) null else if (anonymous) randomPeerId() else peerId) {
                             end.complete(Unit)
                             switched.await()
                         }
@@ -883,6 +886,63 @@ public class KiteTorrentEngine(
             }
         } finally {
             strangers = CoroutineScope(work.coroutineContext + SupervisorJob(job))
+        }
+    }
+
+    /**
+     * Tell the engine that the way to the network is another one now, for example because the device has
+     * gone from Wi-Fi to mobile data, or has slept. The engine does not notice that by itself. It drops all
+     * connections, opens its sockets again on the same ports, connects to its peers again, tells the trackers
+     * and the DHT, and asks the router for new port mappings. The torrents keep what they have.
+     *
+     * It returns when the sockets are open again. If a port cannot be had, the engine goes on trying, and
+     * [status] says so. This does nothing while the engine is not running.
+     */
+    public suspend fun networkChanged(): Unit = lifecycle.withLock {
+        if (phase != EnginePhase.RUNNING) return
+        nonCancellable {
+            startOverWith(isAnonymous, asSomebodyElse = isAnonymous) {
+                forgetNatTraversal() // the router that had them may be out of reach
+                votesLock.withLock {
+                    addressVotes.clear()
+                    externalIp = null
+                }
+                if (server != null) {
+                    stopListeningFully()
+                    log.quietly(Area.LISTEN) { services?.let { startListening(it, boundListenPort) } }
+                }
+                sharedUdp?.let { socket ->
+                    socket.block()
+                    // It goes on in the background if the port is taken.
+                    val _ = withTimeoutOrNull(REOPEN_TIMEOUT_MS) { socket.reopen() }
+                }
+                rerouteUdp(asSomebodyElse = isAnonymous)
+            }
+            if (isAnonymous) return@nonCancellable
+            if (server == null) services?.launch { listenUntilItWorks(null) }
+            startNatTraversal()
+        }
+    }
+
+    /** Listen again in place of [dead], and try that until it works or somebody else has done it. */
+    private suspend fun listenUntilItWorks(dead: TcpServer?) {
+        var pause = MIN_LISTEN_RETRY_MS
+        while (true) {
+            val isOver = lifecycle.withLock {
+                if (phase != EnginePhase.RUNNING || isAnonymous || server !== dead && server != null) return
+                nonCancellable {
+                    stopListeningFully()
+                    try {
+                        listenAgain()
+                        true
+                    } catch (_: Exception) { // it is in the log
+                        false
+                    }
+                }
+            }
+            if (isOver) return
+            delay(pause)
+            pause = minOf(pause * 2, MAX_LISTEN_RETRY_MS)
         }
     }
 
@@ -1024,7 +1084,10 @@ public class KiteTorrentEngine(
                     // Out of open files, for example. A caller that has hung up already is one as well, and nobody
                     // else should have to wait for that.
                     if (++failures > 1) delay(ACCEPT_RETRY_MS)
-                    continue
+                    if (failures < MAX_ACCEPT_FAILURES) continue
+                    // The system has taken the socket away, as iOS does when it suspends an app.
+                    services.launch { listenUntilItWorks(listening) }
+                    break
                 }
                 val ticket = admit(conn.remoteAddress)
                 if (ticket == null) {
@@ -2347,6 +2410,16 @@ public class KiteTorrentEngine(
         private const val MAGNET_TIMEOUT_MS = 300_000L
         private const val MAX_METADATA_PEERS = 8
         private const val ACCEPT_RETRY_MS = 10L
+
+        /** A socket that fails this often in a row is replaced. */
+        private const val MAX_ACCEPT_FAILURES = 50
+
+        /** How long to wait before the next try to listen. */
+        private const val MIN_LISTEN_RETRY_MS = 1_000L
+        private const val MAX_LISTEN_RETRY_MS = 60_000L
+
+        /** How long [networkChanged] waits for the UDP port. */
+        private const val REOPEN_TIMEOUT_MS = 2_000L
 
         /** How often another port is tried when the system chooses one that is not free for UDP. */
         private const val MAX_PORT_TRIES = 10

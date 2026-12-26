@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -175,7 +176,15 @@ public class UtpSocketManager(
         return work.launch {
             try {
                 while (true) {
-                    val (packet, cameBy) = socket.receiveWith { way }
+                    val (packet, cameBy) = try {
+                        socket.receiveWith { way }
+                    } catch (_: ClosedReceiveChannelException) {
+                        break
+                    } catch (_: Exception) {
+                        ensureActive()
+                        delay(RECEIVE_RETRY_MS)
+                        continue
+                    }
                     if (isUtp(packet.data)) {
                         dispatch(packet, cameBy)
                     } else if (hasOtherReader) {
@@ -183,8 +192,6 @@ public class UtpSocketManager(
                         lock.withLock { if (cameBy.isOpen) { val _ = otherInbox.trySend(packet) } }
                     }
                 }
-            } catch (e: Exception) {
-                ensureActive() // otherwise the socket was closed
             } finally {
                 otherInbox.close()
             }

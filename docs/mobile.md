@@ -78,6 +78,10 @@ Android may end the process of an app that is not visible, without telling it. S
 
 To go on downloading, run a foreground service. For apps that target Android 15 or later, one of the type `dataSync` runs for 6 hours a day at most. On Android 14 and later a [user-initiated data transfer job](https://developer.android.com/develop/background-work/background-tasks/uidt) is an alternative. While the device sleeps, Android can hold back the network of everything else.
 
+### When the network changes
+
+Call `engine.networkChanged()` when the device has another network, such as mobile data after Wi-Fi, or has slept. The engine does not notice that by itself, and its old connections would only end when they time out. A `ConnectivityManager.NetworkCallback` tells your app on Android, and `NWPathMonitor` on iOS.
+
 ## iOS
 
 [samples/ios-sample](https://github.com/yuroyami/KiteTorrent/tree/main/samples/ios-sample) is a small app that takes a magnet link, downloads into `Documents`, saves when it leaves the screen, and goes on when it comes back. Its engine is in one Kotlin class, `Downloads.kt`, and its screen in one Swift file. With Xcode on a Mac, `./kotlin build -m ios-sample` and then `python3 .github/scripts/ios_sample.py` build it for the simulator and try it there. It has not run on a device. See [how each target is tested](platforms.md#how-each-target-is-tested).

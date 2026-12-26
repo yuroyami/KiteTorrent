@@ -1609,15 +1609,21 @@ public class TorrentSession internal constructor(
      * Drop all connections and start over as [newPeerId]. This is for when the way out has changed
      * so much that nothing of the old one may stay, such as when the engine becomes anonymous.
      * [change] is called in between, when nothing of this torrent is connected any more.
+     *
+     * @param newPeerId null to stay who we are. The trackers then hear the new address, and no second start.
      */
-    internal suspend fun startOver(newPeerId: PeerId, change: suspend () -> Unit) = transitions.withLock {
+    internal suspend fun startOver(newPeerId: PeerId?, change: suspend () -> Unit) = transitions.withLock {
         nonCancellable {
             deactivateLocked()
             change()
             if (closed) return@nonCancellable
-            peerId = newPeerId
-            trackerKey = 0
-            forgetAnnounces()
+            if (newPeerId != null) {
+                peerId = newPeerId
+                trackerKey = 0
+                forgetAnnounces()
+            } else {
+                announceAgain()
+            }
             continueLocked()
         }
     }

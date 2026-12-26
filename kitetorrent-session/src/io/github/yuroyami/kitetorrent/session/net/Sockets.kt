@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -435,7 +438,11 @@ public interface DatagramTransport {
     /** All addresses of [host] that can be tried, see [resolve]. */
     public suspend fun resolveAll(host: String): List<String>? = resolve(host)?.let(::listOf)
 
-    /** Suspend until a datagram arrives; return its bytes and sender host/port. */
+    /**
+     * Suspend until a datagram arrives; return its bytes and sender host/port.
+     *
+     * @throws ClosedReceiveChannelException after [close]. Any other failure can pass, so ask again after it.
+     */
     public suspend fun receive(): UdpPacket
 
     /** The same, and what [tag] said when it came. That is about the way it took, also if that has changed since. */
@@ -459,9 +466,47 @@ public interface DatagramTransport {
  * It sends and receives directly, unless a SOCKS5 relay is put in between (RFC 1928 §7). Then
  * outbound datagrams are wrapped and sent to the relay, inbound ones are unwrapped, and callers
  * keep seeing the true origin. Its users never notice, so the proxy can be changed under them.
+ *
+ * The system can take the socket away, for example while a device sleeps. With [bindAgain] this gets
+ * another one on the same port then, and its users do not notice that either.
  */
 @InternalKiteTorrentApi
-public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransport {
+public class UdpSocket internal constructor(
+    @Volatile private var socket: BoundDatagramSocket,
+    private val bindAgain: (suspend (port: Int) -> BoundDatagramSocket)? = null,
+) : DatagramTransport {
+    @Volatile
+    private var isClosed = false
+    private val reopening = Mutex()
+
+    /** Called with the reason when there is no socket and none can be had for now, and with null when there is one again. */
+    @Volatile
+    internal var onOutage: (Exception?) -> Unit = {}
+
+    /** Replace the socket by a new one on the same port. It takes as long as it takes, unless this is closed. */
+    internal suspend fun reopen() = replace(socket)
+
+    /** The same if it still is [old]. */
+    private suspend fun replace(old: BoundDatagramSocket) = reopening.withLock {
+        val bind = bindAgain
+        if (bind == null || socket !== old) return@withLock
+        old.close()
+        var fails = 0
+        while (!isClosed) {
+            try {
+                socket = bind(localPort)
+                if (isClosed) socket.close() // [close] may have missed it
+                if (fails >= OUTAGE_FAILS) onOutage(null)
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // On the JVM the port is only free when the selector has been round once more.
+                if (++fails == OUTAGE_FAILS) onOutage(e)
+                delay(minOf(MAX_REOPEN_PAUSE_MS, 10L shl minOf(fails, 10)))
+            }
+        }
+    }
 
     private sealed interface Route {
         data object Direct : Route
@@ -489,7 +534,8 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
         if (old is Route.Relay) old.association.close()
     }
 
-    override val localPort: Int get() = (socket.localAddress as InetSocketAddress).port
+    // Kept, because a socket that is gone does not tell.
+    override val localPort: Int = (socket.localAddress as InetSocketAddress).port
 
     override suspend fun send(data: ByteArray, host: String, port: Int): Unit = sendOver(route, data, host, port)
 
@@ -536,10 +582,24 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
     }
 
     private suspend fun receiveRaw(): UdpPacket {
-        val dg = socket.receive()
+        val dg = nextDatagram()
         val from = dg.address as InetSocketAddress
         val sender = lastSender?.takeIf { it.first == from } ?: Pair(from, hostOf(from)).also { lastSender = it }
         return UdpPacket(dg.packet.readByteArray(), sender.second, from.port)
+    }
+
+    private suspend fun nextDatagram(): Datagram {
+        while (true) {
+            val current = socket
+            try {
+                return current.receive()
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (isClosed) throw ClosedReceiveChannelException("the socket is closed")
+                if (bindAgain == null) throw e
+            }
+            replace(current)
+        }
     }
 
     /** Many datagrams in a row come from the same sender, and writing out its address takes a while. */
@@ -552,6 +612,7 @@ public class UdpSocket(private val socket: BoundDatagramSocket) : DatagramTransp
 
     /** Close the socket, and the relay it goes through. */
     override fun close() {
+        isClosed = true
         block()
         socket.close()
     }
@@ -568,9 +629,23 @@ public class UdpPacket(public val data: ByteArray, public val host: String, publ
  * nobody, see [reachesIpv6], so it becomes an IPv4 socket.
  */
 @InternalKiteTorrentApi
-public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket =
-    bindable(host).let { if (reachesIpv6 || ':' !in it) it else "0.0.0.0" }
-        .let { UdpSocket(counted(aSocket(selector).udp().bind(InetSocketAddress(it, port)) { receiveBufferSize = UDP_BUFFER })) }
+public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket = UdpSocket(bindDatagrams(port, host))
+
+/** [bindUdp] for a socket that comes back when the system takes it away, see [UdpSocket]. */
+internal suspend fun NetworkRuntime.bindLastingUdp(port: Int, host: String): UdpSocket =
+    UdpSocket(bindDatagrams(port, host)) { bindDatagrams(it, host) }
+
+private suspend fun NetworkRuntime.bindDatagrams(port: Int, host: String): BoundDatagramSocket {
+    val address = bindable(host).let { if (reachesIpv6 || ':' !in it) it else "0.0.0.0" }
+    return counted(aSocket(selector).udp().bind(InetSocketAddress(address, port)) { receiveBufferSize = UDP_BUFFER })
+}
+
+/** How often a port may be taken in a row before that counts as an outage, and the longest wait between two tries. */
+private const val OUTAGE_FAILS = 5
+private const val MAX_REOPEN_PAUSE_MS = 5_000L
+
+/** How long to wait after a datagram could not be received. */
+internal const val RECEIVE_RETRY_MS = 100L
 
 /** Room for a window of uTP that arrives at once. The system may give less. */
 private const val UDP_BUFFER = 1024 * 1024
