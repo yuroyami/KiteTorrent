@@ -112,6 +112,7 @@ import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.ProtocolException
 import io.github.yuroyami.kitetorrent.session.peer.WebSeed
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.session.peer.upgradeHash
 import io.github.yuroyami.kitetorrent.session.signal
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceEntry
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
@@ -2397,7 +2398,7 @@ public class TorrentSession internal constructor(
     }
 
     private fun newConnection(stream: ByteStream) = PeerConnection(
-        stream, infoHash, peerId, numPieces, hasV2, dhtPort() != 0, writeTimeoutMs = peerTimeoutMs, readTimeoutMs = peerTimeoutMs,
+        stream, infoHash, peerId, numPieces, hasV2, torrent.id.upgradeHash, dhtPort() != 0, writeTimeoutMs = peerTimeoutMs, readTimeoutMs = peerTimeoutMs,
     )
 
     /** µTP first when available, TCP as the fallback (outgoing_utp/outgoing_tcp). Null if neither works. */

@@ -19,6 +19,7 @@ import io.github.yuroyami.kitetorrent.Bitfield
 import io.github.yuroyami.kitetorrent.KiteTorrentException
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
+import io.github.yuroyami.kitetorrent.TorrentId
 import io.github.yuroyami.kitetorrent.protocol.BadFrameLengthException
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
@@ -73,6 +74,8 @@ internal class PeerConnection(
      * Defaults to `false` so existing call sites keep emitting the prior wire bytes.
      */
     private val hasV2: Boolean = false,
+    /** The truncated v2 info-hash of a hybrid torrent, whose [infoHash] is the v1 one. A peer may answer with it (BEP 52). */
+    private val upgradeHash: Sha1Hash? = null,
     /** Whether we take part in the DHT with this torrent. A private one does not (BEP 27). */
     dht: Boolean = false,
     /** How long the peer may take to accept a message before it counts as gone, or 0 for no limit. */
@@ -192,7 +195,7 @@ internal class PeerConnection(
             ?: throw HandshakeException("peer is not speaking the BitTorrent protocol")
 
         // 4. info-hash check: errors::invalid_info_hash on mismatch.
-        if (hs.infoHash != infoHash) {
+        if (hs.infoHash != infoHash && hs.infoHash != upgradeHash) {
             throw HandshakeException(
                 "the peer offers another torrent",
             )
@@ -209,7 +212,8 @@ internal class PeerConnection(
         supportsDht = hs.supportsDht
         supportsFast = hs.supportsFast
         supportsExtended = hs.supportsExtended
-        supportsV2 = hs.supportsV2
+        // Whoever uses the v2 info-hash need not set the bit that offers it.
+        supportsV2 = hs.supportsV2 || hs.infoHash == upgradeHash
     }
 
     /**
@@ -248,12 +252,12 @@ internal class PeerConnection(
      */
     suspend fun completeInboundHandshake(remote: Handshake): HandshakeResult {
         require(!infoHash.isAllZeros()) { "cannot handshake on an all-zero info-hash" }
-        if (remote.infoHash != infoHash) {
+        if (remote.infoHash != infoHash && remote.infoHash != upgradeHash) {
             throw HandshakeException(
                 "the peer wants another torrent",
             )
         }
-        outbox.send(Handshake.encode(infoHash, ourPeerId, ourReserved))
+        outbox.send(Handshake.encode(remote.infoHash, ourPeerId, ourReserved))
         recordRemoteCaps(remote)
         return HandshakeResult(remote.peerId, remote.reserved, remote.supportsDht, remote.supportsFast, remote.supportsExtended)
     }
@@ -634,6 +638,9 @@ internal class PeerConnection(
                 (b[3].toLong() and 0xff)
     }
 }
+
+/** The second info-hash that a peer may use for a hybrid torrent: the start of the v2 one. Null for any other torrent. */
+internal val TorrentId.upgradeHash: Sha1Hash? get() = if (v1 == null) null else v2?.truncated()
 
 /**
  * The validated outcome of [PeerConnection.performHandshake]: the remote peer's id

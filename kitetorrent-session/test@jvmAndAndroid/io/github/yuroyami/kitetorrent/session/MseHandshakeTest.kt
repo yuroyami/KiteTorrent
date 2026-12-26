@@ -3,6 +3,8 @@ package io.github.yuroyami.kitetorrent.session
 import io.github.yuroyami.kitetorrent.PeerId
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.crypto.DhKeyExchange
+import io.github.yuroyami.kitetorrent.crypto.Hasher
+import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.crypto.MseCrypto
 import io.github.yuroyami.kitetorrent.crypto.Rc4
 import io.github.yuroyami.kitetorrent.protocol.Handshake
@@ -17,6 +19,9 @@ import io.github.yuroyami.kitetorrent.session.peer.MseByteStream
 import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
 import io.github.yuroyami.kitetorrent.settings.EncLevel
+import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
+import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -200,4 +205,28 @@ class MseHandshakeTest {
             engine.close()
         }
     }
+    @Test
+    fun theEngineFindsAHybridTorrentByBothHashes() = liveTest { network, workers ->
+        val data = ByteArray(10_000) { (it % 251).toByte() }
+        val creator = CreateTorrent.Builder("one", 16 * 1024).addFile("a", data.size.toLong()).build(TorrentFormat.HYBRID)
+        creator.setFileV2Leaves(0, listOf(Hasher256.hash(data, 0, data.size)))
+        creator.setHash(0, Hasher.hash(data, 0, data.size))
+        val torrent = TorrentInfo.parse(creator.generateBuffer())
+        val engine = KiteTorrentEngine(workers, listenPort = 0)
+        try {
+            engine.start()
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            val hashes = listOf(torrent.infoHashV1!!, torrent.infoHashV2!!.truncated())
+            for (named in hashes) for (key in hashes + null) {
+                val conn = network.connectTcp("127.0.0.1", engine.boundListenPort)
+                val hello = Handshake.encode(named, PeerId.of(hash(100).toByteArray()))
+                val stream = if (key != null) initiateWithPayload(conn.asByteStream(), key, hello) else conn.asByteStream().also { it.write(hello) }
+                assertEquals(named, withTimeout(10_000) { Handshake.decode(stream.readExactly(Handshake.LENGTH)) }?.infoHash, "key $key")
+                conn.close()
+            }
+        } finally {
+            engine.close()
+        }
+    }
+
 }

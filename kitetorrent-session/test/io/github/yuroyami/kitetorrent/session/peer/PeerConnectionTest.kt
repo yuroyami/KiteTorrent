@@ -92,6 +92,24 @@ class PeerConnectionTest {
         assertEquals(null, conn.remotePeerId)
     }
 
+    /** BEP 52: whoever has the torrent as v2 may answer so. libtorrent leaves the bit away then. */
+    @Test
+    fun aHybridTorrentMayBeAnsweredWithItsV2Hash() = runSuspendTest {
+        val upgraded = hash(42)
+        val outgoing = PeerConnection(FakeDuplex(Handshake.encode(upgraded, theirPeerId)), infoHash, ourPeerId, numPieces, hasV2 = true, upgradeHash = upgraded)
+        assertEquals(theirPeerId, outgoing.performHandshake().peerId)
+        assertTrue(outgoing.supportsV2)
+
+        val fake = FakeDuplex()
+        val incoming = PeerConnection(fake, infoHash, ourPeerId, numPieces, hasV2 = true, upgradeHash = upgraded)
+        incoming.completeInboundHandshake(Handshake.of(upgraded, theirPeerId, Handshake.defaultReserved()))
+        assertTrue(incoming.supportsV2)
+        assertEquals(upgraded, Handshake.decode(fake.written.toByteArray())!!.infoHash)
+
+        val other = PeerConnection(FakeDuplex(Handshake.encode(hash(43), theirPeerId)), infoHash, ourPeerId, numPieces, upgradeHash = upgraded)
+        assertFailsWith<HandshakeException> { other.performHandshake() }
+    }
+
     @Test
     fun performHandshake_rejectsNonBittorrentProtocol() = runSuspendTest {
         // 68 bytes of garbage: wrong pstrlen byte ⇒ Handshake.decode returns null.

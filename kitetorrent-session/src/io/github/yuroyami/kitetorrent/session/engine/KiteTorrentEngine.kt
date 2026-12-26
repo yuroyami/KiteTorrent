@@ -113,6 +113,7 @@ import io.github.yuroyami.kitetorrent.session.peer.PeerConnection
 import io.github.yuroyami.kitetorrent.session.peer.PrefixedByteStream
 import io.github.yuroyami.kitetorrent.session.peer.ProtocolException
 import io.github.yuroyami.kitetorrent.session.peer.asByteStream
+import io.github.yuroyami.kitetorrent.session.peer.upgradeHash
 import io.github.yuroyami.kitetorrent.session.signal
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceRequest
 import io.github.yuroyami.kitetorrent.session.tracker.AnnounceResponse
@@ -271,7 +272,12 @@ public class KiteTorrentEngine(
 
     /** The torrents in the order in which they were added, which is also their order in the queue. */
     private class Registry(val sessions: Map<Sha1Hash, TorrentSession> = emptyMap()) {
-        private val byStreamKey = sessions.keys.associateBy(MseCrypto::req2StreamKeyHash)
+        /** Hybrid torrents by the second info-hash that a peer may use for them. */
+        private val upgraded = sessions.values.mapNotNull { session -> session.id.upgradeHash?.let { it to session } }.toMap()
+        private val byStreamKey = (sessions.keys + upgraded.keys).associateBy(MseCrypto::req2StreamKeyHash)
+
+        /** The torrent that a peer means with [infoHash] in its handshake. */
+        fun find(infoHash: Sha1Hash): TorrentSession? = sessions[infoHash] ?: upgraded[infoHash]
 
         /** The info-hash that an encrypted connection asks for, see [Mse.accept]. */
         fun findStreamKey(request: Sha1Hash): Sha1Hash? = byStreamKey[request]
@@ -1095,7 +1101,7 @@ public class KiteTorrentEngine(
                 return
             }
             // It stays in the gate until the torrent has admitted it or turned it away.
-            val session = registry.sessions[hello.infoHash]
+            val session = registry.find(hello.infoHash)
             if (session == null) log.record(Area.INBOUND, FailureKind.REFUSED, "it wants a torrent that is not here")
             else session.acceptInbound(secured, close, hello, transport, onSettled)
         } catch (e: CancellationException) {
@@ -1129,7 +1135,7 @@ public class KiteTorrentEngine(
             find = registry::findStreamKey,
         )
         // the key proves knowledge of one torrent, so the handshake may not name another
-        return Handshake.decode(secured.readExactly(Handshake.LENGTH))?.takeIf { it.infoHash == selected }?.let { secured to it }
+        return Handshake.decode(secured.readExactly(Handshake.LENGTH))?.takeIf { registry.find(it.infoHash) === registry.find(selected) }?.let { secured to it }
     }
 
     /**
