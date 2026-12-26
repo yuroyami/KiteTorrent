@@ -85,3 +85,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - The DHT node keeps at most 500 peers for a torrent and 20,000 in all, and only a few for each address.
 - The DHT node gives out a random choice of the peers that it knows. Before, it always gave out the same 100.
 - A DHT node counts as alive only when it has answered. Before, it was enough that others named it twice.
+- A v2 torrent whose name is about 4,090 characters long is refused with a `TorrentException`. Before, it was an `IllegalArgumentException`.

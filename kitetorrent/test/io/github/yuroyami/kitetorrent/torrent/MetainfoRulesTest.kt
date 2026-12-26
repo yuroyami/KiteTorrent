@@ -149,6 +149,9 @@ class MetainfoRulesTest {
                 root.info().dict("file tree")["a"] = tree
             }
         }
+        // the pad files, which only we add, have a longer path than the others
+        refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { changed(v2()) { it.info()["name"] = Entry.of("n".repeat(4_090)) } }
+        assertEquals(3, TorrentInfo.parse(changed(v2()) { it.info()["name"] = Entry.of("n".repeat(4_085)) }).numFiles)
         // each of them is short enough, and all together are not
         refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED) { named(Entry.of("n".repeat(4_000)), List(13_000) { listOf(Entry.of("$it")) }) }
         refused(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "both parts are fine, but not together") {

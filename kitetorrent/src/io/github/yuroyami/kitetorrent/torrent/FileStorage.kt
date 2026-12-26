@@ -245,6 +245,8 @@ public class FileStorage internal constructor(
 
         internal fun blocksIn(size: Long): Long = if (size == 0L) 0 else (size - 1) / DEFAULT_BLOCK_SIZE + 1
 
+        internal fun padPath(name: String, size: Int): String = "$name/.pad/$size"
+
         /** [files] one after the other, with a pad file before each one that would not start with a piece. */
         internal fun padded(name: String, pieceLength: Int, files: List<FileEntry>): List<FileEntry> {
             val out = ArrayList<FileEntry>(files.size)
@@ -253,7 +255,7 @@ public class FileStorage internal constructor(
                 val over = (end % pieceLength).toInt()
                 if (over > 0 && file.size > 0) {
                     val size = pieceLength - over
-                    out += FileEntry("$name/.pad/$size", size.toLong(), end, isPadFile = true)
+                    out += FileEntry(padPath(name, size), size.toLong(), end, isPadFile = true)
                     end += size
                 }
                 out += file.copy(offset = end)

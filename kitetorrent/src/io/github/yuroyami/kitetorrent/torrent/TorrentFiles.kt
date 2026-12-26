@@ -212,6 +212,9 @@ internal object TorrentFiles {
             FileEntry(path, file.size, end, file.piecesRoot, file.isPad, file.symlink, file.isExecutable, file.isHidden).also { end += file.size }
         }
         if (!isV2Only) return FileStorage(name, pieceLength, entries)
+        if (entries.size > 1 && FileStorage.padPath(name, pieceLength).length > RelativePath.MAX_LENGTH) {
+            fail(LibtorrentError.TORRENT_FILE_PARSE_FAILED, "the name has ${name.length} characters")
+        }
         val padded = FileStorage.padded(name, pieceLength, entries)
         if (padded.last().end > most) fail(LibtorrentError.TOO_MANY_PIECES_IN_TORRENT)
         return FileStorage(name, pieceLength, padded, piecesEndWithFiles = true)
