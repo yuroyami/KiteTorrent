@@ -14,8 +14,11 @@ import io.github.yuroyami.kitetorrent.settings.SettingsPack
 import io.github.yuroyami.kitetorrent.settings.StringSetting
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -301,6 +304,39 @@ class EndingsTest {
         delay(300)
         assertEquals(TorrentState.PAUSED, paused.state)
         engine.close()
+    }
+
+    @Test
+    fun aTorrentAddedWhileAnotherOnePausesGetsItsPlace() = engineTest { scope ->
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        engine.start()
+        engine.activeLimit = 1
+        repeat(100) { n ->
+            val (one, two) = List(2) { testTorrent(ScriptedPeer.data(1000 + 2 * n + it)) }
+            val first = engine.addTorrent(one, InMemoryDiskIo(one.storage))
+            until("the first") { first.state == TorrentState.DOWNLOADING }
+            val pausing = scope.launch { first.pause() }
+            val second = engine.addTorrent(two, InMemoryDiskIo(two.storage))
+            pausing.join()
+            until("the second") { second.state == TorrentState.DOWNLOADING }
+            first.close()
+            second.close()
+        }
+        engine.close()
+    }
+
+    @Test
+    fun cancellingDuringASearchThrowsNothing() = engineTest { _ ->
+        val thrown = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        repeat(50) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> thrown += e })
+            val engine = KiteTorrentEngine(scope, listenPort = 0, enableDht = true, settings = localSettings())
+            engine.start()
+            engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
+            engine.cancel()
+            scope.coroutineContext.job.children.toList().forEach { it.join() }
+        }
+        assertEquals(emptyList(), thrown.toList())
     }
 
     @Test

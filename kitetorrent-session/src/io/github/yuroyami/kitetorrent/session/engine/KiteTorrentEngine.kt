@@ -1219,6 +1219,8 @@ public class KiteTorrentEngine(
                         // It is decided here whether it has to wait, before it has done anything.
                         if (limit >= 0 && it.takesTurns && others.values.count { other -> other.takesTurns } >= limit) it.startInQueue()
                         registry = Registry(others + (infoHash to it))
+                        // A slot may have become free since it was counted, when nobody knew yet that this one waits.
+                        if (it.isQueued) queueSignal.signal()
                         postAlert(AddTorrentAlert(torrent.name, torrent.id))
                     }
                 }
@@ -1331,7 +1333,7 @@ public class KiteTorrentEngine(
     private suspend fun CoroutineScope.introduceTo(node: DhtNode, nodes: List<HostPort>) {
         val all = nodes.map { (host, port) -> launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } }
         // Somebody else may tell it of others meanwhile, so it is asked and not only [nodes].
-        while (node.stats().nodes == 0 && all.any { it.isActive }) delay(DHT_POLL_MS)
+        while (statsOf(node)?.nodes == 0 && all.any { it.isActive }) delay(DHT_POLL_MS)
     }
 
     /**
