@@ -39,7 +39,7 @@ class PeerIdFingerprintTest {
         assertEquals('-', fp[0])
         assertEquals('-', fp[7])
         assertEquals('K', fp[1])
-        assertEquals('T', fp[2])
+        assertEquals('I', fp[2])
     }
 
     @Test

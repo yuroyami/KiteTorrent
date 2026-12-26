@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
+import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.liveTest
@@ -23,6 +24,8 @@ class NetworkChangeTest {
     private val data = ScriptedPeer.data(300_000)
     private val torrent = testTorrent(data)
 
+    private fun local(port: Int) = HostPort("127.0.0.1", port)
+
     @Test
     fun aDownloadGoesOnAfterTheNetworkHasChanged() = engineTest { scope ->
         val seeder = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = localSettings { setInt(IntSetting.UPLOAD_RATE_LIMIT, 100_000) }).also { it.start() }
@@ -30,7 +33,7 @@ class NetworkChangeTest {
         val engine = KiteTorrentEngine(scope, listenPort = 0, enableUtp = true, settings = localSettings { setInt(IntSetting.MIN_RECONNECT_TIME, 1) }).also { it.start() }
         val session = engine.addTorrent(torrent, InMemoryDiskIo(torrent.storage))
         session.connect(listOf(local(seeder.boundListenPort)))
-        until("some of it") { session.status().totalDone > 0 }
+        until("some of it") { session.bytesDownloaded > 0 }
         val port = seeder.boundListenPort
         seeder.networkChanged()
         assertEquals(port, seeder.boundListenPort)

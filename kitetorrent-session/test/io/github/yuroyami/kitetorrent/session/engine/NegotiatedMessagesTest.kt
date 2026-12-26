@@ -37,7 +37,7 @@ class NegotiatedMessagesTest {
     private fun bits(vararg set: Int) = Bitfield(pieces).apply { set.forEach { setBit(it) } }
 
     private suspend fun empty(settings: SettingsPack = SettingsPack(), body: suspend (TorrentSession) -> Unit) =
-        ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage), settings, body)
+        ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage), settings, block = body)
 
     private suspend fun seeding(body: suspend (TorrentSession) -> Unit) = empty { session ->
         ScriptedPeer.fill(session.disk, torrent, data)

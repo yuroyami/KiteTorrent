@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
+import io.github.yuroyami.kitetorrent.session.net.UdpSink
 import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay

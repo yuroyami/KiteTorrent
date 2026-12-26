@@ -257,7 +257,7 @@ class SwarmRecoveryTest {
         val checks = Channel<Unit>(Channel.UNLIMITED)
         val gate = CompletableDeferred<Unit>()
         val disk = object : DiskIo by memory {
-            override suspend fun checkExistingFiles(): BooleanArray? {
+            override suspend fun checkExistingFiles(): BooleanArray {
                 checks.send(Unit)
                 gate.await()
                 return memory.checkExistingFiles()

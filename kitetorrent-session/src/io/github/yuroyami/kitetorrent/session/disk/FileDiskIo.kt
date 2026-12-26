@@ -57,8 +57,8 @@ public class FileDiskIo internal constructor(
     private val dispatcher: CoroutineDispatcher,
     private val storageMode: StorageMode,
     private val maxOpenFiles: Int,
-    private val open: (path: String, readOnly: Boolean) -> FileAccess,
     now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val open: (path: String, readOnly: Boolean) -> FileAccess,
 ) : DiskIo {
 
     /**
@@ -72,7 +72,7 @@ public class FileDiskIo internal constructor(
         dispatcher: CoroutineDispatcher = blockingCalls,
         storageMode: StorageMode = StorageMode.SPARSE,
         maxOpenFiles: Int = DEFAULT_MAX_OPEN_FILES,
-    ) : this(storage, basePath, dispatcher, storageMode, maxOpenFiles, ::openFile)
+    ) : this(storage, basePath, dispatcher, storageMode, maxOpenFiles, open = ::openFile)
 
     init {
         require(maxOpenFiles > 0) { "maxOpenFiles must be positive, was $maxOpenFiles" }

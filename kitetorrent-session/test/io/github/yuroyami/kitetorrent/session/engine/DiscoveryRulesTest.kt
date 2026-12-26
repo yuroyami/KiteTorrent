@@ -38,7 +38,7 @@ class DiscoveryRulesTest {
     }
 
     private fun withSession(torrent: TorrentInfo, settings: SettingsPack = SettingsPack(), block: suspend (TorrentSession) -> Unit) = runBlocking {
-        ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage), settings, block)
+        ScriptedPeer.withSession(torrent, InMemoryDiskIo(torrent.storage), settings, block = block)
     }
 
     /** What a session with a DHT node sends to a peer that supports everything. */

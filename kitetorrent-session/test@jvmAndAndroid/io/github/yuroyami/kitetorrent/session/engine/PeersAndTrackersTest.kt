@@ -3,6 +3,7 @@ package io.github.yuroyami.kitetorrent.session.engine
 import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.alert.PeerConnectDirection
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
+import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.BoolSetting
 import io.github.yuroyami.kitetorrent.settings.EncLevel
 import io.github.yuroyami.kitetorrent.settings.EncPolicy
@@ -18,7 +19,7 @@ class PeersAndTrackersTest {
     private val data = ScriptedPeer.data(200_000)
     private val torrent = testTorrent(data)
 
-    private fun full() = InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) }
+    private suspend fun full() = InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, data) }
 
     private fun local(port: Int) = HostPort("127.0.0.1", port)
 

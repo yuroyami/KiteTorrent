@@ -57,7 +57,7 @@ object ScriptedPeer {
     }
 
     /** Run [block] with a session that no tracker, DHT or socket is attached to. */
-    suspend fun withSession(
+    internal suspend fun withSession(
         torrent: TorrentInfo,
         disk: DiskIo,
         settings: SettingsPack = SettingsPack(),

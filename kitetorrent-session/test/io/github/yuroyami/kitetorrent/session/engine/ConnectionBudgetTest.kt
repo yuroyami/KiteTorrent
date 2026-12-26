@@ -1,15 +1,15 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /** How the torrents share `connections_limit`. */
 class ConnectionBudgetTest {
     @Test
-    fun aDownloadGetsItsPartFromATorrentThatHasMore() = runTest {
+    fun aDownloadGetsItsPartFromATorrentThatHasMore() = runBlocking {
         val budget = ConnectionBudget(8)
         var asked = 0
         val seed = budget.Part(isDownload = { false }, giveBack = { asked++ })
@@ -33,7 +33,7 @@ class ConnectionBudgetTest {
     }
 
     @Test
-    fun moreTorrentsThanConnectionsTakeNothingFromEachOther() = runTest {
+    fun moreTorrentsThanConnectionsTakeNothingFromEachOther() = runBlocking {
         val budget = ConnectionBudget(2)
         val parts = List(4) { budget.Part(isDownload = { true }, giveBack = { error("there is only one to give") }) }
         for (part in parts) part.join()

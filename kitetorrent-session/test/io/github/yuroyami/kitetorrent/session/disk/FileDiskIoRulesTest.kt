@@ -85,7 +85,7 @@ class FileDiskIoRulesTest {
         maxOpen: Int = 40,
         mode: StorageMode = StorageMode.SPARSE,
         open: (String, Boolean) -> FileAccess = ::openFile,
-    ) = FileDiskIo(storage, root, Dispatchers.Default, mode, maxOpen, open)
+    ) = FileDiskIo(storage, root, Dispatchers.Default, mode, maxOpen, open = open)
 
     private suspend fun DiskIo.fill(storage: FileStorage = three, bytes: ByteArray = data, pieces: IntRange = 0 until storage.numPieces) {
         for (p in pieces) for (at in 0 until storage.pieceSize(p) step 16384) {
@@ -252,7 +252,7 @@ class FileDiskIoRulesTest {
 
     /** The first piece is saved, the others are written after that, and the storage is left as a kill leaves it. */
     private suspend fun killedAfterASave(now: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() }): List<String> {
-        val disk = FileDiskIo(three, here, Dispatchers.Default, StorageMode.SPARSE, 40, ::openFile, now)
+        val disk = FileDiskIo(three, here, Dispatchers.Default, StorageMode.SPARSE, 40, now, ::openFile)
         disk.fill(pieces = 0..0)
         val saved = disk.fingerprints()
         disk.fill(pieces = 1..2)
