@@ -48,7 +48,7 @@ public class DocumentDiskIo(
     fingerprint = { file ->
         open(file, false)?.use {
             val stat = Os.fstat(it.fileDescriptor)
-            "${stat.st_size} ${stat.st_mtime} ${stat.st_ino}"
+            stat.asFingerprint { "${stat.st_mtime}" }
         }.orEmpty()
     },
 )

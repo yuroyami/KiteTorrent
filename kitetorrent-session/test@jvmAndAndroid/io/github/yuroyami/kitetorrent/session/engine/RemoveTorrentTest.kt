@@ -8,6 +8,7 @@ import io.github.yuroyami.kitetorrent.alert.AddTorrentAlert
 import io.github.yuroyami.kitetorrent.alert.Alert
 import io.github.yuroyami.kitetorrent.alert.AlertCategory
 import io.github.yuroyami.kitetorrent.alert.TorrentAlert
+import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert
 import io.github.yuroyami.kitetorrent.bencode.Bdecode
 import io.github.yuroyami.kitetorrent.bencode.Bencode
@@ -48,6 +49,7 @@ import java.io.File
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -440,10 +442,49 @@ class RemoveTorrentTest {
 
         val none = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = given)
         none.setFilePriority(0, 0)
+        assertEquals(listOf(0), none.saveResumeData().filePriorities, "before the start")
         none.start()
         assertEquals(listOf(0) to List(torrent.numPieces) { 0 }, none.saveResumeData().run { filePriorities to piecePriorities })
         assertEquals(listOf(0), heard)
         none.end(RemoveTorrentOptions())
+        network.close()
+    }
+
+    @Test
+    fun otherResumeDataBringsItsOwnPriorities() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val given = ResumeSnapshot(torrent, havePieces = Bitfield(torrent.numPieces), filePriorities = listOf(6), renamedFiles = mapOf(0 to "other"))
+        val calls = ArrayList<String>()
+        val disk = object : DiskIo by InMemoryDiskIo(torrent.storage) {
+            override suspend fun setFilePriorities(priorities: IntArray) { calls += "priorities" }
+            override suspend fun restoreNames(names: Map<Int, String>) { calls += "names" }
+        }
+        val session = TorrentSession(torrent, disk, network, scope, listenPort = 0, resumeData = given)
+        session.setFilePriority(0, 3)
+        assertEquals(listOf("names", "priorities"), calls, "the storage has to know which file that is")
+        session.applyResumeData(given.copy(filePriorities = listOf(2)))
+        assertEquals(listOf(2), session.saveResumeData().filePriorities, "before the start")
+        session.start()
+        session.setFilePriority(0, 7)
+        session.applyResumeData(given)
+        assertEquals(listOf(6), session.saveResumeData().filePriorities, "what it was given counts again if somebody asks for it")
+        session.end(RemoveTorrentOptions())
+        network.close()
+    }
+
+    @Test
+    fun aTorrentOfTheLastRunDoesNotFinishAgain() = engineTest { scope ->
+        val torrent = testTorrent(data)
+        val network = NetworkRuntime(Dispatchers.IO)
+        val all = Bitfield(torrent.numPieces).apply { setAll() }
+        val alerts = ConcurrentLinkedQueue<Alert>()
+        val session = TorrentSession(torrent, InMemoryDiskIo(torrent.storage), network, scope, listenPort = 0, resumeData = ResumeSnapshot(torrent, havePieces = all, isPaused = true))
+        session.links = EngineLinks(onAlert = alerts::add)
+        session.start()
+        session.setFilePriority(0, 6)
+        assertEquals(emptyList(), alerts.filter { it is TorrentFinishedAlert })
+        session.end(RemoveTorrentOptions())
         network.close()
     }
 

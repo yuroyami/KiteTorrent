@@ -992,6 +992,7 @@ public class TorrentSession internal constructor(
                 }
             }
             if (!areKnown) adoptPrioritiesLocked(atp)
+            idleState = idleStateLocked() // it was finished before, so that is no news
             // a negative total means nothing
             downloadedBytes = atp.history.totalDownloaded.coerceAtLeast(0L)
             uploadedBytes = atp.history.totalUploaded.coerceAtLeast(0L)

@@ -7,6 +7,7 @@ import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.system.StructStat
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -19,11 +20,15 @@ internal actual fun isLink(path: String): Boolean = try {
 
 internal actual fun fingerprintOf(path: String): String? = try {
     val stat = Os.stat(path)
-    // Older versions tell only the second.
-    val changed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) stat.st_mtim.run { "$tv_sec.$tv_nsec" } else "${File(path).lastModified()}"
-    if (OsConstants.S_ISREG(stat.st_mode)) "${stat.st_size} $changed ${stat.st_ino}" else null
+    if (OsConstants.S_ISREG(stat.st_mode)) stat.asFingerprint { "${File(path).lastModified()}" } else null
 } catch (_: ErrnoException) {
     null
+}
+
+/** Older versions tell only the second here, and [olderTime] may know more. */
+internal inline fun StructStat.asFingerprint(olderTime: () -> String): String {
+    val changed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) st_mtim.run { "$tv_sec.$tv_nsec" } else olderTime()
+    return "$st_size $changed $st_ino"
 }
 
 /** kotlinx-io and java.nio can do this from Android 8 on only. */
