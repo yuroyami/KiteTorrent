@@ -96,7 +96,7 @@ class ReachingPeersTest {
         val download = seed.addTorrent(other, InMemoryDiskIo(other.storage))
         download.connect(listOf(local(has.boundListenPort)))
         until("the download") { download.isSeeding() }
-        assertTrue(seed.numConnections() <= 2)
+        until("the limit") { seed.numConnections() <= 2 } // the one that gave its slot away has to end first
         for (engine in wants + seed + has) engine.close()
     }
 }
