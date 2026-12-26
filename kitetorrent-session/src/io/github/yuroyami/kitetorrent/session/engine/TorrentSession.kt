@@ -102,6 +102,7 @@ import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.openUdp
 import io.github.yuroyami.kitetorrent.session.net.parseUdpTrackerUrl
 import io.github.yuroyami.kitetorrent.session.net.resolveChecked
+import io.github.yuroyami.kitetorrent.session.net.udpTrackerPath
 import io.github.yuroyami.kitetorrent.session.net.urlRules
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.Mse
@@ -1910,7 +1911,7 @@ public class TorrentSession internal constructor(
                     val (host, trackerPort) = parseUdpTrackerUrl(url)
                         ?: throw TorrentException(LibtorrentError.URL_PARSE_ERROR)
                     settings.urlRules().check(host)
-                    udp().announce(host, trackerPort, req)
+                    udp().announce(host, trackerPort, req, udpTrackerPath(url))
                 }
                 else -> throw TorrentException(LibtorrentError.UNSUPPORTED_URL_PROTOCOL)
             }

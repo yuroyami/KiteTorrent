@@ -8,6 +8,7 @@ import io.github.yuroyami.kitetorrent.error.TorrentException
 import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
+import io.github.yuroyami.kitetorrent.session.net.udpTrackerPath
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -223,6 +224,23 @@ class UdpTrackerTest {
         val tracker = UdpTracker(transport, baseTimeoutMs = 200)
         assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.announce("20.0.0.1", 80, request) }.reason)
         assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.scrape("20.0.0.1", 80, request) }.reason)
+    }
+
+    @Test
+    fun the_tracker_gets_the_path_of_its_url() {
+        for ((url, path) in listOf(
+            "udp://t.example:80" to "", "udp://t.example:80/" to "", "udp://t.example:80/announce" to "/announce",
+            "udp://t.example:80/a?key=1#x" to "/a?key=1", "udp://[::1]:80?key=1" to "?key=1",
+        )) assertEquals(path, udpTrackerPath(url), url)
+
+        fun options(path: String) = UdpTrackerCodec.buildAnnounceRequest(1, 2, request, path).let { it.copyOfRange(98, it.size).toList() }
+        assertEquals(emptyList(), options(""))
+        assertEquals(listOf<Byte>(2, 3) + "/ab".encodeToByteArray().toList(), options("/ab"))
+        val long = options("/" + "a".repeat(299))
+        assertEquals(listOf<Byte>(2, -1), long.take(2))
+        assertEquals(listOf<Byte>(2, 45), long.subList(257, 259))
+        assertEquals(304, long.size)
+        assertEquals(4 * 257, options("a".repeat(5000)).size)
     }
 
     @Test

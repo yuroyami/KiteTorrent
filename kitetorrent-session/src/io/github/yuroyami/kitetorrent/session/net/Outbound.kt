@@ -232,6 +232,10 @@ internal class HttpUrl private constructor(val secure: Boolean, val host: String
 internal fun parseUdpTrackerUrl(url: String): Pair<String, Int>? =
     HttpUrl.splitAuthority(url.substringAfter("://").takeWhile { it != '/' && it != '?' && it != '#' }, defaultPort = null)
 
+/** Path and query of a `udp://` tracker URL, which some trackers need to know who asks. Empty if there is nothing in them. */
+internal fun udpTrackerPath(url: String): String =
+    url.substringAfter("://").substringBefore('#').dropWhile { it != '/' && it != '?' }.takeIf { it != "/" }.orEmpty()
+
 /** What these settings say about URLs out of torrents and trackers. */
 internal fun SettingsPack.urlRules() = UrlRules(
     publicOnly = getBool(BoolSetting.SSRF_MITIGATION),

@@ -100,6 +100,7 @@ import io.github.yuroyami.kitetorrent.session.net.openUdp
 import io.github.yuroyami.kitetorrent.session.net.openUdpRelay
 import io.github.yuroyami.kitetorrent.session.net.parseUdpTrackerUrl
 import io.github.yuroyami.kitetorrent.session.net.resolveChecked
+import io.github.yuroyami.kitetorrent.session.net.udpTrackerPath
 import io.github.yuroyami.kitetorrent.session.net.urlRules
 import io.github.yuroyami.kitetorrent.session.peer.ByteStream
 import io.github.yuroyami.kitetorrent.session.peer.MetadataExchange
@@ -1715,7 +1716,7 @@ public class KiteTorrentEngine(
     /** Route an announce to the right tracker transport by URL scheme. */
     private suspend fun announceForPeers(url: String, req: AnnounceRequest): AnnounceResponse =
         if (url.startsWith("udp://", ignoreCase = true)) {
-            withUdpTracker(url) { tracker, host, port -> tracker.announce(host, port, req) }
+            withUdpTracker(url) { tracker, host, port -> tracker.announce(host, port, req, udpTrackerPath(url)) }
         } else {
             httpTracker.announce(url, req)
         }

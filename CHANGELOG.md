@@ -96,3 +96,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - The text of a UDP tracker that refuses is in `TrackerErrorAlert.failureReason`.
 - UPnP copes with a router that has given the port to another device, or that only knows mappings that never end. Peers and trackers are told the port that the router has mapped.
 - `http` trackers and web seeds work through an HTTP proxy that allows `CONNECT` only for `https`.
+- UDP trackers get the path and query of their URL (BEP 41). Some need it to know who asks.

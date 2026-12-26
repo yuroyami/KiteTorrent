@@ -88,12 +88,14 @@ internal class UdpTracker(
      * Mirrors `udp_tracker_connection::start_announce` → `send_udp_announce` →
      * `on_announce_response`.
      *
+     * @param path path and query of the tracker's URL.
+     *
      * @throws TrackerFailure if the tracker returns a BEP-15 error packet.
      * @throws TorrentException if it answers with a malformed packet, or does not answer in time.
      */
-    suspend fun announce(host: String, port: Int, req: AnnounceRequest): AnnounceResponse =
+    suspend fun announce(host: String, port: Int, req: AnnounceRequest, path: String = ""): AnnounceResponse =
         request(host, port, UdpTrackerCodec.ACTION_ANNOUNCE, { connectionId, transactionId ->
-            UdpTrackerCodec.buildAnnounceRequest(connectionId, transactionId, req)
+            UdpTrackerCodec.buildAnnounceRequest(connectionId, transactionId, req, path)
         }) { packet, transactionId ->
             // The peers are of the family the tracker was reached over. Its URL does not say which.
             val source = canonicalAddress(packet.host)

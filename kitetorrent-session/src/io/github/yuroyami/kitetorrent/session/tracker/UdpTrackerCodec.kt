@@ -77,12 +77,16 @@ internal object UdpTrackerCodec {
      * `peer_id`(20) `downloaded`(8) `left`(8) `uploaded`(8) `event`(4) `ip`(4)
      * `key`(4) `num_want`(4) `port`(2).
      *
+     * After that comes [path], the path and query of the tracker's URL, as options of BEP 41. One holds
+     * 255 bytes, and the tracker joins them. What is longer than [MAX_PATH_BYTES] is cut.
+     *
      * @throws IllegalArgumentException if the info-hash or peer-id is not 20 bytes.
      */
     fun buildAnnounceRequest(
         connectionId: Long,
         transactionId: Int,
         req: AnnounceRequest,
+        path: String = "",
     ): ByteArray {
         val infoHash = req.infoHash.toByteArray()
         val peerId = req.peerId.toByteArray()
@@ -103,6 +107,13 @@ internal object UdpTrackerCodec {
         writeU32(b, req.key)
         writeU32(b, req.numWant)
         writeU16(b, req.port)
+        val bytes = path.encodeToByteArray()
+        for (from in 0 until minOf(bytes.size, MAX_PATH_BYTES) step MAX_OPTION_BYTES) {
+            val part = bytes.copyOfRange(from, minOf(from + MAX_OPTION_BYTES, bytes.size, MAX_PATH_BYTES))
+            b.append(OPTION_URL_DATA)
+            b.append(part.size.toByte())
+            b.append(part)
+        }
         return b.toByteArray()
     }
 
@@ -234,6 +245,12 @@ internal object UdpTrackerCodec {
 
     /** Read the transaction id from any response packet, or null if it is too short for one. */
     fun peekTransaction(packet: ByteArray): Int? = if (packet.size < 8) null else readI32(packet, 4)
+
+    private const val OPTION_URL_DATA: Byte = 2
+    private const val MAX_OPTION_BYTES = 255
+
+    /** So that the packet arrives in one piece. */
+    const val MAX_PATH_BYTES = 4 * MAX_OPTION_BYTES
 
     /** The compact-peer stride for an IPv4 tracker: 4-byte IP + 2-byte port. */
     const val PEER_STRIDE_V4 = 6
