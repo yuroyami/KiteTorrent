@@ -67,3 +67,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - One peer can no longer fill the list of peers to call through peer exchange. One that sends it too often is disconnected.
 - The IP filter also blocks an IPv4 address that is written as IPv6.
 - Peers cannot get the metadata of a private torrent from us.
+- Metadata and hashes that peers ask for count against the upload limit. Before, only blocks did.
+- A peer cannot make us read the same piece again and again to tell it the hashes.

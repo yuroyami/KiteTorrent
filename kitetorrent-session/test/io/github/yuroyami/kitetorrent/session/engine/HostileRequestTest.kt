@@ -122,7 +122,7 @@ class HostileRequestTest {
                 requests.map { PeerMessage.HashReject(it.piecesRoot, it.baseLayer, it.index, it.length, it.proofLayers) },
                 answer.filterIsInstance<PeerMessage.HashReject>(),
             )
-            assertEquals(PeerMessage.Unchoke, answer.last(), "the message after them must still be handled")
+            assertTrue(PeerMessage.Unchoke in answer, "the message after them must still be handled")
         }
     }
 }

@@ -2545,7 +2545,10 @@ public class TorrentSession internal constructor(
         coroutineScope {
             // The disk, the hashes and the rate limits take their time, and the peer's other
             // messages do not wait for them.
-            val serving = launch { serveRequests(ctx) }
+            val serving = launch {
+                launch { serveQuestions(ctx) }
+                serveRequests(ctx)
+            }
             val storing = launch { storeBlocks(ctx) }
             try {
                 pc.receiveLoop { msg -> handleMessage(ctx, msg) }
@@ -2562,6 +2565,7 @@ public class TorrentSession internal constructor(
                 }
                 ctx.arrived.close()
                 ctx.requestSignal.close()
+                val _ = ctx.questions.close()
                 if (!ctx.dropped) {
                     val _ = withTimeoutOrNull(FAREWELL_MS) {
                         serving.join()
@@ -2684,7 +2688,7 @@ public class TorrentSession internal constructor(
             }
             is PeerMessage.Hashes -> onHashes(ctx, msg)
             is PeerMessage.HashReject -> if (treeLock.withLock { roots?.picker?.onHashReject(ctx.pc, msg, nowMs()) } == true) requestHashes(ctx)
-            is PeerMessage.HashRequest -> serveHashRequest(ctx, msg)
+            is PeerMessage.HashRequest -> if (!ctx.questions.trySend { serveHashRequest(ctx, msg) }.isSuccess) refuseHashes(ctx, msg)
             else -> {} // choke is applied by the connection
         }
     }
@@ -2703,21 +2707,28 @@ public class TorrentSession internal constructor(
      * that lead to the root of the file, and a `hash_reject` if we do not have them.
      */
     private suspend fun serveHashRequest(ctx: PeerContext, msg: PeerMessage.HashRequest) {
-        val hashes = roots?.let { hashesFor(ctx, it, msg) }
+        val hashes = roots?.let { hashesFor(ctx, it, msg) } ?: return refuseHashes(ctx, msg)
+        limiter?.acquireUpload(hashes.size * Sha256Hash.SIZE, torrentBandwidth)
         tell {
-            if (hashes != null) {
-                ctx.pc.sendHashes(
-                    PeerMessage.Hashes(
-                        msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers,
-                        hashes.map { it.toByteArray() },
-                    ),
-                )
-            } else {
-                ctx.pc.sendHashReject(
-                    PeerMessage.HashReject(msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers),
-                )
-            }
+            ctx.pc.sendHashes(
+                PeerMessage.Hashes(
+                    msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers,
+                    hashes.map { it.toByteArray() },
+                ),
+            )
         }
+    }
+
+    private suspend fun refuseHashes(ctx: PeerContext, msg: PeerMessage.HashRequest) = tell {
+        ctx.pc.sendHashReject(PeerMessage.HashReject(msg.piecesRoot, msg.baseLayer, msg.index, msg.length, msg.proofLayers))
+    }
+
+    /**
+     * Answer what [ctx] asks for besides blocks, one after the other. It waits for the upload limit, and the
+     * peer's other messages must not wait for that.
+     */
+    private suspend fun serveQuestions(ctx: PeerContext) {
+        for (answer in ctx.questions) answer()
     }
 
     private suspend fun hashesFor(ctx: PeerContext, roots: PieceRoots, msg: PeerMessage.HashRequest): List<Sha256Hash>? {
@@ -2726,7 +2737,15 @@ public class TorrentSession internal constructor(
         val piece = roots.pieceToHash(msg) ?: return null
         if (lock.withLock { ctx.amChoking || !picker.havePiece(piece) }) return null
         val blocks = try {
-            hashingForPeers.withLock { disk.hashPiece(piece) }.v2Leaves
+            hashingForPeers.withLock {
+                hashedForPeers[piece] ?: run {
+                    if (!ctx.hashLimit.allow()) return null
+                    disk.hashPiece(piece).v2Leaves.also {
+                        hashedForPeers[piece] = it
+                        if (hashedForPeers.size > MAX_HASHED_PIECES) hashedForPeers.remove(hashedForPeers.keys.first())
+                    }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2738,6 +2757,9 @@ public class TorrentSession internal constructor(
 
     /** One piece at a time, so that the questions of peers do not keep the disk busy. */
     private val hashingForPeers = Mutex()
+
+    /** The hashes of the blocks of the last pieces that peers asked for. Guarded by [hashingForPeers]. */
+    private val hashedForPeers = LinkedHashMap<Int, List<Sha256Hash>>()
 
     /**
      * Ask [ctx] for hashes that we need, see [checkable]. Only for pieces that it has, because then it
@@ -3366,15 +3388,18 @@ public class TorrentSession internal constructor(
             ExtensionHandshake.UT_METADATA_ID -> {
                 val m = UtMetadata.parse(msg.payload) ?: return
                 if (m.type != UtMetadata.Kind.REQUEST || torrent.isPrivate) return // only its tracker may give it away
-                val size = torrent.infoSize
-                if (m.piece >= UtMetadata.pieceCount(size)) {
-                    sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece)); return
-                }
-                val off = m.piece * UtMetadata.PIECE_SIZE
-                val len = UtMetadata.pieceLength(m.piece, size)
-                sendMetadataTo(ctx, UtMetadata.encodeData(m.piece, size.toLong(), torrent.infoBytes(off, len)))
+                val isWaiting = m.piece < UtMetadata.pieceCount(torrent.infoSize) && ctx.questions.trySend { serveMetadata(ctx, m.piece) }.isSuccess
+                if (!isWaiting) sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece))
             }
         }
+    }
+
+    private suspend fun serveMetadata(ctx: PeerContext, piece: Int) {
+        if (ctx.metadataId == null) return
+        val size = torrent.infoSize
+        val length = UtMetadata.pieceLength(piece, size)
+        limiter?.acquireUpload(length, torrentBandwidth)
+        tell { sendMetadataTo(ctx, UtMetadata.encodeData(piece, size.toLong(), torrent.infoBytes(piece * UtMetadata.PIECE_SIZE, length))) }
     }
 
     /** Answer under the id the peer chose. One that never named `ut_metadata` cannot read an answer. */
@@ -3593,6 +3618,12 @@ public class TorrentSession internal constructor(
         @Volatile
         var servingCancelled = false
 
+        /** The answers to what this peer asked for besides blocks: hashes and metadata. See [serveQuestions]. */
+        val questions = Channel<suspend () -> Unit>(MAX_QUESTIONS)
+
+        /** How often a piece may be read only to tell this peer the hashes of its blocks. */
+        val hashLimit = AlertLimit(MAX_HASHED_FOR_PEER, TimeSource.Monotonic)
+
         /** Requests beyond our limit since the last one within it. */
         var excessRequests = 0
 
@@ -3669,6 +3700,13 @@ public class TorrentSession internal constructor(
         /** How many `ut_pex` messages a peer may send in a minute, and how many of its peers may wait for a call. */
         private const val MAX_PEX_MESSAGES = 6
         private const val MAX_GOSSIP_DIALS = 100
+
+        /** Enough for all pieces of the metadata at once, even if they are 32 MiB. */
+        private const val MAX_QUESTIONS = 2048
+
+        /** See [hashedForPeers], and how many pieces are read in a minute for one peer. */
+        private const val MAX_HASHED_PIECES = 8
+        private const val MAX_HASHED_FOR_PEER = 60
 
         /** How long a peer that has hung up may take to read what it asked for before. */
         private const val FAREWELL_MS = 2_000L
