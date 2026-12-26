@@ -15,9 +15,12 @@ import io.github.yuroyami.kitetorrent.Sha256Hash
 /**
  * Incremental SHA-1 hasher producing a [Sha1Hash], the port of libtorrent's `hasher`
  * (hasher.hpp). It computes v1 info-hashes and piece hashes.
+ *
+ * It uses the implementation of the platform, and [Sha1] where there is none. An instance computes
+ * one digest and is not thread safe.
  */
 public class Hasher {
-    private val sha = Sha1()
+    private val sha = CheckedDigest(newSha1())
 
     public fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Hasher {
         sha.update(data, offset, length)
@@ -30,16 +33,16 @@ public class Hasher {
     public companion object {
         /** One-shot SHA-1 over [data], as a [Sha1Hash]. */
         public fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha1Hash =
-            Sha1Hash.of(Sha1.hash(data, offset, length))
+            Hasher().update(data, offset, length).final()
     }
 }
 
 /**
  * Incremental SHA-256 hasher producing a [Sha256Hash], the port of libtorrent's
- * `hasher256`. Used for BitTorrent v2 piece hashing and merkle-tree nodes.
+ * `hasher256`. Used for BitTorrent v2 piece hashing and merkle-tree nodes. The rules of [Hasher] apply.
  */
 public class Hasher256 {
-    private val sha = Sha256()
+    private val sha = CheckedDigest(newSha256())
 
     public fun update(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Hasher256 {
         sha.update(data, offset, length)
@@ -52,6 +55,6 @@ public class Hasher256 {
     public companion object {
         /** One-shot SHA-256 over [data], as a [Sha256Hash]. */
         public fun hash(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): Sha256Hash =
-            Sha256Hash.of(Sha256.hash(data, offset, length))
+            Hasher256().update(data, offset, length).final()
     }
 }

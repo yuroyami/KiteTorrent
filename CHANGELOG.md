@@ -131,3 +131,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A peer without uTP is called over TCP after half a second, and not after three ([#157](https://github.com/yuroyami/KiteTorrent/issues/157)).
 - The metadata of a magnet link also comes over uTP, and from peers that call us ([#169](https://github.com/yuroyami/KiteTorrent/issues/169)).
 - Each torrent has a part of `connections_limit`. A busy one ends connections when another one has less than its part ([#170](https://github.com/yuroyami/KiteTorrent/issues/170)).
+- SHA-1 and SHA-256 use the implementation of the platform on the JVM, Android and iOS, and a check of the files hashes four pieces at a time ([#166](https://github.com/yuroyami/KiteTorrent/issues/166)).

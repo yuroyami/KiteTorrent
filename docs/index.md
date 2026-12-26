@@ -107,7 +107,7 @@ KiteTorrent **downloads, seeds and starts from magnet links, end-to-end.** **[Wh
 **Pure core (`:kitetorrent`):**
 
 - **Bencoding.** `Bencode` (canonical, byte-sorted keys) and `Bdecode` to a queryable `BdecodeNode`.
-- **Crypto.** SHA-1/256/512, ed25519 (RFC 8032 validated), RC4, Diffie-Hellman and MSE, all in pure Kotlin. The Ed25519 and Diffie-Hellman arithmetic takes the same steps for every secret, but none of this is a hardened implementation: RC4 indexes a table with secret values, and no compiler promises constant time.
+- **Crypto.** SHA-1/256/512, ed25519 (RFC 8032 validated), RC4, Diffie-Hellman and MSE. SHA-1 and SHA-256 come from the platform where it has them, and the rest is pure Kotlin. The Ed25519 and Diffie-Hellman arithmetic takes the same steps for every secret, but none of this is a hardened implementation: RC4 indexes a table with secret values, and no compiler promises constant time.
 - **Torrents.** `TorrentInfo` and `FileStorage` for v1, v2 and hybrid with correct info-hashes, `CreateTorrent`, `MagnetUri`, merkle trees and resume data.
 - **Protocol and algorithms.** The peer wire-protocol codec, the `PiecePicker` with its full option set, the peer list, the IP filter and client-ID parsing.
 - **DHT data.** Node IDs (BEP-42), a k-bucket routing table, KRPC messages and mutable/immutable storage (BEP-44).

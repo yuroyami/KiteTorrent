@@ -1322,23 +1322,31 @@ public class TorrentSession internal constructor(
 
     /** Hash [pieces], except for those that are not even [there]. */
     private suspend fun checkPieces(pieces: Iterable<Int>, there: (Int) -> Boolean = { true }) {
-        for (i in pieces) {
-            val matches = if (!there(i)) false else try {
-                pieceHashMatches(i)
-            } catch (_: MissingDataException) {
-                false // not downloaded yet, which is what this is here to find out
-            }
-            lock.withLock {
-                if (matches && !picker.havePiece(i)) {
-                    picker.pieceFlushed(i)
-                    verified = verified.copy().also { it.setBit(i) }
-                } else if (!matches && picker.havePiece(i)) {
-                    picker.weDontHave(i)
-                    verified = verified.copy().also { it.clearBit(i) }
-                }
+        val all = pieces.toList()
+        val next = MutableStateFlow(0)
+        coroutineScope {
+            repeat(minOf(CHECKS_AT_ONCE, all.size)) {
+                launch { while (true) checkPiece(all.getOrNull(next.getAndUpdate { it + 1 }) ?: break, there) }
             }
         }
         adoptConfirmed()
+    }
+
+    private suspend fun checkPiece(i: Int, there: (Int) -> Boolean) {
+        val matches = if (!there(i)) false else try {
+            pieceHashMatches(i)
+        } catch (_: MissingDataException) {
+            false // not downloaded yet, which is what this is here to find out
+        }
+        lock.withLock {
+            if (matches && !picker.havePiece(i)) {
+                picker.pieceFlushed(i)
+                verified = verified.copy().also { it.setBit(i) }
+            } else if (!matches && picker.havePiece(i)) {
+                picker.weDontHave(i)
+                verified = verified.copy().also { it.clearBit(i) }
+            }
+        }
     }
 
     /**
@@ -3849,6 +3857,9 @@ public class TorrentSession internal constructor(
 
         /** Keep-alives go out roughly every 75 s of ticks, like `write_keepalive`'s cadence. */
         internal const val KEEP_ALIVE_TICKS = 75
+
+        /** How many pieces are hashed at the same time when files are checked. */
+        private const val CHECKS_AT_ONCE = 4
 
         /** With fewer peers than this the DHT is searched more often. */
         private const val FEW_PEERS = 20

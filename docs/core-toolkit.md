@@ -111,7 +111,7 @@ val infoHash = Hasher.hash(infoBytes)        // SHA-1 → the v1 info-hash
 
 ## Hashing and crypto
 
-The core ships a from-scratch crypto stack. There is no platform `MessageDigest`, no BouncyCastle, no native library: the algorithms are pure Kotlin so they are identical on every target, and they are validated against published vectors (FIPS for the hashes, RFC 8032 for ed25519). Only the randomness comes from the platform, through `SystemRandom`.
+The core adds no crypto library. `Hasher` and `Hasher256` use what the platform has: `MessageDigest` on the JVM and Android, and CommonCrypto on iOS. Everything else is pure Kotlin, and so are `Sha1` and `Sha256`, which JavaScript uses. The algorithms are validated against published vectors (FIPS for the hashes, RFC 8032 for ed25519). Randomness comes from the platform too, through `SystemRandom`.
 
 ### Digests
 
