@@ -12,6 +12,7 @@ package io.github.yuroyami.kitetorrent.dht
 
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.peer.Endpoint
+import kotlin.random.Random
 
 /**
  * In-memory DHT data store. This is a pure-Kotlin port of libtorrent's
@@ -42,12 +43,14 @@ import io.github.yuroyami.kitetorrent.peer.Endpoint
  * `DhtNode`, which uses it only on its own dispatcher, one call after the other.
  */
 public class DhtStorage(
-    /** Cap on stored peers per torrent (`dht_max_peers`, default 2000). */
+    /** Cap on stored peers per torrent (`dht_max_peers`, default 500), for IPv4 and for IPv6. */
     public val maxPeersPerTorrent: Int = DEFAULT_MAX_PEERS,
     /** Cap on stored immutable + mutable items, each table (`dht_max_dht_items`, default 700). */
     public val maxItems: Int = DEFAULT_MAX_ITEMS,
     /** Cap on the number of distinct torrents tracked (`dht_max_torrents`, default 2000). */
     public val maxTorrents: Int = DEFAULT_MAX_TORRENTS,
+    /** Cap on the stored peers of all torrents together. */
+    public val maxPeers: Int = DEFAULT_MAX_TOTAL_PEERS,
 ) {
 
     /** One announced peer: the port of the anonymous `peer_entry` in dht_storage.cpp. */
@@ -87,7 +90,8 @@ public class DhtStorage(
     public val torrentCount: Int get() = torrents.size
 
     /** Total announced peers across all torrents. */
-    public val peerCount: Int get() = torrents.values.sumOf { it.peers4.size + it.peers6.size }
+    public var peerCount: Int = 0
+        private set
 
     /** Number of stored immutable items. */
     public val immutableCount: Int get() = immutableTable.size
@@ -104,7 +108,9 @@ public class DhtStorage(
      * Record an `announce_peer`, the port of `dht_default_storage::announce_peer`. The
      * peer is keyed by address family; re-announcing the same endpoint refreshes its
      * timestamp/seed flag in place. A new torrent is created unless [maxTorrents] is
-     * reached, and a new peer is added unless [maxPeersPerTorrent] is reached.
+     * reached, and a new peer is added unless [maxPeersPerTorrent] or [maxPeers] is reached.
+     * One host (an IPv4 address or an IPv6 /64) has at most [MAX_PORTS_PER_HOST] peers in a
+     * torrent. One more takes the place of its oldest.
      *
      * @param now current time in seconds, used as the peer's `added` stamp.
      */
@@ -116,7 +122,7 @@ public class DhtStorage(
         name: String? = null,
     ) {
         val t = torrents[infoHash] ?: run {
-            if (torrents.size >= maxTorrents) return  // at capacity, drop the announce
+            if (torrents.size >= maxTorrents || peerCount >= maxPeers) return  // at capacity, drop the announce
             TorrentEntry().also { torrents[infoHash] = it }
         }
 
@@ -130,20 +136,31 @@ public class DhtStorage(
         if (existing != null) {
             existing.added = now
             existing.seed = seed
-        } else if (peers.size >= maxPeersPerTorrent) {
-            return  // at capacity, drop the announce
-        } else {
-            peers.add(PeerEntry(endpoint, now, seed))
+            return
         }
+        val sameHost = peers.filter { isSameHost(it.endpoint, endpoint) }
+        if (sameHost.size >= MAX_PORTS_PER_HOST) {
+            peers.remove(sameHost.minBy { it.added })
+            peerCount--
+        } else if (peers.size >= maxPeersPerTorrent || peerCount >= maxPeers) {
+            return  // at capacity, drop the announce
+        }
+        peers.add(PeerEntry(endpoint, now, seed))
+        peerCount++
+    }
+
+    private fun isSameHost(a: Endpoint, b: Endpoint): Boolean {
+        val x = a.address.bytes
+        val y = b.address.bytes
+        return x.size == y.size && (0 until minOf(x.size, 8)).all { x[it] == y[it] }
     }
 
     /**
      * Fetch the announced peers for [infoHash] in the requester's address family.
      * This is the data half of `dht_default_storage::get_peers`. [noseed] excludes
      * seeds (for a seeding requester); [wantV4] picks `peers4` vs `peers6`. At most
-     * [maxReply] peers are returned, taken in stored order rather than sampled,
-     * because sampling is a transport concern. The optional torrent name is
-     * returned alongside.
+     * [maxReply] peers are returned. If there are more, they are picked at random, so that
+     * each of them is given out at times. The optional torrent name is returned alongside.
      *
      * @param now current time; used only to opportunistically skip already-expired
      *   peers without mutating the store (call [tick] to actually purge).
@@ -159,14 +176,14 @@ public class DhtStorage(
         val t = torrents[infoHash] ?: return null
         val peers = if (wantV4) t.peers4 else t.peers6
         val cutoff = now - PEER_LIFETIME_SECONDS
-        val out = ArrayList<Endpoint>(minOf(maxReply, peers.size))
-        for (p in peers) {
-            if (out.size >= maxReply) break
-            if (noseed && p.seed) continue
-            if (p.added < cutoff) continue  // already stale; tick() will remove it
-            out.add(p.endpoint)
+        // tick() will remove the stale ones
+        val usable = peers.filterTo(ArrayList(peers.size)) { it.added >= cutoff && !(noseed && it.seed) }
+        val count = minOf(maxReply, usable.size)
+        if (count < usable.size) for (i in 0 until count) {
+            val j = Random.nextInt(i, usable.size)
+            usable[i] = usable[j].also { usable[j] = usable[i] }
         }
-        return PeersResult(out, t.name)
+        return PeersResult(List(count) { usable[it].endpoint }, t.name)
     }
 
     /** Result of [getPeers]: the selected peer endpoints plus the torrent name (if any). */
@@ -275,6 +292,7 @@ public class DhtStorage(
             t.peers6.removeAll { it.added < peerCutoff }
             if (t.isEmpty()) torrentIter.remove()
         }
+        peerCount = torrents.values.sumOf { it.peers4.size + it.peers6.size }
 
         if (itemLifetimeSeconds <= 0L) return
         val lifetime = if (itemLifetimeSeconds < MIN_ITEM_LIFETIME_SECONDS) {
@@ -304,7 +322,13 @@ public class DhtStorage(
         public const val PEER_LIFETIME_SECONDS: Long = 45L * 60L
 
         /** Default per-torrent peer cap (`dht_max_peers`). */
-        public const val DEFAULT_MAX_PEERS: Int = 2000
+        public const val DEFAULT_MAX_PEERS: Int = 500
+
+        /** Default cap on the peers of all torrents. They take about 3 MB. */
+        public const val DEFAULT_MAX_TOTAL_PEERS: Int = 20_000
+
+        /** How many peers of a torrent may have the same host. */
+        public const val MAX_PORTS_PER_HOST: Int = 8
 
         /** Default peers returned per `get_peers` reply (`dht_max_peers_reply`). */
         public const val DEFAULT_MAX_PEERS_REPLY: Int = 100

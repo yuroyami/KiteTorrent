@@ -311,9 +311,11 @@ public class RoutingTable(
                 val existingBucketIdx = found.bucketIndex
                 when {
                     existing.id == e.id -> {
-                        // same id: just refresh the fail count (and RTT if pinged)
+                        // same id: just refresh the fail count and the RTT. libtorrent does the first
+                        // also for what others say, but only the node itself can tell that it is alive.
+                        if (!e.pinged()) return AddNodeStatus.NODE_ADDED
                         existing.timeoutCount = 0
-                        if (e.pinged()) existing.updateRtt(e.rtt)
+                        existing.updateRtt(e.rtt)
                         // a replacement may now be eligible for promotion
                         fillFromReplacements(existingBucketIdx)
                         pruneEmptyBucket()
@@ -359,6 +361,7 @@ public class RoutingTable(
             if (j != null) {
                 // a new IP just claimed this id: ignore
                 if (!j.sameEndpoint(e.host, e.port)) return AddNodeStatus.FAILED_TO_ADD
+                if (!e.pinged()) return AddNodeStatus.NODE_ADDED
                 j.timeoutCount = 0
                 j.updateRtt(e.rtt)
                 return AddNodeStatus.NODE_ADDED
@@ -371,6 +374,7 @@ public class RoutingTable(
             val j = rb.firstOrNull { it.id == e.id }
             if (j != null) {
                 if (!j.sameEndpoint(e.host, e.port)) return AddNodeStatus.FAILED_TO_ADD
+                if (!e.pinged()) return AddNodeStatus.NODE_ADDED
                 j.timeoutCount = 0
                 j.updateRtt(e.rtt)
                 e = j

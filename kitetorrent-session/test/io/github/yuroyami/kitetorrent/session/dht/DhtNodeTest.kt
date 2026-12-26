@@ -409,6 +409,26 @@ class DhtNodeTest {
     }
 
     @Test
+    fun all_answers_together_have_a_limit() = dhtTest { scope ->
+        val time = TestTimeSource()
+        node(scope, 1, time)
+        val query = Bencode.encode(DhtMessage.buildFindNodeQuery(tid, id(100), hash))
+        // Each source is within its own limit.
+        val clients = List(200) { network.host(FakeNetwork.address(100 + it)) }
+        suspend fun answered(): Int {
+            for (client in clients) repeat(10) { client.send(query, FakeNetwork.address(1), FakeNetwork.PORT) }
+            while (!network.isIdle(FakeNetwork.address(1))) delay(10)
+            delay(100)
+            return clients.sumOf { client -> generateSequence { client.inbox.tryReceive().getOrNull() }.sumOf { it.data.size } }
+        }
+        val burst = DhtNode.ANSWER_BURST_SECONDS * DhtNode.DEFAULT_ANSWER_RATE
+        assertTrue(answered() in burst..burst + 1500)
+        assertEquals(0, answered())
+        time += 1.seconds
+        assertTrue(answered() in DhtNode.DEFAULT_ANSWER_RATE - 1500..DhtNode.DEFAULT_ANSWER_RATE + 1500)
+    }
+
+    @Test
     fun a_write_token_and_a_stored_peer_expire() = dhtTest { scope ->
         val time = TestTimeSource()
         // the client answers nothing, and that is waited for

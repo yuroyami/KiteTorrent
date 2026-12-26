@@ -40,6 +40,7 @@ import io.github.yuroyami.kitetorrent.peer.PeerAddress
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
+import io.github.yuroyami.kitetorrent.session.net.hostGroup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,13 +125,16 @@ internal class DhtNode(
     private val ownsSocket: Boolean = false,
     /** How long to wait for the reply to one query. */
     queryTimeoutMillis: Long = DhtRpc.DEFAULT_TIMEOUT_MILLIS,
+    /** How many bytes of answers may be sent in a second (`dht_upload_rate_limit`). */
+    private val answerRate: () -> Int = { DEFAULT_ANSWER_RATE },
 ) {
     /** Our own node id (`m_id`). [enableSecureId] re-derives it from our external address. */
     @Volatile
     var nodeId: Sha1Hash = nodeId
         private set
 
-    private val started = timeSource.markNow()
+    private val clock = timeSource
+    private val started = clock.markNow()
 
     /** Seconds since the node was created. */
     private fun now(): Long = started.elapsedNow().inWholeSeconds
@@ -156,6 +160,10 @@ internal class DhtNode(
      */
     private val sourceQueryCounts = HashMap<String, Int>()
     private var dosWindowStart = 0L
+
+    /** How many bytes of answers may be sent now, and until when that was worked out. In debt while it is negative. */
+    private var answerBudget = ANSWER_BURST_SECONDS * answerRate().toLong()
+    private var budgetAt = started
     private var lastTokenRotate = 0L
     private var lastStorageTick = 0L
 
@@ -250,7 +258,7 @@ internal class DhtNode(
             return
         }
         // BEP-43: a read-only node never answers queries (it only listens).
-        if (readOnly || !admitQuerySource(packet.host)) return
+        if (readOnly || !admitQuerySource(packet.host) || !mayAnswer()) return
         handleQuery(message, packet.host, packet.port)
     }
 
@@ -537,7 +545,9 @@ internal class DhtNode(
 
             is DhtMessage.Args.Invalid -> DhtMessage.buildError(tid, a.reason, a.code)
         }
-        socket.send(Bencode.encode(response), host, port)
+        val datagram = Bencode.encode(response)
+        answerBudget -= datagram.size
+        socket.send(datagram, host, port)
     }
 
     /**
@@ -932,9 +942,8 @@ internal class DhtNode(
     // --- DoS guard ---------------------------------------------------------------
 
     /**
-     * Whether [host] is still within its query budget. The source address of a datagram costs
-     * nothing to forge, so the table of counters is bounded: once it is full, a new source goes
-     * uncounted until the window ends.
+     * Whether [host] is still within its query budget. An IPv6 /64 counts as one host. The table of
+     * counters is bounded: once it is full, no new source is let in until the window ends.
      */
     private fun admitQuerySource(host: String): Boolean {
         val now = now()
@@ -942,10 +951,20 @@ internal class DhtNode(
             sourceQueryCounts.clear()
             dosWindowStart = now
         }
-        val count = sourceQueryCounts[host] ?: 0
-        if (count == 0 && sourceQueryCounts.size >= MAX_COUNTED_SOURCES) return true
-        sourceQueryCounts[host] = count + 1
+        val source = hostGroup(host)
+        val count = sourceQueryCounts[source] ?: 0
+        if (count == 0 && sourceQueryCounts.size >= MAX_COUNTED_SOURCES) return false
+        sourceQueryCounts[source] = count + 1
         return count < DEFAULT_MAX_QUERIES_PER_SOURCE
+    }
+
+    /** Whether the answers of the last seconds leave room for one more, like `dht_tracker::has_quota`. */
+    private fun mayAnswer(): Boolean {
+        val rate = answerRate().coerceAtLeast(0).toLong()
+        val earned = budgetAt.elapsedNow().inWholeMilliseconds.coerceAtMost(60_000L) * rate / 1000
+        if (earned > 0 || rate == 0L) budgetAt = clock.markNow()
+        answerBudget = minOf(answerBudget + earned, ANSWER_BURST_SECONDS * rate)
+        return answerBudget > 0
     }
 
     companion object {
@@ -978,6 +997,12 @@ internal class DhtNode(
 
         /** Max queries a single source may send per [DOS_WINDOW_SECONDS] before being dropped. */
         const val DEFAULT_MAX_QUERIES_PER_SOURCE: Int = 30
+
+        /** The default of `dht_upload_rate_limit`. */
+        const val DEFAULT_ANSWER_RATE: Int = 8000
+
+        /** For how many seconds an unused [answerRate] is saved up, as in libtorrent. */
+        const val ANSWER_BURST_SECONDS: Int = 3
 
         /** Cap on how many questionable nodes we re-ping in one [maintain] pass. */
         private const val MAX_REFRESH_PINGS = 8

@@ -181,6 +181,25 @@ class NetworkSettingsTest {
         }
     }
 
+    @Test
+    @Proves(IntSetting.DHT_UPLOAD_RATE_LIMIT)
+    fun howMuchTheDhtAnswers() = engineTest { scope ->
+        val engine = engine(scope, dht = true)
+        engine.start()
+        UdpSink().use { asker ->
+            val ping = "d1:ad2:id20:abcdefghij0123456789e1:q4:ping1:t2:aa1:y1:qe".encodeToByteArray()
+            fun answers() = asker.received.count { "1:y1:r" in it.data.decodeToString() }
+            asker.send(ping, engine.boundListenPort)
+            until("an answer") { answers() == 1 }
+            engine.settings.setInt(IntSetting.DHT_UPLOAD_RATE_LIMIT, 0)
+            delay(100)
+            asker.send(ping, engine.boundListenPort)
+            delay(500)
+            assertEquals(1, answers())
+        }
+        engine.close()
+    }
+
     /** What the rules do is in the tests of the routing table itself. */
     @Test
     @Proves(

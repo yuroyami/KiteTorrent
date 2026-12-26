@@ -494,6 +494,23 @@ class RoutingTableTest {
         assertEquals(hash("9fffffffffffffffffffffffffffffffffffffff"), b[4].id)
     }
 
+    /** Whoever sends a query can write any address on it, and do that twice. */
+    @Test
+    fun onlyAnAnswerConfirmsANode() {
+        val table = RoutingTable(hash("ffffffffffffffffffffffffffffffffffffffff"), 8)
+        val node = hash("1fffffffffffffffffffffffffffffffffffffff")
+        repeat(3) { table.heardAbout(node, "20.0.0.1", 1) }
+        assertEquals(0, table.size().first)
+        assertTrue(table.findNode(node).isEmpty())
+        table.nodeSeen(node, "20.0.0.1", 1, 50)
+        assertEquals(1, table.findNode(node).size)
+        table.nodeFailed(node, "20.0.0.1", 1)
+        table.heardAbout(node, "20.0.0.1", 1)
+        var failures = 0
+        table.forEachNode(includeReplacements = true) { failures += it.failCount() }
+        assertEquals(1, failures, "hearsay does not make up for silence")
+    }
+
     // --- any order of events ------------------------------------------------------
 
     @Test

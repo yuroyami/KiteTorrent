@@ -81,3 +81,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - The name of a proxy is looked up in the background. Before, an app that runs the engine on the main thread could not use a proxy by name on Android.
 - On iOS, names with IPv4 and IPv6 addresses are reached over IPv4. An address that is only IPv6 fails with a clear error, because ktor cannot connect to it yet.
 - Datagrams from a SOCKS5 proxy are always checked against its address, also when the proxy is given by name.
+- The DHT node answers with at most `dht_upload_rate_limit` bytes per second. Before, that setting had no effect and nothing limited the sum of all answers.
+- The DHT node keeps at most 500 peers for a torrent and 20,000 in all, and only a few for each address.
+- The DHT node gives out a random choice of the peers that it knows. Before, it always gave out the same 100.
+- A DHT node counts as alive only when it has answered. Before, it was enough that others named it twice.

@@ -169,6 +169,45 @@ class DhtStorageTest {
         assertNull(store.getPeers(other, wantV4 = true, now = 0L))
     }
 
+    @Test
+    fun everyPeerIsGivenOutAtTimes() {
+        val store = DhtStorage()
+        repeat(300) { store.announcePeer(ih, Endpoint.of("20.0.${it / 200}.${it % 200}", 6881)!!, now = 0L) }
+        val seen = HashSet<Endpoint>()
+        repeat(100) {
+            val peers = store.getPeers(ih, wantV4 = true, now = 0L)!!.peers
+            assertEquals(100, peers.toSet().size)
+            seen += peers
+        }
+        assertEquals(300, seen.size)
+    }
+
+    @Test
+    fun oneHostHasOnlyAFewPlaces() {
+        val store = DhtStorage()
+        store.announcePeer(ih, Endpoint.of("20.0.0.2", 1)!!, now = 0L)
+        for (port in 1..100) {
+            store.announcePeer(ih, Endpoint.of("20.0.0.1", port)!!, now = port.toLong())
+            store.announcePeer(ih, Endpoint.of("2001:db8::$port", port)!!, now = port.toLong())
+        }
+        assertEquals(1 + 2 * DhtStorage.MAX_PORTS_PER_HOST, store.peerCount)
+        // the newest ones, because a client may take another port each time that it starts
+        assertEquals((93..100).toSet() + 1, store.getPeers(ih, wantV4 = true, now = 0L)!!.peers.map { it.port }.toSet())
+    }
+
+    @Test
+    fun allTorrentsShareOneLimit() {
+        val store = DhtStorage(maxPeers = 10)
+        fun hash(n: Int) = Sha1Hash.of(ByteArray(20) { n.toByte() })
+        for (torrent in 0 until 4) for (host in 1..5) store.announcePeer(hash(torrent), Endpoint.of("20.0.$torrent.$host", 1)!!, now = torrent * 100L)
+        assertEquals(10, store.peerCount)
+        assertEquals(2, store.torrentCount)
+        store.tick(now = DhtStorage.PEER_LIFETIME_SECONDS + 50)
+        assertEquals(5, store.peerCount)
+        store.announcePeer(hash(9), Endpoint.of("20.0.0.9", 1)!!, now = 0L)
+        assertEquals(6, store.peerCount)
+    }
+
     private fun assertContentEqualsBytes(a: ByteArray, b: ByteArray) {
         assertTrue(a.contentEquals(b), "byte arrays differ")
     }

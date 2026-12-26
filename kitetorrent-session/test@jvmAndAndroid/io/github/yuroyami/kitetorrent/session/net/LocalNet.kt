@@ -97,6 +97,8 @@ class UdpSink(port: Int = 0, private val answer: (ByteArray) -> ByteArray? = { n
         }
     }
 
+    fun send(data: ByteArray, port: Int) = socket.send(DatagramPacket(data, data.size, loopback, port))
+
     override fun close() = socket.close()
 
     companion object {

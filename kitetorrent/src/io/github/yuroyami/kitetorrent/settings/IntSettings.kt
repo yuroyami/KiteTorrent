@@ -245,7 +245,7 @@ public object IntSetting {
     /** The most bytes per second that all torrents together download (0 = unlimited). */
     public const val DOWNLOAD_RATE_LIMIT: Int = B + 79
 
-    /** Not used by the engine. Average bytes/s the DHT may send. */
+    /** Average bytes/s of the answers that the DHT may send. Its own questions do not count. */
     public const val DHT_UPLOAD_RATE_LIMIT: Int = B + 82
 
     /** Max unchoked peers of a torrent (-1 = unlimited). */

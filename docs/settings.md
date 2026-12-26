@@ -53,6 +53,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_suggest_pieces` | int | for torrents added later | Max remembered suggested piece indices from a peer. |
 | `upload_rate_limit` | int | at once | The most bytes per second that all torrents together upload (0 = unlimited). |
 | `download_rate_limit` | int | at once | The most bytes per second that all torrents together download (0 = unlimited). |
+| `dht_upload_rate_limit` | int | at once | Average bytes/s of the answers that the DHT may send. Its own questions do not count. |
 | `unchoke_slots_limit` | int | at once | Max unchoked peers of a torrent (-1 = unlimited). |
 | `connections_limit` | int | at once | The most peers that all torrents together are connected to. |
 | `alert_mask` | int | at once | Which alerts to receive, as the sum of categories from `AlertCategory`. |
@@ -147,7 +148,6 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `max_pex_peers` | int |  | Max peers accepted from a single peer's PEX message. |
 | `tick_interval` | int |  | Milliseconds between internal ticks (bandwidth-quota distribution). |
 | `share_mode_target` | int |  | Target share ratio for share-mode torrents (e.g. 3 = upload 3x download). |
-| `dht_upload_rate_limit` | int |  | Average bytes/s the DHT may send. |
 | `connections_slack` | int |  | Incoming connections accepted above the limit to potentially replace existing ones. |
 | `utp_target_delay` | int |  | Target uTP delay in milliseconds. |
 | `utp_gain_factor` | int |  | Max bytes the uTP congestion window can grow per RTT. |

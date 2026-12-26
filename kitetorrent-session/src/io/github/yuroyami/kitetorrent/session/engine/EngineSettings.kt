@@ -39,6 +39,7 @@ public object EngineSettings {
         IntSetting.CONNECTIONS_LIMIT,
         IntSetting.DOWNLOAD_RATE_LIMIT,
         IntSetting.UPLOAD_RATE_LIMIT,
+        IntSetting.DHT_UPLOAD_RATE_LIMIT,
         IntSetting.UNCHOKE_SLOTS_LIMIT,
         StringSetting.USER_AGENT,
         IntSetting.NUM_WANT,

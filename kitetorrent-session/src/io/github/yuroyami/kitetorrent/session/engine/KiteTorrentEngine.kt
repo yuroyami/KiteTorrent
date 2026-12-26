@@ -538,6 +538,7 @@ public class KiteTorrentEngine(
             val node = DhtNode(
                 transport, id, services, RoutingTable(id, DhtNode.K_BUCKET, rules),
                 timeSource = timeSource, enforceNodeId = enforcesIds, readOnly = settings.getBool(BoolSetting.DHT_READ_ONLY),
+                answerRate = { settings.getInt(IntSetting.DHT_UPLOAD_RATE_LIMIT) },
             )
             node.onGetPeers = { infoHash -> postAlert(DhtGetPeersAlert(infoHash)) }
             node.onAnnounce = { infoHash, peer -> postAlert(DhtAnnounceAlert(peer.address.toString(), peer.port, infoHash)) }
