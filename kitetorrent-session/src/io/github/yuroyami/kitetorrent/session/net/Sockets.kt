@@ -469,8 +469,8 @@ public interface DatagramTransport {
  * outbound datagrams are wrapped and sent to the relay, inbound ones are unwrapped, and callers
  * keep seeing the true origin. Its users never notice, so the proxy can be changed under them.
  *
- * The system can take the socket away, for example while a device sleeps. With [bindAgain] this gets
- * another one on the same port then, and its users do not notice that either.
+ * The system can take the socket away, for example while a device sleeps. One of an engine then gets
+ * another one on the same port, and its users do not notice that either.
  */
 @InternalKiteTorrentApi
 public class UdpSocket internal constructor(
@@ -629,8 +629,8 @@ public class UdpPacket(public val data: ByteArray, public val host: String, publ
 /**
  * Bind a UDP socket on [host]:[port] (port 0 = any free port). [host] defaults to the IPv4 wildcard
  * `0.0.0.0`; pass `"::"` to bind the IPv6 wildcard, the way libtorrent's `udp_socket::bind` honours the listen
- * interface's address family. In Java such a socket reaches IPv4 addresses as well. Elsewhere it reaches
- * nobody, see [reachesIpv6], so it becomes an IPv4 socket.
+ * interface's address family. In Java such a socket reaches IPv4 addresses as well. On Apple systems ktor does
+ * not reach IPv6 addresses, so it becomes an IPv4 socket.
  */
 @InternalKiteTorrentApi
 public suspend fun NetworkRuntime.bindUdp(port: Int = 0, host: String = "0.0.0.0"): UdpSocket = UdpSocket(bindDatagrams(port, host))
