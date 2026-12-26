@@ -1,9 +1,13 @@
 package io.github.yuroyami.kitetorrent.session.disk
 
 import android.os.ParcelFileDescriptor
+import android.system.Os
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import java.nio.file.Files
+import java.nio.file.attribute.FileTime
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
@@ -57,4 +61,18 @@ class DocumentDiskIoTest {
         assertEquals(listOf(true, false, false, false), again.checkExistingFiles().toList())
         again.close()
     }
+    @Test
+    fun aChangeWithinTheSameSecondIsNoticedFromAndroid81On() {
+        val file = File(directory / "same")
+        fun fingerprints(nanos: Int, text: String): List<String> {
+            file.writeText(text)
+            Files.setLastModifiedTime(file.toPath(), FileTime.from(Instant.ofEpochSecond(1_700_000_000, nanos.toLong())))
+            return listOf(27, 26).map { version -> Os.stat(file.path).let { it.asFingerprint(version) { "${it.st_mtime}" } } }
+        }
+        val before = fingerprints(100_000_000, "one")
+        val after = fingerprints(700_000_000, "two")
+        assertNotEquals(before[0], after[0])
+        assertEquals(before[1], after[1], "older versions cannot tell")
+    }
+
 }

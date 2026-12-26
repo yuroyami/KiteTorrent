@@ -35,7 +35,7 @@ public final class Os {
                 ((Number) Files.getAttribute(file, "unix:ino", options)).longValue(),
                 ((Number) Files.getAttribute(file, "unix:mode", options)).intValue(),
                 ((Number) Files.getAttribute(file, "unix:size", options)).longValue(),
-                Files.getLastModifiedTime(file, options).to(TimeUnit.SECONDS));
+                Files.getLastModifiedTime(file, options).to(TimeUnit.NANOSECONDS));
         } catch (IOException e) {
             throw new ErrnoException("stat", 2, e);
         }

@@ -25,9 +25,9 @@ internal actual fun fingerprintOf(path: String): String? = try {
     null
 }
 
-/** Older versions tell only the second here, and [olderTime] may know more. */
-internal inline fun StructStat.asFingerprint(olderTime: () -> String): String {
-    val changed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) st_mtim.run { "$tv_sec.$tv_nsec" } else olderTime()
+/** Versions before 8.1 tell only the second here, and [olderTime] may know more. */
+internal inline fun StructStat.asFingerprint(version: Int = Build.VERSION.SDK_INT, olderTime: () -> String): String {
+    val changed = if (version >= Build.VERSION_CODES.O_MR1) st_mtim.run { "$tv_sec.$tv_nsec" } else olderTime()
     return "$st_size $changed $st_ino"
 }
 
