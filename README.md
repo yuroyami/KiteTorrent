@@ -1,7 +1,7 @@
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
-  <img src="art/readme/hero-light.svg" width="100%" alt="KiteTorrent. A dandelion as large as a planet rises behind the hills. Its seeds drift away, and a small person flies one of them like a kite.">
+  <img src="art/readme/hero-light.svg" width="100%" alt="KiteTorrent for Kotlin Multiplatform: Android, iOS, JVM and JS. A dandelion as large as a planet rises behind the hills. Its seeds drift away, and a small person flies one of them like a kite.">
 </picture>
 </p>
 
