@@ -14,6 +14,7 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -396,49 +397,81 @@ internal object Upnp {
     }
 
     /**
-     * Run the SOAP [action] and report whether the gateway did it: status 200, no fault, and the
-     * response element of this very action.
+     * Run the SOAP [action]. The result is [DONE] if the gateway did it: status 200, no fault, and the
+     * response element of this very action. Otherwise it is the error code of the gateway, or
+     * [NO_ANSWER] if there is none.
      */
-    private suspend fun control(fetcher: HttpFetcher, igd: IgdControl, action: String, body: String): Boolean {
+    private suspend fun control(fetcher: HttpFetcher, igd: IgdControl, action: String, body: String): Int {
         val answer = ask(
             fetcher, igd.controlUrl, body = body,
             headers = mapOf(
                 "Content-Type" to "text/xml; charset=\"utf-8\"",
                 "SOAPAction" to "\"${igd.serviceType}#$action\"",
             ),
-        ) ?: return false
-        if (answer.status != 200) return false
-        val names = tokenize(answer.body.decodeToString()).filterIsInstance<Token.Start>().map { it.name }
-        return "fault" !in names && "${action}response".lowercase() in names
+        ) ?: return NO_ANSWER
+        val tokens = tokenize(answer.body.decodeToString())
+        val names = tokens.filterIsInstance<Token.Start>().map { it.name }
+        if (answer.status == 200 && "fault" !in names && "${action}response".lowercase() in names) return DONE
+        val code = tokens.getOrNull(tokens.indexOf(Token.Start("errorcode")) + 1) as? Token.Text
+        return code?.value?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: NO_ANSWER
     }
 
-    /** Ask the gateway for one mapping to [port] on this machine. */
-    private suspend fun addPortMapping(fetcher: HttpFetcher, igd: IgdControl, port: Int, tcp: Boolean, leaseSeconds: Int): Boolean =
-        control(
-            fetcher, igd, "AddPortMapping",
-            addPortMappingBody(port, port, igd.localAddress, tcp, leaseSeconds, "KiteTorrent", igd.serviceType),
-        )
+    /**
+     * Ask the gateway for one mapping to [port] on this machine, from its port [wanted] if it can. If that
+     * one is taken, a few others are tried, and if it only knows mappings that never end, it is asked for
+     * one of those. Ports `upnp::on_upnp_map_response`.
+     *
+     * @return the port of the gateway, or null if there is no mapping.
+     */
+    private suspend fun addPortMapping(
+        fetcher: HttpFetcher, igd: IgdControl, port: Int, wanted: Int, tcp: Boolean, leaseSeconds: Int, onAsk: (Boolean, Int) -> Unit,
+    ): Int? {
+        var external = wanted
+        var lease = leaseSeconds
+        var others = MAX_OTHER_PORTS
+        while (true) {
+            onAsk(tcp, external)
+            val body = addPortMappingBody(external, port, igd.localAddress, tcp, lease, "KiteTorrent", igd.serviceType)
+            when (control(fetcher, igd, "AddPortMapping", body)) {
+                DONE -> return external
+                ONLY_PERMANENT_LEASES -> if (lease == 0) return null else lease = 0
+                CONFLICT, ACTION_FAILED -> if (others-- == 0) return null else external = Random.nextInt(OTHER_PORTS.first, OTHER_PORTS.last + 1)
+                else -> return null
+            }
+        }
+    }
 
     /**
-     * Map [port] for TCP and UDP to the same port on this machine, or renew the mappings that are
-     * there. Like `upnp::update_map`, the engine calls this again before [leaseSeconds] run out.
+     * Map [port] of this machine for TCP and UDP, or renew the mappings in [known]. Like
+     * `upnp::update_map`, the engine calls this again before [leaseSeconds] run out.
+     *
+     * @param onAsk is told of each port of the gateway before it is asked for, for TCP or not.
      */
-    internal suspend fun mapTcpAndUdp(fetcher: HttpFetcher, igd: IgdControl, port: Int, leaseSeconds: Int): UpnpMapping =
-        UpnpMapping(
+    internal suspend fun mapTcpAndUdp(
+        fetcher: HttpFetcher,
+        igd: IgdControl,
+        port: Int,
+        leaseSeconds: Int,
+        known: UpnpMapping? = null,
+        onAsk: (tcp: Boolean, externalPort: Int) -> Unit = { _, _ -> },
+    ): UpnpMapping {
+        val before = known?.takeIf { it.port == port }
+        return UpnpMapping(
             igd = igd,
             port = port,
             leaseSeconds = leaseSeconds,
-            tcpMapped = addPortMapping(fetcher, igd, port, tcp = true, leaseSeconds = leaseSeconds),
-            udpMapped = addPortMapping(fetcher, igd, port, tcp = false, leaseSeconds = leaseSeconds),
+            tcpPort = addPortMapping(fetcher, igd, port, before?.tcpPort ?: port, tcp = true, leaseSeconds, onAsk),
+            udpPort = addPortMapping(fetcher, igd, port, before?.udpPort ?: port, tcp = false, leaseSeconds, onAsk),
         )
+    }
 
     /** Remove what [mapping] holds. True if the gateway confirmed all of it. */
     internal suspend fun removeMapping(fetcher: HttpFetcher, mapping: UpnpMapping): Boolean {
         var ok = true
-        for ((mapped, tcp) in listOf(mapping.tcpMapped to true, mapping.udpMapped to false)) {
-            if (!mapped) continue
-            val body = deletePortMappingBody(mapping.port, tcp, mapping.igd.serviceType)
-            ok = control(fetcher, mapping.igd, "DeletePortMapping", body) && ok
+        for ((external, tcp) in listOf(mapping.tcpPort to true, mapping.udpPort to false)) {
+            if (external == null) continue
+            val body = deletePortMappingBody(external, tcp, mapping.igd.serviceType)
+            ok = control(fetcher, mapping.igd, "DeletePortMapping", body) == DONE && ok
         }
         return ok
     }
@@ -450,6 +483,18 @@ internal object Upnp {
     /** Device descriptions are a few KiB. */
     private const val MAX_ANSWER_BYTES = 256 * 1024
     private const val MAX_GATEWAYS = 8
+
+    private const val DONE = 0
+    private const val NO_ANSWER = -1
+
+    /** Error codes of a gateway: the port is taken, it knows no leases, and something else went wrong. */
+    private const val CONFLICT = 718
+    private const val ONLY_PERMANENT_LEASES = 725
+    private const val ACTION_FAILED = 501
+
+    /** Where to look for a port when the one we want is taken, and how often. */
+    private val OTHER_PORTS = 40_000..49_999
+    private const val MAX_OTHER_PORTS = 3
 }
 
 /**
@@ -470,8 +515,11 @@ internal data class IgdControl(
 /** What [Upnp.mapTcpAndUdp] achieved: enough to renew the lease, and to remove it again. */
 internal data class UpnpMapping(
     val igd: IgdControl,
+    /** The port on this machine. */
     val port: Int,
     val leaseSeconds: Int,
-    val tcpMapped: Boolean,
-    val udpMapped: Boolean,
+    /** The port of the gateway that leads to [port] for TCP, or null if there is none. */
+    val tcpPort: Int?,
+    /** The same for UDP. */
+    val udpPort: Int?,
 )

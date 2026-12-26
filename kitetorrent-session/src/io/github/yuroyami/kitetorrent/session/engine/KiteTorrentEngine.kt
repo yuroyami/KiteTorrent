@@ -365,6 +365,7 @@ public class KiteTorrentEngine(
     private var natpmpRouter: String? = null
 
     /** The mapping that the application was told about. */
+    @Volatile
     private var upnpReported: UpnpMapping? = null
 
     /** Whether each protocol (TCP or not) was asked for over NAT-PMP, answered or not. */
@@ -1250,7 +1251,7 @@ public class KiteTorrentEngine(
         session.links = EngineLinks(
             fetcher = fetcher,
             advertisedPort = ::advertisedPort,
-            dhtPort = { if (dht == null || anonymousMode()) 0 else natpmpUdp?.grant?.externalPort ?: sharedUdp?.localPort ?: 0 },
+            dhtPort = { if (dht == null || anonymousMode()) 0 else natpmpUdp?.grant?.externalPort ?: upnpReported?.udpPort ?: sharedUdp?.localPort ?: 0 },
             searchDht = { nodes -> findOnDht(session, nodes) },
             queueChanged = { queueSignal.signal() },
             onAlert = ::postAlert,
@@ -1319,8 +1320,8 @@ public class KiteTorrentEngine(
         queueSignal.signal()
     }
 
-    /** The TCP port peers can reach us on. A NAT-PMP gateway may have given us another than ours. */
-    private fun advertisedPort(): Int = natpmpTcp?.grant?.externalPort ?: boundListenPort
+    /** The TCP port peers can reach us on. A gateway may have given us another than ours. */
+    private fun advertisedPort(): Int = natpmpTcp?.grant?.externalPort ?: upnpReported?.tcpPort ?: boundListenPort
 
     /**
      * Tell [node] of [nodes]. If it knows no others, this waits until it does, because a search would find
@@ -1995,10 +1996,10 @@ public class KiteTorrentEngine(
     /** Create or renew the UPnP mappings. Returns the lease in seconds. */
     private suspend fun mapOverUpnp(): Long {
         val lease = settings.getInt(IntSetting.UPNP_LEASE_DURATION).takeIf { it > 0 } ?: Upnp.DEFAULT_LEASE_SECONDS
-        val known = upnpMapping?.igd
+        val known = upnpMapping
         if (known != null) {
-            val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known, boundListenPort, lease)
-            if (renewed.tcpMapped || renewed.udpMapped) {
+            val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known.igd, boundListenPort, lease, known, ::upnpAsked)
+            if (renewed.tcpPort != null || renewed.udpPort != null) {
                 upnpMapped(renewed)
                 return lease.toLong()
             }
@@ -2009,25 +2010,32 @@ public class KiteTorrentEngine(
             val igd = Upnp.discoverIgd(gatewayFetcher, socket)
                 ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered", lease.toLong())
             // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
-            upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpMapped = true, udpMapped = true)
-            upnpMapped(Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease))
+            upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpPort = null, udpPort = null)
+            upnpMapped(Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease, onAsk = ::upnpAsked))
         } finally {
             socket.close()
         }
         return lease.toLong()
     }
 
+    /** The gateway is about to be asked for [externalPort], and may map it without telling us. */
+    private fun upnpAsked(tcp: Boolean, externalPort: Int) {
+        upnpMapping = upnpMapping?.let { if (tcp) it.copy(tcpPort = externalPort) else it.copy(udpPort = externalPort) }
+    }
+
     private fun upnpMapped(now: UpnpMapping) {
         val before = upnpReported
+        val advertised = advertisedPort()
         upnpMapping = now
         upnpReported = now
-        for ((tcp, mapped) in listOf(true to now.tcpMapped, false to now.udpMapped)) {
-            if (mapped && (before?.port != now.port || !(if (tcp) before.tcpMapped else before.udpMapped))) {
-                postAlert(PortmapAlert(PortmapTransport.UPNP, now.port, tcp))
+        for ((tcp, external) in listOf(true to now.tcpPort, false to now.udpPort)) {
+            if (external != null && (before?.port != now.port || external != (if (tcp) before.tcpPort else before.udpPort))) {
+                postAlert(PortmapAlert(PortmapTransport.UPNP, external, tcp))
             }
         }
-        if (!now.tcpMapped || !now.udpMapped) {
-            val what = listOfNotNull("TCP".takeUnless { now.tcpMapped }, "UDP".takeUnless { now.udpMapped }).joinToString(" and ")
+        tellPort(advertised)
+        if (now.tcpPort == null || now.udpPort == null) {
+            val what = listOfNotNull("TCP".takeIf { now.tcpPort == null }, "UDP".takeIf { now.udpPort == null }).joinToString(" and ")
             throw NotMappedException(FailureKind.REFUSED, "the router did not map the $what port", now.leaseSeconds.toLong())
         }
     }
@@ -2049,12 +2057,7 @@ public class KiteTorrentEngine(
         }
         natpmpTcp = renewed(natpmpTcp, tcp)
         natpmpUdp = renewed(natpmpUdp, udp)
-        if (advertisedPort() != before) {
-            for (session in torrents()) if (session.isActive) {
-                session.announceAgain()
-                if (session.usesDht) work.launch { session.whileActive { findOnDht(session) } }
-            }
-        }
+        tellPort(before)
         // One answer was lost and we still have the port: ask again soon, before the lease ends.
         val soon = (tcp == null && natpmpTcp != null) || (udp == null && natpmpUdp != null)
         if (natpmpTcp == null || natpmpUdp == null) {
@@ -2066,6 +2069,15 @@ public class KiteTorrentEngine(
         }
         if (soon) return 0
         return listOfNotNull(tcp?.lifetimeSeconds, udp?.lifetimeSeconds).minOrNull() ?: Upnp.DEFAULT_LEASE_SECONDS.toLong()
+    }
+
+    /** Announce again if peers have to call another port than [before]. */
+    private fun tellPort(before: Int) {
+        if (advertisedPort() == before) return
+        for (session in torrents()) if (session.isActive) {
+            session.announceAgain()
+            if (session.usesDht) work.launch { session.whileActive { findOnDht(session) } }
+        }
     }
 
     /** What we hold after asking for a renewal of [old] and getting [grant]. No answer does not end a lease. */

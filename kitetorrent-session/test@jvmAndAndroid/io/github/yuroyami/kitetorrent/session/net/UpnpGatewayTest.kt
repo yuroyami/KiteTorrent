@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -37,7 +36,7 @@ class UpnpGatewayTest {
         val igd = assertNotNull(Upnp.describe(fetcher, "http://127.0.0.1:${origin.port}/desc.xml"))
         assertEquals("127.0.0.1", igd.localAddress)
         val mapping = Upnp.mapTcpAndUdp(fetcher, igd, 6881, 3600)
-        assertTrue(mapping.tcpMapped && mapping.udpMapped)
+        assertEquals(6881 to 6881, mapping.tcpPort to mapping.udpPort)
         val asks = origin.requests.filter { it.method == "POST" }
         assertTrue(asks.all { "<NewInternalClient>127.0.0.1</NewInternalClient>" in it.body && it.path == "/ctl" })
         assertEquals("\"$service#AddPortMapping\"", asks.first().headers["soapaction"])
@@ -58,8 +57,51 @@ class UpnpGatewayTest {
         )) gateway({ if (it.method == "GET") description("/ctl") else answer }) { origin, fetcher ->
             val igd = assertNotNull(Upnp.describe(fetcher, "http://127.0.0.1:${origin.port}/desc.xml"))
             val mapping = Upnp.mapTcpAndUdp(fetcher, igd, 6881, 3600)
-            assertFalse(mapping.tcpMapped || mapping.udpMapped)
+            assertEquals(null to null, mapping.tcpPort to mapping.udpPort)
         }
+    }
+
+    private fun fault(code: Int) = HttpOrigin.ok(
+        "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>$code</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>".encodeToByteArray(),
+        "500 Internal Server Error",
+    )
+
+    private fun HttpOrigin.Request.value(name: String) = body.substringAfter("<$name>").substringBefore("</$name>")
+
+    @Test
+    fun aGatewayWithoutLeasesIsAskedForAMappingThatNeverEnds() = gateway({
+        when {
+            it.method == "GET" -> description("/ctl")
+            it.value("NewLeaseDuration") != "0" -> fault(725)
+            else -> done("AddPortMapping")
+        }
+    }) { origin, fetcher ->
+        val igd = assertNotNull(Upnp.describe(fetcher, "http://127.0.0.1:${origin.port}/desc.xml"))
+        val mapping = Upnp.mapTcpAndUdp(fetcher, igd, 6881, 3600)
+        assertEquals(6881 to 6881, mapping.tcpPort to mapping.udpPort)
+    }
+
+    @Test
+    fun ifThePortIsTakenAnotherOneIsMapped() = gateway({
+        when {
+            it.method == "GET" -> description("/ctl")
+            "DeletePort" in it.body -> done("DeletePortMapping")
+            it.value("NewExternalPort") == "6881" && it.value("NewProtocol") == "TCP" -> fault(718)
+            else -> done("AddPortMapping")
+        }
+    }) { origin, fetcher ->
+        val igd = assertNotNull(Upnp.describe(fetcher, "http://127.0.0.1:${origin.port}/desc.xml"))
+        val asked = ArrayList<Pair<Boolean, Int>>()
+        val mapping = Upnp.mapTcpAndUdp(fetcher, igd, 6881, 3600) { tcp, port -> asked += tcp to port }
+        val other = assertNotNull(mapping.tcpPort)
+        assertTrue(other in 40_000..49_999)
+        assertEquals(6881, mapping.udpPort)
+        assertEquals(listOf(true to 6881, true to other, false to 6881), asked)
+        assertTrue(origin.requests.filter { it.method == "POST" }.all { it.value("NewInternalPort") == "6881" })
+        // a renewal keeps it, and it is the one to remove
+        assertEquals(other, Upnp.mapTcpAndUdp(fetcher, igd, 6881, 3600, mapping).tcpPort)
+        assertTrue(Upnp.removeMapping(fetcher, mapping))
+        assertEquals(listOf("$other", "6881"), origin.requests.takeLast(2).map { it.value("NewExternalPort") })
     }
 
     @Test
