@@ -138,6 +138,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -160,6 +162,7 @@ import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
@@ -852,7 +855,7 @@ public class TorrentSession internal constructor(
             scope.launch { dispatchDials(scope) }
             startWebSeeds(scope)
             if (usesDht) scope.launch { searchDht() }
-            connectDiscovered(announceRound())
+            announceRound()
         }.also { announceJob = it }
     }
 
@@ -1824,32 +1827,35 @@ public class TorrentSession internal constructor(
     /**
      * Announce to every tier that is due, as BEP 12 describes: the trackers of a tier are tried
      * in order, and the first one that answers moves to its front and ends the tier. One that
-     * fails is left alone for a while that grows with every failure.
+     * fails is left alone for a while that grows with every failure. The tiers do not wait for each
+     * other, and the peers of each answer are used at once.
      */
-    private suspend fun announceRound(): List<HostPort> = announcing.withLock {
+    private suspend fun announceRound() = announcing.withLock {
         if (outdated) {
             outdated = false
             for (entry in tiers.flatten()) {
                 entry.nextAnnounceEpochSecs = minOf(entry.nextAnnounceEpochSecs, entry.minAnnounceEpochSecs)
             }
         }
-        val peers = ArrayList<HostPort>()
         withUdpTracker { udp ->
-            for (index in tiers.indices) {
-                val tried = HashSet<AnnounceEntry>()
-                while (!paused) {
-                    val entry = nextInTier(tiers[index], nowSecs(), tried) ?: break
-                    tried += entry
-                    val response = announceOne(entry, nextEvent(entry), udp) ?: continue
-                    peers += response.peers
-                    tiers = tiers.toMutableList().also { it[index] = listOf(entry) + (it[index] - entry) }
-                    break
-                }
-            }
+            val asked = coroutineScope { tiers.map { tier -> async { announceTo(tier, udp) } }.awaitAll() }
+            tiers = tiers.zip(asked) { tier, answered -> if (answered == null) tier else listOf(answered) + (tier - answered) }
         }
         // For the next run: everyone who knows us has heard. A tier that never answered does not count.
         if (completedOwed) completeSent = tiers.all { tier -> tier.none { it.startSent } || tier.any { it.completeSent } }
-        peers
+    }
+
+    /** The tracker of [tier] that has answered, or null if none has or none was due. */
+    private suspend fun announceTo(tier: List<AnnounceEntry>, udp: suspend () -> UdpTracker): AnnounceEntry? {
+        val tried = HashSet<AnnounceEntry>()
+        while (!paused) {
+            val entry = nextInTier(tier, nowSecs(), tried) ?: break
+            tried += entry
+            val response = announceOne(entry, nextEvent(entry), udp) ?: continue
+            connectDiscovered(response.peers)
+            return entry
+        }
+        return null
     }
 
     /**
@@ -1898,14 +1904,20 @@ public class TorrentSession internal constructor(
     /** The hash that peers and trackers know the torrent by. A hybrid one goes by that of v1. */
     internal val announcedAs = if (torrent.isV1) ProtocolVersion.V1 else ProtocolVersion.V2
 
+    /** Each of these has a socket of its own. */
+    private val httpAnnounces = Semaphore(MAX_HTTP_ANNOUNCES)
+
     /** One UDP socket serves a whole round. It is bound on first use and never outlives it. */
     private suspend fun withUdpTracker(block: suspend (udp: suspend () -> UdpTracker) -> Unit) {
         var socket: UdpSocket? = null
         try {
             var tracker: UdpTracker? = null
+            val opening = Mutex()
             block {
-                tracker ?: UdpTracker(network.openUdp(Traffic.TRACKER).also { socket = it }, allow = settings.urlRules().allow)
-                    .also { tracker = it }
+                opening.withLock {
+                    tracker ?: UdpTracker(network.openUdp(Traffic.TRACKER).also { socket = it }, allow = settings.urlRules().allow)
+                        .also { tracker = it }
+                }
             }
         } finally {
             socket?.close()
@@ -1940,7 +1952,7 @@ public class TorrentSession internal constructor(
             val url = entry.url
             val response = when {
                 url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) ->
-                    (httpTracker ?: throw OutboundBlockedException("there is no HTTP tracker client")).announce(url, req)
+                    httpAnnounces.withPermit { (httpTracker ?: throw OutboundBlockedException("there is no HTTP tracker client")).announce(url, req) }
                 url.startsWith("udp://", ignoreCase = true) -> {
                     val (host, trackerPort) = parseUdpTrackerUrl(url)
                         ?: throw TorrentException(LibtorrentError.URL_PARSE_ERROR)
@@ -2005,7 +2017,7 @@ public class TorrentSession internal constructor(
         if (paused || announceJob?.isActive == true) return
         val now = nowSecs()
         if (outdated || tiers.any { nextInTier(it, now) != null }) {
-            announceJob = activity?.launch { connectDiscovered(announceRound()) }
+            announceJob = activity?.launch { announceRound() }
         }
     }
 
@@ -3771,6 +3783,9 @@ public class TorrentSession internal constructor(
 
         /** PEX gossip cadence: libtorrent's `ut_pex_plugin` ticks once a minute (60 s min). */
         internal const val PEX_INTERVAL_SECONDS = 60
+
+        /** How many HTTP trackers of one torrent are asked at the same time. */
+        private const val MAX_HTTP_ANNOUNCES = 8
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
         internal const val UTP_CONNECT_TIMEOUT_MS = 3000L

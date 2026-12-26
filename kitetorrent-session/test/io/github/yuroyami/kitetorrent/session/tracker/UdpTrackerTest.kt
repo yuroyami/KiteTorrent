@@ -10,6 +10,8 @@ import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.udpTrackerPath
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -20,6 +22,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.withTimeout
 
 /** [UdpTracker] against trackers, and people pretending to be trackers. */
 class UdpTrackerTest {
@@ -224,6 +227,21 @@ class UdpTrackerTest {
         val tracker = UdpTracker(transport, baseTimeoutMs = 200)
         assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.announce("20.0.0.1", 80, request) }.reason)
         assertEquals("not registered", assertFailsWith<TrackerFailure> { tracker.scrape("20.0.0.1", 80, request) }.reason)
+    }
+
+    @Test
+    fun a_silent_tracker_does_not_hold_up_another_on_the_same_socket() = runBlocking {
+        val transport = ScriptedTransport { p ->
+            if (p.host != "20.0.0.1") deliver(if (action(p) == 0) connectReply(p) else announceReply(p, interval = 100L + p.host.last().digitToInt()), p.host, p.port)
+        }
+        val tracker = UdpTracker(transport)
+        val silent = launch { tracker.announce("20.0.0.1", 80, request) }
+        withTimeout(5_000) {
+            val all = (2..9).map { n -> async { tracker.announce("20.0.0.$n", 80, request).interval } }.awaitAll()
+            assertEquals((102..109).toList(), all)
+        }
+        assertTrue(silent.isActive)
+        silent.cancel()
     }
 
     @Test

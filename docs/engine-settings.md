@@ -253,7 +253,7 @@ try {
 }
 ```
 
-Trackers are tried as BEP 12 describes. The trackers of a tier are asked in order until one answers, and that one is asked first from then on. Every tier is announced to. A tracker that fails is left alone for a while that grows with each failure, and each failure raises a `TrackerErrorAlert` with the cause.
+Trackers are tried as BEP 12 describes. The trackers of a tier are asked in order until one answers, and that one is asked first from then on. Every tier is announced to, all at the same time, and the peers of each answer are used at once. A tracker that fails is left alone for a while that grows with each failure, and each failure raises a `TrackerErrorAlert` with the cause.
 
 The URLs in a torrent come from strangers, so by default (`BoolSetting.SSRF_MITIGATION`) only public addresses are contacted for them, redirects included. Turn it off to use a tracker or a web seed on your own network. Peers on your network are fine either way, but peers on this machine are not unless you pass them to `connect` yourself.
 

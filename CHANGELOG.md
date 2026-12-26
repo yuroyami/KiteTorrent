@@ -117,3 +117,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A rate limit of `Int.MAX_VALUE` is no limit, and no longer an `IllegalArgumentException`.
 - A hybrid torrent exchanges data with libtorrent 2 over connections that are not encrypted: a peer may use the v2 info-hash in its handshake.
 - Trackers are told what was transferred since the torrent was started, and no longer the totals of earlier runs again.
+- A silent tracker no longer delays the peers of the others. All tiers of a torrent are asked at the same time, and the peers of each answer are used at once.

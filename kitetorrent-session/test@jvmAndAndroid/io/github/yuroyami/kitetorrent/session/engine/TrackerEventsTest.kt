@@ -6,7 +6,10 @@ import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
+import java.net.DatagramSocket
+import java.net.InetAddress
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
@@ -99,6 +102,26 @@ class TrackerEventsTest {
             }
         }
     }
+    @Test
+    fun aSilentTrackerDoesNotHoldUpThePeersOfTheOthers() = engineTest { scope ->
+        val torrent = { trackers: List<String> -> testTorrent(data, trackers.map { listOf(it) }) }
+        val seed = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+        val disk = InMemoryDiskIo(torrent(emptyList()).storage)
+        ScriptedPeer.fill(disk, torrent(emptyList()), data)
+        seed.addTorrent(torrent(emptyList()), disk)
+        DatagramSocket(0, InetAddress.getLoopbackAddress()).use { silent ->
+            HttpOrigin { HttpOrigin.announce(byteArrayOf(127, 0, 0, 1, (seed.boundListenPort shr 8).toByte(), seed.boundListenPort.toByte())) }.use { good ->
+                val all = torrent(listOf("udp://127.0.0.1:${silent.localPort}/announce", "http://127.0.0.1:${good.port}/announce"))
+                val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+                val adding = scope.launch { engine.addTorrent(all, InMemoryDiskIo(all.storage)) }
+                until("the download", timeoutMs = 10_000) { engine.torrentFor(all.id)?.isSeeding() == true }
+                assertTrue(adding.isActive, "the silent tracker still has time")
+                engine.close()
+            }
+        }
+        seed.close()
+    }
+
     @Test
     fun aTrackerHearsOnlyWhatWasTransferredSinceTheStart() = engineTest { scope ->
         HttpOrigin { HttpOrigin.range(it, data) }.use { seed ->
