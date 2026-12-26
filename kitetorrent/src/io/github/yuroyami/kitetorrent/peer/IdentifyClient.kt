@@ -202,6 +202,7 @@ internal object IdentifyClient {
         MapEntry("IL", "iLivid"),
         MapEntry("KC", "Koinonein"),
         MapEntry("KG", "KGet"),
+        MapEntry("KI", "KiteTorrent"),
         MapEntry("KT", "KTorrent"),
         MapEntry("LC", "LeechCraft"),
         MapEntry("LH", "LH-ABC"),

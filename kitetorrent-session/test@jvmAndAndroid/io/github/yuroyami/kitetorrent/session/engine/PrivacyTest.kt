@@ -98,7 +98,7 @@ class PrivacyTest {
                         assertTrue("u.example:70" in proxy.datagrams)
                         for (request in tracker.requests + seed.requests) assertTrue(request.headers["user-agent"].isNullOrEmpty())
                         assertEquals("1", tracker.requests.first().query("port"))
-                        assertTrue("KT" !in tracker.requests.first().query("peer_id")!!)
+                        assertTrue("KI" !in tracker.requests.first().query("peer_id")!!)
                         // nobody can connect to us
                         assertFailsWith<ConnectException> { Socket("127.0.0.1", engine.boundListenPort).close() }
                         engine.close()

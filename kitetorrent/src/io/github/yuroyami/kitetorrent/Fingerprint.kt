@@ -28,11 +28,11 @@ package io.github.yuroyami.kitetorrent
  * in fingerprint.hpp: `LT` libtorrent, `UT` uTorrent, `qB` qBittorrent,
  * `AZ` Azureus, `DE` Deluge, `TL` Tribler.
  *
- * KiteTorrent's own tag is `"KT"` ([DEFAULT_CLIENT_TAG]).
+ * KiteTorrent's own tag is `"KI"` ([DEFAULT_CLIENT_TAG]).
  */
 
-/** KiteTorrent's two-character client tag, stamped into generated peer-ids. */
-internal const val DEFAULT_CLIENT_TAG: String = "KT"
+/** KiteTorrent's two-character client tag, stamped into generated peer-ids. `KT` belongs to KTorrent. */
+internal const val DEFAULT_CLIENT_TAG: String = "KI"
 
 /**
  * Encode a single version component as one fingerprint character. This is the port
@@ -58,7 +58,7 @@ public fun versionToChar(v: Int): Char {
  * porting `generate_fingerprint(std::string name, int major, int minor,
  * int revision, int tag)`.
  *
- * @param clientTag the two-character client identifier (e.g. `"KT"`, `"LT"`).
+ * @param clientTag the two-character client identifier (e.g. `"KI"`, `"LT"`).
  *        libtorrent requires exactly two characters; if fewer than two are given
  *        it substitutes `"--"` (matching `if (name.size() < 2) name = "--"`).
  *        More than two characters is a precondition violation upstream. We require
@@ -100,7 +100,7 @@ public fun generateFingerprint(
 }
 
 /**
- * KiteTorrent's default fingerprint, `"-KT0010-"`: tag `"KT"` at version
+ * KiteTorrent's default fingerprint, `"-KI0010-"`: tag `"KI"` at version
  * [Version.MAJOR].[Version.MINOR].[Version.TINY] (0.0.1) with tag 0.
  *
  * Kept as a single source of truth so peer-id generation and any settings layer

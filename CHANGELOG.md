@@ -41,6 +41,7 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 
 - Every connection, queue, message and file handle has a limit.
 - The session module exports coroutines, `ktor-client-core` and `kotlinx-io-core`, because its API names their types.
+- Other clients and trackers no longer take KiteTorrent for KTorrent: the peer id begins with `-KI` and not with `-KT`.
 
 ### Fixed
 

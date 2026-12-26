@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.peer
 
 import io.github.yuroyami.kitetorrent.PeerId
+import io.github.yuroyami.kitetorrent.generatePeerId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -134,8 +135,8 @@ class IdentifyClientTest {
     }
 
     @Test
-    fun kiteTorrentCodeKT() {
-        // KiteTorrent / KTorrent share the "KT" Azureus code -> "KTorrent" in the table.
+    fun ourOwnPeerIdIsNotThatOfKTorrent() {
+        assertEquals("KiteTorrent", identifyClient(generatePeerId()).substringBefore(' '))
         assertEquals("KTorrent 1.2.3", identifyClient(pid("-KT1230-")))
     }
 

@@ -27,14 +27,14 @@ class PeerIdFingerprintTest {
 
     @Test
     fun kiteTorrentDefaultFingerprint() {
-        // tag "KT", version 0.0.1, tag 0.
-        assertEquals("-KT0010-", generateFingerprint("KT", 0, 0, 1))
-        assertEquals(generateFingerprint("KT", Version.MAJOR, Version.MINOR, Version.TINY), defaultFingerprint())
+        // tag "KI", version 0.0.1, tag 0.
+        assertEquals("-KI0010-", generateFingerprint("KI", 0, 0, 1))
+        assertEquals(generateFingerprint("KI", Version.MAJOR, Version.MINOR, Version.TINY), defaultFingerprint())
     }
 
     @Test
     fun fingerprintIsAlwaysEightChars() {
-        val fp = generateFingerprint("KT", 0, 0, 1)
+        val fp = generateFingerprint("KI", 0, 0, 1)
         assertEquals(8, fp.length)
         assertEquals('-', fp[0])
         assertEquals('-', fp[7])
@@ -60,7 +60,7 @@ class PeerIdFingerprintTest {
 
     @Test
     fun negativeVersionRejected() {
-        assertFailsWith<IllegalArgumentException> { generateFingerprint("KT", -1) }
+        assertFailsWith<IllegalArgumentException> { generateFingerprint("KI", -1) }
     }
 
     // --- generate_peer_id ------------------------------------------------------
@@ -74,7 +74,7 @@ class PeerIdFingerprintTest {
 
     @Test
     fun peerIdStartsWithFingerprintBytes() {
-        val fp = "-KT0010-"
+        val fp = "-KI0010-"
         val id = generatePeerId(fingerprint = fp, random = SeededRandom(12345))
         val bytes = id.toByteArray()
         val fpBytes = fp.encodeToByteArray()
@@ -91,7 +91,7 @@ class PeerIdFingerprintTest {
         // After the 8-char fingerprint, the remaining 12 bytes must all be drawn
         // from the URL-safe printable alphabet libtorrent's url_random uses.
         val urlSafe = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_.!~*()"
-        val id = generatePeerId(fingerprint = "-KT0010-", random = SeededRandom(99))
+        val id = generatePeerId(fingerprint = "-KI0010-", random = SeededRandom(99))
         val bytes = id.toByteArray()
         for (i in 8 until 20) {
             val c = bytes[i].toInt().toChar()
@@ -103,11 +103,11 @@ class PeerIdFingerprintTest {
     fun deterministicOverloadProducesExactBytes() {
         // 8-char fingerprint -> 12-byte tail.
         val tail = ByteArray(12) { (it + 1).toByte() } // 01,02,...,0c
-        val id = generatePeerId("-KT0010-", tail)
+        val id = generatePeerId("-KI0010-", tail)
         val bytes = id.toByteArray()
 
         // front 8 bytes == fingerprint ASCII
-        assertEquals("-KT0010-", bytes.copyOfRange(0, 8).decodeToString())
+        assertEquals("-KI0010-", bytes.copyOfRange(0, 8).decodeToString())
         // tail 12 bytes == supplied
         assertTrue(tail.contentEquals(bytes.copyOfRange(8, 20)))
         // full hex pin: 2d4b54303031302d + 0102030405060708090a0b0c
@@ -117,7 +117,7 @@ class PeerIdFingerprintTest {
     @Test
     fun deterministicOverloadRejectsWrongTailLength() {
         assertFailsWith<IllegalArgumentException> {
-            generatePeerId("-KT0010-", ByteArray(11)) // needs 12
+            generatePeerId("-KI0010-", ByteArray(11)) // needs 12
         }
     }
 
