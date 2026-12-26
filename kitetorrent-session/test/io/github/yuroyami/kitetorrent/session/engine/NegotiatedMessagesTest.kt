@@ -1,16 +1,24 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.Bitfield
+import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
 import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
+import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.peer.FakeDuplex
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.settings.SettingsPack
+import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
+import io.github.yuroyami.kitetorrent.torrent.FileEntry
+import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
+import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -144,6 +152,22 @@ class NegotiatedMessagesTest {
         empty { session ->
             val answer = ScriptedPeer.run(session, PeerMessage.HaveNone, PeerMessage.Unchoke)
             assertEquals(emptyList(), answer.requests())
+        }
+    }
+
+    /** Each of them would otherwise go through all pieces under the lock of the torrent. */
+    @Test
+    fun aRepeatedBitfieldCostsNothing() = runBlocking {
+        val torrent = FileStorage.of("big", 16 * 1024, listOf(FileEntry("big", 200_000L * 16 * 1024, 0L)))
+            .let { storage -> TorrentInfo.parse(CreateTorrent(storage, TorrentFormat.V1).also { t -> repeat(storage.numPieces) { t.setHash(it, Sha1Hash.of(ByteArray(20) { 1 })) } }.generateBuffer()) }
+        val nothing = object : DiskIo by InMemoryDiskIo(ScriptedPeer.v1(ScriptedPeer.data(1)).storage) {
+            override suspend fun checkExistingFiles() = BooleanArray(torrent.numPieces)
+        }
+        ScriptedPeer.withSession(torrent, nothing) { session ->
+            session.start()
+            val most = Bitfield(torrent.numPieces, true).also { it.clearBit(0) }
+            val script = Array<PeerMessage>(5_000) { PeerMessage.HaveNone }
+            withTimeout(8_000) { ScriptedPeer.run(session, PeerMessage.Bitfield(most), *script) }
         }
     }
 

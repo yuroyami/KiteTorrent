@@ -63,3 +63,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A closed connection ends after three seconds at most, also if the other side does not read.
 - An address such as `http://[::1]x80/` from a tracker or a redirect is refused. It was read as port 80, or ended in an exception.
 - A long message of a peer takes memory only as it arrives.
+- A peer that repeats what it has no longer keeps the torrent busy.

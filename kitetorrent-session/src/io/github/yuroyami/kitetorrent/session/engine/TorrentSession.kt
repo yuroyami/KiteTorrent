@@ -2619,6 +2619,8 @@ public class TorrentSession internal constructor(
         when (msg) {
             // the connection has already applied these to theirBitfield, or ignored a repeat
             is PeerMessage.Bitfield, PeerMessage.HaveAll, PeerMessage.HaveNone -> {
+                if (ctx.saidWhatItHas) return // nothing has changed, and counting again is work for every piece
+                ctx.saidWhatItHas = true
                 lock.withLock { syncAvailabilityLocked(ctx) }
                 maybeRequest(ctx)
                 requestHashes(ctx)
@@ -3491,6 +3493,9 @@ public class TorrentSession internal constructor(
     ) {
         /** It has told us the port of its DHT node. */
         var namedDhtPort = false
+
+        /** A `bitfield`, `have_all` or `have_none` has come. The connection ignores another one. */
+        var saidWhatItHas = false
 
         /** It holds one of the engine's connections, which has to be given back. */
         var countsAsConnection = false
