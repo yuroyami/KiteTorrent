@@ -19,6 +19,7 @@ import io.github.yuroyami.kitetorrent.crypto.SecureRandom
 import io.github.yuroyami.kitetorrent.crypto.Sha1
 import io.github.yuroyami.kitetorrent.crypto.SystemRandom
 import io.github.yuroyami.kitetorrent.crypto.nextInt
+import kotlin.concurrent.Volatile
 
 /**
  * The transport-neutral tracker request/response contract shared by the HTTP
@@ -198,7 +199,7 @@ public data class ScrapeResponse(
 internal class AnnounceEntry(
     val url: String,
     var tier: Int = 0,
-    var fails: Int = 0,
+    @Volatile var fails: Int = 0, // read without a lock for the list of trackers
     var isWorking: Boolean = true,
     var nextAnnounceEpochSecs: Long = 0L,
     var minAnnounceEpochSecs: Long = 0L,

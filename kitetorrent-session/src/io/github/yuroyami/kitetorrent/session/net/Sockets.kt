@@ -658,7 +658,7 @@ private const val UDP_BUFFER = 1024 * 1024
  * Bind a UDP socket for [traffic], routed through the proxy if it has to be.
  *
  * @throws kotlinx.io.IOException if the proxy cannot carry UDP.
- * @throws ProxyException if the proxy refuses the relay.
+ * @throws ProxyException if the proxy cannot be reached, or refuses the relay.
  */
 internal suspend fun NetworkRuntime.openUdp(traffic: Traffic, port: Int = 0, host: String = "0.0.0.0"): UdpSocket {
     val proxy = proxyFor(traffic)
@@ -681,6 +681,10 @@ internal suspend fun NetworkRuntime.openUdpRelay(proxy: ProxyConfig): Socks5UdpA
         // Whoever called this would take it for the end of its own coroutine.
         currentCoroutineContext().ensureActive()
         throw ProxyException("SOCKS5: the proxy does not answer")
+    } catch (e: OutboundBlockedException) {
+        throw e
+    } catch (e: IOException) {
+        throw ProxyException("cannot connect to the proxy: ${e.message}", e)
     }
     try {
         return withTimeoutOrNull(PROXY_TIMEOUT_MS) { socks5UdpAssociate(control, proxy) }

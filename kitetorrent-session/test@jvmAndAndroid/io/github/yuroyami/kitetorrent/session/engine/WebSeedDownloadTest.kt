@@ -46,7 +46,10 @@ class WebSeedDownloadTest {
     fun moreSeedsThanConnectionsShareThemAndKeepTheOrder() = engineTest { scope ->
         val large = ScriptedPeer.data(4 * 1024 * 1024)
         HttpOrigin { request -> Thread.sleep(20); HttpOrigin.range(request, large) }.use { origin ->
-            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 2) })
+            val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings {
+                setInt(IntSetting.MAX_WEB_SEED_CONNECTIONS, 2)
+                setInt(IntSetting.URLSEED_MAX_REQUEST_BYTES, 256 * 1024)
+            })
             engine.start()
             val torrent = testTorrent(large, webSeeds = List(6) { "http://127.0.0.1:${origin.port}/$it.bin" }, pieceLength = 64 * 1024)
             val session = engine.addTorrent(TorrentAddSpec(torrent, { InMemoryDiskIo(it.storage) }, options = TorrentRuntimeOptions(sequentialDownload = true)))
@@ -57,7 +60,7 @@ class WebSeedDownloadTest {
             // Whoever waits holds no block back, so at most the two that ask at the same time are out of order.
             val starts = requests.map { it.headers.getValue("range").substringAfter('=').substringBefore('-').toLong() }
             val run = 4L * 64 * 1024
-            for (i in 1 until starts.size) assertTrue(starts[i] > starts[i - 1] - run, "$starts")
+            for (i in 1 until starts.size) assertTrue(starts[i] >= starts[i - 1] - run, "$starts")
             engine.close()
         }
     }

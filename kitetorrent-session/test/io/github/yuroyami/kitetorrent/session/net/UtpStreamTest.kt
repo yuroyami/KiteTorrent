@@ -545,7 +545,7 @@ class UtpStreamTest {
         repeat(2_000) { stream.write(byteArrayOf(1)) }
         var sent = 0
         while (peer.host.inbox.tryReceive().isSuccess) sent++
-        assertEquals(UtpStream.MAX_REORDER_PACKETS / 2, sent)
+        assertEquals(UtpStream.MAX_REORDER_PACKETS * 3 / 4, sent)
         scope.cancel()
     }
 

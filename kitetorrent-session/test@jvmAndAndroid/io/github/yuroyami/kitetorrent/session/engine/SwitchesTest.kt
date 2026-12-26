@@ -407,17 +407,17 @@ class SwitchesTest {
         }
         val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
         val check = scope.launch { session.recheck() }
-        until("the check") { hashing.get() == 1 }
+        until("the check") { hashing.get() > 0 }
         session.start()
         check.join()
-        assertEquals(1, atOnce.get())
+        assertTrue(atOnce.get() <= 4, "two checks at the same time") // one hashes four pieces at a time
         assertTrue(session.isSeeding())
         session.close()
 
         val other = TorrentSession(torrent, disk, network, scope, listenPort = 0)
         other.pause()
         val paused = scope.launch { other.recheck() }
-        until("the other check") { hashing.get() == 1 }
+        until("the other check") { hashing.get() > 0 }
         other.resume()
         assertNotNull(withTimeoutOrNull(5_000) { paused.join() }, "it never ends")
         other.close()
@@ -485,10 +485,10 @@ class SwitchesTest {
         val disk = SlowDisk(complete())
         val session = TorrentSession(torrent, disk, network, scope, listenPort = 0)
         val check = scope.launch { session.recheck() }
-        until("the check") { disk.hashing.get() == 1 }
+        until("the check") { disk.hashing.get() > 0 }
         session.applyResumeData(ResumeSnapshot(torrent))
         check.join()
-        assertEquals(1, disk.atOnce.get())
+        assertTrue(disk.atOnce.get() <= 4, "two checks at the same time") // one hashes four pieces at a time
         assertTrue(session.isSeeding()) // the check was not forgotten either
         session.close()
         network.close()

@@ -103,7 +103,7 @@ class PeersAndTrackersTest {
                     until("the first") { session.trackers().single().state == TrackerState.WORKING }
                     session.addTracker(url(broken))
                     session.addTracker(url(broken))
-                    until("the failure") { session.trackers().getOrNull(1)?.state == TrackerState.FAILING }
+                    until("the failure") { session.trackers().getOrNull(1)?.run { state == TrackerState.FAILING && fails > 0 } == true }
                     val failing = session.trackers()[1]
                     assertTrue(failing.fails > 0 && failing.error.isNotEmpty() && failing.tier == 1)
                     session.replaceTrackers(listOf(listOf(url(later)), listOf(url(broken))))
