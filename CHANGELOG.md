@@ -72,3 +72,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A peer hears that we are interested only while it has something that we want. Before, a seed said so to everyone, and took upload slots from peers that need them.
 - A torrent takes at most three peers with the same address, unless `allow_multiple_connections_per_ip` is on. The setting had no effect before.
 - `inactivity_timeout` has an effect: in a full torrent, a peer that neither side has any use for makes room.
+- A super-seed offers another piece to a peer that has the first one already, and gives a piece that a peer does not take to others.
+- Peers hear about all pieces when super-seeding is turned off. Before, they stopped after their current piece.

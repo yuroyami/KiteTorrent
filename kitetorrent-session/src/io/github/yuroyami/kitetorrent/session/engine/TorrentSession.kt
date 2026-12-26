@@ -394,6 +394,7 @@ public class TorrentSession internal constructor(
     private val requestTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.REQUEST_TIMEOUT))
     private val pieceTimeoutTicks = secondsToTicks(settings.getInt(IntSetting.PIECE_TIMEOUT))
     private val allowsManyPerHost = settings.getBool(BoolSetting.ALLOW_MULTIPLE_CONNECTIONS_PER_IP)
+    private val unwantedOfferTicks = secondsToTicks(10) // as in libtorrent
     private val inactivityTicks = secondsToTicks(settings.getInt(IntSetting.INACTIVITY_TIMEOUT))
     private val maxSoloTicks = 2 * requestTimeoutTicks
     private val chokeRoundEveryTicks = secondsToTicks(settings.getInt(IntSetting.UNCHOKE_INTERVAL))
@@ -554,9 +555,6 @@ public class TorrentSession internal constructor(
 
     /** Pieces that were downloaded and then not found on disk. Losing one twice is a storage error. */
     private val lostPieces = HashSet<Int>()
-
-    /** Pieces currently handed out to some peer under super-seeding (not yet propagated). */
-    private val superSeedAssigned = HashSet<Int>()
 
     /**
      * Which host each block of an unverified piece came from: piece, then block, then host.
@@ -2124,6 +2122,9 @@ public class TorrentSession internal constructor(
                 updateInterestLocked(ctx)
                 if (ctx.pc.amInterested || ctx.pc.theirInterested) ctx.idleTicks = 0 else ctx.idleTicks++
 
+                ctx.offerTicks++
+                offerLocked(ctx)
+
                 // ---- piece timeout → snub (second_tick → snub_peer)
                 ctx.ticksSinceLastPiece++
                 if (ctx.inflight.isNotEmpty() && ctx.ticksSinceLastPiece >= pieceTimeoutTicks) {
@@ -2466,7 +2467,6 @@ public class TorrentSession internal constructor(
             val wasMember = nonCancellable { lock.withLock {
                 val present = peers.remove(pc) != null
                 if (currentOptimistic === ctx) currentOptimistic = null
-                if (ctx.superSeedPiece >= 0) superSeedAssigned.remove(ctx.superSeedPiece)
                 // what it still owed us is free for the others
                 releaseInflightLocked(ctx)
                 for (block in ctx.unstored) picker.markAsCanceled(block)
@@ -2515,10 +2515,10 @@ public class TorrentSession internal constructor(
                 ctx.offered?.let(dialing::remove)
                 // What we have comes before any other message, so nobody else may send to it first.
                 // super-seeding: advertise "have none" then hand out a single rarest piece.
-                if (options.superSeeding && picker.isSeeding()) {
+                if (isSuperSeedingLocked()) {
+                    ctx.shown = Bitfield(numPieces)
                     pc.sendAvailability(Bitfield(numPieces))
-                    val give = pickSuperSeedLocked(ctx)
-                    if (give >= 0) pc.sendHave(give)
+                    offerLocked(ctx)
                 } else {
                     pc.sendAvailability(verified)
                 }
@@ -2666,6 +2666,7 @@ public class TorrentSession internal constructor(
                 lock.withLock {
                     syncAvailabilityLocked(ctx)
                     updateInterestLocked(ctx)
+                    offerLocked(ctx) // it may have the piece that it was offered already
                 }
                 maybeRequest(ctx)
                 requestHashes(ctx)
@@ -2677,12 +2678,8 @@ public class TorrentSession internal constructor(
                         ctx.countedPieces.setBit(msg.piece)
                         picker.incRefcount(msg.piece, ctx.pc)
                         if (!ctx.pc.amInterested && !picker.havePiece(msg.piece)) updateInterestLocked(ctx)
+                        offerLocked(ctx)
                     }
-                }
-                // super-seeding: the peer got the piece we gave it → hand out the next one
-                if (options.superSeeding && msg.piece == ctx.superSeedPiece) {
-                    val give = lock.withLock { pickSuperSeedLocked(ctx) }
-                    if (give >= 0) tell { ctx.pc.sendHave(give) }
                 }
                 maybeRequest(ctx)
             }
@@ -2870,22 +2867,37 @@ public class TorrentSession internal constructor(
         for (other in snapshotPeers()) maybeRequest(other) // there are more pieces to choose from
     }
 
+    private fun isSuperSeedingLocked(): Boolean = options.superSeeding && picker.isSeeding()
+
     /**
-     * Super-seeding piece selection (`torrent::superseed_picking`): release [ctx]'s previous
-     * piece, then pick the rarest piece the peer lacks that isn't already handed to another
-     * peer, reserve it, and return it (or -1 if none remain). Hold `lock`.
+     * Super-seeding (`torrent::superseed_picking`): offer [ctx] a piece that it does not know we have, unless
+     * it still has to get the last one. A piece that nobody was offered comes first, and of those the rarest.
+     * Once super-seeding is over, it hears about all pieces. Hold `lock`.
      */
-    private fun pickSuperSeedLocked(ctx: PeerContext): Int {
-        if (ctx.superSeedPiece >= 0) {
-            superSeedAssigned.remove(ctx.superSeedPiece)
-            ctx.superSeedPiece = -1
+    private suspend fun offerLocked(ctx: PeerContext) {
+        val shown = ctx.shown ?: return
+        if (!isSuperSeedingLocked()) {
+            ctx.shown = null
+            ctx.offer = -1
+            val others = (0 until numPieces).filter { verified[it] && !shown[it] && !ctx.countedPieces[it] }
+            for (some in others.chunked(HAVES_AT_ONCE)) {
+                // It does not hear of them if it has asked too much, but then it does not listen either.
+                val _ = ctx.questions.trySend { tell { ctx.pc.sendHaves(some) } }
+            }
+            return
         }
-        val best = picker.rarestToOffer(ctx.countedPieces, pickRandom) { it in superSeedAssigned }
-        if (best >= 0) {
-            superSeedAssigned.add(best)
-            ctx.superSeedPiece = best
-        }
-        return best
+        if (ctx.countedPieces.allSet()) return
+        val isPending = ctx.offer >= 0 && !ctx.countedPieces[ctx.offer]
+        if (isPending && (ctx.pc.theirInterested || ctx.offerTicks < unwantedOfferTicks)) return
+        val known = shown.copy()
+        for (piece in 0 until numPieces) if (ctx.countedPieces[piece]) known.setBit(piece)
+        val offered = peers.values.mapTo(HashSet()) { it.offer }
+        val best = picker.rarestToOffer(known, pickRandom) { it in offered }.takeIf { it >= 0 } ?: picker.rarestToOffer(known, pickRandom) { false }
+        if (best < 0) return
+        ctx.offer = best
+        ctx.offerTicks = 0
+        shown.setBit(best)
+        tell { ctx.pc.sendHave(best) }
     }
 
     /** Fast-path unchoke: if there's a free upload slot, unchoke an interested peer at once. */
@@ -3635,8 +3647,12 @@ public class TorrentSession internal constructor(
         /** `m_endgame_mode`: the swarm had no free block left for this peer. */
         var endgameMode: Boolean = false
 
-        /** Super-seeding: the single piece currently advertised to this peer (`m_superseed_piece`), or -1. */
-        var superSeedPiece: Int = -1
+        /** Super-seeding: the pieces that it knows we have, or null if it knows of all. */
+        var shown: Bitfield? = null
+
+        /** Super-seeding: the piece that it was offered last (`m_superseed_piece`), or -1, and for how many ticks. */
+        var offer: Int = -1
+        var offerTicks: Int = 0
 
         /** Requests this peer refused since it last sent a block. */
         var rejectsInARow: Int = 0
@@ -3742,6 +3758,9 @@ public class TorrentSession internal constructor(
         /** How many `ut_pex` messages a peer may send in a minute, and how many of its peers may wait for a call. */
         private const val MAX_PEX_MESSAGES = 6
         private const val MAX_GOSSIP_DIALS = 100
+
+        /** How many `have` go out together when super-seeding ends, about as much as a block. */
+        private const val HAVES_AT_ONCE = 2_000
 
         /** Peers with one address in a torrent, without `allow_multiple_connections_per_ip`. */
         private const val MAX_PEERS_PER_HOST = 3

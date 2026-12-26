@@ -489,6 +489,19 @@ internal class PeerConnection(
         send(PeerMessage.Unchoke)
     }
 
+    /** Send `have` for each of [pieces], and return when they are out. */
+    suspend fun sendHaves(pieces: List<Int>) {
+        ensureWritable()
+        val frames = pieces.map { PeerMessage.Have(it).encode() }
+        val all = ByteArray(frames.sumOf { it.size })
+        var at = 0
+        for (frame in frames) {
+            val _ = frame.copyInto(all, at)
+            at += frame.size
+        }
+        val _ = outbox.sendBulk(all)
+    }
+
     /** Send `have` for [piece] (`write_have`), announcing we just completed it. */
     suspend fun sendHave(piece: Int) {
         require(piece in 0 until numPieces) { "have piece $piece out of range [0,$numPieces)" }
