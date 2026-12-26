@@ -1,6 +1,6 @@
 # What lint.py finds and somebody has looked at: how often, which rule, which file and which function.
 #
-# ForbiddenImport: these only choose among pieces and peers. Nothing secret comes of it.
+# ForbiddenImport: these only choose among pieces, peers and ports, or mark a message as ours. Nothing secret comes of it.
 # SuspendFunSwallowedCancellation: each of them throws the cancellation again, checks for it, cannot be cancelled there, or ends with it.
 # SwallowedException: what happened is counted, or it means that the socket was closed or that the time is over.
 # UnconditionalJumpStatementInLoop: the loop goes on with `continue`, which the rule does not see behind `?:`.

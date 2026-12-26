@@ -99,7 +99,6 @@ import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindLastingUdp
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.blocks
-import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.openMulticast
 import io.github.yuroyami.kitetorrent.session.net.openUdp

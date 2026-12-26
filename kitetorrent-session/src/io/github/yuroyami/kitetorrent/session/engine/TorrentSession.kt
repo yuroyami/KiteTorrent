@@ -100,7 +100,6 @@ import io.github.yuroyami.kitetorrent.session.net.addressBytes
 import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
-import io.github.yuroyami.kitetorrent.session.net.connectTcp
 import io.github.yuroyami.kitetorrent.session.net.hostGroup
 import io.github.yuroyami.kitetorrent.session.net.hostOf
 import io.github.yuroyami.kitetorrent.session.net.openUdp
