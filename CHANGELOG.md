@@ -69,3 +69,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Peers cannot get the metadata of a private torrent from us.
 - Metadata and hashes that peers ask for count against the upload limit. Before, only blocks did.
 - A peer cannot make us read the same piece again and again to tell it the hashes.
+- A peer hears that we are interested only while it has something that we want. Before, a seed said so to everyone, and took upload slots from peers that need them.

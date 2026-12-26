@@ -10,6 +10,7 @@ import io.github.yuroyami.kitetorrent.picker.PiecePicker.Companion.OPTION_SEQUEN
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -178,6 +179,25 @@ class PickOrderTest {
         val counts = IntArray(20)
         repeat(4_000) { counts[picker.pickPieces(has, 1, OPTION_RAREST_FIRST, random, numPeers = 10).single().pieceIndex]++ }
         assertTrue(counts.all { it in 130..270 }, counts.toList().toString())
+    }
+
+    @Test
+    fun weAreInterestedInWhatWeWantAndLack() {
+        val picker = PiecePicker(6, blocksPerPiece)
+        fun has(vararg pieces: Int) = Bitfield(6).also { for (p in pieces) it.setBit(p) }
+        assertTrue(picker.lacksAnyOf(has(3)))
+        assertFalse(picker.lacksAnyOf(has()))
+        for (block in 0 until blocksPerPiece) picker.markAsFinished(PieceBlock(3, block))
+        assertTrue(picker.lacksAnyOf(has(3)), "it may turn out to be wrong")
+        picker.pieceFlushed(3)
+        assertFalse(picker.lacksAnyOf(has(3)))
+        picker.weDontHave(3)
+        assertTrue(picker.lacksAnyOf(has(3)))
+        picker.setPiecePriority(3, 0)
+        assertFalse(picker.lacksAnyOf(has(3)))
+        assertTrue(picker.lacksAnyOf(has(3, 4)))
+        picker.weHaveAll()
+        assertFalse(picker.lacksAnyOf(has(0, 1, 2, 3, 4, 5)))
     }
 
     @Test

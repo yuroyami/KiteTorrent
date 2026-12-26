@@ -17,6 +17,9 @@ import io.github.yuroyami.kitetorrent.torrent.FileStorage
 import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -155,6 +158,32 @@ class NegotiatedMessagesTest {
         }
     }
 
+    @Test
+    fun weSayThatWeAreInterestedOnlyWhileAPeerHasSomethingForUs() = runBlocking {
+        fun List<PeerMessage>.interest() = filter { it == PeerMessage.Interested || it == PeerMessage.NotInterested }
+        empty { session ->
+            assertEquals(emptyList(), ScriptedPeer.run(session, PeerMessage.HaveNone).interest())
+            assertEquals(listOf<PeerMessage>(PeerMessage.Interested), ScriptedPeer.run(session, PeerMessage.HaveNone, PeerMessage.Have(2), PeerMessage.Have(3)).interest())
+            assertEquals(listOf<PeerMessage>(PeerMessage.Interested), ScriptedPeer.run(session, PeerMessage.Bitfield(bits(1))).interest())
+        }
+        seeding { session -> assertEquals(emptyList(), ScriptedPeer.run(session, PeerMessage.HaveAll).interest()) }
+        empty { session ->
+            session.start()
+            var toldSo = false
+            val peer = FakeDuplex(waitForMore = true)
+            coroutineScope {
+                launch { session.acceptInbound(peer, { peer.end() }, Handshake.of(torrent.wireInfoHash(), ScriptedPeer.peerId(5))) }
+                peer.feed(PeerMessage.Bitfield(bits(1)).encode())
+                withTimeout(10_000) { while (PeerMessage.Interested !in ScriptedPeer.sent(peer)) delay(5) }
+                session.setPiecePriority(1, 0)
+                withTimeout(10_000) { while (PeerMessage.NotInterested !in ScriptedPeer.sent(peer)) delay(5) }
+                toldSo = true
+                peer.end()
+            }
+            assertTrue(toldSo)
+        }
+    }
+
     /** Each of them would otherwise go through all pieces under the lock of the torrent. */
     @Test
     fun aRepeatedBitfieldCostsNothing() = runBlocking {
@@ -176,7 +205,7 @@ class NegotiatedMessagesTest {
         val plain = ByteArray(8)
         empty { session ->
             assertEquals(PeerMessage.HaveNone, ScriptedPeer.run(session).first())
-            assertEquals(listOf<PeerMessage>(PeerMessage.Interested), ScriptedPeer.run(session, reserved = plain))
+            assertEquals(emptyList(), ScriptedPeer.run(session, reserved = plain))
         }
         seeding { session ->
             assertEquals(PeerMessage.HaveAll, ScriptedPeer.run(session).first())

@@ -2117,6 +2117,8 @@ public class TorrentSession internal constructor(
                 ctx.stat.secondTick(tickIntervalMs.toInt())
                 updateDesiredQueueSize(ctx)
 
+                updateInterestLocked(ctx)
+
                 // ---- piece timeout → snub (second_tick → snub_peer)
                 ctx.ticksSinceLastPiece++
                 if (ctx.inflight.isNotEmpty() && ctx.ticksSinceLastPiece >= pieceTimeoutTicks) {
@@ -2528,7 +2530,6 @@ public class TorrentSession internal constructor(
         // availability, which BEP 6 wants first.
         val dhtPort = dhtPort()
         if (pc.supportsDht && dhtPort != 0) pc.sendPort(dhtPort)
-        pc.sendInterested()
         if (pc.supportsExtended) {
             pc.sendExtended(
                 ExtensionHandshake.HANDSHAKE_ID,
@@ -2639,7 +2640,10 @@ public class TorrentSession internal constructor(
             is PeerMessage.Bitfield, PeerMessage.HaveAll, PeerMessage.HaveNone -> {
                 if (ctx.saidWhatItHas) return // nothing has changed, and counting again is work for every piece
                 ctx.saidWhatItHas = true
-                lock.withLock { syncAvailabilityLocked(ctx) }
+                lock.withLock {
+                    syncAvailabilityLocked(ctx)
+                    updateInterestLocked(ctx)
+                }
                 maybeRequest(ctx)
                 requestHashes(ctx)
             }
@@ -2649,6 +2653,7 @@ public class TorrentSession internal constructor(
                     if (!ctx.countedPieces[msg.piece]) {
                         ctx.countedPieces.setBit(msg.piece)
                         picker.incRefcount(msg.piece, ctx.pc)
+                        if (!ctx.pc.amInterested && !picker.havePiece(msg.piece)) updateInterestLocked(ctx)
                     }
                 }
                 // super-seeding: the peer got the piece we gave it → hand out the next one
@@ -2691,6 +2696,17 @@ public class TorrentSession internal constructor(
             is PeerMessage.HashRequest -> if (!ctx.questions.trySend { serveHashRequest(ctx, msg) }.isSuccess) refuseHashes(ctx, msg)
             else -> {} // choke is applied by the connection
         }
+    }
+
+    /**
+     * Tell [ctx] whether it has something for us, if that has changed (`peer_connection::do_update_interest`).
+     * What we want and have changes in many places, so [onTick] calls this for everyone. Hold `lock`.
+     */
+    private suspend fun updateInterestLocked(ctx: PeerContext) {
+        if (ctx.leaving) return
+        val isInteresting = picker.lacksAnyOf(ctx.countedPieces)
+        if (isInteresting == ctx.pc.amInterested) return
+        tell { if (isInteresting) ctx.pc.sendInterested() else ctx.pc.sendNotInterested() }
     }
 
     /** Keep the newest `max_suggest_pieces` suggestions for pieces we still lack. Hold `lock`. */

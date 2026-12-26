@@ -117,6 +117,9 @@ public class PiecePicker(
     /** The pieces that we want and that may have blocks nobody was asked for. */
     private val open = Bitfield(numPieces, true)
 
+    /** The pieces that we want and do not have. */
+    private val missing = Bitfield(numPieces, true)
+
     /**
      * The pieces of [open] by [effectivePriority], or all pieces by availability once we have
      * them all. Out of date while [isStale].
@@ -311,8 +314,9 @@ public class PiecePicker(
     /** Put [piece] where it belongs now. Everything that [effectivePriority] depends on calls this. */
     private fun sortIn(piece: Int) {
         val state = downloadState[piece]
-        val isOpen = piecePriority[piece] != DownloadPriority.DONT_DOWNLOAD && !havePiece[piece] &&
-            state != STATE_FULL && state != STATE_FINISHED
+        val isMissing = piecePriority[piece] != DownloadPriority.DONT_DOWNLOAD && !havePiece[piece]
+        missing.setBit(piece, isMissing)
+        val isOpen = isMissing && state != STATE_FULL && state != STATE_FINISHED
         open.setBit(piece, isOpen)
         if (isStale) return
         if (isSeeding()) return buckets.put(piece, peerCount[piece], GROUP_NORMAL)
@@ -377,6 +381,9 @@ public class PiecePicker(
         }
         return rarest
     }
+
+    /** Whether a peer that has the pieces [has] has one that we want and lack. That is what `interested` says. */
+    public fun lacksAnyOf(has: Bitfield): Boolean = missing.nextCommon(has, 0) >= 0
 
     /** Availability of [piece]: connected peers (incl. seeds) that have it. `get_availability`. */
     public fun availability(piece: Int): Int {
