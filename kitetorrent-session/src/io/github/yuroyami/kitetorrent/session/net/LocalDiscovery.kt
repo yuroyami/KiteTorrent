@@ -80,6 +80,7 @@ internal class LocalDiscovery(
                 delay(TICK)
                 continue
             }
+            var hasFailed = false
             var opened: Multicast? = null // also if this is cancelled just after it was
             try {
                 isOutdated = false
@@ -89,10 +90,11 @@ internal class LocalDiscovery(
                 throw e
             } catch (e: Exception) {
                 onFailure(e)
-                delay(RETRY)
+                hasFailed = true
             } finally {
                 opened?.let { nonCancellable { withContext(blockingCalls) { it.close() } } }
             }
+            if (hasFailed) delay(RETRY)
         }
     }
 

@@ -524,10 +524,16 @@ class FilesOnDiskTest {
         isGone = true
         val _ = session.saveResumeData()
         until("the error") { session.state == TorrentState.PAUSED }
+        val saved = session.saveResumeData()
         isGone = false
         session.resume()
         until("all of it") { session.isSeeding() && session.state == TorrentState.SEEDING }
         engine.close()
+        // and the same if the app was closed meanwhile
+        val next = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings()).also { it.start() }
+        val again = next.addTorrent(torrent, FileDiskIo(torrent.storage, dir.path), resume = saved.copy(isPaused = false))
+        until("all of it once more") { again.isSeeding() }
+        next.close()
     }
 
     @Test

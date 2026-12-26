@@ -1911,13 +1911,15 @@ public class TorrentSession internal constructor(
             idleState = idleStateLocked()
             if (idleState == TorrentState.DOWNLOADING) completedOwed = false // it is not complete after all
             unchecked = emptyList()
-            writtenSince = writtenSince + missing.flatMap { torrent.storage.pieceRangeForFile(it) }
+            // like those that resume data claims, so that it says so too if it is saved now
+            claimed = (claimed + missing.flatMap { torrent.storage.pieceRangeForFile(it) }.filter { before[it] }).distinct()
+            for (file in missing) changedFiles[file] = true
             checked = false
             missing
         }
         val path = torrent.files[missing.first()].path
         storageFailed("file_missing", "$path is not there any more", MissingDataException("${missing.size} files are not there any more"), path)
-        publishState()
+        if (paused) publishState() // otherwise the pause that comes now does it
         return true
     }
 
