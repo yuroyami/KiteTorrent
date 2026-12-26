@@ -223,7 +223,7 @@ For multi-file torrents, you can choose which files to download. Pass one intege
 session.setFilePriorities(intArrayOf(1, 0, 1))
 ```
 
-The priority integers correspond to `DownloadPriority`: `IGNORE` (0), `LOW`, `NORMAL`, `HIGH`. A file set to `IGNORE` is not downloaded, apart from the pieces it shares with a file you want.
+The integers go from 0 to 7. `DownloadPriority` has names for four of them: `DONT_DOWNLOAD` (0), `LOW_PRIORITY` (1), `DEFAULT_PRIORITY` (4) and `TOP_PRIORITY` (7). A file set to `DONT_DOWNLOAD` is not downloaded, apart from the pieces it shares with a file you want.
 
 The storage follows the priorities. An ignored file is not written: what has to be downloaded of it, because it shares a piece with a file you do want, is kept in a hidden `.parts` file in the save directory. When you want the file after all, that data moves into it. A file that exists already when you ignore it is left as it is.
 
