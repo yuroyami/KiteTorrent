@@ -20,7 +20,9 @@ import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -30,6 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
@@ -59,10 +62,33 @@ public class NetworkRuntime(context: CoroutineContext) {
     /** How many sockets there are that this has opened and nobody has closed yet. */
     public val openSockets: Int get() = open.value.size
 
-    internal fun <S : ASocket> counted(socket: S): S = socket.also { closing(it, it::close) }
+    internal fun <S : ASocket> counted(socket: S): S = socket.also { onClose(it) { closeSoon(it) } }
+
+    /** The waits of [closeSoon]. They end by themselves, so they do not end with whoever has made this. */
+    private val closing = CoroutineScope(context.minusKey(Job) + SupervisorJob())
+    private val lingering = MutableStateFlow(0)
+
+    /**
+     * Close [socket], which first sends what is queued. ktor waits for that without a limit, and a peer that
+     * does not read would keep the socket and the data. So it gets [LINGER_MS], or nothing if there are
+     * [MAX_LINGERING] of its kind already.
+     */
+    internal fun closeSoon(socket: ASocket) {
+        socket.close()
+        if (socket.socketContext.isCompleted) return
+        if (lingering.updateAndGet { it + 1 } > MAX_LINGERING) socket.socketContext.cancel()
+        val wait = closing.launch {
+            delay(LINGER_MS)
+            socket.socketContext.cancel()
+        }
+        val _ = socket.socketContext.invokeOnCompletion {
+            lingering.update { it - 1 }
+            wait.cancel()
+        }
+    }
 
     /** From now on [close] is how [socket] has to be closed. */
-    internal fun closing(socket: ASocket, close: () -> Unit) {
+    internal fun onClose(socket: ASocket, close: () -> Unit) {
         open.update { it + (socket to close) }
         val _ = socket.socketContext.invokeOnCompletion { open.update { it - socket } }
         if (isClosed) close() // [NetworkRuntime.close] may have missed it
@@ -126,7 +152,7 @@ public class NetworkRuntime(context: CoroutineContext) {
  * libtorrent's peer_connection.
  */
 @InternalKiteTorrentApi
-public class TcpConnection(private val socket: Socket) {
+public class TcpConnection internal constructor(private val socket: Socket, private val network: NetworkRuntime) {
     private val readCh = socket.openReadChannel()
     private val writeCh = socket.openWriteChannel(autoFlush = false)
 
@@ -160,8 +186,9 @@ public class TcpConnection(private val socket: Socket) {
         writeCh.flush()
     }
 
+    /** What was written still goes out, if the other side takes it soon. */
     public fun close() {
-        socket.close()
+        network.closeSoon(socket)
     }
 }
 
@@ -192,10 +219,10 @@ public suspend fun NetworkRuntime.connectTcp(
 
     suspend fun dial(): TcpConnection {
         if (proxy == null) {
-            if (allow == null) return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(host, port))))
+            if (allow == null) return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(host, port))), this)
             val address = lookUp(host)
             if (!allow(address)) throw Destinations.blocked(host)
-            return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port))))
+            return TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port))), this)
         }
         var target = host
         if (allow != null) Destinations.requireAllowedName(host, allow)
@@ -204,7 +231,7 @@ public suspend fun NetworkRuntime.connectTcp(
             if (allow != null && !allow(address)) throw Destinations.blocked(host)
             target = addressLiteral(address)
         }
-        val conn = TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port))))
+        val conn = TcpConnection(counted(aSocket(selector).tcp().connect(InetSocketAddress(proxy.host, proxy.port))), this)
         try {
             when (proxy) {
                 is Socks5Config -> socks5Connect(conn.asByteStream(), target, port, proxy)
@@ -250,7 +277,7 @@ public class TcpServer internal constructor(private val serverSocket: ServerSock
     private val stop = Job()
 
     init {
-        network.closing(serverSocket, ::close)
+        network.onClose(serverSocket, ::close)
     }
 
     /** Suspend until a peer connects, then return the connection. */
@@ -269,7 +296,7 @@ public class TcpServer internal constructor(private val serverSocket: ServerSock
                     onStop.dispose()
                 }
             }
-            return TcpConnection(network.counted(accepted!!))
+            return TcpConnection(network.counted(accepted!!), network)
         } catch (e: Throwable) {
             accepted?.close()
             currentCoroutineContext().ensureActive()
@@ -306,7 +333,7 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
         var pause = 1L
         while (pause <= MAX_CLOSE_PAUSE_MS) {
             try {
-                TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port))).close()
+                TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port)), this@awaitClosed).close()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -317,6 +344,10 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
         }
     }
 }
+
+/** How long a socket that was closed may still send, and how many may do so at a time. */
+private const val LINGER_MS = 3_000L
+private const val MAX_LINGERING = 32
 
 /** Longer than a selector waits. */
 private const val CLOSE_TIMEOUT_MS = 2_000L

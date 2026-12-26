@@ -1,13 +1,18 @@
 package io.github.yuroyami.kitetorrent.session.net
 
+import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.session.engine.engineTest
 import io.github.yuroyami.kitetorrent.session.engine.until
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -45,6 +50,44 @@ class TcpServerTest {
             until("its sockets to close") { network.openSockets == 0 }
         }
         until("all of them to close") { descriptors() < before + 10 }
+    }
+
+    /** ktor sends what is queued before it closes, and waits for that without a limit. */
+    @Test
+    fun aPeerThatDoesNotReadCannotKeepAClosedConnection() = engineTest { scope ->
+        val network = NetworkRuntime(scope.coroutineContext)
+        val server = network.bindTcp(0, "127.0.0.1")
+        val clients = List(40) {
+            val accepted = scope.async { server.accept() }
+            val client = Socket().apply { receiveBufferSize = 4096 }
+            client.connect(InetSocketAddress(loopback, server.localPort))
+            val connection = accepted.await()
+            // More than fits, so the last write waits.
+            withTimeoutOrNull(100) { while (true) connection.write(ByteArray(64 * 1024)) }
+            connection.close()
+            client
+        }
+        assertTrue(network.openSockets < clients.size, "only a few may linger")
+        server.close()
+        until("all of them to close", timeoutMs = 10_000) { network.openSockets == 0 }
+        clients.forEach(Socket::close)
+        network.close()
+    }
+
+    @Test
+    fun whatWasWrittenBeforeTheCloseStillArrives() = engineTest { scope ->
+        val network = NetworkRuntime(scope.coroutineContext)
+        val server = network.bindTcp(0, "127.0.0.1")
+        val accepted = scope.async { server.accept() }
+        val client = Socket(loopback, server.localPort)
+        accepted.await().run {
+            write(ByteArray(300_000) { 7 })
+            close()
+        }
+        assertEquals(300_000, runInterruptible(blockingCalls) { client.getInputStream().readBytes().size })
+        client.close()
+        server.close()
+        network.close()
     }
 
     @Test
