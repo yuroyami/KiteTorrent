@@ -105,6 +105,7 @@ public object EngineSettings {
     /** Settings without an effect where the engine does not do what the default says, and what it does. */
     private val instead = mapOf(
         IntSetting.ALERT_QUEUE_SIZE to 4096,
+        IntSetting.CLOSE_FILE_INTERVAL to 120,
         BoolSetting.ENABLE_LSD to false,
         BoolSetting.APPLY_IP_FILTER_TO_TRACKERS to false,
         BoolSetting.SUPPORT_SHARE_MODE to false,

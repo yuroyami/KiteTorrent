@@ -131,6 +131,7 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.TorrentRuntimeOptions
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -408,6 +409,7 @@ public class TorrentSession internal constructor(
     private val maxSoloTicks = 2 * requestTimeoutTicks
     private val chokeRoundEveryTicks = secondsToTicks(settings.getInt(IntSetting.UNCHOKE_INTERVAL))
     private val pexIntervalTicks = secondsToTicks(PEX_INTERVAL_SECONDS)
+    private val closeUnusedTicks = secondsToTicks(CLOSE_UNUSED_SECONDS)
     private val peerTimeoutMs = settings.getInt(IntSetting.PEER_TIMEOUT).coerceAtLeast(1) * 1000L
     private val connectTimeoutMs = settings.getInt(IntSetting.PEER_CONNECT_TIMEOUT).coerceAtLeast(1) * 1000L
     private val handshakeTimeoutMs = settings.getInt(IntSetting.HANDSHAKE_TIMEOUT).coerceAtLeast(1) * 1000L
@@ -1103,6 +1105,7 @@ public class TorrentSession internal constructor(
         var isKnown = true
         try {
             names = disk.renamedFiles()
+            disk.flush() // most of it, so that the one below is quick
             fingerprints += disk.fingerprints().orEmpty()
         } catch (e: CancellationException) {
             throw e
@@ -1111,8 +1114,8 @@ public class TorrentSession internal constructor(
             isKnown = false // then everything has to be hashed
         }
         // Everything else waits for the lock, so what is copied here is small, and the rest comes after it.
-        val haveBf: Bitfield
-        val unfinished: Map<Int, Bitfield>
+        var haveBf: Bitfield
+        var unfinished: Map<Int, Bitfield>
         val fileRanks: IntArray
         val pieceRanks: IntArray
         val reachable: List<HostPort>
@@ -1132,6 +1135,17 @@ public class TorrentSession internal constructor(
             history = historyLocked()
             banned = bannedHosts.toList().takeLast(MAX_SAVED_PEERS)
         }
+        // What was verified since the first one has to be on the device too before we say that it is there.
+        if (isKnown) try {
+            disk.flush()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            links.failures.record(Area.STORAGE, e)
+            haveBf = Bitfield()
+            unfinished = emptyMap()
+        }
+        if (isKnown && !closed) lookForMissingFiles(fingerprints)
         // for warm reconnect on next run
         val peerEndpoints = reachable.mapNotNull { r -> PeerAddress.parseOrNull(r.host)?.let { Endpoint(it, r.port) } }
         val layers = treeLock.withLock { roots?.layers().orEmpty() }
@@ -1479,6 +1493,7 @@ public class TorrentSession internal constructor(
             publishState() // a check may just have begun, and then it has said so
             checkDone?.complete(Unit)
             links.failures.quietly(Area.STORAGE) { disk.flush() }
+            links.failures.quietly(Area.STORAGE) { disk.closeUnusedFiles(Duration.ZERO) }
             announceStopped()
             alert(TorrentPausedAlert(torrent.name, id))
         }
@@ -1762,9 +1777,46 @@ public class TorrentSession internal constructor(
                 (completedOwed || (downloadedBytes > 0 && picker.numWant() > 0))
             before == TorrentState.DOWNLOADING
         }
-        if (finished) alert(TorrentFinishedAlert(torrent.name, id))
+        if (finished) {
+            var isMissing = false
+            links.failures.quietly(Area.STORAGE) {
+                disk.flush()
+                isMissing = lookForMissingFiles(disk.fingerprints().orEmpty())
+            }
+            if (isMissing) return
+            alert(TorrentFinishedAlert(torrent.name, id))
+        }
         // a check goes on with the other pieces, and says how it went at the end
         publishState()
+    }
+
+    /**
+     * Find files that somebody has deleted while we had them open, which no read or write notices on most
+     * systems. An empty one of [fingerprints] is a file that is not there. The torrent stops then, and
+     * downloads them again when it goes on.
+     */
+    private suspend fun lookForMissingFiles(fingerprints: List<String>): Boolean {
+        val missing = lock.withLock {
+            if (!checked || checking) return false
+            val missing = fingerprints.indices.filter { file ->
+                val entry = torrent.files[file]
+                fingerprints[file].isEmpty() && entry.size > 0 && !entry.isPadFile && filePriorities[file] > 0 &&
+                    torrent.storage.pieceRangeForFile(file).any { verified[it] }
+            }
+            if (missing.isEmpty()) return false
+            val have = verified.copy()
+            for (file in missing) for (piece in torrent.storage.pieceRangeForFile(file)) {
+                picker.weDontHave(piece)
+                have.clearBit(piece)
+            }
+            verified = have
+            idleState = idleStateLocked()
+            missing
+        }
+        val path = torrent.files[missing.first()].path
+        storageFailed("file_missing", "$path is not there any more", MissingDataException("${missing.size} files are not there any more"), path)
+        publishState()
+        return true
     }
 
     private fun applyFilePrioritiesLocked() {
@@ -2138,6 +2190,7 @@ public class TorrentSession internal constructor(
         var sendKeepAlives = false
         var runChoke = false
         var runPex = false
+        var closeUnused = false
         var stopSeeding = false
         var useless: PeerContext? = null
         lock.withLock {
@@ -2202,6 +2255,7 @@ public class TorrentSession internal constructor(
             runChoke = tickCounter % chokeRoundEveryTicks == 0
             sendKeepAlives = tickCounter % KEEP_ALIVE_TICKS == 0
             runPex = tickCounter % pexIntervalTicks == 0
+            closeUnused = tickCounter % closeUnusedTicks == 0
 
             past.tick(tickIntervalMs, state)
             if (runChoke && (picker.isSeeding() || peers.values.any { it.countedPieces.allSet() })) past.lastSeenCompleteAt = epochSeconds()
@@ -2230,6 +2284,7 @@ public class TorrentSession internal constructor(
         // never let a throw here kill the maintenance tick (the loop would exit permanently)
         if (runChoke) links.failures.quietly(Area.INTERNAL) { runChokeRound() }
         if (runPex) links.failures.quietly(Area.INTERNAL) { runPexRound() }
+        if (closeUnused) links.failures.quietly(Area.STORAGE) { disk.closeUnusedFiles(FILE_UNUSED_TIME) }
         // periodic tracker re-announce: any tracker whose interval has elapsed, plus the
         // once-only event=completed when this torrent first finishes.
         maybeReannounce()
@@ -3385,7 +3440,6 @@ public class TorrentSession internal constructor(
                 peers.keys.toList() to filesCompletedByLocked(piece)
             }
             convictSuspects(piece)
-            links.failures.quietly(Area.STORAGE) { disk.flush() } // persist the completed piece (piece_finished → flush)
             for (p in notify) tell { p.sendHave(piece) }
             alert(PieceFinishedAlert(torrent.name, id, piece))
             hub.post(TorrentEvent.PieceVerified(piece))
@@ -3780,6 +3834,12 @@ public class TorrentSession internal constructor(
 
         /** Keep-alives go out roughly every 75 s of ticks, like `write_keepalive`'s cadence. */
         internal const val KEEP_ALIVE_TICKS = 75
+
+        /** A file that nobody has used for so long is closed. */
+        internal val FILE_UNUSED_TIME = 2.minutes
+
+        /** How often to look for those. */
+        internal const val CLOSE_UNUSED_SECONDS = 30
 
         /** PEX gossip cadence: libtorrent's `ut_pex_plugin` ticks once a minute (60 s min). */
         internal const val PEX_INTERVAL_SECONDS = 60

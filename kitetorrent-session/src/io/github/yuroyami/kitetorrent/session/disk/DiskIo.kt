@@ -11,6 +11,7 @@ package io.github.yuroyami.kitetorrent.session.disk
 import io.github.yuroyami.kitetorrent.Sha1Hash
 import io.github.yuroyami.kitetorrent.Sha256Hash
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlin.time.Duration
 
 /** A block within a piece: [piece] index, byte [offset] into the piece, and [length]. */
 public data class BlockRequest(val piece: Int, val offset: Int, val length: Int)
@@ -73,8 +74,18 @@ public interface DiskIo {
     /** How many files are open now. 0 in backends without files. */
     public suspend fun openFiles(): Int = 0
 
-    /** Flush any buffered writes to durable storage. */
+    /**
+     * Return once everything written before this call is on the device. The session calls it before it
+     * says in resume data which pieces are there, and when a torrent finishes, pauses or closes. It does
+     * not call it for each piece.
+     */
     public suspend fun flush()
+
+    /**
+     * Write out and close the files that nobody has used for [time]. They are opened again when somebody
+     * needs them. Nothing happens in backends without files.
+     */
+    public suspend fun closeUnusedFiles(time: Duration) {}
 
     /** Write everything out and release the files. Whatever still runs is waited for. Idempotent. */
     public suspend fun close()

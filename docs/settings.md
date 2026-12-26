@@ -180,7 +180,7 @@ In code the names are in upper case: `piece_timeout` is `IntSetting.PIECE_TIMEOU
 | `i2p_port` | int |  | i2p SAM bridge port. |
 | `urlseed_max_request_bytes` | int |  | Largest sequential web-seed request in bytes. |
 | `web_seed_name_lookup_retry` | int |  | Seconds before retrying a web-seed name lookup. |
-| `close_file_interval` | int |  | Seconds between closing the longest-open file (0 = disabled; portable default). |
+| `close_file_interval` | int | 120 | Seconds between closing the longest-open file (0 = disabled; portable default). |
 | `utp_cwnd_reduce_timer` | int |  | Milliseconds to hold the uTP cwnd reduction after packet loss. |
 | `resolver_cache_timeout` | int |  | Seconds before a host-name resolver cache entry is considered stale. |
 | `send_not_sent_low_watermark` | int |  | Not-sent low watermark for socket send buffers (`TCP_NOTSENT_LOWAT`). |

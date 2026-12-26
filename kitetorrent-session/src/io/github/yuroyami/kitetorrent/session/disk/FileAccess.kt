@@ -8,7 +8,7 @@ import kotlinx.io.IOException
 /**
  * An open file that can be read and written at any offset. This is the one thing a torrent client
  * needs from the filesystem that kotlinx-io, whose files are streams, does not have. Only one
- * caller at a time may use it, because some platforms have to seek first.
+ * caller at a time may use it, because some platforms have to seek first. Only [flush] can run beside others.
  */
 internal interface FileAccess {
     /** Read up to [length] bytes at [offset] into [into]. The result is how many there were, 0 at the end. */

@@ -3,6 +3,8 @@ package io.github.yuroyami.kitetorrent.session.disk
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -183,7 +185,7 @@ class FileDiskIoRulesTest {
     }
 
     @Test
-    fun aFileThatIsClosedForAnotherIsWrittenOutFirst() = runBlocking {
+    fun aFileThatIsClosedForAnotherIsSyncedWithTheNextFlush() = runBlocking {
         val log = ArrayList<String>()
         val disk = disk(maxOpen = 1, open = { path, readOnly ->
             val file = openFile(path, readOnly)
@@ -200,11 +202,47 @@ class FileDiskIoRulesTest {
             }
         })
         disk.fill()
-        assertEquals(listOf("flush 0", "close 0", "flush 1", "close 1"), log)
+        assertEquals(listOf("close 0", "close 1"), log)
         disk.flush()
+        assertEquals(listOf("flush 0", "flush 1", "flush 2"), log.filter { "flush" in it }.sorted())
+        val before = log.count { "flush" in it }
+        disk.flush() // nothing is left to do
+        assertEquals(before, log.count { "flush" in it })
+        disk.close()
+        disk().let {
+            it.assertHas(0 until three.numPieces)
+            it.close()
+        }
+    }
+
+    @Test
+    fun aFailedSyncIsTriedAgain() = runBlocking {
+        var isBroken = true
+        var synced = 0
+        val disk = disk(files(50_000), open = { path, readOnly ->
+            val file = openFile(path, readOnly)
+            object : FileAccess by file {
+                override fun flush() = if (isBroken) throw IOException("not now") else synced++.let {}
+            }
+        })
+        disk.write(0, 0, ByteArray(100))
+        assertFailsWith<IOException> { disk.flush() }
+        isBroken = false
         disk.flush()
-        assertEquals("flush 2", log.last())
-        assertEquals(5, log.size, "$log")
+        assertEquals(1, synced)
+        disk.close()
+    }
+
+    @Test
+    fun filesThatNobodyUsesAreClosed() = runBlocking {
+        val disk = disk()
+        disk.fill()
+        assertEquals(3, disk.openFiles())
+        disk.closeUnusedFiles(1.hours)
+        assertEquals(3, disk.openFiles())
+        disk.closeUnusedFiles(Duration.ZERO)
+        assertEquals(0, disk.openFiles())
+        disk.assertHas(0 until three.numPieces) // they are opened again
         disk.close()
     }
 

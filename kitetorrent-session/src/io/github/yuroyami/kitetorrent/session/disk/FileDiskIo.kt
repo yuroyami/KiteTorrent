@@ -15,6 +15,7 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -299,6 +300,8 @@ public class FileDiskIo internal constructor(
         pool.flush()
         partLock.withLock { part.flush(root) }
     }
+
+    override suspend fun closeUnusedFiles(time: Duration): Unit = shared { pool.closeUnused(time) }
 
     // --- changes that need everything to stand still ------------------------------------------
 

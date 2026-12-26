@@ -5,9 +5,13 @@ package io.github.yuroyami.kitetorrent.session.disk
 
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.TimeUnit
@@ -38,27 +42,32 @@ internal actual fun createDirectories(path: String) {
     if (!directory.mkdirs() && !directory.isDirectory) throw IOException("cannot create the directory $path")
 }
 
+/** A `RandomAccessFile` would keep everybody on Windows from deleting or moving the file while it is open. */
 internal actual fun openFile(path: String, readOnly: Boolean): FileAccess = object : FileAccess {
-    private val file = RandomAccessFile(path, if (readOnly) "r" else "rw")
-
-    override fun readAt(offset: Long, into: ByteArray, intoOffset: Int, length: Int): Int {
-        file.seek(offset)
-        return file.read(into, intoOffset, length).coerceAtLeast(0)
+    private val file = File(path).toPath().let {
+        // Linux opens a directory for reading
+        if (Files.isDirectory(it)) throw IOException("$path is a directory")
+        if (readOnly) FileChannel.open(it, READ) else FileChannel.open(it, READ, WRITE, CREATE)
     }
+
+    override fun readAt(offset: Long, into: ByteArray, intoOffset: Int, length: Int): Int =
+        file.read(ByteBuffer.wrap(into, intoOffset, length), offset).coerceAtLeast(0)
 
     override fun writeAt(offset: Long, from: ByteArray, fromOffset: Int, length: Int) {
-        file.seek(offset)
-        file.write(from, fromOffset, length)
+        val rest = ByteBuffer.wrap(from, fromOffset, length)
+        while (rest.hasRemaining()) file.write(rest, offset + rest.position() - fromOffset)
     }
 
-    override fun length(): Long = file.length()
+    override fun length(): Long = file.size()
 
     /** Java can only make a file longer without reserving anything, so the space is really written. */
     override fun reserve(size: Long) = fillWithZeros(size)
 
-    override fun truncate(size: Long) = file.setLength(size)
+    override fun truncate(size: Long) {
+        file.truncate(size)
+    }
 
-    override fun flush() = file.fd.sync()
+    override fun flush() = file.force(true)
 
     override fun close() = file.close()
 }

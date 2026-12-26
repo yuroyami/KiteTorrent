@@ -7,8 +7,10 @@ import io.github.yuroyami.kitetorrent.alert.TorrentFinishedAlert
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
 import io.github.yuroyami.kitetorrent.session.disk.FileDiskIo
+import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
 import io.github.yuroyami.kitetorrent.session.disk.replaceFile
 import io.github.yuroyami.kitetorrent.session.temporaryFolder
+import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.torrent.CreateTorrent
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
@@ -16,6 +18,8 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -447,5 +451,61 @@ class FilesOnDiskTest {
             assertEquals(emptyMap(), session.renamedFiles())
         }
         assertFalse(File(dir, "new").exists())
+    }
+
+    // ---- syncing and missing files (#159, #161) ----------------------------------------------
+
+    /** Downloads [data] into [dir] at a rate that leaves time to look, and hands both ends to [body]. */
+    private suspend fun whileDownloading(scope: CoroutineScope, dir: File, wrap: (DiskIo) -> DiskIo = { it }, body: suspend (KiteTorrentEngine, TorrentSession) -> Unit) {
+        val payload = Random(7).nextBytes(400_000)
+        val torrent = testTorrent(payload)
+        val seeder = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
+        seeder.start()
+        seeder.addTorrent(torrent, InMemoryDiskIo(torrent.storage).also { ScriptedPeer.fill(it, torrent, payload) })
+        val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings { setInt(IntSetting.DOWNLOAD_RATE_LIMIT, 150_000) })
+        engine.start()
+        val session = engine.addTorrent(torrent, wrap(FileDiskIo(torrent.storage, dir.path)))
+        session.connect(listOf(HostPort("127.0.0.1", seeder.boundListenPort)))
+        body(engine, session)
+        engine.close()
+        seeder.close()
+    }
+
+    @Test
+    fun aPieceIsSyncedBeforeResumeDataNamesItAndNotBefore() = engineTest { scope ->
+        val dir = temporaryFolder()
+        val flushes = AtomicInteger()
+        whileDownloading(scope, dir, { files ->
+            object : DiskIo by files {
+                override suspend fun flush() = files.flush().also { flushes.incrementAndGet() }
+            }
+        }) { engine, session ->
+            until("some pieces") { session.numHave() > 3 }
+            assertEquals(0, flushes.get())
+            assertTrue(session.saveResumeData().havePieces.count() > 3)
+            assertTrue(flushes.get() > 0)
+            engine.setDownloadRateLimit(0)
+            until("the end") { session.isSeeding() }
+        }
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun aFileThatIsDeletedDuringTheDownloadStopsIt() = engineTest { scope ->
+        // Windows does not take the name away before the last handle is closed
+        if (System.getProperty("os.name").startsWith("Windows")) return@engineTest
+        val dir = temporaryFolder()
+        whileDownloading(scope, dir) { engine, session ->
+            until("some pieces") { session.numHave() > 3 }
+            dir.walkBottomUp().filter { it != dir }.forEach { it.delete() }
+            engine.setDownloadRateLimit(0)
+            until("the error") { session.storageError != null && session.state == TorrentState.PAUSED || session.isSeeding() }
+            assertFalse(session.isSeeding(), "it says that it has a file that is not there")
+            assertTrue("not there" in session.storageError.orEmpty(), session.storageError)
+            session.resume()
+            until("the second download") { session.isSeeding() }
+            assertEquals(400_000L, dir.walk().filter { it.isFile }.sumOf { it.length() })
+        }
+        dir.deleteRecursively()
     }
 }
