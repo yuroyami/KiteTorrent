@@ -57,13 +57,12 @@ public class BandwidthChannel {
     private var limit: Int = 0
 
     /**
-     * Sets the rate limit to [value] bytes/second; `0` means infinite. Must be in
-     * `0 until inf`: at or beyond [inf] the token-bucket arithmetic could overflow.
+     * Sets the rate limit to [value] bytes/second. `0` means infinite, and so does [inf], with
+     * which the token-bucket arithmetic could overflow.
      */
     public fun throttle(value: Int) {
         require(value >= 0) { "throttle limit must be non-negative, was $value" }
-        require(value < inf) { "throttle limit must be below inf, was $value" }
-        limit = value
+        limit = if (value == inf) 0 else value
     }
 
     /** The current rate limit in bytes/second; `0` means infinite. */

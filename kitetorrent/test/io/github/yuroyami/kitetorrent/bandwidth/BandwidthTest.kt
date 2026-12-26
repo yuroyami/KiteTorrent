@@ -42,6 +42,15 @@ class BandwidthTest {
     }
 
     @Test
+    fun theLargestLimitIsNoLimit() {
+        val ch = BandwidthChannel()
+        ch.throttle(1000)
+        ch.throttle(Int.MAX_VALUE)
+        assertEquals(0, ch.throttle())
+        assertEquals(BandwidthChannel.inf, ch.quotaLeft())
+    }
+
+    @Test
     fun updateQuotaAddsLimitTimesElapsed() {
         val ch = BandwidthChannel()
         ch.throttle(1000) // 1000 bytes/sec
