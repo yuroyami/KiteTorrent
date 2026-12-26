@@ -108,6 +108,17 @@ class V2HashesTest {
     }
 
     @Test
+    fun a_pad_file_does_not_make_its_piece_wanted() = runBlocking {
+        val data = create(TorrentFormat.HYBRID, block, 4 * block)
+        ScriptedPeer.withSession(data.torrent, InMemoryDiskIo(data.torrent.storage)) { session ->
+            assertTrue(data.torrent.files[1].isPadFile)
+            session.setFilePriority(0, 0)
+            session.start()
+            assertEquals(4L * block, session.bytesLeft())
+        }
+    }
+
+    @Test
     fun a_seed_answers_right_after_the_check() = runBlocking {
         val data = create(TorrentFormat.V2, 9 * block + 1, 3 * block, 5)
         val (big, small, tiny) = data.torrent.files.indices.filter { !data.torrent.files[it].isPadFile }

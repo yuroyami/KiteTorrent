@@ -1735,7 +1735,8 @@ public class TorrentSession internal constructor(
         val pieces = IntArray(numPieces) // 0 = don't download until a file claims it
         for ((idx, f) in torrent.files.withIndex()) {
             val pr = filePriorities[idx]
-            if (pr <= 0 || f.size <= 0) continue
+            // The zeros of a pad file are never a reason to download the piece they are in.
+            if (pr <= 0 || f.size <= 0 || f.isPadFile) continue
             val first = (f.offset / torrent.pieceLength).toInt()
             val last = ((f.offset + f.size - 1) / torrent.pieceLength).toInt()
             for (p in first..last) if (pr > pieces[p]) pieces[p] = pr
