@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
@@ -275,7 +276,10 @@ internal suspend fun NetworkRuntime.connectToOneOf(addresses: List<ByteArray>, p
         val isLast = i == few.lastIndex
         var socket: Socket? = null
         try {
-            val dial = suspend { aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)).also { socket = it } }
+            // ktor connects on the thread of the caller, and Android forbids that on the main thread.
+            val dial = suspend {
+                withContext(blockingCalls) { aSocket(selector).tcp().connect(InetSocketAddress(addressLiteral(address), port)).also { socket = it } }
+            }
             if (isLast || connectTimeoutMs <= 0L) dial() else withTimeoutOrNull(connectTimeoutMs / few.size) { dial() }
             return TcpConnection(counted(socket ?: continue), this)
         } catch (e: Throwable) {
@@ -368,7 +372,7 @@ internal suspend fun NetworkRuntime.awaitClosed(server: TcpServer) {
         var pause = 1L
         while (pause <= MAX_CLOSE_PAUSE_MS) {
             try {
-                TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port)), this@awaitClosed).close()
+                withContext(blockingCalls) { TcpConnection(aSocket(selector).tcp().connect(InetSocketAddress(host, port)), this@awaitClosed).close() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

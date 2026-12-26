@@ -195,9 +195,17 @@ internal class HttpFetcher(
     ): HttpAnswer {
         // Many HTTP proxies allow a CONNECT only for https, so they are asked for the page itself.
         val proxy = network.proxyFor(traffic) as? HttpProxyConfig
-        val connection = notIdle(idleTimeoutMs) {
-            if (proxy != null) network.connectToHttpProxy(proxy, url.host, rules.allow)
-            else network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow)
+        var opened: TcpConnection? = null
+        val connection = try {
+            notIdle(idleTimeoutMs) {
+                val it = if (proxy != null) network.connectToHttpProxy(proxy, url.host, rules.allow)
+                else network.connectTcp(url.host, url.port, traffic = traffic, allow = rules.allow)
+                opened = it
+                it
+            }
+        } catch (e: Throwable) {
+            opened?.close() // it was ready just as the time ran out or the caller left
+            throw e
         }
         try {
             val head = buildString {

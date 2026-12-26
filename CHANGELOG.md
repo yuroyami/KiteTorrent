@@ -105,3 +105,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - With `activeLimit`, a torrent that was added just when another one paused could wait for ever.
 - `recheck` and `applyResumeData` return also when they are called just before a paused torrent starts.
 - If `applyResumeData` fails, the storage goes back to the priorities of before. It could hide a wanted file.
+- An `http` request that is given up just as its connection opens no longer leaves the socket open.
+- Calls from the main thread of Android reach `http` trackers, the router and peers over TCP.

@@ -1,12 +1,15 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.microseconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What may be put into a proxy handshake: a length has one byte, and a line is one line. */
 class ProxyHandshakeTest {
@@ -55,6 +58,17 @@ class ProxyHandshakeTest {
             assertEquals(1, proxy.requests.size)
             status = "407 Proxy Authentication Required"
             assertFailsWith<ProxyException> { get("http://tracker.example/") }
+        }
+    }
+
+    @Test
+    fun aRequestThatIsGivenUpLeavesNoSocketOpen() = network { network ->
+        HttpOrigin { null }.use { origin ->
+            val fetcher = HttpFetcher(null, network) { UrlRules(publicOnly = false) }
+            repeat(300) { n ->
+                withTimeoutOrNull((n * 20).microseconds) { runCatching { fetcher.fetch("http://127.0.0.1:${origin.port}/", Traffic.TRACKER, 10, 1000) } }
+            }
+            while (network.openSockets > 0) delay(10)
         }
     }
 
