@@ -98,6 +98,7 @@ class MerkleLimitsTest {
             assertEquals(SetBlockResult.OK, last, "$perPiece")
         }
     }
+
     @Test
     fun the_blocks_of_every_piece_fit_its_root() {
         for (blocks in 1..9) for (perPiece in listOf(1, 4)) {
@@ -109,5 +110,4 @@ class MerkleLimitsTest {
             }
         }
     }
-
 }

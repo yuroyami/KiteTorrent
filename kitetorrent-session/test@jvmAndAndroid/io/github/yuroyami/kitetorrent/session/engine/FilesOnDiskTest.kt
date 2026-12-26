@@ -19,8 +19,6 @@ import io.github.yuroyami.kitetorrent.torrent.TorrentFormat
 import io.github.yuroyami.kitetorrent.torrent.TorrentInfo
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeData
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +32,8 @@ import kotlinx.io.IOException
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -509,6 +509,7 @@ class FilesOnDiskTest {
         }
         dir.deleteRecursively()
     }
+
     @Test
     fun afterAKillOnlyTheNewPiecesAreHashed() = engineTest { scope ->
         val killed = FileDiskIo(torrent.storage, dir.path)
@@ -529,5 +530,4 @@ class FilesOnDiskTest {
         assertEquals(setOf(5, 6), hashed.toSet())
         engine.close()
     }
-
 }

@@ -205,6 +205,7 @@ class MseHandshakeTest {
             engine.close()
         }
     }
+
     @Test
     fun theEngineFindsAHybridTorrentByBothHashes() = liveTest { network, workers ->
         val data = ByteArray(10_000) { (it % 251).toByte() }
@@ -228,5 +229,4 @@ class MseHandshakeTest {
             engine.close()
         }
     }
-
 }

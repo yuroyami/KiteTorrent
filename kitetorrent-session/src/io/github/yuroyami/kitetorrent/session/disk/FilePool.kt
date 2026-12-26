@@ -3,12 +3,12 @@
 
 package io.github.yuroyami.kitetorrent.session.disk
 
-import kotlin.time.Duration
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * The open files of one torrent, at most [maxOpen] of them. When another one is needed, the one

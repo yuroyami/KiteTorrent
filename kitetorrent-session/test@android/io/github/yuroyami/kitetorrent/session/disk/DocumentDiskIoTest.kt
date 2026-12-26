@@ -5,11 +5,11 @@ import android.system.Os
 import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.torrent.FileEntry
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
+import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.time.Instant
-import kotlinx.coroutines.runBlocking
-import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -61,6 +61,7 @@ class DocumentDiskIoTest {
         assertEquals(listOf(true, false, false, false), again.checkExistingFiles().toList())
         again.close()
     }
+
     @Test
     fun aChangeWithinTheSameSecondIsNoticedFromAndroid81On() {
         val file = File(directory / "same")
@@ -74,5 +75,4 @@ class DocumentDiskIoTest {
         assertNotEquals(before[0], after[0])
         assertEquals(before[1], after[1], "older versions cannot tell")
     }
-
 }

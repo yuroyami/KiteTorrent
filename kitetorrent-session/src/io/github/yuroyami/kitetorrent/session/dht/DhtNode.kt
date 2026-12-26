@@ -60,9 +60,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What a `DhtNode` is doing.

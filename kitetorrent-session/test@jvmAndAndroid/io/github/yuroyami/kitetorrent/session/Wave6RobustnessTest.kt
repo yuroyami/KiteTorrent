@@ -290,6 +290,7 @@ class Wave6RobustnessTest {
         }
         assertTrue(budget.inUse() <= 1)
     }
+
     @Test
     fun aConnectionLimitOfZeroIsNoLimit() = runBlocking {
         for (limit in listOf(0, -1)) {
@@ -301,5 +302,4 @@ class Wave6RobustnessTest {
             assertTrue(budget.isFull() && !part.tryAcquire())
         }
     }
-
 }

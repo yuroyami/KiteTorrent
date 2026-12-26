@@ -14,9 +14,9 @@
 package io.github.yuroyami.kitetorrent.session.net
 
 import io.github.yuroyami.kitetorrent.peer.PeerAddress
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.random.Random
 
 /**
  * UPnP IGD port mapping: a port of the SSDP-discovery + SOAP-control half of

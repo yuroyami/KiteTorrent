@@ -15,8 +15,6 @@ import io.github.yuroyami.kitetorrent.crypto.Hasher
 import io.github.yuroyami.kitetorrent.crypto.Hasher256
 import io.github.yuroyami.kitetorrent.session.blockingCalls
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
-import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -26,6 +24,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlin.time.Clock
+import kotlin.time.Duration
 
 /**
  * A [DiskIo] with real files below a directory. It does the piece to file mapping of libtorrent's

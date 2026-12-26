@@ -4,7 +4,6 @@
 package io.github.yuroyami.kitetorrent.session.disk
 
 import io.github.yuroyami.kitetorrent.torrent.FileStorage
-import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -12,6 +11,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration
 
 /**
  * A torrent in files that somebody else opens, for places without paths. So it cannot rename, move or

@@ -6,11 +6,11 @@ import io.github.yuroyami.kitetorrent.session.net.HttpOrigin
 import io.github.yuroyami.kitetorrent.settings.IntSetting
 import io.github.yuroyami.kitetorrent.torrent.resume.ResumeSnapshot
 import io.github.yuroyami.kitetorrent.torrent.resume.TorrentHistory
-import java.net.DatagramSocket
-import java.net.InetAddress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,6 +102,7 @@ class TrackerEventsTest {
             }
         }
     }
+
     @Test
     fun aSilentTrackerDoesNotHoldUpThePeersOfTheOthers() = engineTest { scope ->
         val torrent = { trackers: List<String> -> testTorrent(data, trackers.map { listOf(it) }) }
@@ -144,5 +145,4 @@ class TrackerEventsTest {
             }
         }
     }
-
 }

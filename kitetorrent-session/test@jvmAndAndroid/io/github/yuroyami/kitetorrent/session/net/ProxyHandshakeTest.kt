@@ -1,15 +1,15 @@
 package io.github.yuroyami.kitetorrent.session.net
 
-import kotlin.test.assertFailsWith
-import kotlin.time.Duration.Companion.microseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.microseconds
 
 /** What may be put into a proxy handshake: a length has one byte, and a line is one line. */
 class ProxyHandshakeTest {

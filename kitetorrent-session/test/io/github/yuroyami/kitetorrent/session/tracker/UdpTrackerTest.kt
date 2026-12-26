@@ -9,20 +9,20 @@ import io.github.yuroyami.kitetorrent.session.ScriptedTransport
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.udpTrackerPath
-import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.withTimeout
 
 /** [UdpTracker] against trackers, and people pretending to be trackers. */
 class UdpTrackerTest {
@@ -287,6 +287,7 @@ class UdpTrackerTest {
         entry.markWorking(nowEpochSecs = 10, interval = 60, minInterval = 900)
         assertEquals(910, entry.nextAnnounceEpochSecs)
     }
+
     @Test
     fun a_tracker_that_refuses_is_left_alone_for_as_long_as_it_says() {
         for ((body, wait) in listOf("d14:failure reason2:no8:intervali900ee" to 900, "d14:failure reason2:noe" to 1800)) {
@@ -297,5 +298,4 @@ class UdpTrackerTest {
             assertEquals(10L + wait, entry.nextAnnounceEpochSecs)
         }
     }
-
 }

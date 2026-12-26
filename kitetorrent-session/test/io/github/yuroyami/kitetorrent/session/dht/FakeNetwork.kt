@@ -3,10 +3,10 @@ package io.github.yuroyami.kitetorrent.session.dht
 import io.github.yuroyami.kitetorrent.session.net.DatagramTransport
 import io.github.yuroyami.kitetorrent.session.net.UdpPacket
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 /** Several in-memory [DatagramTransport]s that reach each other by address. Safe from any thread. */
 class FakeNetwork {
