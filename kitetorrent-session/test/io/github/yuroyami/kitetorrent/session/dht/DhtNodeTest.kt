@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -451,6 +452,18 @@ class DhtNodeTest {
         time += 50.minutes
         node.maintain()
         assertEquals(0, node.storage.torrentCount)
+    }
+
+    @Test
+    fun the_address_in_an_answer_is_passed_on() = dhtTest { scope ->
+        val seen = Channel<Pair<List<Byte>, String>>(Channel.UNLIMITED)
+        responder(2) { q, _ -> DhtMessage.buildNodesResponse(q.transactionId, id(2)).also { it["ip"] = Entry.of(byteArrayOf(81, 2, 3, 4, 26, 225.toByte())) } }
+        val node = DhtNode(network.host(FakeNetwork.address(1)), id(1), scope, ownsSocket = true)
+        node.onExternalAddress = { address, from -> seen.trySend(address.toList() to from) }
+        node.start()
+        node.meet(2)
+        assertEquals(listOf<Byte>(81, 2, 3, 4) to FakeNetwork.address(2), seen.receive())
+        coroutineContext.cancelChildren()
     }
 
     @Test

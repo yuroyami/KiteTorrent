@@ -254,12 +254,11 @@ class AlertsTest {
     @Test
     fun ourAddress() = alerts {
         val engine = engine()
-        engine.voteExternalIp("203.0.113.5")
-        engine.voteExternalIp("203.0.113.5")
-        engine.voteExternalIp("203.0.113.6")
-        repeat(3) { engine.voteExternalIp("203.0.113.6") }
-        await<ExternalIpAlert>(engine) { it.externalAddress == "203.0.113.6" }
-        assertEquals(listOf("203.0.113.5", "203.0.113.6"), of(engine).map { (it as ExternalIpAlert).externalAddress })
+        val (first, second) = List(2) { byteArrayOf(81, 2, 3, (5 + it).toByte()) }
+        repeat(2) { engine.voteExternalIp { router(first) } }
+        engine.voteExternalIp { router(second) }
+        await<ExternalIpAlert>(engine) { it.externalAddress == "81.2.3.6" }
+        assertEquals(listOf("81.2.3.5", "81.2.3.6"), of(engine).map { (it as ExternalIpAlert).externalAddress })
         engine.close()
     }
 
@@ -604,6 +603,22 @@ class AlertsTest {
             val round = listOf(TrackerAnnounceAlert.ALERT_TYPE, TrackerWarningAlert.ALERT_TYPE, TrackerReplyAlert.ALERT_TYPE)
             val told = seenBy(session).filter { it.type in round || it is TorrentPausedAlert }.map { it.type }
             assertEquals(round + round + TorrentPausedAlert.ALERT_TYPE, told)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun aTrackerThatNamesOurAddress() = alerts {
+        HttpOrigin {
+            bencoded {
+                this["interval"] = Entry.of(1800L)
+                this["external ip"] = Entry.of(byteArrayOf(81, 2, 3, 4))
+            }
+        }.use { tracker ->
+            val engine = engine().also { it.start() }
+            add(engine, testTorrent(data, listOf(listOf("http://127.0.0.1:${tracker.port}/announce")))).resume()
+            assertEquals("81.2.3.4", await<ExternalIpAlert>(engine).externalAddress)
+            assertEquals("81.2.3.4", engine.externalIp)
             engine.close()
         }
     }

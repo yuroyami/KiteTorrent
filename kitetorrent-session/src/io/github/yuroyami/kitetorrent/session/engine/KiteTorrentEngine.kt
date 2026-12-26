@@ -70,9 +70,11 @@ import io.github.yuroyami.kitetorrent.session.dht.DhtClosedException
 import io.github.yuroyami.kitetorrent.session.dht.DhtNode
 import io.github.yuroyami.kitetorrent.session.dht.DhtStats
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
+import io.github.yuroyami.kitetorrent.session.net.AddressVotes
 import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
 import io.github.yuroyami.kitetorrent.session.net.HttpProxyConfig
+import io.github.yuroyami.kitetorrent.session.net.IgdControl
 import io.github.yuroyami.kitetorrent.session.net.NAT_PMP_PORT
 import io.github.yuroyami.kitetorrent.session.net.NatPmp
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
@@ -90,6 +92,7 @@ import io.github.yuroyami.kitetorrent.session.net.UrlRules
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStats
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.addressBytes
 import io.github.yuroyami.kitetorrent.session.net.awaitClosed
 import io.github.yuroyami.kitetorrent.session.net.bindTcp
 import io.github.yuroyami.kitetorrent.session.net.bindUdp
@@ -437,7 +440,7 @@ public class KiteTorrentEngine(
     private val gatewayFetcher = HttpFetcher(client = null, network = network) { UrlRules(publicOnly = false) }
 
     // --- external-IP voter (port of session_impl::ip_voter / external_ip) -----------
-    private val ipVotes = HashMap<String, Int>()
+    private val addressVotes = AddressVotes(timeSource)
     private val votesLock = Mutex()
 
     /** The current external-IP majority winner, fed to DHT secure-id + self-connect suppression. */
@@ -547,6 +550,7 @@ public class KiteTorrentEngine(
             )
             node.onGetPeers = { infoHash -> postAlert(DhtGetPeersAlert(infoHash)) }
             node.onAnnounce = { infoHash, peer -> postAlert(DhtAnnounceAlert(peer.address.toString(), peer.port, infoHash)) }
+            node.onExternalAddress = { address, from -> work.launch { voteExternalIp { node(address, from) } } }
             node.start()
             dht = node
             services.launch { maintainDht(node) }
@@ -640,7 +644,7 @@ public class KiteTorrentEngine(
         utpManager?.abortAll()
         if (asSomebodyElse) {
             votesLock.withLock {
-                ipVotes.clear()
+                addressVotes.clear()
                 externalIp = null
             }
             dht?.changeIdentity()
@@ -1258,6 +1262,7 @@ public class KiteTorrentEngine(
             searchDht = { nodes -> findOnDht(session, nodes) },
             queueChanged = { queueSignal.signal() },
             onAlert = ::postAlert,
+            onExternalAddress = { address, host -> work.launch { voteExternalIp { tracker(address, host) } } },
             onDhtPort = { host, port -> work.launch { log.quietly(Area.DHT) { feedDhtNode(host, port) } } },
             onState = { state ->
                 queueSignal.signal()
@@ -1925,23 +1930,15 @@ public class KiteTorrentEngine(
     // --- external-IP voter (session_impl::external_ip / ip_voter) -------------------
 
     /**
-     * Record an external-IP observation (from a DHT `ip` reply, a tracker's `external ip`, or a
-     * port-mapper's reported address) into the majority vote. When a new winner emerges it is
-     * adopted as [externalIp] and propagated to the DHT secure-id derivation (BEP-42). Minimal
-     * inline [io.github.yuroyami.kitetorrent.session.dht] `ip_voter`: the address with the
-     * most votes wins.
+     * Somebody has told us our public address: [cast] gives that to the votes, and returns true if we have
+     * another one now. The id of our DHT node depends on it (BEP 42).
      */
-    internal suspend fun voteExternalIp(address: String) {
-        if (address.isBlank()) return
+    internal suspend fun voteExternalIp(cast: AddressVotes.() -> Boolean) {
         val winner = votesLock.withLock {
-            ipVotes[address] = (ipVotes[address] ?: 0) + 1
-            val first = ipVotes.maxByOrNull { it.value }?.key ?: return
-            if (first == externalIp) return
-            externalIp = first
-            first
+            if (!addressVotes.cast()) return
+            addressVotes.current.also { externalIp = it } ?: return
         }
         postAlert(ExternalIpAlert(winner))
-        // re-derive a BEP-42 secure node id around the new external address.
         log.quietly(Area.DHT) { dht?.enableSecureId(winner, enforce = false) }
     }
 
@@ -2003,6 +2000,7 @@ public class KiteTorrentEngine(
         if (known != null) {
             val renewed = Upnp.mapTcpAndUdp(gatewayFetcher, known.igd, boundListenPort, lease, known, ::upnpAsked)
             if (renewed.tcpPort != null || renewed.udpPort != null) {
+                learnAddress(known.igd)
                 upnpMapped(renewed)
                 return lease.toLong()
             }
@@ -2014,11 +2012,17 @@ public class KiteTorrentEngine(
                 ?: throw NotMappedException(FailureKind.TIMEOUT, "no router that can map ports has answered", lease.toLong())
             // If this is cut short, the gateway may do it all the same, and somebody has to undo it.
             upnpMapping = UpnpMapping(igd, boundListenPort, lease, tcpPort = null, udpPort = null)
-            upnpMapped(Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease, onAsk = ::upnpAsked))
+            val mapping = Upnp.mapTcpAndUdp(gatewayFetcher, igd, boundListenPort, lease, onAsk = ::upnpAsked)
+            learnAddress(igd)
+            upnpMapped(mapping)
         } finally {
             socket.close()
         }
         return lease.toLong()
+    }
+
+    private suspend fun learnAddress(igd: IgdControl) {
+        Upnp.externalAddress(gatewayFetcher, igd)?.let(::addressBytes)?.let { voteExternalIp { router(it) } }
     }
 
     /** The gateway is about to be asked for [externalPort], and may map it without telling us. */
@@ -2048,7 +2052,7 @@ public class KiteTorrentEngine(
         val socket = natpmpSocket ?: network.openUdp(Traffic.GATEWAY).also { natpmpSocket = it }
         val natpmp = NatPmp(socket, gateway, natPort = natPmpPort)
         natpmpRouter = gateway
-        natpmp.externalAddress()?.let { voteExternalIp(it) }
+        natpmp.externalAddress()?.let(::addressBytes)?.let { voteExternalIp { router(it) } }
         val before = advertisedPort()
         // Ask for the port we were given last time, so that it stays the same if it can.
         natpmpAsked += true

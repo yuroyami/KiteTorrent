@@ -104,6 +104,8 @@ public data class AnnounceResponse(
     val trackerId: String = "",
     /** What the tracker wants the user to know, although it has accepted the announce. Empty if nothing. */
     val warning: String = "",
+    /** Our public address as the tracker sees it (BEP 24), or empty if it does not say. */
+    val externalIp: String = "",
 ) {
     public companion object {
         /**

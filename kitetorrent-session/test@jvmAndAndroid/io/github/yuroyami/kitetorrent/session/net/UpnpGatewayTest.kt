@@ -44,6 +44,19 @@ class UpnpGatewayTest {
     }
 
     @Test
+    fun theGatewayNamesItsPublicAddress() {
+        val answers = mapOf("<NewExternalIPAddress>81.2.3.4</NewExternalIPAddress>" to "81.2.3.4", "<NewExternalIPAddress/>" to null, "" to null)
+        for ((inside, address) in answers) gateway({
+            if (it.method == "GET") description("/ctl")
+            else HttpOrigin.ok("<s:Envelope><s:Body><u:GetExternalIPAddressResponse>$inside</u:GetExternalIPAddressResponse></s:Body></s:Envelope>".encodeToByteArray())
+        }) { origin, fetcher ->
+            val igd = assertNotNull(Upnp.describe(fetcher, "http://127.0.0.1:${origin.port}/desc.xml"))
+            assertEquals(address, Upnp.externalAddress(fetcher, igd))
+            assertEquals("\"$service#GetExternalIPAddress\"", origin.requests.last().headers["soapaction"])
+        }
+    }
+
+    @Test
     fun onlyAConfirmedMappingCounts() {
         val fault = "<s:Envelope><s:Body><s:Fault><errorCode>718</errorCode></s:Fault></s:Body></s:Envelope>".encodeToByteArray()
         for (answer in listOf(

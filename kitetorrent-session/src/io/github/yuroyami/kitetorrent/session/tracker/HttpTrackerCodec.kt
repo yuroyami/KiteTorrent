@@ -22,6 +22,7 @@ import io.github.yuroyami.kitetorrent.bencode.BdecodeLimits
 import io.github.yuroyami.kitetorrent.bencode.BdecodeNode
 import io.github.yuroyami.kitetorrent.error.LibtorrentError
 import io.github.yuroyami.kitetorrent.error.TorrentException
+import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.requireHost
 import io.github.yuroyami.kitetorrent.util.UrlEscape
 
@@ -230,6 +231,7 @@ internal object HttpTrackerCodec {
             minInterval = minInterval,
             trackerId = trackerId,
             warning = root.dictFindString("warning message").let { if (it.isValid) shortText(it) else "" },
+            externalIp = root.dictFindStringBytes("external ip")?.takeIf { it.size == 4 || it.size == 16 }?.let(::addressLiteral).orEmpty(),
         )
     }
 

@@ -145,6 +145,9 @@ internal class DhtNode(
     /** Told whom other nodes announce to us. Set it before [start]. It must not wait or throw. */
     internal var onAnnounce: (infoHash: Sha1Hash, peer: Endpoint) -> Unit = { _, _ -> }
 
+    /** Told which address of ours the node at `from` sees. Set it before [start]. It must not wait or throw. */
+    internal var onExternalAddress: (address: ByteArray, from: String) -> Unit = { _, _ -> }
+
     private val job = SupervisorJob(scope.coroutineContext[Job])
     private val confined =
         CoroutineScope(scope.coroutineContext + job + Dispatchers.Default.limitedParallelism(1))
@@ -254,7 +257,10 @@ internal class DhtNode(
         val raw = Bdecode.decodePrefixOrNull(packet.data, BdecodeLimits.DATAGRAM)?.node ?: return
         val message = DhtMessage.parse(raw) ?: return
         if (message !is DhtMessage.Query) {
-            rpc.dispatchResponse(message, packet.host, packet.port)
+            if (rpc.dispatchResponse(message, packet.host, packet.port)) {
+                // BEP 42: the address and port that the query came from
+                raw.dictFindStringBytes("ip")?.takeIf { it.size == 6 }?.let { onExternalAddress(it.copyOf(4), packet.host) }
+            }
             return
         }
         // BEP-43: a read-only node never answers queries (it only listens).

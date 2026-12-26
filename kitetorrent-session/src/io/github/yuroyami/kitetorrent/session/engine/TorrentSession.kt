@@ -86,6 +86,7 @@ import io.github.yuroyami.kitetorrent.session.disk.StorageCollisionException
 import io.github.yuroyami.kitetorrent.session.net.BlockedDestinationException
 import io.github.yuroyami.kitetorrent.session.net.Destinations
 import io.github.yuroyami.kitetorrent.session.net.HttpFetcher
+import io.github.yuroyami.kitetorrent.session.net.HttpUrl
 import io.github.yuroyami.kitetorrent.session.net.NetworkRuntime
 import io.github.yuroyami.kitetorrent.session.net.OutboundBlockedException
 import io.github.yuroyami.kitetorrent.session.net.TcpConnection
@@ -93,6 +94,7 @@ import io.github.yuroyami.kitetorrent.session.net.Traffic
 import io.github.yuroyami.kitetorrent.session.net.UdpSocket
 import io.github.yuroyami.kitetorrent.session.net.UtpSocketManager
 import io.github.yuroyami.kitetorrent.session.net.UtpStream
+import io.github.yuroyami.kitetorrent.session.net.addressBytes
 import io.github.yuroyami.kitetorrent.session.net.addressLiteral
 import io.github.yuroyami.kitetorrent.session.net.blocks
 import io.github.yuroyami.kitetorrent.session.net.canonicalAddress
@@ -183,6 +185,8 @@ internal data class EngineLinks(
     val onState: (TorrentState) -> Unit = {},
     /** Gets the address of a DHT node that a peer runs. */
     val onDhtPort: (host: String, port: Int) -> Unit = { _, _ -> },
+    /** Gets our public address, as the tracker at `host` sees it. */
+    val onExternalAddress: (address: ByteArray, host: String) -> Unit = { _, _ -> },
     /** The announce key for this torrent, or 0 to make one up. */
     val trackerKey: Int = 0,
     /** One permit for each connection that is being set up, over all torrents. */
@@ -1928,6 +1932,7 @@ public class TorrentSession internal constructor(
                 else -> throw TorrentException(LibtorrentError.UNSUPPORTED_URL_PROTOCOL)
             }
             entry.markWorking(nowSecs(), response.interval, response.minInterval, response.trackerId.ifEmpty { entry.trackerId })
+            addressBytes(response.externalIp)?.let { links.onExternalAddress(it, HttpUrl.parse(entry.url)?.host ?: entry.url) }
             entry.lastEvent = event
             entry.seeds = response.seeders
             entry.leechers = response.leechers

@@ -91,7 +91,7 @@ class SharedStateStressTest {
             0 -> engine.activeLimit = random.nextInt(4) - 1
             1 -> engine.applySettings(SettingsPack().apply { setInt(IntSetting.UPLOAD_RATE_LIMIT, random.nextInt(2) * 50_000_000) })
             2 -> engine.ipFilter = IpFilter().apply { addRule("10.0.0.0", "10.0.0.${random.nextInt(255)}", IpFilter.BLOCKED) }
-            3 -> engine.voteExternalIp("203.0.113.${random.nextInt(4)}")
+            3 -> byteArrayOf(81, 2, 3, random.nextInt(4).toByte()).let { address -> engine.voteExternalIp { router(address) } }
             4 -> engine.popAlerts()
             else -> engine.setConnectionsLimit(50 + random.nextInt(50))
         }

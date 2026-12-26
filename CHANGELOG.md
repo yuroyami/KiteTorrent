@@ -110,3 +110,5 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - Torrents with file names that Windows cannot store, such as `aux.c` or `Who?.mp3`, can be downloaded. On Windows and Android those files get another name on the disk.
 - Files whose names differ only in case no longer overwrite each other. The second one gets a number.
 - `renameFile` before the first use no longer moves a file that the torrent has never used.
+- `engine.externalIp` and `ExternalIpAlert` also work without NAT-PMP: the DHT, HTTP trackers and UPnP routers are heard as well.
+- A new public address is noticed at once if the router names it, and in minutes otherwise. The old one could stay for a day.

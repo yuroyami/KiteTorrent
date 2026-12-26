@@ -396,19 +396,21 @@ internal object Upnp {
         null
     }
 
+    private suspend fun askTo(fetcher: HttpFetcher, igd: IgdControl, action: String, body: String): HttpAnswer? = ask(
+        fetcher, igd.controlUrl, body = body,
+        headers = mapOf(
+            "Content-Type" to "text/xml; charset=\"utf-8\"",
+            "SOAPAction" to "\"${igd.serviceType}#$action\"",
+        ),
+    )
+
     /**
      * Run the SOAP [action]. The result is [DONE] if the gateway did it: status 200, no fault, and the
      * response element of this very action. Otherwise it is the error code of the gateway, or
      * [NO_ANSWER] if there is none.
      */
     private suspend fun control(fetcher: HttpFetcher, igd: IgdControl, action: String, body: String): Int {
-        val answer = ask(
-            fetcher, igd.controlUrl, body = body,
-            headers = mapOf(
-                "Content-Type" to "text/xml; charset=\"utf-8\"",
-                "SOAPAction" to "\"${igd.serviceType}#$action\"",
-            ),
-        ) ?: return NO_ANSWER
+        val answer = askTo(fetcher, igd, action, body) ?: return NO_ANSWER
         val tokens = tokenize(answer.body.decodeToString())
         val names = tokens.filterIsInstance<Token.Start>().map { it.name }
         if (answer.status == 200 && "fault" !in names && "${action}response".lowercase() in names) return DONE
@@ -463,6 +465,17 @@ internal object Upnp {
             tcpPort = addPortMapping(fetcher, igd, port, before?.tcpPort ?: port, tcp = true, leaseSeconds, onAsk),
             udpPort = addPortMapping(fetcher, igd, port, before?.udpPort ?: port, tcp = false, leaseSeconds, onAsk),
         )
+    }
+
+    /** The public address of the gateway, or null if it does not say. */
+    internal suspend fun externalAddress(fetcher: HttpFetcher, igd: IgdControl): String? {
+        val body = "<?xml version=\"1.0\"?>" +
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+            "<s:Body><u:GetExternalIPAddress xmlns:u=\"${igd.serviceType}\"></u:GetExternalIPAddress></s:Body></s:Envelope>"
+        val answer = askTo(fetcher, igd, "GetExternalIPAddress", body)?.takeIf { it.status == 200 } ?: return null
+        val tokens = tokenize(answer.body.decodeToString())
+        val at = tokens.indexOf(Token.Start("newexternalipaddress"))
+        return if (at < 0) null else (tokens.getOrNull(at + 1) as? Token.Text)?.value?.trim()
     }
 
     /** Remove what [mapping] holds. True if the gateway confirmed all of it. */

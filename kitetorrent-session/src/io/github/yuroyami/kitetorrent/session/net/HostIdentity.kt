@@ -18,6 +18,9 @@ internal fun canonicalAddress(host: String): String? {
     return addressLiteral(bytes)
 }
 
+/** The 4 or 16 bytes of [literal], or null if it is no address. */
+internal fun addressBytes(literal: String): ByteArray? = PeerAddress.parseOrNull(literal.trim())?.bytes
+
 /** The [canonicalAddress] of an address given as 4 or 16 raw bytes. */
 internal fun addressLiteral(bytes: ByteArray): String {
     val mapped = bytes.size == 16 && (0 until 10).all { bytes[it].toInt() == 0 } &&
