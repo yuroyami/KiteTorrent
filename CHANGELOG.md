@@ -91,3 +91,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - When a DHT node changes its id, its neighbors in the table are asked soon whether they are there, and keep the failures that they have.
 - A piece of a file that nobody wants was downloaded anyway if a pad file came after it.
 - A router that is set with `natpmp_gateway` is asked to remove the port mappings when the engine closes.
+- `connections_limit` of 0 or less means no limit. Before, nobody could connect.

@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
@@ -289,4 +290,15 @@ class Wave6RobustnessTest {
         }
         assertTrue(budget.inUse() <= 1)
     }
+    @Test
+    fun aConnectionLimitOfZeroIsNoLimit() = runBlocking {
+        for (limit in listOf(0, -1)) {
+            val budget = ConnectionBudget(limit)
+            repeat(300) { assertTrue(budget.tryAcquire()) }
+            assertTrue(!budget.isFull())
+            budget.limit = 300
+            assertTrue(budget.isFull() && !budget.tryAcquire())
+        }
+    }
+
 }

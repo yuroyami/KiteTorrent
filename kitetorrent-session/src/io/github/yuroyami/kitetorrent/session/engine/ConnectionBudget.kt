@@ -15,7 +15,7 @@ import kotlin.concurrent.Volatile
  * complete, in either direction, and is turned away when none is free, which is libtorrent's
  * `too_many_connections` disconnect. The slot is returned on disconnect ([release]).
  *
- * @param limit the cap. It can change at any time. When it goes below what is in use, nobody is
+ * @param limit the cap, or 0 or less for none. It can change at any time. When it goes below what is in use, nobody is
  *   disconnected, but no slot is given out until enough peers have left.
  */
 internal class ConnectionBudget(@Volatile var limit: Int) {
@@ -24,7 +24,7 @@ internal class ConnectionBudget(@Volatile var limit: Int) {
 
     /** Take a connection slot; false (and no slot) when the session is full. */
     suspend fun tryAcquire(): Boolean = lock.withLock {
-        if (inUse >= limit) return false
+        if (limit in 1..inUse) return false
         inUse += 1
         true
     }
@@ -38,5 +38,5 @@ internal class ConnectionBudget(@Volatile var limit: Int) {
     suspend fun inUse(): Int = lock.withLock { inUse }
 
     /** True when there is no point in connecting to anyone. */
-    internal suspend fun isFull(): Boolean = lock.withLock { inUse >= limit }
+    internal suspend fun isFull(): Boolean = lock.withLock { limit in 1..inUse }
 }
