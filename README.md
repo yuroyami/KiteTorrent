@@ -40,7 +40,6 @@ When the last piece is there, the same session goes on as a seed.
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="art/readme/bud.svg" height="150" alt="">
 
 **`kitetorrent`**
 
@@ -50,7 +49,6 @@ Kotlin standard library alone, and also runs in the browser.
 
 </td>
 <td width="50%" valign="top">
-<img src="art/kitetorrent-logo.svg" height="150" alt="">
 
 **`kitetorrent-session`**
 
