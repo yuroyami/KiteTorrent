@@ -291,14 +291,14 @@ public object UtMetadata {
  * `hasher(info) == v1` and `hasher256(info) == v2`.
  *
  * This helper is deliberately self-contained and does no networking; it just owns
- * the buffer and the per-piece "have" bitfield.
+ * the pieces that have arrived.
  *
  * ### Ownership
  * One owner at a time: it takes no lock, so calls must not overlap.
  *
  * @param totalSize the full length of the metadata blob, in bytes (must be > 0).
- * @param maxSize the largest [totalSize] to accept. The buffer is allocated up front and
- *   the size usually comes from a peer, so raise it only for a torrent you expect to be larger.
+ * @param maxSize the largest [totalSize] to accept. The size usually comes from a peer, so raise it
+ *   only for a torrent you expect to be larger. Memory is taken for the pieces that arrive.
  */
 @InternalKiteTorrentApi
 public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetadata.MAX_METADATA_SIZE) {
@@ -307,24 +307,22 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
         require(totalSize in 1..maxSize) { "metadata totalSize must be in 1..$maxSize, was $totalSize" }
     }
 
-    private val buffer = ByteArray(totalSize)
-
     /** The number of 16 KiB pieces this metadata spans. */
     public val pieceCount: Int = UtMetadata.pieceCount(totalSize)
 
-    private val have = BooleanArray(pieceCount)
+    private val pieces = arrayOfNulls<ByteArray>(pieceCount)
     private var haveCount = 0
 
     /** True once every piece has been received. */
     public val isComplete: Boolean get() = haveCount == pieceCount
 
     /** True if piece [piece] has already been stored. */
-    public fun hasPiece(piece: Int): Boolean = piece in 0 until pieceCount && have[piece]
+    public fun hasPiece(piece: Int): Boolean = piece in 0 until pieceCount && pieces[piece] != null
 
     /** The list of piece indices still missing. Use it to drive [UtMetadata.encodeRequest]. */
     public fun missingPieces(): List<Int> {
         val out = ArrayList<Int>()
-        for (i in 0 until pieceCount) if (!have[i]) out.add(i)
+        for (i in 0 until pieceCount) if (pieces[i] == null) out.add(i)
         return out
     }
 
@@ -350,9 +348,8 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
         // libtorrent: if (piece * 16*1024 + buf.size() > metadata().size()) invalid
         if (offset.toLong() + data.size.toLong() > totalSize.toLong()) return false
         if (data.size != expected) return false
-        if (have[piece]) return true
-        data.copyInto(buffer, offset)
-        have[piece] = true
+        if (pieces[piece] != null) return true
+        pieces[piece] = data.copyOf()
         haveCount++
         return true
     }
@@ -366,10 +363,13 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
 
     /**
      * The assembled metadata bytes. Only meaningful once [isComplete]; before then
-     * it still returns the (partially-filled) buffer so callers can hash-check
-     * incrementally if they wish.
+     * the pieces that are missing are zeros.
      */
-    public fun assembled(): ByteArray = buffer.copyOf()
+    public fun assembled(): ByteArray {
+        val all = ByteArray(totalSize)
+        for ((i, piece) in pieces.withIndex()) piece?.copyInto(all, i * UtMetadata.PIECE_SIZE)
+        return all
+    }
 
     /**
      * Verify the assembled metadata against an expected **v1** (SHA-1) info-hash, that
@@ -378,7 +378,7 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
      */
     public fun verifySha1(expected: Sha1Hash): Boolean {
         if (!isComplete) return false
-        return Hasher.hash(buffer) == expected
+        return Hasher.hash(assembled()) == expected
     }
 
     /**
@@ -388,7 +388,7 @@ public class MetadataTransfer(public val totalSize: Int, maxSize: Int = UtMetada
      */
     public fun verifySha256(expected: Sha256Hash): Boolean {
         if (!isComplete) return false
-        return Hasher256.hash(buffer) == expected
+        return Hasher256.hash(assembled()) == expected
     }
 
     /** Verify against an info-hash, which is a [Sha1Hash] or a [Sha256Hash]. */

@@ -56,9 +56,10 @@ internal class MetadataExchange(
                     if (msg !is PeerMessage.Extended) return@receiveLoop
                     when (msg.extId) {
                         ExtensionHandshake.HANDSHAKE_ID -> {
+                            if (transfer != null) return@receiveLoop // a second one would ask for everything again
                             // parse() drops a size that is missing, zero or above the cap
-                            // (libtorrent's `m_metadata_size` check), so the buffer below
-                            // can never be larger than MAX_METADATA_SIZE.
+                            // (libtorrent's `m_metadata_size` check), so what is
+                            // collected below can never be larger than MAX_METADATA_SIZE.
                             val hs = ExtensionHandshake.parse(msg.payload, MAX_METADATA_SIZE)
                             val size = hs?.metadataSize
                             val metadataId = hs?.utMetadataId
@@ -76,10 +77,12 @@ internal class MetadataExchange(
                             // a ut_metadata message addressed to us (we advertised id 1)
                             val m = UtMetadata.parse(msg.payload) ?: return@receiveLoop
                             val t = transfer ?: return@receiveLoop
-                            t.addMessage(m)
-                            if (t.missingPieces().isEmpty()) {
-                                result.complete(if (t.verify(infoHash)) t.assembled() else null)
+                            if (m.type == UtMetadata.Kind.REJECT) {
+                                result.complete(null) // somebody else has to be asked
+                                return@receiveLoop
                             }
+                            t.addMessage(m)
+                            if (t.isComplete) result.complete(t.assembled().takeIf { t.verify(infoHash) })
                         }
                     }
                 }

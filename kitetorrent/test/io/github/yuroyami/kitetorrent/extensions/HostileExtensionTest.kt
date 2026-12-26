@@ -72,6 +72,13 @@ class HostileExtensionTest {
         assertEquals(513, MetadataTransfer(max + 1, maxSize = max + 1).pieceCount)
     }
 
+    /** The size is only a claim of the peer. 2,000 buffers of 8 MiB would fit into no heap. */
+    @Test
+    fun aTransferTakesNoMemoryForWhatHasNotArrived() {
+        val transfers = List(2_000) { MetadataTransfer(UtMetadata.MAX_METADATA_SIZE) }
+        assertTrue(transfers.all { it.addPiece(511, ByteArray(16)).not() && !it.isComplete })
+    }
+
     @Test
     fun pieceGeometryCannotOverflow() {
         assertEquals(131072, UtMetadata.pieceCount(Int.MAX_VALUE))
