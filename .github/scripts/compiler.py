@@ -46,9 +46,14 @@ def compile_kotlin(files, *options, libraries=None):
     version, library = kotlin_version(), classpath(libraries)
     kotlin, stdlib, coroutines = "org/jetbrains/kotlin", library[2], library[3]
     compiler = [repository(f"{kotlin}/kotlin-compiler-embeddable/{version}/kotlin-compiler-embeddable-{version}.jar"), stdlib,
-                repository(f"{kotlin}/kotlin-reflect/*/kotlin-reflect-*[0-9].jar"), coroutines]
+                repository(f"{kotlin}/kotlin-reflect/*/kotlin-reflect-*[0-9].jar"), coroutines,
+                repository("org/jetbrains/annotations/*/annotations-*[0-9].jar")]
     with tempfile.TemporaryDirectory() as out:
-        return subprocess.run(
+        done = subprocess.run(
             [str(java()), "-cp", os.pathsep.join(map(str, compiler)), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
              "-no-stdlib", "-no-reflect", "-cp", os.pathsep.join(map(str, library)), "-d", out, *options, *map(str, files)],
-            text=True, capture_output=True).stderr
+            text=True, capture_output=True)
+    # It ends with 0, or with 1 and what is wrong. Without that it has not looked at the files, and its silence says nothing.
+    if done.returncode not in (0, 1) or (done.returncode and ": error: " not in done.stderr):
+        sys.exit(f"the compiler ended with {done.returncode}:\n{done.stderr[-2000:]}")
+    return done.stderr

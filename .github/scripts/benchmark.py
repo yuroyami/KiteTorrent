@@ -94,7 +94,11 @@ def pack_android(directory):
 def run_android(env):
     import device
     settings = " ".join(f"{name}={shlex.quote(env[name])}" for name in ("KITE_MS", "KITE_FILTER"))
-    said = device.adb("shell", f"{settings} CLASSPATH=/data/local/tmp/kitetorrent-benchmarks.jar app_process /system/bin {CORE_ONLY}")
+    said = device.adb("shell", f"{settings} CLASSPATH=/data/local/tmp/kitetorrent-benchmarks.jar app_process /system/bin {CORE_ONLY}; echo ended with $?")
+    # adb only says it itself from Android 7 on
+    said, _, code = said.rpartition("ended with ")
+    if code.strip() != "0":
+        sys.exit(f"the benchmarks ended with {code.strip()}:\n{said[-2000:]}")
 
     def property_(name):
         return device.adb("shell", "getprop", name).strip()
