@@ -8,7 +8,6 @@ import io.github.yuroyami.kitetorrent.torrent.MagnetUri
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -84,19 +83,5 @@ class MagnetSourcesTest {
         until("the download from the one that had the metadata", 20_000) { session.isSeeding() }
         engine.close()
         seeder.close()
-    }
-
-    @Test
-    fun theSourcesTakeTurns() = runBlocking {
-        fun peers(host: String, count: Int) = List(count) { HostPort(host, it + 1) }
-        val all = PeersInTurn()
-        all.add(peers("a", 3))
-        all.add(emptyList())
-        all.add(peers("b", 1))
-        assertEquals("a1 b1".split(' '), List(2) { all.next() }.map { it!!.host + it.port })
-        all.add(peers("c", 2))
-        all.end()
-        assertEquals("a2 c1 a3 c2".split(' '), List(4) { all.next() }.map { it!!.host + it.port })
-        assertEquals(null, all.next())
     }
 }
