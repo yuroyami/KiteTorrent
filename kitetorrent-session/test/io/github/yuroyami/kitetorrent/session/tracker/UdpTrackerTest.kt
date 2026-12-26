@@ -245,6 +245,24 @@ class UdpTrackerTest {
     }
 
     @Test
+    fun an_answer_counts_even_if_it_is_there_before_the_request_has_returned() = runBlocking {
+        val transport = ScriptedTransport { p ->
+            if (p.host != "20.0.0.1") deliver(if (action(p) == 0) connectReply(p) else announceReply(p), p.host, p.port)
+        }
+        val slow = object : DatagramTransport by transport {
+            override suspend fun send(data: ByteArray, host: String, port: Int) {
+                transport.send(data, host, port)
+                delay(100) // the one that waits for the silent tracker receives the answer now
+            }
+        }
+        val tracker = UdpTracker(slow, baseTimeoutMs = 3_000, maxAttempts = 1)
+        val silent = launch { runCatching { tracker.announce("20.0.0.1", 80, request) } }
+        delay(300)
+        assertEquals(1800, tracker.announce("20.0.0.2", 80, request).interval)
+        silent.cancel()
+    }
+
+    @Test
     fun the_tracker_gets_the_path_of_its_url() {
         for ((url, path) in listOf(
             "udp://t.example:80" to "", "udp://t.example:80/" to "", "udp://t.example:80/announce" to "/announce",

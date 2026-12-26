@@ -110,8 +110,8 @@ class PeerIdFingerprintTest {
         assertEquals("-KI0010-", bytes.copyOfRange(0, 8).decodeToString())
         // tail 12 bytes == supplied
         assertTrue(tail.contentEquals(bytes.copyOfRange(8, 20)))
-        // full hex pin: 2d4b54303031302d + 0102030405060708090a0b0c
-        assertEquals("2d4b54303031302d0102030405060708090a0b0c", id.toHex())
+        // full hex pin: 2d4b49303031302d + 0102030405060708090a0b0c
+        assertEquals("2d4b49303031302d0102030405060708090a0b0c", id.toHex())
     }
 
     @Test

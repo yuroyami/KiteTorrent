@@ -2057,7 +2057,7 @@ public class TorrentSession internal constructor(
         while (!paused) {
             val entry = nextInTier(tier, nowSecs(), tried) ?: break
             tried += entry
-            val response = announceOne(entry, nextEvent(entry), udp) ?: continue
+            val response = tiersAtOnce.withPermit { announceOne(entry, nextEvent(entry), udp) } ?: continue
             connectDiscovered(response.peers)
             return entry
         }
@@ -2112,6 +2112,9 @@ public class TorrentSession internal constructor(
 
     /** Each of these has a socket of its own. */
     private val httpAnnounces = Semaphore(MAX_HTTP_ANNOUNCES)
+
+    /** A torrent can come with thousands of tiers. */
+    private val tiersAtOnce = Semaphore(MAX_TIERS_AT_ONCE)
 
     /** One UDP socket serves a whole round. It is bound on first use and never outlives it. */
     private suspend fun withUdpTracker(block: suspend (udp: suspend () -> UdpTracker) -> Unit) {
@@ -4026,6 +4029,7 @@ public class TorrentSession internal constructor(
 
         /** How many HTTP trackers of one torrent are asked at the same time. */
         private const val MAX_HTTP_ANNOUNCES = 8
+        private const val MAX_TIERS_AT_ONCE = 32
 
         /** How long an outgoing µTP SYN may wait before falling back to TCP. */
         internal const val UTP_CONNECT_TIMEOUT_MS = 3000L

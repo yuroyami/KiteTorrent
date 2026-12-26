@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitetorrent.session.engine
 
 import io.github.yuroyami.kitetorrent.HostPort
+import io.github.yuroyami.kitetorrent.generatePeerId
 import io.github.yuroyami.kitetorrent.protocol.Handshake
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.DiskIo
@@ -165,7 +166,7 @@ class EndingsTest {
 
     @Test
     fun noTorrentKeepsTheOldIdHoweverItIsAdded() = engineTest { scope ->
-        val ours = "-KT".encodeToByteArray().toList()
+        val ours = generatePeerId().toByteArray().take(3)
         repeat(20) {
             val engine = KiteTorrentEngine(scope, listenPort = 0, settings = localSettings())
             engine.start()

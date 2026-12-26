@@ -424,7 +424,10 @@ public class FileDiskIo internal constructor(
             if (closed) throw StorageClosedException()
             load()
             val new = paths.copyOf()
-            for ((file, name) in names) new[file] = name
+            for ((file, name) in names) {
+                val _ = root.locate(name) // throws if it leads out of the save directory
+                new[file] = name
+            }
             checkNames(new)
             if (ready) moveToNames(new)
             new.copyInto(paths)
@@ -436,10 +439,7 @@ public class FileDiskIo internal constructor(
     private fun checkNames(names: Array<String>) {
         val onDisk = names.filterIndexed { i, _ -> !storage.files[i].isPadFile }
         val taken = hashSetOf(foldCase(part.name), foldCase(part.indexName))
-        for (name in onDisk) {
-            val at = root.locate(name)
-            if (!taken.add(foldCase(name))) throw StorageCollisionException(at)
-        }
+        for (name in onDisk) if (!taken.add(foldCase(name))) throw StorageCollisionException(root.locate(name))
         for (name in onDisk) forEachDirectory(name) { if (foldCase(it) in taken) throw StorageCollisionException(root.locate(it)) }
     }
 

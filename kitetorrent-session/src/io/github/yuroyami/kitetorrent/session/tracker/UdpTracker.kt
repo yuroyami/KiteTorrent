@@ -210,41 +210,37 @@ internal class UdpTracker(
         expectedAction: Int,
         connection: CachedConnection? = null,
     ): Pair<UdpPacket, Target>? {
-        var timeout = baseTimeoutMs
-        repeat(targets.size - 1 + maxAttempts) { attempt ->
-            if (connection?.isFresh() == false) return null
-            val target = targets[attempt % targets.size]
-            val hasNext = attempt < targets.size - 1
-            try {
-                udp.send(request, target.sendHost, target.port)
-            } catch (e: IOException) {
-                if (hasNext) return@repeat // no way to that one, for example without IPv6
-                throw e
-            }
-            withTimeoutOrNull(if (hasNext) minOf(timeout, NEXT_ADDRESS_MS) else timeout) { awaitReply(targets, transactionId, expectedAction) }
-                ?.let { return it }
-            if (!hasNext) timeout *= 2
-        }
-        throw TorrentException(LibtorrentError.TIMED_OUT) // errors::timed_out, as in on_timeout
-    }
-
-    /**
-     * Wait for the datagram that answers [transactionId]. Of those that wait, one receives for all.
-     */
-    private suspend fun awaitReply(targets: List<Target>, transactionId: Int, expectedAction: Int): Pair<UdpPacket, Target> {
+        // It has to be known before the request goes out, because the answer may come to another operation.
         val waiter = Waiter(targets, transactionId, expectedAction)
         waiters.update { it + waiter }
         try {
-            return coroutineScope {
-                val receiver = launch {
-                    // It stops with the answer to this one, so that it takes no packet along that is for another.
-                    receiving.withLock { while (!waiter.answer.isCompleted) handOver(udp.receive()) }
+            var timeout = baseTimeoutMs
+            repeat(targets.size - 1 + maxAttempts) { attempt ->
+                if (connection?.isFresh() == false) return null
+                val target = targets[attempt % targets.size]
+                val hasNext = attempt < targets.size - 1
+                try {
+                    udp.send(request, target.sendHost, target.port)
+                } catch (e: IOException) {
+                    if (hasNext) return@repeat // no way to that one, for example without IPv6
+                    throw e
                 }
-                waiter.answer.await().also { receiver.cancel() }
+                withTimeoutOrNull(if (hasNext) minOf(timeout, NEXT_ADDRESS_MS) else timeout) { awaitReply(waiter) }?.let { return it }
+                if (!hasNext) timeout *= 2
             }
         } finally {
             waiters.update { it - waiter }
         }
+        throw TorrentException(LibtorrentError.TIMED_OUT) // errors::timed_out, as in on_timeout
+    }
+
+    /** Wait for the datagram that answers [waiter]. Of those that wait, one receives for all. */
+    private suspend fun awaitReply(waiter: Waiter): Pair<UdpPacket, Target> = coroutineScope {
+        val receiver = launch {
+            // It stops with the answer to this one, so that it takes no packet along that is for another.
+            receiving.withLock { while (!waiter.answer.isCompleted) handOver(udp.receive()) }
+        }
+        waiter.answer.await().also { receiver.cancel() }
     }
 
     /**
