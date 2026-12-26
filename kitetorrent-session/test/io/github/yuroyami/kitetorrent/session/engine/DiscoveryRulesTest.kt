@@ -5,6 +5,7 @@ import io.github.yuroyami.kitetorrent.HostPort
 import io.github.yuroyami.kitetorrent.bencode.Bencode
 import io.github.yuroyami.kitetorrent.bencode.Entry
 import io.github.yuroyami.kitetorrent.extensions.ExtensionHandshake
+import io.github.yuroyami.kitetorrent.extensions.UtMetadata
 import io.github.yuroyami.kitetorrent.extensions.UtPex
 import io.github.yuroyami.kitetorrent.protocol.PeerMessage
 import io.github.yuroyami.kitetorrent.session.disk.InMemoryDiskIo
@@ -63,7 +64,25 @@ class DiscoveryRulesTest {
         val closed = greeting(private)
         assertTrue(closed.none { it is PeerMessage.Port })
         assertTrue(ExtensionHandshake.UT_PEX !in closed.handshake().named)
-        assertTrue(ExtensionHandshake.UT_METADATA in closed.handshake().named)
+    }
+
+    /** Whoever has it from a tracker that knows its members has the torrent file. */
+    @Test
+    fun aPrivateTorrentDoesNotHandOutItsMetadata() {
+        val hello = PeerMessage.Extended(0, "d1:md11:ut_metadatai7eee".encodeToByteArray())
+        val ask = PeerMessage.Extended(ExtensionHandshake.UT_METADATA_ID, UtMetadata.encodeRequest(0))
+        fun answers(torrent: TorrentInfo): List<PeerMessage.Extended> {
+            var sent = emptyList<PeerMessage>()
+            withSession(torrent) { sent = ScriptedPeer.run(it, hello, ask) }
+            return sent.filterIsInstance<PeerMessage.Extended>()
+        }
+        val open = answers(public)
+        assertEquals(listOf(0, 7), open.map { it.extId })
+        assertEquals(public.infoSize.toLong(), open.handshake().metadataSize)
+        val closed = answers(private)
+        assertEquals(listOf(0), closed.map { it.extId })
+        assertNull(closed.handshake().metadataSize)
+        assertTrue(ExtensionHandshake.UT_METADATA !in closed.handshake().named)
     }
 
     @Test

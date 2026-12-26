@@ -2533,11 +2533,12 @@ public class TorrentSession internal constructor(
             pc.sendExtended(
                 ExtensionHandshake.HANDSHAKE_ID,
                 ExtensionHandshake.build(
-                    metadataSize = torrent.infoSize.toLong(),
+                    metadataSize = if (torrent.isPrivate) null else torrent.infoSize.toLong(),
                     clientVersion = if (anonymous()) "" else ExtensionHandshake.CLIENT_VERSION,
                     listenPort = if (anonymous()) null else links.advertisedPort?.invoke() ?: listenPort,
                     supportUtPex = usesPex,
                     requestQueue = maxInRequestQueue,
+                    supportUtMetadata = !torrent.isPrivate,
                 ),
             )
         }
@@ -3364,7 +3365,7 @@ public class TorrentSession internal constructor(
             }
             ExtensionHandshake.UT_METADATA_ID -> {
                 val m = UtMetadata.parse(msg.payload) ?: return
-                if (m.type != UtMetadata.Kind.REQUEST) return
+                if (m.type != UtMetadata.Kind.REQUEST || torrent.isPrivate) return // only its tracker may give it away
                 val size = torrent.infoSize
                 if (m.piece >= UtMetadata.pieceCount(size)) {
                     sendMetadataTo(ctx, UtMetadata.encodeReject(m.piece)); return

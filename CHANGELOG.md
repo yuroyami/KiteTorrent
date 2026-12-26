@@ -66,3 +66,4 @@ Nothing has been released yet. If you have built against an earlier snapshot, th
 - A peer that repeats what it has no longer keeps the torrent busy.
 - One peer can no longer fill the list of peers to call through peer exchange. One that sends it too often is disconnected.
 - The IP filter also blocks an IPv4 address that is written as IPv6.
+- Peers cannot get the metadata of a private torrent from us.

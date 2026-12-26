@@ -48,19 +48,22 @@ public object ExtensionHandshake {
     /** What we call ourselves in `v`. */
     public const val CLIENT_VERSION: String = "KiteTorrent"
 
-    /** Build our handshake payload. [metadataSize] is included only when we know the info size, and an empty
-     * [clientVersion] is left out. */
+    /**
+     * Build our handshake payload. [metadataSize] is included only when we know the info size, and an empty
+     * [clientVersion] is left out. A private torrent names neither `ut_pex` nor `ut_metadata`.
+     */
     public fun build(
         metadataSize: Long? = null,
         clientVersion: String = CLIENT_VERSION,
         listenPort: Int? = null,
         supportUtPex: Boolean = true,
         requestQueue: Int? = null,
+        supportUtMetadata: Boolean = true,
     ): ByteArray {
         require(metadataSize == null || metadataSize > 0) { "metadataSize must be positive, was $metadataSize" }
         require(listenPort == null || listenPort in 0..0xffff) { "listenPort $listenPort does not fit in 16 bits" }
         val m = Entry.dict()
-        m["ut_metadata"] = Entry.of(UT_METADATA_ID.toLong())
+        if (supportUtMetadata) m[UT_METADATA] = Entry.of(UT_METADATA_ID.toLong())
         if (supportUtPex) m[UT_PEX] = Entry.of(UT_PEX_ID.toLong())
         val d = Entry.dict()
         d["m"] = m
