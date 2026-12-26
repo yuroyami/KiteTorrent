@@ -1603,6 +1603,9 @@ public class TorrentSession internal constructor(
      * Move all files of the torrent to the directory [newSavePath], while it goes on. Either all are moved
      * or, if this throws, none. It replaces nothing that is there already. See [DiskIo.move].
      *
+     * On one volume this is quick. To another one every byte is copied, which can take minutes. Nothing stops
+     * that, not even cancelling: [pause], [close] and the end of the engine wait for it.
+     *
      * @throws TorrentRemovedException if the torrent is closed.
      */
     public suspend fun moveStorage(newSavePath: String): Unit = withStorage {

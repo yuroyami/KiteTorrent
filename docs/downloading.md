@@ -194,6 +194,8 @@ session.renameFile(0, "film/better name.mkv")   // below that directory
 
 Some files have another name on the disk from the start, and `renamedFiles()` has those too. On Windows and Android, `aux.c` becomes `_aux.c`, and `Who?.mp3` becomes `Who_.mp3`. If two names differ only in case, the second one gets a number, such as `a.1.txt`.
 
+`moveStorage` is quick on one volume. To another volume it copies every byte, which can take minutes. Nothing stops the copy, so `pause()`, `removeTorrent()` and `engine.close()` wait for it. If the process ends in between, no data is lost.
+
 Neither function replaces a file that is there already. If one of them throws, everything is where it was. `saveResumeData()` has the new directory in `savePath` and the new names in `renamedFiles`. In the next run, open the storage at `savePath`. The names are applied for you. To begin with other names, pass `renamedFiles` in the `TorrentAddSpec`.
 
 ## Pause and resume
@@ -392,7 +394,7 @@ if (result is RemoveTorrentResult.Removed) {
 
 A torrent is known by its `TorrentId`, which has its v1 and v2 info-hashes. `session.id`, `torrent.id` and `alert.torrentId` are the same, and `engine.torrentFor(id)` finds the session. Names are not unique, so do not use them for that.
 
-To end everything and keep the DHT state for next time, close the whole engine. This takes a few seconds at most, because trackers and the router are told:
+To end everything and keep the DHT state for next time, close the whole engine. This takes a few seconds at most, because trackers and the router are told. Only a `moveStorage` to another volume is waited for until every byte is copied:
 
 ```kotlin
 val dhtState: ByteArray? = engine.close()

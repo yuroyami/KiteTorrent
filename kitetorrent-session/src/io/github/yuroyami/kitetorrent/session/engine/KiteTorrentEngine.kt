@@ -2173,7 +2173,8 @@ public class KiteTorrentEngine(
     /**
      * End the engine for good. This says goodbye to the trackers and the router, closes all
      * torrents with their storage, releases the sockets, and returns when nothing of it is running
-     * any more. None of the others get more than a few seconds, so it does not take long. There is a
+     * any more. None of the others get more than a few seconds, so it does not take long. Only a
+     * [TorrentSession.moveStorage] to another volume is waited for until it is done. There is a
      * [io.github.yuroyami.kitetorrent.alert.TorrentRemovedAlert] for each torrent here too, which does
      * not mean that the user wants to be rid of it.
      *
